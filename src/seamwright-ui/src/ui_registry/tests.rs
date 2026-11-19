@@ -179,6 +179,71 @@ fn bad_registrations_are_refused() {
     ));
 }
 
+/// A toolbar button for a command no mod registered.
+const GHOST_BUTTON_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        registrar.toolbar_item(&CommandId::parse("view.ghost").unwrap(), Icon::NEW)
+    },
+};
+
+/// Two toolbar buttons for one command.
+const TWICE_BUTTON_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        registrar.toolbar_item(&wave(), Icon::NEW)?;
+        registrar.toolbar_item(&wave(), Icon::OPEN)
+    },
+};
+
+/// Toolbar buttons for two commands, and a menu entry for one of them.
+const BUTTONS_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        registrar.menu_item(Menu::Tools, &wave())?;
+        registrar.toolbar_item(&wave(), Icon::SAVE)?;
+        registrar.toolbar_item(&CommandId::parse("view.second").unwrap(), Icon::OPEN)
+    },
+};
+
+/// An engine mod with the commands `view.wave` and `view.second`.
+struct TwoCommandsMod;
+
+impl Mod for TwoCommandsMod {
+    fn namespace(&self) -> &str {
+        "view"
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        registrar.section(1, None)?;
+        for id in [wave(), CommandId::parse("view.second").unwrap()] {
+            registrar.command(CommandDef::new(id, "Command", |_context, _params| Ok(())))?;
+        }
+        Ok(())
+    }
+}
+
+/// A toolbar button needs a registered command, a command has one button, and the buttons keep
+/// the order they were registered in.
+#[test]
+fn toolbar_items_are_checked_and_keep_order() {
+    let registry = Registry::from_mods([&ViewMod as &dyn Mod]).unwrap();
+    let unknown = UiRegistry::build(&registry, &[&GHOST_BUTTON_UI as &dyn UiMod]).err();
+    assert!(matches!(unknown, Some(UiRegistryError::UnknownCommand(_))));
+    let twice = UiRegistry::build(&registry, &[&TWICE_BUTTON_UI as &dyn UiMod]).err();
+    assert!(matches!(
+        twice,
+        Some(UiRegistryError::DuplicatePlacement(_))
+    ));
+    let registry = Registry::from_mods([&TwoCommandsMod as &dyn Mod]).unwrap();
+    let ui = UiRegistry::build(&registry, &[&BUTTONS_UI as &dyn UiMod]).unwrap();
+    let second = CommandId::parse("view.second").unwrap();
+    assert_eq!(
+        ui.toolbar_items(),
+        [(wave(), Icon::SAVE), (second, Icon::OPEN)]
+    );
+}
+
 /// A mod may place a command of another mod, and a command two mods place is refused.
 #[test]
 fn any_mod_may_place_any_command_once() {

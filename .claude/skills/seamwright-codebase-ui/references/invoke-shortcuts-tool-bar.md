@@ -23,6 +23,13 @@ Files: `invoke` (`FileDialogs`, `ParamPrompt`, `PromptAnswer`, path helpers), `s
 - **Do not use `egui::Grid` in the prompt.** Its state keeps requesting repaints, so `Harness::run` exceeds its step limit. The rows are a label and a `horizontal` pair.
 - **Visible labels** are tied to their field with `attach_label` (`labelled_by` plus an accessible name, except for points).
 
+## Icons and the toolbar
+
+- `icons`: `Icon` (a char of the bundled solid icon font, with `ALL`), `ICON_FAMILY` and `install_fonts`. The font is `assets/font-awesome/fa-solid-900.otf` (Free edition only; Pro files never enter the repository) with its `LICENSE.txt`, listed in `docs/PROVENANCE.md`. `ShellApp::sync_theme` installs it on the first frame with `Context::add_font`.
+- `UiRegistrar::toolbar_item(command, icon)` fills `UiRegistry::toolbar_items`. A command has one toolbar button and may also sit in a menu; the duplicate check for buttons is separate from `placed`.
+- `show_toolbar` (in `app.rs`) draws the buttons in a top panel under the menu bar. A button is named by `labels::command_text`, so it shares its label with the menu entry. Its tooltip is `Text::ToolbarTooltip` with the first shortcut.
+- **Fixture rule.** `Shell::interactive` prefers the node inside a `Role::Menu` ancestor when a label matches several interactive nodes, so a test clicks the entry of an open menu and not the toolbar button of the same name. With menus closed the toolbar button is the only match.
+
 ## Fixtures
 
 `fixtures`: `FakeDialogs` (queued answers, `calls()`), `DialogCall`, `Shell::start_with_dialogs`, `press`, `press_held`, `send`, `type_text`, `type_into`, `egui_key`, `all_keys`. `PadMod` has `pad.label_file` (a required `FilePath` and a required `Text`). `Shell::press` sets egui's `command` flag for Mod on every platform. `type_into` finds a text or number field by role, so a menu button of the same name does not clash.

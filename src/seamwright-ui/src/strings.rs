@@ -260,6 +260,9 @@ define_texts! {
     MenuOpenRecent => "menu.open_recent",
     /// One file of the recent-files submenu. Placeholders: `name`, `folder`.
     MenuRecentEntry => "menu.recent_entry",
+    /// The tooltip of a toolbar button whose command has a shortcut. Placeholders: `command`,
+    /// `shortcut`.
+    ToolbarTooltip => "toolbar.tooltip",
     /// The one entry of the recent-files submenu when there is no recent file.
     MenuNoRecent => "menu.no_recent",
     /// The palette entry that opens a recent file. Placeholder: `name`.

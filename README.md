@@ -10,7 +10,7 @@ Every authored source file starts with the line `// SPDX-License-Identifier: GPL
 
 ## Attribution
 
-No third-party code or asset is included yet.
+Icons: Font Awesome Free 7.3.1 by Fonticons, Inc. (https://fontawesome.com). Icons CC BY 4.0, font SIL OFL 1.1.
 
 - Each ported file keeps its original copyright and licence header, and gets a line in this section and an entry in `docs/PROVENANCE.md` in the same commit.
 - A bundled third-party asset, such as a font or an icon, is listed in `docs/PROVENANCE.md` with its origin and licence.

@@ -16,7 +16,7 @@ use crate::shell_mod::{
     CMD_PREVIOUS_DOCUMENT, CMD_QUIT, CMD_RESET_LAYOUT, CMD_SAVE_LAYOUT, CMD_USE_LAYOUT,
     PANEL_DOCUMENT, PANEL_PROPERTIES,
 };
-use crate::{Menu, UiMod, UiRegistrar, UiRegistryError};
+use crate::{Icon, Menu, UiMod, UiRegistrar, UiRegistryError};
 
 /// The built-in commands of each menu, top to bottom.
 const PLACEMENTS: [(Menu, &[&str]); 4] = [
@@ -45,6 +45,17 @@ const PLACEMENTS: [(Menu, &[&str]); 4] = [
     (Menu::Window, &[CMD_NEXT_DOCUMENT, CMD_PREVIOUS_DOCUMENT]),
 ];
 
+/// The toolbar buttons, left to right.
+const TOOLBAR: [(&str, Icon); 7] = [
+    (CMD_NEW, Icon::NEW),
+    (CMD_OPEN, Icon::OPEN),
+    (CMD_SAVE, Icon::SAVE),
+    (CMD_UNDO, Icon::UNDO),
+    (CMD_REDO, Icon::REDO),
+    (CMD_COMMAND_PALETTE, Icon::PALETTE),
+    (CMD_PREFERENCES, Icon::PREFERENCES),
+];
+
 /// The interface mod of the namespace `shell`.
 pub(crate) struct ShellUiMod;
 
@@ -60,6 +71,10 @@ impl UiMod for ShellUiMod {
                     CommandId::parse(id).expect("the built-in command ids are qualified names");
                 registrar.menu_item(menu, &id)?;
             }
+        }
+        for (id, icon) in TOOLBAR {
+            let id = CommandId::parse(id).expect("the built-in command ids are qualified names");
+            registrar.toolbar_item(&id, icon)?;
         }
         let document = PanelId::parse(PANEL_DOCUMENT)
             .expect("the id constants of the shell are qualified names");

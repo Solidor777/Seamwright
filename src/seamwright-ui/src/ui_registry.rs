@@ -11,7 +11,7 @@ use std::sync::Arc;
 use seamwright_cmd::{CommandId, PanelId, Registry};
 use seamwright_doc::{NameError, Namespace};
 
-use crate::PanelContext;
+use crate::{Icon, PanelContext};
 
 #[cfg(test)]
 mod tests;
@@ -124,8 +124,8 @@ pub enum UiRegistryError {
     /// The panel already has a view.
     #[error("the panel `{0}` has two views")]
     DuplicateView(PanelId),
-    /// The command already sits in a menu.
-    #[error("the command `{0}` is placed in a menu twice")]
+    /// The command already sits in a menu, or already has a toolbar button.
+    #[error("the command `{0}` is placed twice")]
     DuplicatePlacement(CommandId),
 }
 
@@ -324,6 +324,46 @@ impl UiRegistrar<'_> {
         self.ui.menus.entry(menu).or_default().push(command.clone());
         Ok(())
     }
+
+    /// Adds a toolbar button for `command` after the buttons already registered. The button
+    /// shows `icon`.
+    ///
+    /// The command must be registered in the engine registry (`UnknownCommand`). A command has
+    /// one toolbar button (`DuplicatePlacement`); it may also sit in a menu.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::CommandId;
+    /// use seamwright_cmd::builtin::{CMD_SAVE, builtin_registry};
+    /// use seamwright_ui::{Icon, UiMod, UiRegistrar, UiRegistry, UiRegistryError};
+    ///
+    /// struct Bar;
+    ///
+    /// impl UiMod for Bar {
+    ///     fn namespace(&self) -> &str {
+    ///         "seamwright"
+    ///     }
+    ///
+    ///     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+    ///         registrar.toolbar_item(&CommandId::parse(CMD_SAVE).unwrap(), Icon::SAVE)
+    ///     }
+    /// }
+    ///
+    /// let registry = builtin_registry().unwrap();
+    /// let ui = UiRegistry::build(&registry, &[&Bar as &dyn UiMod]).unwrap();
+    /// assert_eq!(ui.toolbar_items().len(), 1);
+    /// ```
+    pub fn toolbar_item(&mut self, command: &CommandId, icon: Icon) -> Result<(), UiRegistryError> {
+        if self.registry.command(command).is_none() {
+            return Err(UiRegistryError::UnknownCommand(command.clone()));
+        }
+        if self.ui.toolbar.iter().any(|(placed, _)| placed == command) {
+            return Err(UiRegistryError::DuplicatePlacement(command.clone()));
+        }
+        self.ui.toolbar.push((command.clone(), icon));
+        Ok(())
+    }
 }
 
 /// What the interface mods contribute: the view of each panel and the entries of each menu.
@@ -346,6 +386,8 @@ pub struct UiRegistry {
     menus: BTreeMap<Menu, Vec<CommandId>>,
     /// Every command that sits in a menu.
     placed: BTreeSet<CommandId>,
+    /// The toolbar buttons, in registration order.
+    toolbar: Vec<(CommandId, Icon)>,
 }
 
 impl UiRegistry {
@@ -419,6 +461,21 @@ impl UiRegistry {
     /// ```
     pub fn menu_items(&self, menu: Menu) -> &[CommandId] {
         self.menus.get(&menu).map_or(&[], Vec::as_slice)
+    }
+
+    /// The toolbar buttons, each a command and its icon, in registration order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::builtin::builtin_registry;
+    /// use seamwright_ui::UiRegistry;
+    ///
+    /// let ui = UiRegistry::build(&builtin_registry().unwrap(), &[]).unwrap();
+    /// assert!(ui.toolbar_items().is_empty());
+    /// ```
+    pub fn toolbar_items(&self) -> &[(CommandId, Icon)] {
+        &self.toolbar
     }
 
     /// Whether a mod placed `command` in a menu.

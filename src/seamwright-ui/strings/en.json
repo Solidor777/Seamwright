@@ -98,6 +98,7 @@
     "recovery.later": "Decide Later",
     "menu.open_recent": "Open Recent",
     "menu.recent_entry": "{name} ({folder})",
+    "toolbar.tooltip": "{command} ({shortcut})",
     "menu.no_recent": "No recent files",
     "palette.recent": "Open Recent: {name}",
     "status.recent_missing": "{path} is no longer available",

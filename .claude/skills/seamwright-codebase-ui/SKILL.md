@@ -38,7 +38,7 @@ Files by subject: `strings` (`Text`, `StringTable`, `Strings`, `SchemaOwner`, `S
 - **Toggle commands** (`shell.toggle_panel_<hash>`) exist only because `assemble_registry` builds the registry twice: the first pass finds the non-centre panels. Every registry the shell runs on comes from it.
 - **Layout names in the View menu** are `MenuEntry::Layout`; a click queues a `PanelEffect::Run` of `shell.use_layout`, so `MenuBar::show` takes the effect queue.
 
-- **Invocation, parameter prompts, shortcuts and the tool bar** (`invoke`, `shortcuts`, `tool_bar`): see `references/invoke-shortcuts-tool-bar.md`.
+- **Invocation, parameter prompts, shortcuts, the tool bar, icons and the toolbar** (`invoke`, `shortcuts`, `tool_bar`, `icons`): see `references/invoke-shortcuts-tool-bar.md`.
 - **The command palette and the document area context menu** (`palette`, `document_area`): see `references/palette-and-document-area.md`.
 - **The preferences window, themes and the keymap editor** (`prefs_window`, `theme`, `prefs`): see `references/preferences-and-themes.md`.
 - **Autosave, crash recovery, recent files, session restore, closing and quitting** (`recovery_ui`, and the lifecycle methods of `app`): see `references/lifecycle.md`.

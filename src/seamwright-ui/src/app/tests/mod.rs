@@ -5,3 +5,4 @@ mod layouts;
 mod lifecycle;
 mod menus;
 mod startup;
+mod toolbar;

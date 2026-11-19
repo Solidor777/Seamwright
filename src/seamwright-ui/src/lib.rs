@@ -12,6 +12,7 @@ mod editors;
 #[cfg(test)]
 mod fixtures;
 mod generic_panel;
+mod icons;
 mod invoke;
 mod labels;
 mod menu;
@@ -36,6 +37,7 @@ mod units;
 pub use app::{ShellApp, ShellConfig, ShellError, run};
 pub use dirs::{AppDirs, DirsError};
 pub use editors::{EditorEnv, FieldValue, ParamChange, ParamEdit, param_field};
+pub use icons::Icon;
 pub use invoke::FileDialogs;
 pub use navigation::{DragGesture, NavAction, NavigationMap, PointerButton, WheelAction};
 pub use panel_context::PanelContext;

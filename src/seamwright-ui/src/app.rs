@@ -21,6 +21,7 @@ use seamwright_cmd::{
 use seamwright_doc::{ParamName, ParamType, ParamValues, Value};
 
 use crate::dock::{Dock, LAYOUTS_FILE, LayoutProblem};
+use crate::icons::{ICON_FAMILY, install_fonts};
 use crate::invoke::{ParamPrompt, PromptAnswer, PromptEnv, add_save_extensions, suggested_name};
 use crate::menu::{MenuBar, open_recent_effect, use_layout_effect};
 use crate::palette::{self, Palette, PaletteAction, PaletteAnswer, PaletteEntry};
@@ -328,6 +329,43 @@ pub struct ShellApp {
     close_dialog: Option<DocumentHandle>,
     /// The save the shell waits on before it closes a document or goes on quitting.
     pending_save: Option<PendingSave>,
+}
+
+/// Draws the toolbar buttons of `placements` into `ui` and returns the actions of the buttons
+/// clicked this frame.
+///
+/// A button shows the icon in the icon font family. Its accessible name is the command's text,
+/// and its tooltip is that text with the command's first shortcut, when it has one. It is greyed
+/// out while the command is disabled.
+fn show_toolbar(ui: &mut egui::Ui, env: PanelEnv<'_>, placements: &UiRegistry) -> Vec<Action> {
+    let mut chosen = Vec::new();
+    let registry = env.session.registry();
+    let family = egui::FontFamily::Name(ICON_FAMILY.into());
+    ui.horizontal(|ui| {
+        for (id, icon) in placements.toolbar_items() {
+            let Some(def) = registry.command(id) else {
+                continue;
+            };
+            let name = labels::command_text(env.strings, registry, env.toggles, def);
+            let action = Action::Command(id.clone());
+            let tip = match labels::shortcut_text(env.session, &action, env.platform) {
+                Some(shortcut) => {
+                    let args = [("command", name.as_str()), ("shortcut", shortcut.as_str())];
+                    env.strings.format(Text::ToolbarTooltip, &args)
+                }
+                None => name.clone(),
+            };
+            let glyph = egui::RichText::new(icon.0).family(family.clone());
+            let enabled = env.session.is_enabled(id);
+            let button = ui.add_enabled(enabled, egui::Button::new(glyph));
+            let button = button.accessible_name(&name);
+            let button = button.on_hover_text(&tip).on_disabled_hover_text(&tip);
+            if button.clicked() {
+                chosen.push(action);
+            }
+        }
+    });
+    chosen
 }
 
 /// What one frame's drawing asked for.
@@ -649,7 +687,10 @@ impl ShellApp {
             recent: self.recent.paths(),
         };
         let top = egui::Panel::top("menu_bar");
-        let chosen = top.show(ui, |ui| bar.show(ui, effects)).inner;
+        let mut chosen = top.show(ui, |ui| bar.show(ui, effects)).inner;
+        let toolbar = egui::Panel::top("toolbar");
+        let buttons = toolbar.show(ui, |ui| show_toolbar(ui, env, &self.ui_registry));
+        chosen.extend(buttons.inner);
         if self.session.active_tool().is_some() {
             let tools = egui::Panel::top("tool_bar");
             tools.show(ui, |ui| self.tool_bar.show_options(ui, env, effects));
@@ -728,9 +769,13 @@ impl ShellApp {
         self.recovery_dialog.is_some() || self.quit_dialog || self.close_dialog.is_some()
     }
 
-    /// Puts the theme of the preferences into effect when it is not in effect yet.
+    /// Installs the icon font on the first frame, and puts the theme of the preferences into
+    /// effect when it is not in effect yet.
     fn sync_theme(&mut self, ctx: &egui::Context) {
         let theme = self.preferences.theme;
+        if self.applied_theme.is_none() {
+            install_fonts(ctx);
+        }
         if self.applied_theme != Some(theme) {
             theme::apply_theme(ctx, theme);
             self.applied_theme = Some(theme);

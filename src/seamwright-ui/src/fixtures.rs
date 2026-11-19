@@ -610,6 +610,18 @@ fn press_parts(chord: &str) -> (Key, Modifiers) {
     (egui_key(chord.key), modifiers)
 }
 
+/// Whether `node` lies inside an open menu.
+fn in_menu(node: &egui_kittest::Node<'_>) -> bool {
+    let mut at = node.parent();
+    while let Some(parent) = at {
+        if parent.accesskit_node().role() == Role::Menu {
+            return true;
+        }
+        at = parent.parent();
+    }
+    false
+}
+
 /// The shell in a window of 1280 by 800 logical pixels with no display, driven through its
 /// accessibility tree.
 pub(crate) struct Shell {
@@ -725,12 +737,16 @@ impl Shell {
     }
 
     /// The one interactive node with the label `label`. Fails the test when there are none or
-    /// several.
+    /// several. A toolbar button and an open menu's entry can share a label; then the entry
+    /// is the one.
     fn interactive<'a>(&'a self, label: &'a str) -> egui_kittest::Node<'a> {
         let labelled = self.harness.query_all_by_label(label);
         let mut found: Vec<_> = labelled
             .filter(|node| INTERACTIVE.contains(&node.accesskit_node().role()))
             .collect();
+        if found.len() > 1 {
+            found.retain(in_menu);
+        }
         assert_eq!(found.len(), 1, "interactive nodes labelled `{label}`");
         found.remove(0)
     }
