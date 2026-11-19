@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests for the preferences window, driven the way a user drives it: pointer clicks on the
+//! menus and the window, and key presses.
+
+use seamwright_cmd::{Action, CommandId, KeyChord, Platform};
+use seamwright_doc::{ParamValues, Value};
+
+use crate::fixtures::{ClashMod, Shell, scratch_dir, value_of};
+use crate::prefs::{PREFERENCES_FILE, PREFERENCES_TAG, from_json};
+use crate::settings_file::{SettingsFile, SettingsLoad};
+use crate::{AppDirs, LengthUnit, PointerButton, Preferences, StringTable, ThemeChoice};
+
+/// Opens the preferences window from the Edit menu and shows its page `page`, by clicking.
+fn open_page(shell: &mut Shell, page: &str) {
+    shell.click("Edit");
+    shell.click("Preferences…");
+    shell.click(page);
+}
+
+/// The preferences as the file `preferences.json` of the shell's config folder holds them.
+fn stored_prefs(shell: &Shell) -> Preferences {
+    let path = AppDirs::at(shell.root()).config.join(PREFERENCES_FILE);
+    match SettingsFile::new(path, PREFERENCES_TAG).load(from_json) {
+        SettingsLoad::Loaded(preferences) => preferences,
+        other => panic!("the preferences file was not saved: {other:?}"),
+    }
+}
+
+/// The label of the chord written `text`, as this platform shows it.
+fn chord_label(text: &str) -> String {
+    KeyChord::parse(text).unwrap().label(Platform::current())
+}
+
+/// The Edit menu opens the window with its five pages, and Escape closes it.
+#[test]
+fn preferences_open_from_the_edit_menu_with_five_pages() {
+    let mut shell = Shell::start();
+    shell.click("Edit");
+    shell.click("Preferences…");
+    for page in ["Appearance", "Language", "Units", "Keyboard", "Navigation"] {
+        assert!(shell.has(page), "{page}");
+    }
+    shell.press("Escape");
+    assert!(!shell.app().preferences_open());
+}
+
+/// The shortcut of the command opens the window.
+#[test]
+fn the_preferences_shortcut_opens_the_window() {
+    let mut shell = Shell::start();
+    shell.press("Mod+Comma");
+    assert!(shell.app().preferences_open());
+}
+
+/// A theme chosen in the window is applied at once, saved, and used when the shell starts again.
+#[test]
+fn choosing_a_theme_applies_it_and_persists() {
+    let mut shell = Shell::start();
+    let root = shell.root().to_path_buf();
+    open_page(&mut shell, "Appearance");
+    shell.click("Dark");
+    assert!(shell.is_dark());
+    assert_eq!(stored_prefs(&shell).theme, ThemeChoice::Dark);
+    let shell = Shell::start_at(&root, |c| c);
+    assert_eq!(shell.app().preferences().theme, ThemeChoice::Dark);
+    assert!(shell.is_dark());
+}
+
+/// A language chosen in the window changes the strings on the next frame, and is saved.
+#[test]
+fn switching_language_applies_without_restart() {
+    let root = scratch_dir();
+    let json = r#"{"language":"xx","name":"Test language","strings":{"menu.file":"Xfile"}}"#;
+    let xx = StringTable::parse(json).unwrap();
+    let mut shell = Shell::start_at(&root, |c| c.with_string_table(xx));
+    open_page(&mut shell, "Language");
+    shell.click("Test language");
+    assert!(shell.has("Xfile"));
+    assert!(!shell.has("File"));
+    assert_eq!(stored_prefs(&shell).language, "xx");
+}
+
+/// A length unit chosen in the window is the unit the property panel takes values in.
+#[test]
+fn units_change_the_property_panel() {
+    let mut shell = Shell::start();
+    shell.run("pad.add_note", ParamValues::new());
+    let ids = shell.select_all();
+    open_page(&mut shell, "Units");
+    shell.choose("Length", "Centimetres");
+    shell.press("Escape");
+    shell.enter_value("Width", "2");
+    assert_eq!(value_of(&shell, ids[0], "width"), Value::mm(20.0));
+    assert_eq!(stored_prefs(&shell).units.length, LengthUnit::Centimetre);
+}
+
+/// A chord another action has is not taken until the user agrees to replace it.
+#[test]
+fn adding_a_shortcut_that_is_taken_asks_before_replacing() {
+    let mut shell = Shell::start();
+    open_page(&mut shell, "Keyboard");
+    shell.click("Add Shortcut for New");
+    shell.press("Mod+S");
+    assert!(shell.has(&format!("{} is already used by Save", chord_label("Mod+S"))));
+    shell.click("Replace");
+    let new = Action::Command(CommandId::parse("seamwright.new").unwrap());
+    let save = Action::Command(CommandId::parse("seamwright.save").unwrap());
+    let mod_s = KeyChord::parse("Mod+S").unwrap();
+    assert_eq!(shell.app().session().keymap().lookup(&mod_s), Some(&new));
+    assert!(shell.app().session().keymap().chords_for(&save).is_empty());
+    assert_eq!(stored_prefs(&shell).keymap.bound, [(mod_s, new)]);
+}
+
+/// While a chord is captured, a shortcut starts nothing, and cancelling the question leaves the
+/// keymap as it was.
+#[test]
+fn capturing_a_shortcut_suspends_the_keymap_and_cancel_keeps_it() {
+    let mut shell = Shell::start();
+    open_page(&mut shell, "Keyboard");
+    shell.click("Add Shortcut for Quit");
+    shell.press("Mod+N");
+    assert_eq!(shell.app().session().documents().count(), 1);
+    assert!(shell.has(&format!("{} is already used by New", chord_label("Mod+N"))));
+    shell.click("Cancel");
+    let mod_n = KeyChord::parse("Mod+N").unwrap();
+    let new = Action::Command(CommandId::parse("seamwright.new").unwrap());
+    assert_eq!(shell.app().session().keymap().lookup(&mod_n), Some(&new));
+}
+
+/// Escape during a capture cancels the capture and leaves the window open.
+#[test]
+fn escape_cancels_a_capture_and_keeps_the_window() {
+    let mut shell = Shell::start();
+    open_page(&mut shell, "Keyboard");
+    shell.click("Add Shortcut for Quit");
+    assert!(shell.has("Press the new shortcut, or Escape to cancel"));
+    shell.press("Escape");
+    assert!(!shell.has("Press the new shortcut, or Escape to cancel"));
+    assert!(shell.app().preferences_open());
+    shell.press("Mod+N");
+    assert_eq!(shell.app().session().documents().count(), 2);
+}
+
+/// A shortcut is removed by its button, and every shortcut returns by the reset button.
+#[test]
+fn removing_and_resetting_shortcuts() {
+    let mut shell = Shell::start();
+    open_page(&mut shell, "Keyboard");
+    shell.click(&format!("Remove {} from New", chord_label("Mod+N")));
+    let mod_n = KeyChord::parse("Mod+N").unwrap();
+    assert_eq!(shell.app().session().keymap().lookup(&mod_n), None);
+    assert_eq!(stored_prefs(&shell).keymap.unbound, [mod_n]);
+    shell.click("Reset All Shortcuts");
+    assert!(shell.app().session().keymap().lookup(&mod_n).is_some());
+    assert!(stored_prefs(&shell).keymap.is_empty());
+}
+
+/// A default shortcut that lost its chord to an earlier one is listed on the keyboard page.
+#[test]
+fn registry_conflicts_are_listed() {
+    let root = scratch_dir();
+    let mut shell = Shell::start_at(&root, |c| c.with_mod(Box::new(ClashMod)));
+    open_page(&mut shell, "Keyboard");
+    let line = format!(
+        "{}: New keeps it; Again has no shortcut",
+        chord_label("Mod+N")
+    );
+    assert!(shell.has(&line));
+}
+
+/// A navigation modifier and button are edited with the checkboxes and lists, and two actions
+/// with one gesture are reported.
+#[test]
+fn navigation_gestures_are_editable_and_conflicts_are_shown() {
+    let mut shell = Shell::start();
+    open_page(&mut shell, "Navigation");
+    shell.click("Shift for Orbit");
+    assert!(shell.has("Pan and Orbit use the same gesture"));
+    let stored = stored_prefs(&shell).navigation;
+    assert_eq!(stored.orbit, stored.pan);
+    shell.choose("Button for Zoom", "Primary Button");
+    let zoom = stored_prefs(&shell).navigation.zoom;
+    assert_eq!(
+        zoom.map(|gesture| gesture.button),
+        Some(PointerButton::Primary)
+    );
+}
+
+/// A preferences file that could not be read is not written after changes.
+#[test]
+fn an_unwritable_preferences_file_is_left_alone_after_changes() {
+    let root = scratch_dir();
+    let path = AppDirs::at(&root).config.join(PREFERENCES_FILE);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"{broken").unwrap();
+    let mut shell = Shell::start_at(&root, |c| c);
+    open_page(&mut shell, "Appearance");
+    shell.click("Dark");
+    assert!(shell.is_dark());
+    assert_eq!(std::fs::read(&path).unwrap(), b"{broken");
+}

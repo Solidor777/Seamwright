@@ -39,6 +39,7 @@ fn shell_commands_and_panels_register_through_the_shell_mod() {
         ids,
         [
             CMD_COMMAND_PALETTE,
+            CMD_PREFERENCES,
             CMD_QUIT,
             CMD_NEXT_DOCUMENT,
             CMD_PREVIOUS_DOCUMENT,
@@ -90,6 +91,25 @@ fn the_palette_command_posts_its_request_and_leaves_the_document_alone() {
     let before = s.active_document().unwrap().editor().document().clone();
     run(&mut s, CMD_COMMAND_PALETTE);
     assert_eq!(bus.drain(), [ShellRequest::OpenPalette]);
+    let editor = s.active_document().unwrap().editor();
+    assert_eq!(editor.document().content(), before.content());
+    assert_eq!(editor.history().undo_len(), 0);
+}
+
+/// The preferences command posts the open-preferences request, leaves the document alone, is
+/// always enabled and is bound to the command key with the comma.
+#[test]
+fn the_preferences_command_posts_its_request_and_leaves_the_document_alone() {
+    let (mut s, bus) = shell_session();
+    let before = s.active_document().unwrap().editor().document().clone();
+    let id = CommandId::parse(CMD_PREFERENCES).unwrap();
+    assert!(s.is_enabled(&id));
+    assert_eq!(
+        s.registry().command(&id).unwrap().default_shortcut,
+        Some(KeyChord::parse("Mod+Comma").unwrap())
+    );
+    run(&mut s, CMD_PREFERENCES);
+    assert_eq!(bus.drain(), [ShellRequest::OpenPreferences]);
     let editor = s.active_document().unwrap().editor();
     assert_eq!(editor.document().content(), before.content());
     assert_eq!(editor.history().undo_len(), 0);

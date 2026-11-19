@@ -9,9 +9,7 @@ mod json;
 #[cfg(test)]
 mod tests;
 
-#[cfg(test)]
-pub(crate) use json::to_json;
-pub(crate) use json::{PREFERENCES_FILE, PREFERENCES_TAG, from_json};
+pub(crate) use json::{PREFERENCES_FILE, PREFERENCES_TAG, from_json, to_json};
 
 /// Which colours the interface uses.
 ///

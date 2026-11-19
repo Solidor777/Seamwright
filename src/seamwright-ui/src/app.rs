@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use seamwright_cmd::builtin::{CMD_NEW, CMD_SAVE, CMD_SAVE_AS};
 use seamwright_cmd::{
-    Action, CommandError, CommandId, DocumentHandle, Key, Mod, PanelId, PickKind, RegistryError,
-    Session, ToolId, ToolInput,
+    Action, CommandError, CommandId, DocumentHandle, Key, Keymap, Mod, PanelId, PickKind, Platform,
+    RegistryError, Session, ToolId, ToolInput,
 };
 use seamwright_doc::{ParamType, ParamValues, Value};
 
@@ -21,14 +21,16 @@ use crate::menu::{MenuBar, use_layout_effect};
 use crate::palette::{self, Palette, PaletteAction, PaletteAnswer, PaletteEntry};
 use crate::panel_context::{PanelEffect, PanelEnv};
 use crate::prefs::{PREFERENCES_FILE, PREFERENCES_TAG};
+use crate::prefs_window::{PrefsAnswer, PrefsChange, PrefsWindow};
 use crate::settings_file::{SettingsFile, SettingsLoad};
 use crate::shell_mod::{CMD_SAVE_LAYOUT, ShellBus, ShellRequest, assemble_registry};
 use crate::shell_ui_mod::ShellUiMod;
 use crate::shortcuts::{plain, press_of};
 use crate::tool_bar::ToolBar;
 use crate::{
-    AppDirs, DirsError, FileDialogs, Preferences, StringTable, Strings, StringsError, Text, UiMod,
-    UiRegistry, UiRegistryError, builtin_tables, labels, prefs, status,
+    AppDirs, DirsError, FileDialogs, KeymapOverrides, Preferences, StringTable, Strings,
+    StringsError, Text, ThemeChoice, UiMod, UiRegistry, UiRegistryError, builtin_tables, labels,
+    prefs, status, theme,
 };
 
 #[cfg(test)]
@@ -250,6 +252,10 @@ pub struct ShellApp {
     strings: Strings,
     /// The user's preferences.
     preferences: Preferences,
+    /// The file the preferences are saved to. It stays untouched when it could not be read.
+    preferences_file: SettingsFile,
+    /// The theme last put into effect, or `None` before the first frame.
+    applied_theme: Option<ThemeChoice>,
     /// The views and menu placements of every interface mod.
     ui_registry: UiRegistry,
     /// Where the shell's own commands post what they ask of the window.
@@ -268,6 +274,8 @@ pub struct ShellApp {
     prompt: Option<ParamPrompt>,
     /// The open command palette, if any.
     palette: Option<Palette>,
+    /// The open preferences window, if any.
+    preferences_window: Option<PrefsWindow>,
     /// The options of the tools and the values typed for the running tool.
     tool_bar: ToolBar,
 }
@@ -280,6 +288,8 @@ struct Drawn {
     prompt: PromptAnswer,
     /// What the user decided in the command palette.
     palette: PaletteAnswer,
+    /// What the user decided in the preferences window.
+    preferences: PrefsAnswer,
 }
 
 impl ShellApp {
@@ -345,6 +355,8 @@ impl ShellApp {
             session,
             strings,
             preferences,
+            preferences_file: file,
+            applied_theme: None,
             ui_registry,
             bus,
             toggles,
@@ -354,6 +366,7 @@ impl ShellApp {
             file_dialogs: config.file_dialogs,
             prompt: None,
             palette: None,
+            preferences_window: None,
             tool_bar: ToolBar::default(),
         };
         let new = CommandId::parse(CMD_NEW).expect("the built-in command ids are qualified names");
@@ -383,11 +396,13 @@ impl ShellApp {
     /// ```
     pub fn frame(&mut self, ui: &mut egui::Ui) {
         self.read_close_request(ui.ctx());
+        self.sync_theme(ui.ctx());
         self.dispatch_shortcuts(ui.ctx());
         let mut effects = Vec::new();
         let drawn = self.draw(ui, &mut effects);
         self.answer_prompt(drawn.prompt);
         self.answer_palette(drawn.palette);
+        self.answer_preferences(drawn.preferences, ui.ctx());
         for action in drawn.chosen {
             self.start(&action);
         }
@@ -564,11 +579,89 @@ impl ShellApp {
             }
             None => PaletteAnswer::Open,
         };
+        let on_top = self.prompt.is_none() && self.palette.is_none();
+        let theme = self.preferences.theme;
+        let preferences = match self.preferences_window.as_mut() {
+            Some(window) => window.show(ui.ctx(), env, theme, on_top),
+            None => PrefsAnswer::default(),
+        };
         Drawn {
             chosen,
             prompt,
             palette,
+            preferences,
         }
+    }
+
+    /// Puts the theme of the preferences into effect when it is not in effect yet.
+    fn sync_theme(&mut self, ctx: &egui::Context) {
+        let theme = self.preferences.theme;
+        if self.applied_theme != Some(theme) {
+            theme::apply_theme(ctx, theme);
+            self.applied_theme = Some(theme);
+        }
+    }
+
+    /// The shortcuts every registered command and tool has by default, on the platform the
+    /// program runs on.
+    fn default_keymap(&self) -> Keymap {
+        Keymap::from_registry(self.session.registry(), Platform::current()).0
+    }
+
+    /// Closes the preferences window when the user closed it, then applies the changes made in
+    /// it, in order. The preferences are saved once if there were any.
+    fn answer_preferences(&mut self, answer: PrefsAnswer, ctx: &egui::Context) {
+        if answer.close {
+            self.preferences_window = None;
+        }
+        if answer.changes.is_empty() {
+            return;
+        }
+        for change in answer.changes {
+            self.change_preference(change);
+        }
+        self.sync_theme(ctx);
+        if let Err(error) = self
+            .preferences_file
+            .save(prefs::to_json(&self.preferences))
+        {
+            tracing::warn!(%error, "the preferences could not be saved");
+        }
+        ctx.request_repaint();
+    }
+
+    /// Applies one change made in the preferences window to the preferences and, for the
+    /// language and the keymap, to the part of the shell they govern.
+    fn change_preference(&mut self, change: PrefsChange) {
+        match change {
+            PrefsChange::Theme(theme) => self.preferences.theme = theme,
+            PrefsChange::Language(code) => {
+                if self.strings.set_language(&code) {
+                    self.preferences.language = code;
+                }
+            }
+            PrefsChange::Length(unit) => self.preferences.units.length = unit,
+            PrefsChange::Angle(unit) => self.preferences.units.angle = unit,
+            PrefsChange::Navigation(map) => self.preferences.navigation = map,
+            PrefsChange::Bind { chord, action } => {
+                self.session.keymap_mut().bind(chord, action);
+                self.record_keymap();
+            }
+            PrefsChange::Unbind(chord) => {
+                self.session.keymap_mut().unbind(&chord);
+                self.record_keymap();
+            }
+            PrefsChange::ResetKeymap => {
+                *self.session.keymap_mut() = self.default_keymap();
+                self.record_keymap();
+            }
+        }
+    }
+
+    /// Records in the preferences how the keymap differs from the defaults.
+    fn record_keymap(&mut self) {
+        let defaults = self.default_keymap();
+        self.preferences.keymap = KeymapOverrides::diff(&defaults, self.session.keymap());
     }
 
     /// Sets the status message to say that the thing named `name` failed with `detail`.
@@ -581,18 +674,12 @@ impl ShellApp {
     /// mod registered.
     fn command_name(&self, command: &CommandId) -> String {
         let registry = self.session.registry();
-        match registry.command(command) {
-            Some(def) => labels::command_text(&self.strings, registry, &self.toggles, def),
-            None => command.to_string(),
-        }
+        labels::command_name(&self.strings, registry, &self.toggles, command)
     }
 
     /// The name of the tool `tool`, or the id's text for a tool no mod registered.
     fn tool_name(&self, tool: &ToolId) -> String {
-        match self.session.registry().tool(tool) {
-            Some(def) => self.strings.tool_label(def),
-            None => tool.to_string(),
-        }
+        labels::tool_name(&self.strings, self.session.registry(), tool)
     }
 
     /// Reports the failure `error` of `command` in the status bar.
@@ -732,14 +819,19 @@ impl ShellApp {
 
     /// Starts the actions of the keys pressed this frame.
     ///
-    /// Nothing starts while a text field has the focus or while the parameter prompt or the
-    /// command palette is open. A focused button or other non-text widget does not stop it.
+    /// Nothing starts while a text field has the focus, while the parameter prompt or the
+    /// command palette is open, or while the preferences window waits for a key press to give
+    /// a shortcut to an action. A focused button or other non-text widget does not stop it.
     /// While a tool runs, Escape cancels it and Enter confirms it when its prompt takes a
     /// confirmation, even when a non-text widget has the focus; that widget then does not see
     /// the press. Every other press is looked up in the keymap. A press that starts something is removed from the frame's
     /// events. A held key's repeat starts nothing and stays in the events.
     fn dispatch_shortcuts(&mut self, ctx: &egui::Context) {
-        if self.prompt.is_some() || self.palette.is_some() || ctx.text_edit_focused() {
+        let capturing = self
+            .preferences_window
+            .as_ref()
+            .is_some_and(PrefsWindow::is_capturing);
+        if self.prompt.is_some() || self.palette.is_some() || capturing || ctx.text_edit_focused() {
             return;
         }
         let platform = self.session.keymap().platform();
@@ -834,6 +926,9 @@ impl ShellApp {
     fn handle(&mut self, request: &ShellRequest) {
         match request {
             ShellRequest::OpenPalette => self.palette = Some(Palette::new()),
+            ShellRequest::OpenPreferences => {
+                self.preferences_window.get_or_insert_with(PrefsWindow::new);
+            }
             ShellRequest::Quit => {
                 if let Err(error) = self.dock.save() {
                     tracing::warn!(%error, "the layouts could not be saved");
@@ -885,6 +980,12 @@ impl ShellApp {
             Err(LayoutProblem::Mismatch) => Text::StatusLayoutMismatch,
         };
         self.status = Some(self.strings.format(text, &[("name", name)]));
+    }
+
+    /// Whether the preferences window is open.
+    #[cfg(test)]
+    pub(crate) fn preferences_open(&self) -> bool {
+        self.preferences_window.is_some()
     }
 
     /// The labels the open palette shows, best match first, or `None` when it is closed.

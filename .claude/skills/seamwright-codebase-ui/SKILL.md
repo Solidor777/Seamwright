@@ -40,6 +40,7 @@ Files by subject: `strings` (`Text`, `StringTable`, `Strings`, `SchemaOwner`, `S
 
 - **Invocation, parameter prompts, shortcuts and the tool bar** (`invoke`, `shortcuts`, `tool_bar`): see `references/invoke-shortcuts-tool-bar.md`.
 - **The command palette and the document area context menu** (`palette`, `document_area`): see `references/palette-and-document-area.md`.
+- **The preferences window, themes and the keymap editor** (`prefs_window`, `theme`, `prefs`): see `references/preferences-and-themes.md`.
 - **Schema editors and the property panel** (`editors`, `properties`): the seam, gotchas and fixtures are in `references/schema-editors.md`, including that a mixed number, int or point field starts a drag from the first object's value (`FieldValue::Mixed(Value)`). Read it before changing either file.
 
 ## Tests and fixtures

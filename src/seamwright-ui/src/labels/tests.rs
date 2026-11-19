@@ -56,6 +56,21 @@ fn toggle_commands_name_their_panel_and_others_use_their_label() {
     assert_eq!(shortcut_text(&s, &unbound, Platform::Windows), None);
 }
 
+/// An action is named after its command or tool, and an id no mod registered names itself.
+#[test]
+fn an_action_is_named_after_its_command_or_tool() {
+    let s = labels_session();
+    let strings = english();
+    let toggles = BTreeMap::new();
+    let name = |action| action_text(&strings, s.registry(), &toggles, &action);
+    let new = CommandId::parse("seamwright.new").unwrap();
+    assert_eq!(name(Action::Command(new)), "New");
+    let ghost_command = CommandId::parse("ghost.run").unwrap();
+    assert_eq!(name(Action::Command(ghost_command)), "ghost.run");
+    let ghost_tool = ToolId::parse("ghost.draw").unwrap();
+    assert_eq!(name(Action::Tool(ghost_tool)), "ghost.draw");
+}
+
 /// A mod's failure message is translated, a tool's wrapped command failure reads as the
 /// command's, and an engine failure reads as the engine words it.
 #[test]

@@ -22,6 +22,9 @@ mod tests;
 /// The id of the command that opens the command palette.
 pub(crate) const CMD_COMMAND_PALETTE: &str = "shell.command_palette";
 
+/// The id of the command that opens the preferences window.
+pub(crate) const CMD_PREFERENCES: &str = "shell.preferences";
+
 /// The id of the command that closes the program.
 pub(crate) const CMD_QUIT: &str = "shell.quit";
 
@@ -66,6 +69,8 @@ pub(crate) const PANEL_PROPERTIES: &str = "shell.properties";
 pub(crate) enum ShellRequest {
     /// Open the command palette.
     OpenPalette,
+    /// Open the preferences window.
+    OpenPreferences,
     /// Close the program.
     Quit,
     /// Make the next open document the active one.
@@ -314,6 +319,12 @@ impl Mod for ShellMod {
             ShellRequest::OpenPalette,
         );
         registrar.command(palette.with_shortcut(chord("Mod+Shift+P")))?;
+        let preferences = self.command(
+            command_id(CMD_PREFERENCES),
+            "Preferences…",
+            ShellRequest::OpenPreferences,
+        );
+        registrar.command(preferences.with_shortcut(chord("Mod+Comma")))?;
         let quit = self.command(command_id(CMD_QUIT), "Quit", ShellRequest::Quit);
         registrar.command(quit.with_shortcut(chord("Mod+Q")))?;
         let next = self.command(

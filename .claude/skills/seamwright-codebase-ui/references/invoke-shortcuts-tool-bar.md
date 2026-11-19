@@ -14,7 +14,7 @@ Files: `invoke` (`FileDialogs`, `ParamPrompt`, `PromptAnswer`, path helpers), `s
 
 ## Gotchas
 
-- **Shortcuts are skipped** while the prompt or the command palette is open or `text_edit_focused()` is true; a focused button does not stop them. A consumed press is removed from `input.events`, so a widget does not also see it.
+- **Shortcuts are skipped** while the prompt or the command palette is open, a chord is being captured in the preferences window, or `text_edit_focused()` is true; a focused button does not stop them. A consumed press is removed from `input.events`, so a widget does not also see it.
 - **While a tool runs**, Escape cancels it and Enter confirms it when its prompt accepts `PickKind::Confirm`, before the keymap is read. This holds even when a non-text widget (a Tab-focused checkbox, combo or button) has the focus: that widget does not see the consumed press.
 - **`press_of`** ignores repeats, and maps Copy, Cut and Paste events to Mod+C, Mod+X and Mod+V.
 - **`chord_from_key`** reads function keys from `Key::name()`. On macOS command is `mac_cmd`; elsewhere it is `ctrl` and the Cmd/Windows key is ignored.

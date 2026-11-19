@@ -317,11 +317,28 @@ impl Mod for PadMod {
     }
 }
 
+/// A mod whose one command has the same default shortcut, the command key with N, as the
+/// built-in new command, so that the shortcut is a conflict between defaults.
+pub(crate) struct ClashMod;
+
+impl Mod for ClashMod {
+    fn namespace(&self) -> &str {
+        "clash"
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        registrar.section(1, None)?;
+        let again = CommandDef::new(cmd("clash.again"), "Again", |_context, _params| Ok(()));
+        registrar.command(again.with_shortcut(KeyChord::parse("Mod+N").unwrap()))
+    }
+}
+
 /// The roles of the nodes a user acts on. A node of another role with the same label, such as
 /// plain text, is not one a click is meant for.
-const INTERACTIVE: [Role; 7] = [
+const INTERACTIVE: [Role; 8] = [
     Role::Button,
     Role::CheckBox,
+    Role::RadioButton,
     Role::TextInput,
     Role::SpinButton,
     Role::ComboBox,
@@ -634,6 +651,11 @@ impl Shell {
     /// The shell, for changes.
     pub(crate) fn app_mut(&mut self) -> &mut ShellApp {
         self.harness.state_mut()
+    }
+
+    /// Whether the window is drawn with the dark look, as the harness's context reports it.
+    pub(crate) fn is_dark(&self) -> bool {
+        self.harness.ctx.global_style().visuals.dark_mode
     }
 
     /// Runs frames until the shell is idle.

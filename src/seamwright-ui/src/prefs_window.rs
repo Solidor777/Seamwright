@@ -1,0 +1,558 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The preferences window: pages for the theme, the language, the display units, the keyboard
+//! shortcuts and the navigation gestures.
+//!
+//! A frame draws the window while the session is borrowed read-only. What the user changed is
+//! returned as data, and the shell applies and saves it after the frame.
+
+use seamwright_cmd::{Action, Key, KeyChord, Modifiers, Platform};
+
+use crate::navigation::{DragGesture, NavAction, NavigationMap, PointerButton, WheelAction};
+use crate::panel_context::PanelEnv;
+use crate::shortcuts::{plain, press_of};
+use crate::{AngleUnit, LengthUnit, Strings, Text, ThemeChoice, labels};
+
+#[cfg(test)]
+mod tests;
+
+/// The source of the interface id of the preferences window.
+const WINDOW_ID: &str = "preferences_window";
+
+/// The width of the list of pages, in logical pixels.
+const PAGE_LIST_WIDTH: f32 = 140.0;
+
+/// The width and height of the area of one page, in logical pixels.
+const PAGE_SIZE: [f32; 2] = [520.0, 440.0];
+
+/// A page of the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Page {
+    /// The colour theme.
+    Appearance,
+    /// The interface language.
+    Language,
+    /// The display units.
+    Units,
+    /// The keyboard shortcuts.
+    Keyboard,
+    /// The navigation gestures.
+    Navigation,
+}
+
+/// The pages in the order the list shows them, each with the text of its entry.
+const PAGES: [(Page, Text); 5] = [
+    (Page::Appearance, Text::PrefsAppearance),
+    (Page::Language, Text::PrefsLanguage),
+    (Page::Units, Text::PrefsUnits),
+    (Page::Keyboard, Text::PrefsKeyboard),
+    (Page::Navigation, Text::PrefsNavigation),
+];
+
+/// One change the user made in the window.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum PrefsChange {
+    /// Use this theme.
+    Theme(ThemeChoice),
+    /// Use the language with this code.
+    Language(String),
+    /// Show lengths in this unit.
+    Length(LengthUnit),
+    /// Show angles in this unit.
+    Angle(AngleUnit),
+    /// Use this navigation mapping.
+    Navigation(NavigationMap),
+    /// Bind the chord to the action, taking the chord from any other action that has it.
+    Bind {
+        /// The chord.
+        chord: KeyChord,
+        /// The action the chord is to start.
+        action: Action,
+    },
+    /// Remove the binding of the chord.
+    Unbind(KeyChord),
+    /// Put every shortcut back to its default.
+    ResetKeymap,
+}
+
+/// What the user decided in one frame of the window.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct PrefsAnswer {
+    /// The changes to apply and save, in the order made.
+    pub(crate) changes: Vec<PrefsChange>,
+    /// Whether the window is to close.
+    pub(crate) close: bool,
+}
+
+/// A chord the user pressed that another action already has, waiting for the user to decide.
+#[derive(Clone, Debug, PartialEq)]
+struct Taken {
+    /// The chord pressed.
+    chord: KeyChord,
+    /// The action it was to be given to.
+    action: Action,
+    /// The action that has it.
+    other: Action,
+}
+
+/// The open preferences window: the page shown and the state of the keyboard page.
+pub(crate) struct PrefsWindow {
+    /// The page shown.
+    page: Page,
+    /// The text the list of shortcuts is narrowed by.
+    filter: String,
+    /// The action whose new chord the next key press gives, while a chord is being captured.
+    capture: Option<Action>,
+    /// A chord pressed that another action has, until the user replaces or cancels.
+    taken: Option<Taken>,
+}
+
+impl PrefsWindow {
+    /// A window on the first page, with an empty filter and no capture.
+    pub(crate) fn new() -> PrefsWindow {
+        PrefsWindow {
+            page: Page::Appearance,
+            filter: String::new(),
+            capture: None,
+            taken: None,
+        }
+    }
+
+    /// Whether the next key press is taken as a new chord. While it is, no shortcut starts
+    /// anything.
+    pub(crate) fn is_capturing(&self) -> bool {
+        self.capture.is_some()
+    }
+
+    /// Draws the window over `ctx` and returns what the user decided.
+    ///
+    /// `theme` is the theme in use. While a chord is being captured, the first key press that
+    /// makes a chord is taken from the frame's input: Escape cancels the capture, a chord
+    /// nothing has is bound at once, and a chord another action has waits for the user's
+    /// answer. Otherwise Escape closes the window when `escape_closes` is true.
+    pub(crate) fn show(
+        &mut self,
+        ctx: &egui::Context,
+        env: PanelEnv<'_>,
+        theme: ThemeChoice,
+        escape_closes: bool,
+    ) -> PrefsAnswer {
+        let mut answer = PrefsAnswer::default();
+        if self.capture.is_some() {
+            self.read_capture(ctx, env, &mut answer);
+        } else if escape_closes
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            answer.close = true;
+            return answer;
+        }
+        let mut open = true;
+        egui::Window::new(env.strings.text(Text::PrefsTitle))
+            .id(egui::Id::unique(WINDOW_ID))
+            .open(&mut open)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(PAGE_LIST_WIDTH);
+                        for (page, text) in PAGES {
+                            let text = env.strings.text(text);
+                            ui.selectable_value(&mut self.page, page, text);
+                        }
+                    });
+                    ui.separator();
+                    ui.vertical(|ui| {
+                        ui.set_min_size(egui::vec2(PAGE_SIZE[0], PAGE_SIZE[1]));
+                        match self.page {
+                            Page::Appearance => appearance(ui, env.strings, theme, &mut answer),
+                            Page::Language => language(ui, env.strings, &mut answer),
+                            Page::Units => units(ui, env, &mut answer),
+                            Page::Keyboard => self.keyboard(ui, env, &mut answer),
+                            Page::Navigation => navigation(ui, env, &mut answer),
+                        }
+                    });
+                });
+            });
+        answer.close |= !open;
+        answer
+    }
+
+    /// Takes the first key press of the frame that makes a chord, and acts on it.
+    fn read_capture(&mut self, ctx: &egui::Context, env: PanelEnv<'_>, answer: &mut PrefsAnswer) {
+        let platform = env.platform;
+        let pressed = ctx.input_mut(|input| {
+            let at = input
+                .events
+                .iter()
+                .position(|event| press_of(event, platform).is_some())?;
+            press_of(&input.events.remove(at), platform)
+        });
+        let Some(chord) = pressed else {
+            return;
+        };
+        let Some(action) = self.capture.take() else {
+            return;
+        };
+        if chord == plain(Key::Escape) {
+            return;
+        }
+        match env.session.keymap().lookup(&chord) {
+            None => answer.changes.push(PrefsChange::Bind { chord, action }),
+            Some(other) if *other == action => {}
+            Some(other) => {
+                self.taken = Some(Taken {
+                    chord,
+                    action,
+                    other: other.clone(),
+                });
+            }
+        }
+    }
+
+    /// The keyboard page: the filter, the conflicts of the default shortcuts, the state of a
+    /// capture, and one row for each command and tool.
+    fn keyboard(&mut self, ui: &mut egui::Ui, env: PanelEnv<'_>, answer: &mut PrefsAnswer) {
+        let strings = env.strings;
+        let registry = env.session.registry();
+        let name = |action: &Action| labels::action_text(strings, registry, env.toggles, action);
+        ui.horizontal(|ui| {
+            let filter_name = strings.text(Text::PrefsFilter);
+            let field = egui::TextEdit::singleline(&mut self.filter)
+                .hint_text(filter_name)
+                .desired_width(200.0);
+            ui.add(field).accessible_name(filter_name);
+            if ui.button(strings.text(Text::PrefsResetShortcuts)).clicked() {
+                self.capture = None;
+                self.taken = None;
+                answer.changes.push(PrefsChange::ResetKeymap);
+            }
+        });
+        for conflict in env.session.keymap_conflicts() {
+            let chord = conflict.chord.label(env.platform);
+            let (kept, dropped) = (name(&conflict.kept), name(&conflict.dropped));
+            let args = [
+                ("chord", chord.as_str()),
+                ("kept", kept.as_str()),
+                ("dropped", dropped.as_str()),
+            ];
+            ui.label(strings.format(Text::PrefsRegistryConflict, &args));
+        }
+        if self.capture.is_some() {
+            ui.label(strings.text(Text::PrefsPressKeys));
+        }
+        if let Some(taken) = self.taken.clone() {
+            self.show_taken(ui, env, &taken, &name(&taken.other), answer);
+        }
+        let commands = registry.commands().filter(|def| !def.internal);
+        let commands = commands.map(|def| Action::Command(def.id.clone()));
+        let tools = registry.tools().map(|def| Action::Tool(def.id.clone()));
+        let wanted = self.filter.to_lowercase();
+        let rows: Vec<(Action, String)> = commands
+            .chain(tools)
+            .map(|action| {
+                let label = name(&action);
+                (action, label)
+            })
+            .filter(|(_, label)| label.to_lowercase().contains(&wanted))
+            .collect();
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                egui::Grid::new("shortcut_rows")
+                    .num_columns(3)
+                    .show(ui, |ui| {
+                        for (action, label) in &rows {
+                            self.shortcut_row(ui, env, action, label, answer);
+                            ui.end_row();
+                        }
+                    });
+            });
+    }
+
+    /// The question about a chord another action has: the line that says so, and the buttons
+    /// that replace the binding or leave it.
+    fn show_taken(
+        &mut self,
+        ui: &mut egui::Ui,
+        env: PanelEnv<'_>,
+        taken: &Taken,
+        other_name: &str,
+        answer: &mut PrefsAnswer,
+    ) {
+        let strings = env.strings;
+        let chord = taken.chord.label(env.platform);
+        let args = [("chord", chord.as_str()), ("action", other_name)];
+        ui.horizontal(|ui| {
+            ui.label(strings.format(Text::PrefsAlreadyUsed, &args));
+            if ui.button(strings.text(Text::PrefsReplace)).clicked() {
+                answer.changes.push(PrefsChange::Bind {
+                    chord: taken.chord,
+                    action: taken.action.clone(),
+                });
+                self.taken = None;
+            }
+            if ui.button(strings.text(Text::PromptCancel)).clicked() {
+                self.taken = None;
+            }
+        });
+    }
+
+    /// The row of `action`, named `label`: its name, a button for each chord that removes the
+    /// chord, and a button that starts the capture of a new chord.
+    fn shortcut_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        env: PanelEnv<'_>,
+        action: &Action,
+        label: &str,
+        answer: &mut PrefsAnswer,
+    ) {
+        let strings = env.strings;
+        ui.label(label);
+        ui.horizontal(|ui| {
+            for chord in env.session.keymap().chords_for(action) {
+                let shown = chord.label(env.platform);
+                let args = [("chord", shown.as_str()), ("action", label)];
+                let remove = strings.format(Text::PrefsRemoveShortcut, &args);
+                let button = ui.button(&shown).accessible_name(&remove);
+                if button.on_hover_text(&remove).clicked() {
+                    answer.changes.push(PrefsChange::Unbind(chord));
+                }
+            }
+        });
+        let add = strings.format(Text::PrefsAddShortcut, &[("action", label)]);
+        let button = ui.button("+").accessible_name(&add);
+        if button.on_hover_text(&add).clicked() {
+            self.capture = Some(action.clone());
+            self.taken = None;
+        }
+    }
+}
+
+/// The appearance page: one radio button for each theme.
+fn appearance(ui: &mut egui::Ui, strings: &Strings, theme: ThemeChoice, answer: &mut PrefsAnswer) {
+    let choices = [
+        (ThemeChoice::System, Text::PrefsThemeSystem),
+        (ThemeChoice::Light, Text::PrefsThemeLight),
+        (ThemeChoice::Dark, Text::PrefsThemeDark),
+    ];
+    for (choice, text) in choices {
+        let mut current = theme;
+        let radio = ui.radio_value(&mut current, choice, strings.text(text));
+        if radio.changed() {
+            answer.changes.push(PrefsChange::Theme(current));
+        }
+    }
+}
+
+/// The language page: one radio button for each language the string tables hold, named by the
+/// language's own name.
+fn language(ui: &mut egui::Ui, strings: &Strings, answer: &mut PrefsAnswer) {
+    for (code, name) in strings.languages() {
+        let mut current = strings.language().to_owned();
+        let radio = ui.radio_value(&mut current, code, name);
+        if radio.changed() {
+            answer.changes.push(PrefsChange::Language(current));
+        }
+    }
+}
+
+/// The units page: the length unit and the angle unit.
+fn units(ui: &mut egui::Ui, env: PanelEnv<'_>, answer: &mut PrefsAnswer) {
+    let strings = env.strings;
+    /// The option `value` of a list, shown as `text`.
+    fn option<T>(strings: &Strings, value: T, text: Text) -> (T, String) {
+        (value, strings.text(text).to_owned())
+    }
+    let lengths = [
+        option(strings, LengthUnit::Millimetre, Text::UnitMillimetres),
+        option(strings, LengthUnit::Centimetre, Text::UnitCentimetres),
+        option(strings, LengthUnit::Inch, Text::UnitInches),
+    ];
+    let angles = [
+        option(strings, AngleUnit::Degree, Text::UnitDegrees),
+        option(strings, AngleUnit::Radian, Text::UnitRadians),
+    ];
+    ui.horizontal(|ui| {
+        let name = strings.text(Text::PrefsLength);
+        ui.label(name);
+        if let Some(unit) = choice_combo(ui, ("length", 0), name, env.units.length, &lengths) {
+            answer.changes.push(PrefsChange::Length(unit));
+        }
+    });
+    ui.horizontal(|ui| {
+        let name = strings.text(Text::PrefsAngle);
+        ui.label(name);
+        if let Some(unit) = choice_combo(ui, ("angle", 0), name, env.units.angle, &angles) {
+            answer.changes.push(PrefsChange::Angle(unit));
+        }
+    });
+}
+
+/// A drop-down list named `name` over `options`, each a value and its text, with `current`
+/// chosen. Returns the value the user chose this frame, if it differs from `current`.
+fn choice_combo<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    salt: (&'static str, usize),
+    name: &str,
+    current: T,
+    options: &[(T, String)],
+) -> Option<T> {
+    let found = options.iter().find(|(value, _)| *value == current);
+    let shown = found.map_or("", |(_, text)| text.as_str());
+    let mut chosen = None;
+    let combo = egui::ComboBox::from_id_salt(salt)
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            for (value, text) in options {
+                let selected = *value == current;
+                if ui.selectable_label(selected, text).clicked() && !selected {
+                    chosen = Some(*value);
+                }
+            }
+        });
+    combo.response.accessible_name(name);
+    chosen
+}
+
+/// The text of the navigation action `action`.
+fn nav_action_text(strings: &Strings, action: NavAction) -> &str {
+    strings.text(match action {
+        NavAction::Pan => Text::NavPan,
+        NavAction::Zoom => Text::NavZoom,
+        NavAction::Orbit => Text::NavOrbit,
+    })
+}
+
+/// A modifier key the page offers a checkbox for. Control is not one of them.
+#[derive(Clone, Copy)]
+enum ModifierKey {
+    /// The command key: Control on Windows and Linux, Cmd on macOS.
+    Command,
+    /// Alt on Windows and Linux, Option on macOS.
+    Alt,
+    /// Shift.
+    Shift,
+}
+
+impl ModifierKey {
+    /// Every modifier key the page offers, in the order of the checkboxes.
+    const ALL: [ModifierKey; 3] = [ModifierKey::Command, ModifierKey::Alt, ModifierKey::Shift];
+
+    /// The flag of this key in `modifiers`.
+    fn flag(self, modifiers: &mut Modifiers) -> &mut bool {
+        match self {
+            ModifierKey::Command => &mut modifiers.command,
+            ModifierKey::Alt => &mut modifiers.alt,
+            ModifierKey::Shift => &mut modifiers.shift,
+        }
+    }
+
+    /// The text of the key's name on `platform`.
+    fn text(self, platform: Platform) -> Text {
+        let mac = platform == Platform::MacOs;
+        match self {
+            ModifierKey::Command if mac => Text::ModifierCmd,
+            ModifierKey::Command => Text::ModifierCtrl,
+            ModifierKey::Alt if mac => Text::ModifierOption,
+            ModifierKey::Alt => Text::ModifierAlt,
+            ModifierKey::Shift => Text::ModifierShift,
+        }
+    }
+}
+
+/// The navigation page: the drag of each action, the wheel, and the pairs of actions that share
+/// a drag.
+///
+/// A gesture keeps the `control` modifier it was loaded with: the page offers no checkbox for
+/// it, because on Windows and Linux Control is the command key, and on macOS a Control-click is
+/// the system's secondary click.
+fn navigation(ui: &mut egui::Ui, env: PanelEnv<'_>, answer: &mut PrefsAnswer) {
+    let strings = env.strings;
+    let platform = env.platform;
+    let mut map = *env.navigation;
+    for (index, action) in NavAction::ALL.into_iter().enumerate() {
+        let action_name = nav_action_text(strings, action);
+        ui.separator();
+        ui.label(action_name);
+        let current = map.gesture(action).copied();
+        ui.horizontal(|ui| {
+            let buttons = [
+                (None, Text::PrefsButtonNone),
+                (Some(PointerButton::Primary), Text::PrefsButtonPrimary),
+                (Some(PointerButton::Middle), Text::PrefsButtonMiddle),
+                (Some(PointerButton::Secondary), Text::PrefsButtonSecondary),
+            ];
+            let buttons = buttons.map(|(value, text)| (value, strings.text(text).to_owned()));
+            let name = strings.format(Text::PrefsNavButton, &[("action", action_name)]);
+            let selected = current.map(|gesture| gesture.button);
+            if let Some(button) = choice_combo(ui, ("nav_button", index), &name, selected, &buttons)
+            {
+                let bare = |button| DragGesture {
+                    button,
+                    modifiers: Modifiers::default(),
+                    held_key: None,
+                };
+                let gesture = button.map(|button| DragGesture {
+                    button,
+                    ..current.unwrap_or_else(|| bare(button))
+                });
+                map.set_gesture(action, gesture);
+            }
+        });
+        ui.horizontal(|ui| {
+            for key in ModifierKey::ALL {
+                let modifier = strings.text(key.text(platform));
+                let args = [("modifier", modifier), ("action", action_name)];
+                let name = strings.format(Text::PrefsNavModifier, &args);
+                let mut held = current.map(|gesture| gesture.modifiers);
+                let mut on = held.as_mut().is_some_and(|held| *key.flag(held));
+                let checkbox = egui::Checkbox::new(&mut on, modifier);
+                let response = ui.add_enabled(current.is_some(), checkbox);
+                if response.accessible_name(&name).changed()
+                    && let Some(mut gesture) = current
+                {
+                    *key.flag(&mut gesture.modifiers) = on;
+                    map.set_gesture(action, Some(gesture));
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            let space = plain(Key::Space).label(platform);
+            let keys = [
+                (None, strings.text(Text::PrefsButtonNone).to_owned()),
+                (Some(Key::Space), space),
+            ];
+            let name = strings.format(Text::PrefsNavHeldKey, &[("action", action_name)]);
+            let held = current.and_then(|gesture| gesture.held_key);
+            let combo = ui.add_enabled_ui(current.is_some(), |ui| {
+                choice_combo(ui, ("nav_held_key", index), &name, held, &keys)
+            });
+            if let (Some(key), Some(mut gesture)) = (combo.inner, current) {
+                gesture.held_key = key;
+                map.set_gesture(action, Some(gesture));
+            }
+        });
+    }
+    ui.separator();
+    ui.horizontal(|ui| {
+        let name = strings.text(Text::PrefsNavWheel);
+        ui.label(name);
+        let wheel = [
+            (WheelAction::Zoom, strings.text(Text::NavZoom).to_owned()),
+            (WheelAction::Pan, strings.text(Text::NavPan).to_owned()),
+        ];
+        if let Some(wheel) = choice_combo(ui, ("nav_wheel", 0), name, map.wheel, &wheel) {
+            map.wheel = wheel;
+        }
+    });
+    for (first, second) in map.conflicts() {
+        let args = [
+            ("first", nav_action_text(strings, first)),
+            ("second", nav_action_text(strings, second)),
+        ];
+        ui.label(strings.format(Text::PrefsNavConflict, &args));
+    }
+    if map != *env.navigation {
+        answer.changes.push(PrefsChange::Navigation(map));
+    }
+}

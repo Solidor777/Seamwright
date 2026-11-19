@@ -12,8 +12,9 @@ use seamwright_cmd::{CommandId, PanelId};
 use crate::document_area::DocumentAreaView;
 use crate::properties::PropertiesView;
 use crate::shell_mod::{
-    CMD_COMMAND_PALETTE, CMD_FOCUS_NEXT_PANEL, CMD_NEXT_DOCUMENT, CMD_PREVIOUS_DOCUMENT, CMD_QUIT,
-    CMD_RESET_LAYOUT, CMD_SAVE_LAYOUT, CMD_USE_LAYOUT, PANEL_DOCUMENT, PANEL_PROPERTIES,
+    CMD_COMMAND_PALETTE, CMD_FOCUS_NEXT_PANEL, CMD_NEXT_DOCUMENT, CMD_PREFERENCES,
+    CMD_PREVIOUS_DOCUMENT, CMD_QUIT, CMD_RESET_LAYOUT, CMD_SAVE_LAYOUT, CMD_USE_LAYOUT,
+    PANEL_DOCUMENT, PANEL_PROPERTIES,
 };
 use crate::{Menu, UiMod, UiRegistrar, UiRegistryError};
 
@@ -30,7 +31,7 @@ const PLACEMENTS: [(Menu, &[&str]); 4] = [
             CMD_QUIT,
         ],
     ),
-    (Menu::Edit, &[CMD_UNDO, CMD_REDO]),
+    (Menu::Edit, &[CMD_UNDO, CMD_REDO, CMD_PREFERENCES]),
     (
         Menu::View,
         &[

@@ -1,0 +1,25 @@
+# The preferences window and the themes
+
+Files: `prefs_window` (the window), `theme` (colours), `prefs` (the data and its JSON), `settings_file`.
+
+## Seams
+
+- `ShellApp` holds `preferences_window: Option<PrefsWindow>`, `preferences_file: SettingsFile` and `applied_theme`. The `shell.preferences` command (`Mod+Comma`, in `Edit` after redo) posts `ShellRequest::OpenPreferences`; a second request keeps the open window.
+- `PrefsWindow::show` is drawn while the session is borrowed read-only. It returns a `PrefsAnswer` (changes as data, and whether to close). `ShellApp::answer_preferences` applies each `PrefsChange` in order, then syncs the theme, saves `preferences.json` once and requests a repaint (a change made after the draw needs one more frame to show).
+- The file is saved through the `SettingsFile` kept from start. A file found unusable at start has `writable == false`, so `save` writes nothing and the start message stands. A save error is logged only.
+- Keymap changes go to `Session::keymap_mut`; `preferences.keymap` is then `KeymapOverrides::diff(defaults, current)` with `defaults = Keymap::from_registry(registry, Platform::current()).0`. Reset rebuilds the keymap from the same defaults.
+- `labels::command_name`, `tool_name` and `action_text` name an action; the window and `ShellApp` both use them.
+
+## Invariants
+
+- While `PrefsWindow::is_capturing`, `dispatch_shortcuts` starts nothing. The capture takes the first press (`press_of`, so Cmd or Ctrl with C, X, V works) out of the frame's events. Escape cancels the capture and leaves the window open; Escape otherwise closes the window, but only when no prompt or palette is open (`escape_closes`).
+- A chord another action has is not bound until the user presses Replace (`Taken`). A chord the same action already has changes nothing.
+- The navigation page has no checkbox for `Modifiers::control`; a gesture keeps the value it was loaded with.
+- `theme::apply_theme` installs `shell_visuals` for both looks every time and sets the preference. The focus outline is the `active` widget stroke (2 logical pixels, contrast of at least 3 against the panel and window fills).
+
+## Gotchas
+
+- Radio buttons have role `RadioButton`; the `Shell` fixture lists it in `INTERACTIVE`.
+- A combo box is named with `combo.response.accessible_name(..)` and its options are `selectable_label` buttons, so a test uses `Shell::choose(combo, option)`.
+- The add-shortcut button shows `+`; its accessible name and hover text are the full `PrefsAddShortcut` text.
+- Fixture `ClashMod` (namespace `clash`) gives `Mod+N` to a second command so the registry-conflict list is not empty.

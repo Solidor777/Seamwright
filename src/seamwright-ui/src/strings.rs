@@ -152,6 +152,91 @@ define_texts! {
     PaletteLayout => "palette.layout",
     /// The accessible name of the document area.
     DocumentArea => "document.area",
+    /// The title of the preferences window.
+    PrefsTitle => "prefs.title",
+    /// The preferences page of the colour theme.
+    PrefsAppearance => "prefs.appearance",
+    /// The preferences page of the interface language.
+    PrefsLanguage => "prefs.language",
+    /// The preferences page of the display units.
+    PrefsUnits => "prefs.units",
+    /// The preferences page of the keyboard shortcuts.
+    PrefsKeyboard => "prefs.keyboard",
+    /// The preferences page of the navigation gestures.
+    PrefsNavigation => "prefs.navigation",
+    /// The choice of the colours the operating system is set to.
+    PrefsThemeSystem => "prefs.theme_system",
+    /// The choice of the light colours.
+    PrefsThemeLight => "prefs.theme_light",
+    /// The choice of the dark colours.
+    PrefsThemeDark => "prefs.theme_dark",
+    /// The name of the length unit choice.
+    PrefsLength => "prefs.length",
+    /// The name of the angle unit choice.
+    PrefsAngle => "prefs.angle",
+    /// The length unit of 1 millimetre.
+    UnitMillimetres => "unit.millimetres",
+    /// The length unit of 10 millimetres.
+    UnitCentimetres => "unit.centimetres",
+    /// The length unit of 25.4 millimetres.
+    UnitInches => "unit.inches",
+    /// The angle unit of 180 to a half turn.
+    UnitDegrees => "unit.degrees",
+    /// The angle unit of pi to a half turn.
+    UnitRadians => "unit.radians",
+    /// The accessible name and hint of the field that narrows the list of shortcuts.
+    PrefsFilter => "prefs.filter",
+    /// A default shortcut that lost its chord to an earlier one. Placeholders: `chord`, `kept`,
+    /// `dropped`.
+    PrefsRegistryConflict => "prefs.registry_conflict",
+    /// The accessible name of the button that removes a chord. Placeholders: `chord`, `action`.
+    PrefsRemoveShortcut => "prefs.remove_shortcut",
+    /// The button that starts the capture of a new chord. Placeholder: `action`.
+    PrefsAddShortcut => "prefs.add_shortcut",
+    /// The line shown while the next key press is taken as the new chord.
+    PrefsPressKeys => "prefs.press_keys",
+    /// The line shown when the chord pressed starts another action. Placeholders: `chord`,
+    /// `action`.
+    PrefsAlreadyUsed => "prefs.already_used",
+    /// The button that gives a chord to a new action although another one has it.
+    PrefsReplace => "prefs.replace",
+    /// The button that puts every shortcut back to its default.
+    PrefsResetShortcuts => "prefs.reset_shortcuts",
+    /// The name of the choice of the button of a navigation drag. Placeholder: `action`.
+    PrefsNavButton => "prefs.nav_button",
+    /// The name of the checkbox of a modifier of a navigation drag. Placeholders: `modifier`,
+    /// `action`.
+    PrefsNavModifier => "prefs.nav_modifier",
+    /// The name of the choice of the key held during a navigation drag. Placeholder: `action`.
+    PrefsNavHeldKey => "prefs.nav_held_key",
+    /// The name of the choice of what the mouse wheel does.
+    PrefsNavWheel => "prefs.nav_wheel",
+    /// Two navigation actions mapped to the same drag. Placeholders: `first`, `second`.
+    PrefsNavConflict => "prefs.nav_conflict",
+    /// The choice of no button, or of no held key.
+    PrefsButtonNone => "prefs.button_none",
+    /// The choice of the main pointer button.
+    PrefsButtonPrimary => "prefs.button_primary",
+    /// The choice of the middle pointer button.
+    PrefsButtonMiddle => "prefs.button_middle",
+    /// The choice of the second pointer button.
+    PrefsButtonSecondary => "prefs.button_secondary",
+    /// The navigation action that slides the view.
+    NavPan => "nav.pan",
+    /// The navigation action that changes the magnification.
+    NavZoom => "nav.zoom",
+    /// The navigation action that turns the view of a scene.
+    NavOrbit => "nav.orbit",
+    /// The Control key on Windows and Linux.
+    ModifierCtrl => "modifier.ctrl",
+    /// The Command key on macOS.
+    ModifierCmd => "modifier.cmd",
+    /// The Alt key on Windows and Linux.
+    ModifierAlt => "modifier.alt",
+    /// The Option key on macOS.
+    ModifierOption => "modifier.option",
+    /// The Shift key.
+    ModifierShift => "modifier.shift",
 }
 
 /// Why a string table or a set of tables was refused.

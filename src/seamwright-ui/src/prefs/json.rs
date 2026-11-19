@@ -5,7 +5,6 @@
 //! as `KeyChord`'s canonical text, and an action as `command:<id>` or `tool:<id>`.
 
 use seamwright_cmd::{Action, CommandId, Key, KeyChord, Modifiers, ToolId};
-#[cfg(test)]
 use serde_json::json;
 use serde_json::{Map, Value as Json};
 
@@ -60,7 +59,6 @@ fn wheel_id(wheel: WheelAction) -> &'static str {
 }
 
 /// `action` as `command:<id>` or `tool:<id>`.
-#[cfg(test)]
 fn action_text(action: &Action) -> String {
     match action {
         Action::Command(id) => format!("command:{id}"),
@@ -78,7 +76,6 @@ fn action_from(text: &str) -> Option<Action> {
 }
 
 /// `gesture` as an object of its button, its four modifiers and its held key, or null.
-#[cfg(test)]
 fn gesture_json(gesture: Option<&DragGesture>) -> Json {
     let Some(gesture) = gesture else {
         return Json::Null;
@@ -134,7 +131,6 @@ fn key_from(text: &str) -> Option<Key> {
 }
 
 /// The body of a settings file that holds `preferences`.
-#[cfg(test)]
 pub(crate) fn to_json(preferences: &Preferences) -> Map<String, Json> {
     let Preferences {
         theme,
