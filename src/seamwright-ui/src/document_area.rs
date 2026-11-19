@@ -1,13 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The document area: the pane in the middle of the window that stands for the active document.
 
-use crate::{PanelContext, PanelView};
+use seamwright_cmd::CommandId;
+use seamwright_cmd::builtin::{CMD_NEW, CMD_OPEN};
 
-/// The view of the document panel. It takes its whole pane and draws nothing.
+use crate::shell_mod::CMD_COMMAND_PALETTE;
+use crate::{PanelContext, PanelView, Text};
+
+/// The commands the context menu of the document area offers, top to bottom.
+const CONTEXT_COMMANDS: [&str; 3] = [CMD_NEW, CMD_OPEN, CMD_COMMAND_PALETTE];
+
+/// The view of the document panel. It takes its whole pane and draws nothing; a secondary click
+/// on it opens a menu of the commands in `CONTEXT_COMMANDS`.
 pub(crate) struct DocumentAreaView;
 
 impl PanelView for DocumentAreaView {
-    fn ui(&mut self, ui: &mut egui::Ui, _cx: &mut PanelContext<'_>) {
-        ui.allocate_space(ui.available_size());
+    fn ui(&mut self, ui: &mut egui::Ui, cx: &mut PanelContext<'_>) {
+        let name = cx.strings().text(Text::DocumentArea).to_owned();
+        let size = ui.available_size();
+        let area = ui.allocate_response(size, egui::Sense::click());
+        let area = area.accessible_name(name);
+        area.context_menu(|ui| {
+            for id in CONTEXT_COMMANDS {
+                let id =
+                    CommandId::parse(id).expect("the built-in command ids are qualified names");
+                cx.command_menu_item(ui, &id);
+            }
+        });
     }
 }

@@ -19,6 +19,9 @@ use seamwright_doc::{
 #[cfg(test)]
 mod tests;
 
+/// The id of the command that opens the command palette.
+pub(crate) const CMD_COMMAND_PALETTE: &str = "shell.command_palette";
+
 /// The id of the command that closes the program.
 pub(crate) const CMD_QUIT: &str = "shell.quit";
 
@@ -61,6 +64,8 @@ pub(crate) const PANEL_PROPERTIES: &str = "shell.properties";
 /// Something a shell command asks the window to do.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum ShellRequest {
+    /// Open the command palette.
+    OpenPalette,
     /// Close the program.
     Quit,
     /// Make the next open document the active one.
@@ -303,6 +308,12 @@ impl Mod for ShellMod {
 
     fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
         registrar.section(1, None)?;
+        let palette = self.command(
+            command_id(CMD_COMMAND_PALETTE),
+            "Command Palette…",
+            ShellRequest::OpenPalette,
+        );
+        registrar.command(palette.with_shortcut(chord("Mod+Shift+P")))?;
         let quit = self.command(command_id(CMD_QUIT), "Quit", ShellRequest::Quit);
         registrar.command(quit.with_shortcut(chord("Mod+Q")))?;
         let next = self.command(

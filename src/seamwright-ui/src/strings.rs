@@ -146,6 +146,12 @@ define_texts! {
     ToolConfirm => "tool.confirm",
     /// The button that ends the running tool without running its command.
     ToolCancel => "tool.cancel",
+    /// The accessible name and hint of the command palette's query field.
+    PaletteQuery => "palette.query",
+    /// The palette entry that makes a saved layout the current one. Placeholder: `name`.
+    PaletteLayout => "palette.layout",
+    /// The accessible name of the document area.
+    DocumentArea => "document.area",
 }
 
 /// Why a string table or a set of tables was refused.

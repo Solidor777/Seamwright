@@ -227,7 +227,7 @@ impl MenuBar<'_> {
 }
 
 /// The effect of a click on the layout `name`: a run of the use-layout command with the name.
-fn use_layout_effect(name: &str) -> PanelEffect {
+pub(crate) fn use_layout_effect(name: &str) -> PanelEffect {
     let param = ParamName::new(PARAM_LAYOUT_NAME).expect("the parameter name constant is valid");
     let command = CommandId::parse(CMD_USE_LAYOUT)
         .expect("the id constants of the shell are qualified names");

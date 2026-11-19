@@ -16,6 +16,7 @@ mod invoke;
 mod labels;
 mod menu;
 mod navigation;
+mod palette;
 mod panel_context;
 mod prefs;
 mod properties;

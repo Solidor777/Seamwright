@@ -702,6 +702,23 @@ impl Shell {
         self.step();
     }
 
+    /// Presses and releases the secondary button at the centre of the node labelled "Document
+    /// area", whatever its role, then runs frames until idle.
+    pub(crate) fn secondary_click_document_area(&mut self) {
+        let center = self.harness.get_by_label("Document area").rect().center();
+        let button = |pressed| Event::PointerButton {
+            pos: center,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::default(),
+        };
+        self.harness.hover_at(center);
+        self.harness.step();
+        self.harness.event(button(true));
+        self.harness.event(button(false));
+        self.step();
+    }
+
     /// Whether the one interactive node with the label `label` can be acted on.
     pub(crate) fn is_enabled(&self, label: &str) -> bool {
         !self.interactive(label).accesskit_node().is_disabled()

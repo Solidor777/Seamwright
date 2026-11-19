@@ -38,6 +38,7 @@ fn shell_commands_and_panels_register_through_the_shell_mod() {
     assert_eq!(
         ids,
         [
+            CMD_COMMAND_PALETTE,
             CMD_QUIT,
             CMD_NEXT_DOCUMENT,
             CMD_PREVIOUS_DOCUMENT,
@@ -80,6 +81,18 @@ fn shell_commands_post_their_request_and_leave_the_document_alone() {
         assert_eq!(editor.history().undo_len(), 0);
     }
     assert!(bus.drain().is_empty());
+}
+
+/// The palette command posts the open-palette request and leaves the document alone.
+#[test]
+fn the_palette_command_posts_its_request_and_leaves_the_document_alone() {
+    let (mut s, bus) = shell_session();
+    let before = s.active_document().unwrap().editor().document().clone();
+    run(&mut s, CMD_COMMAND_PALETTE);
+    assert_eq!(bus.drain(), [ShellRequest::OpenPalette]);
+    let editor = s.active_document().unwrap().editor();
+    assert_eq!(editor.document().content(), before.content());
+    assert_eq!(editor.history().undo_len(), 0);
 }
 
 /// Each panel outside the centre has one show-or-hide command, whose id depends only on the

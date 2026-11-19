@@ -17,7 +17,8 @@ use seamwright_doc::{ParamType, ParamValues, Value};
 
 use crate::dock::{Dock, LAYOUTS_FILE, LayoutProblem};
 use crate::invoke::{ParamPrompt, PromptAnswer, PromptEnv, add_save_extensions, suggested_name};
-use crate::menu::MenuBar;
+use crate::menu::{MenuBar, use_layout_effect};
+use crate::palette::{self, Palette, PaletteAction, PaletteAnswer, PaletteEntry};
 use crate::panel_context::{PanelEffect, PanelEnv};
 use crate::prefs::{PREFERENCES_FILE, PREFERENCES_TAG};
 use crate::settings_file::{SettingsFile, SettingsLoad};
@@ -265,6 +266,8 @@ pub struct ShellApp {
     file_dialogs: Option<Box<dyn FileDialogs>>,
     /// The open prompt for the parameters of a command, if any.
     prompt: Option<ParamPrompt>,
+    /// The open command palette, if any.
+    palette: Option<Palette>,
     /// The options of the tools and the values typed for the running tool.
     tool_bar: ToolBar,
 }
@@ -275,6 +278,8 @@ struct Drawn {
     chosen: Vec<Action>,
     /// What the user decided in the parameter prompt.
     prompt: PromptAnswer,
+    /// What the user decided in the command palette.
+    palette: PaletteAnswer,
 }
 
 impl ShellApp {
@@ -348,6 +353,7 @@ impl ShellApp {
             close: false,
             file_dialogs: config.file_dialogs,
             prompt: None,
+            palette: None,
             tool_bar: ToolBar::default(),
         };
         let new = CommandId::parse(CMD_NEW).expect("the built-in command ids are qualified names");
@@ -381,6 +387,7 @@ impl ShellApp {
         let mut effects = Vec::new();
         let drawn = self.draw(ui, &mut effects);
         self.answer_prompt(drawn.prompt);
+        self.answer_palette(drawn.palette);
         for action in drawn.chosen {
             self.start(&action);
         }
@@ -491,18 +498,33 @@ impl ShellApp {
         }
     }
 
+    /// What every pane reads in one frame, from the parts of the shell it comes from.
+    fn env_of<'a>(
+        session: &'a Session,
+        strings: &'a Strings,
+        preferences: &'a Preferences,
+        toggles: &'a BTreeMap<CommandId, PanelId>,
+    ) -> PanelEnv<'a> {
+        PanelEnv {
+            session,
+            strings,
+            units: &preferences.units,
+            navigation: &preferences.navigation,
+            toggles,
+            platform: session.keymap().platform(),
+        }
+    }
+
     /// Draws the window into `ui`. Returns the actions of the menu entries clicked and what the
-    /// user decided in the parameter prompt, and adds what the document view asked for to
-    /// `effects`.
+    /// user decided in the parameter prompt and the command palette, and adds what the document
+    /// view asked for to `effects`.
     fn draw(&mut self, ui: &mut egui::Ui, effects: &mut Vec<PanelEffect>) -> Drawn {
-        let env = PanelEnv {
-            session: &self.session,
-            strings: &self.strings,
-            units: &self.preferences.units,
-            navigation: &self.preferences.navigation,
-            toggles: &self.toggles,
-            platform: self.session.keymap().platform(),
-        };
+        let env = Self::env_of(
+            &self.session,
+            &self.strings,
+            &self.preferences,
+            &self.toggles,
+        );
         let layouts = self.dock.names();
         let bar = MenuBar {
             env,
@@ -535,7 +557,18 @@ impl ShellApp {
             }
             None => PromptAnswer::Open,
         };
-        Drawn { chosen, prompt }
+        let palette = match self.palette.as_mut() {
+            Some(palette) => {
+                let entries = palette::entries(env, &layouts);
+                palette.show(ui.ctx(), &entries, env.strings)
+            }
+            None => PaletteAnswer::Open,
+        };
+        Drawn {
+            chosen,
+            prompt,
+            palette,
+        }
     }
 
     /// Sets the status message to say that the thing named `name` failed with `detail`.
@@ -668,16 +701,45 @@ impl ShellApp {
         }
     }
 
+    /// Closes the palette when the user closed it or chose an entry, and does what the entry
+    /// says. A disabled entry only reports that it is not available.
+    fn answer_palette(&mut self, answer: PaletteAnswer) {
+        let entry = match answer {
+            PaletteAnswer::Open => return,
+            PaletteAnswer::Close => {
+                self.palette = None;
+                return;
+            }
+            PaletteAnswer::Choose(entry) => entry,
+        };
+        self.palette = None;
+        self.choose(entry);
+    }
+
+    /// Does what the palette entry `entry` stands for.
+    fn choose(&mut self, entry: PaletteEntry) {
+        if !entry.enabled {
+            let args = [("command", entry.label.as_str())];
+            self.status = Some(self.strings.format(Text::StatusUnavailable, &args));
+            return;
+        }
+        match entry.action {
+            PaletteAction::Command(command) => self.invoke(&command),
+            PaletteAction::Tool(tool) => self.start_tool(&tool),
+            PaletteAction::Layout(name) => self.apply(use_layout_effect(&name)),
+        }
+    }
+
     /// Starts the actions of the keys pressed this frame.
     ///
-    /// Nothing starts while a text field has the focus or while the parameter prompt is open.
-    /// A focused button or other non-text widget does not stop it. While a tool runs, Escape
+    /// Nothing starts while a text field has the focus or while the parameter prompt or the
+    /// command palette is open. A focused button or other non-text widget does not stop it. While a tool runs, Escape
     /// cancels it and Enter confirms it when its prompt takes a confirmation, even when a
     /// non-text widget has the focus; that widget then does not see the press. Every other press
     /// is looked up in the keymap. A press that starts something is removed from the frame's
     /// events. A held key's repeat starts nothing and stays in the events.
     fn dispatch_shortcuts(&mut self, ctx: &egui::Context) {
-        if self.prompt.is_some() || ctx.text_edit_focused() {
+        if self.prompt.is_some() || self.palette.is_some() || ctx.text_edit_focused() {
             return;
         }
         let platform = self.session.keymap().platform();
@@ -771,6 +833,7 @@ impl ShellApp {
     /// Does what one of the shell's own commands asked of the window.
     fn handle(&mut self, request: &ShellRequest) {
         match request {
+            ShellRequest::OpenPalette => self.palette = Some(Palette::new()),
             ShellRequest::Quit => {
                 if let Err(error) = self.dock.save() {
                     tracing::warn!(%error, "the layouts could not be saved");
@@ -822,6 +885,27 @@ impl ShellApp {
             Err(LayoutProblem::Mismatch) => Text::StatusLayoutMismatch,
         };
         self.status = Some(self.strings.format(text, &[("name", name)]));
+    }
+
+    /// The labels the open palette shows, best match first, or `None` when it is closed.
+    #[cfg(test)]
+    pub(crate) fn palette_labels(&self) -> Option<Vec<String>> {
+        let palette = self.palette.as_ref()?;
+        let env = Self::env_of(
+            &self.session,
+            &self.strings,
+            &self.preferences,
+            &self.toggles,
+        );
+        let entries = palette::entries(env, &self.dock.names());
+        let shown = palette.shown(&entries);
+        Some(shown.iter().map(|at| entries[*at].label.clone()).collect())
+    }
+
+    /// The position of the chosen entry in the open palette, or `None` when it is closed.
+    #[cfg(test)]
+    pub(crate) fn palette_choice(&self) -> Option<usize> {
+        self.palette.as_ref().map(Palette::choice)
     }
 
     /// The panels that are not hidden, in layout order.

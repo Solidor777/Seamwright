@@ -39,6 +39,7 @@ Files by subject: `strings` (`Text`, `StringTable`, `Strings`, `SchemaOwner`, `S
 - **Layout names in the View menu** are `MenuEntry::Layout`; a click queues a `PanelEffect::Run` of `shell.use_layout`, so `MenuBar::show` takes the effect queue.
 
 - **Invocation, parameter prompts, shortcuts and the tool bar** (`invoke`, `shortcuts`, `tool_bar`): see `references/invoke-shortcuts-tool-bar.md`.
+- **The command palette and the document area context menu** (`palette`, `document_area`): see `references/palette-and-document-area.md`.
 - **Schema editors and the property panel** (`editors`, `properties`): the seam, gotchas and fixtures are in `references/schema-editors.md`, including that a mixed number, int or point field starts a drag from the first object's value (`FieldValue::Mixed(Value)`). Read it before changing either file.
 
 ## Tests and fixtures
