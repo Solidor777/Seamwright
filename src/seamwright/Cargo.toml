@@ -12,3 +12,6 @@ path = "src/main.rs"
 
 [dependencies]
 seamwright-ui = { path = "../seamwright-ui" }
+rfd = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
