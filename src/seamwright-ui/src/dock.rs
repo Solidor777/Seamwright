@@ -308,7 +308,8 @@ impl Dock {
     /// current layout is not usable with these panels gives the default layout and a message,
     /// and stays writable.
     ///
-    /// The messages are in English: the dock loads before the user's language is read.
+    /// The messages are in English: the signature takes no `Strings`, so the dock builds its own
+    /// English table.
     pub(crate) fn load(path: PathBuf, registry: &Registry) -> (Dock, Vec<String>) {
         let strings = builtin_tables().and_then(|tables| Strings::new(tables, "en"));
         let strings = strings.expect("the built-in string tables hold English");

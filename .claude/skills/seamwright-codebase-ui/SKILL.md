@@ -13,7 +13,7 @@ description: Use before reading, planning, implementing or reviewing code under 
 - **Strings.** Text the user sees comes from `Strings`. A fixed interface string is a `Text` variant. The name of a registry item (a command, tool, panel, kind, format, namespace, parameter or choice option) is looked up by a key derived from its id.
 - **What this crate calls.** Every other library crate of the workspace; `serde_json`, `thiserror` and `tracing`.
 
-Files by subject: `strings` (`Text`, `StringTable`, `Strings`, `SchemaOwner`, `StringsError`, `builtin_tables`), and the English table `strings/en.json` in the crate folder.
+Files by subject: `strings` (`Text`, `StringTable`, `Strings`, `SchemaOwner`, `StringsError`, `builtin_tables`), `dock` (the docking tree, named layouts, `layouts.json`), `generic_panel` (the content of a panel that has no custom drawing), and the English table `strings/en.json` in the crate folder.
 
 ## Invariants
 
@@ -32,12 +32,15 @@ Files by subject: `strings` (`Text`, `StringTable`, `Strings`, `SchemaOwner`, `S
 - **Banned literal shapes.** The comment scan reads every string literal, declared identifier and file base name. A capital A, C, F, H, R or V followed by a single digit, and a capital D, I, T or W followed by digits, fail anywhere in code or comments.
 - **An honest literal that trips the scan** gets a proposed entry in `.claude/comment-scan-allowlist.toml` for that file and exact text, and the owner rules on it. Never reword, split or assemble a string to hide it from the scan.
 
-- **The dock** (`dock`) owns the egui_tiles tree, the named layouts and `layouts.json`. `ShellApp` holds one and reaches it only through `ShellRequest` (`ResetLayout`, `SaveLayout`, `UseLayout`, `TogglePanel`, `FocusNextPanel`) drained after the frame. `Dock::load` reads no language setting, so its status messages are English.
+- **The dock** (`dock`) owns the egui_tiles tree, the named layouts and `layouts.json`. `ShellApp` holds one. It changes the dock through `ShellRequest` (`ResetLayout`, `SaveLayout`, `UseLayout`, `TogglePanel`, `FocusNextPanel`) drained after the frame, and calls `Dock::ui` and `Dock::names` directly while drawing. `Dock::load` takes no `Strings`, so its status messages are English.
+- **Usable-tree invariant.** A saved tree is used only when its panes name each expected panel exactly once (and it has no loop or dangling child id). A `current` that is not a layout at all (the file fails to parse) gives the default layout and a message, and the file is never written in that run. A well-formed `current` that is unusable with these panels (wrong panes, a loop, a dangling child) also gives the default layout and a message, but the file stays writable.
+- **The dock turns off egui_tiles' `cycle_tabs_with_keyboard`**, so `Ctrl+Tab` does not cycle tabs under the pointer; panel focus moves through `FocusNextPanel`.
 - **Toggle commands** (`shell.toggle_panel_<hash>`) exist only because `assemble_registry` builds the registry twice: the first pass finds the non-centre panels. Every registry the shell runs on comes from it.
 - **Layout names in the View menu** are `MenuEntry::Layout`; a click queues a `PanelEffect::Run` of `shell.use_layout`, so `MenuBar::show` takes the effect queue.
 
 ## Tests and fixtures
 
+- `dock` has its tests in `dock/tests.rs`. Fixtures there: `ExtraMod` (a left and a bottom panel), `CanvasMod` (a centre panel), `registry_with` (built-ins, shell mod, `PadMod`, then the given mods), `fresh_dock`, `write_layouts`, `saved_default` and `a_container_key`. `PadMod` and `scratch_dir` come from `crate::fixtures`. `Dock::is_visible` and `Dock::focused` exist only under `cfg(test)`.
 - `strings` has its tests in `strings/tests.rs`. `LoneMod` there is a one-off mod with no line in any table, for the fallback to a mod's own label.
 
 ## Toolkit notes
