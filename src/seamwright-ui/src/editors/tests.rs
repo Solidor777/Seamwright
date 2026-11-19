@@ -22,7 +22,10 @@ fn field_values_report_agreement_and_mixture() {
         FieldValue::from_values(&[&a, &a]),
         FieldValue::Single(a.clone())
     );
-    assert_eq!(FieldValue::from_values(&[&a, &b]), FieldValue::Mixed);
+    assert_eq!(
+        FieldValue::from_values(&[&a, &b]),
+        FieldValue::Mixed(a.clone())
+    );
     let (p, q) = (
         Value::Point(DVec2::new(1.0, 2.0)),
         Value::Point(DVec2::new(1.0, 3.0)),
@@ -31,7 +34,8 @@ fn field_values_report_agreement_and_mixture() {
         FieldValue::from_values(&[&p, &q]),
         FieldValue::MixedPoint {
             x: Some(1.0),
-            y: None
+            y: None,
+            first: DVec2::new(1.0, 2.0)
         }
     );
     assert_eq!(
@@ -190,6 +194,56 @@ fn a_value_beyond_a_bound_shown_in_inches_stays_within_the_bound() {
     let changes = &harness.state().changes;
     assert_eq!(changes.len(), 1);
     assert_eq!(changes[0].edit, ParamEdit::Set(Value::mm(max)));
+}
+
+#[test]
+fn dragging_a_mixed_number_starts_from_the_first_objects_value() {
+    let def = ParamDef {
+        name: ParamName::new("width").unwrap(),
+        label: "Width".into(),
+        ty: ParamType::Number {
+            unit: Unit::Millimetre,
+            min: 0.0,
+            max: 1000.0,
+        },
+        default: Some(Value::mm(1.0)),
+    };
+    let mut harness = field_harness(
+        def,
+        FieldValue::Mixed(Value::mm(40.0)),
+        DisplayUnits::default(),
+    );
+    harness.run();
+    let start = harness.get_by_label("Width").rect().center();
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::default(),
+    };
+    harness.hover_at(start);
+    harness.step();
+    harness.event(button(start, true));
+    harness.step();
+    let mut at = start;
+    for _ in 0..4 {
+        at.x += 5.0;
+        harness.hover_at(at);
+        harness.step();
+    }
+    harness.event(button(at, false));
+    harness.run();
+    let changes = &harness.state().changes;
+    assert!(!changes.is_empty(), "the drag must report a change");
+    for change in changes {
+        let ParamEdit::Set(Value::Number { value, .. }) = &change.edit else {
+            panic!("a number field sets a number");
+        };
+        assert!(
+            (*value - 40.0).abs() < 10.0 && *value > 40.0,
+            "the drag must start near 40 mm, got {value}"
+        );
+    }
 }
 
 #[test]

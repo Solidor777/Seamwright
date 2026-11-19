@@ -9,5 +9,5 @@ Detail for `editors` and `properties` in `seamwright-ui`.
 - **Reset menu.** `Response::context_menu` opens its popup under the id a combo box uses for its own popup, so the reset menu is `Popup::context_menu(..).id(..)` with an id of its own.
 - **Temporary memory.** `Ui::data_mut(..).remove_temp` needs `Default`; a `GestureId` is removed with `remove`.
 - **Focus request.** `object_fields` consumes the pane's focus request, so a command button after a properties item in a generic panel does not take it.
-- **Mixed numbers.** `FieldValue::Mixed` carries no value, so the starting value of a mixed number or int field is not fixed by the data the editor receives.
+- **Mixed numbers.** `FieldValue::Mixed(Value)` holds the first selected object's value, and `FieldValue::MixedPoint` holds that object's point in `first`. A mixed number, int or point coordinate shows the dash but starts a drag or typed edit from that value, clamped to the bounds, so a drag never jumps to zero.
 - **Drag fixture.** `Shell::drag_by` moves by `dx` and `dy`; a drag field changes by `dx - dy`, so equal values start a real drag that leaves the value alone.

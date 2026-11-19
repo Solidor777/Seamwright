@@ -38,7 +38,7 @@ Files by subject: `strings` (`Text`, `StringTable`, `Strings`, `SchemaOwner`, `S
 - **Toggle commands** (`shell.toggle_panel_<hash>`) exist only because `assemble_registry` builds the registry twice: the first pass finds the non-centre panels. Every registry the shell runs on comes from it.
 - **Layout names in the View menu** are `MenuEntry::Layout`; a click queues a `PanelEffect::Run` of `shell.use_layout`, so `MenuBar::show` takes the effect queue.
 
-- **Schema editors and the property panel** (`editors`, `properties`): the seam, gotchas and fixtures are in `references/schema-editors.md`. Read it before changing either file.
+- **Schema editors and the property panel** (`editors`, `properties`): the seam, gotchas and fixtures are in `references/schema-editors.md`, including that a mixed number, int or point field starts a drag from the first object's value (`FieldValue::Mixed(Value)`). Read it before changing either file.
 
 ## Tests and fixtures
 

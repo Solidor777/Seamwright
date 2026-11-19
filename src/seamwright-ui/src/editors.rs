@@ -32,20 +32,24 @@ mod tests;
 ///
 /// let (a, b) = (Value::mm(1.0), Value::mm(2.0));
 /// assert_eq!(FieldValue::from_values(&[&a, &a]), FieldValue::Single(a.clone()));
-/// assert_eq!(FieldValue::from_values(&[&a, &b]), FieldValue::Mixed);
+/// assert_eq!(FieldValue::from_values(&[&a, &b]), FieldValue::Mixed(a.clone()));
 /// ```
 #[derive(Clone, Debug, PartialEq)]
 pub enum FieldValue {
     /// Every object has this value.
     Single(Value),
-    /// The objects differ.
-    Mixed,
+    /// The objects differ. Holds the first object's value, which a number or int field starts a
+    /// drag or a typed edit from.
+    Mixed(Value),
     /// The objects hold points that differ.
     MixedPoint {
         /// The x coordinate in millimetres when every object has the same one.
         x: Option<f64>,
         /// The y coordinate in millimetres when every object has the same one.
         y: Option<f64>,
+        /// The first object's point in millimetres, which a coordinate that differs starts a drag
+        /// or a typed edit from.
+        first: DVec2,
     },
     /// There are no objects.
     Missing,
@@ -55,8 +59,8 @@ impl FieldValue {
     /// The value of a parameter across `values`, one per object.
     ///
     /// An empty slice gives `Missing` and equal values give `Single`. Points that differ give
-    /// `MixedPoint`, which keeps the coordinate that every object shares. Any other difference
-    /// gives `Mixed`.
+    /// `MixedPoint`, which keeps the coordinate that every object shares and the first point. Any
+    /// other difference gives `Mixed` holding the first value.
     ///
     /// # Examples
     ///
@@ -69,7 +73,7 @@ impl FieldValue {
     /// let q = Value::Point(DVec2::new(1.0, 3.0));
     /// assert_eq!(
     ///     FieldValue::from_values(&[&p, &q]),
-    ///     FieldValue::MixedPoint { x: Some(1.0), y: None }
+    ///     FieldValue::MixedPoint { x: Some(1.0), y: None, first: DVec2::new(1.0, 2.0) }
     /// );
     /// assert_eq!(FieldValue::from_values(&[]), FieldValue::Missing);
     /// ```
@@ -88,12 +92,13 @@ impl FieldValue {
             })
             .collect();
         let Some(points) = points else {
-            return FieldValue::Mixed;
+            return FieldValue::Mixed((*first).clone());
         };
         let (x, y) = (points[0].x, points[0].y);
         FieldValue::MixedPoint {
             x: points.iter().all(|point| point.x == x).then_some(x),
             y: points.iter().all(|point| point.y == y).then_some(y),
+            first: points[0],
         }
     }
 }
@@ -372,24 +377,29 @@ fn parse_display(text: &str, suffix: &str) -> Option<f64> {
 
 /// A drag field over a number of the stored unit `unit`.
 ///
-/// `shown` is the stored value, `None` for a mixed one. `bounds` and `speed` are in the stored
+/// `shown` is the stored value the field starts a drag or a typed edit from. A `mixed` field shows
+/// the mixed-value dash instead and reports every change. `bounds` and `speed` are in the stored
 /// unit; the field converts them to the display unit. The field never rewrites a value outside
 /// its bounds, and commits typed text only on Enter or when it loses focus.
 fn drag_number(
     ui: &mut Ui,
     unit: Unit,
-    shown: Option<f64>,
+    shown: f64,
+    mixed: bool,
     bounds: RangeInclusive<f64>,
     speed: f64,
     env: &EditorEnv<'_>,
 ) -> (Option<NumberChange>, Response) {
     let units = env.units;
     let range = units.to_display(unit, *bounds.start())..=units.to_display(unit, *bounds.end());
-    // A mixed value starts the field at zero, or at the nearest bound when zero is outside.
-    let start = shown.unwrap_or_else(|| 0.0_f64.clamp(*bounds.start(), *bounds.end()));
+    // A mixed field starts from the first object's value, kept inside the bounds.
+    let start = if mixed {
+        shown.clamp(*bounds.start(), *bounds.end())
+    } else {
+        shown
+    };
     let old = units.to_display(unit, start);
     let mut display = old;
-    let mixed = shown.is_none();
     let suffix = units.suffix(unit);
     let field = DragValue::new(&mut display)
         .range(range)
@@ -434,11 +444,12 @@ fn number_editor(
     value: &FieldValue,
     env: &EditorEnv<'_>,
 ) -> (Option<ParamChange>, Response) {
-    let shown = match value {
-        FieldValue::Single(Value::Number { value, .. }) => Some(*value),
-        _ => None,
+    let (shown, mixed) = match value {
+        FieldValue::Single(Value::Number { value, .. }) => (*value, false),
+        FieldValue::Mixed(Value::Number { value, .. }) => (*value, true),
+        _ => (0.0, true),
     };
-    let (change, response) = drag_number(ui, unit, shown, bounds, number_speed(unit), env);
+    let (change, response) = drag_number(ui, unit, shown, mixed, bounds, number_speed(unit), env);
     let change = change.map(|change| ParamChange {
         edit: ParamEdit::Set(Value::Number {
             value: change.value,
@@ -457,14 +468,18 @@ fn int_editor(
     value: &FieldValue,
     env: &EditorEnv<'_>,
 ) -> (Option<ParamChange>, Response) {
-    let shown = match value {
-        FieldValue::Single(Value::Int(int)) => Some(*int),
-        _ => None,
+    let (shown, mixed) = match value {
+        FieldValue::Single(Value::Int(int)) => (*int, false),
+        FieldValue::Mixed(Value::Int(int)) => (*int, true),
+        _ => (0, true),
     };
-    // A mixed value starts the field at zero, or at the nearest bound when zero is outside.
-    let old = shown.unwrap_or_else(|| 0.clamp(*bounds.start(), *bounds.end()));
+    // A mixed field starts from the first object's value, kept inside the bounds.
+    let old = if mixed {
+        shown.clamp(*bounds.start(), *bounds.end())
+    } else {
+        shown
+    };
     let mut number = old;
-    let mixed = shown.is_none();
     let mixed_text = env.strings.text(Text::FieldMixed);
     let mut field = DragValue::new(&mut number)
         .range(bounds)
@@ -494,18 +509,29 @@ fn point_editor(
     env: &EditorEnv<'_>,
 ) -> (Option<ParamChange>, Response) {
     let (x, y) = match value {
-        FieldValue::Single(Value::Point(point)) => (Some(point.x), Some(point.y)),
-        FieldValue::MixedPoint { x, y } => (*x, *y),
-        _ => (None, None),
+        FieldValue::Single(Value::Point(point)) => ((point.x, false), (point.y, false)),
+        FieldValue::MixedPoint { x, y, first } => (
+            (x.unwrap_or(first.x), x.is_none()),
+            (y.unwrap_or(first.y), y.is_none()),
+        ),
+        _ => ((0.0, true), (0.0, true)),
     };
     let unbounded = f64::NEG_INFINITY..=f64::INFINITY;
     let speed = number_speed(Unit::Millimetre);
     let axis_name = |text: Text| env.strings.format(text, &[("param", name)]);
     ui.horizontal(|ui| {
-        let (x_change, x_response) =
-            drag_number(ui, Unit::Millimetre, x, unbounded.clone(), speed, env);
+        let (x_change, x_response) = drag_number(
+            ui,
+            Unit::Millimetre,
+            x.0,
+            x.1,
+            unbounded.clone(),
+            speed,
+            env,
+        );
         let x_response = x_response.accessible_name(axis_name(Text::FieldPointX));
-        let (y_change, y_response) = drag_number(ui, Unit::Millimetre, y, unbounded, speed, env);
+        let (y_change, y_response) =
+            drag_number(ui, Unit::Millimetre, y.0, y.1, unbounded, speed, env);
         let y_response = y_response.accessible_name(axis_name(Text::FieldPointY));
         let change = x_change
             .map(|change| ParamChange {
