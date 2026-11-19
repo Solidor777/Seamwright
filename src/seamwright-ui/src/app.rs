@@ -8,21 +8,22 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use seamwright_cmd::builtin::{CMD_NEW, builtin_mods};
+use seamwright_cmd::builtin::CMD_NEW;
 use seamwright_cmd::{
-    Action, CommandId, DocumentHandle, Mod, PanelId, Registry, RegistryError, Session, ToolId,
+    Action, CommandId, DocumentHandle, Mod, PanelId, RegistryError, Session, ToolId,
 };
 use seamwright_doc::ParamValues;
 
+use crate::dock::{Dock, LAYOUTS_FILE, LayoutProblem};
 use crate::menu::MenuBar;
-use crate::panel_context::{PaneFocus, PanelEffect, PanelEnv};
+use crate::panel_context::{PanelEffect, PanelEnv};
 use crate::prefs::{PREFERENCES_FILE, PREFERENCES_TAG};
 use crate::settings_file::{SettingsFile, SettingsLoad};
-use crate::shell_mod::{PANEL_DOCUMENT, ShellBus, ShellMod, ShellRequest};
+use crate::shell_mod::{CMD_SAVE_LAYOUT, ShellBus, ShellRequest, assemble_registry};
 use crate::shell_ui_mod::ShellUiMod;
 use crate::{
-    AppDirs, DirsError, PanelContext, PanelView, Preferences, StringTable, Strings, StringsError,
-    Text, UiMod, UiRegistry, UiRegistryError, builtin_tables, labels, prefs, status,
+    AppDirs, DirsError, Preferences, StringTable, Strings, StringsError, Text, UiMod, UiRegistry,
+    UiRegistryError, builtin_tables, labels, prefs, status,
 };
 
 #[cfg(test)]
@@ -209,10 +210,8 @@ pub struct ShellApp {
     bus: ShellBus,
     /// The panel each show-or-hide command belongs to.
     toggles: BTreeMap<CommandId, PanelId>,
-    /// The id of the panel in the middle of the window.
-    document_panel: PanelId,
-    /// The view of the panel in the middle of the window, when one is registered.
-    document_view: Option<Box<dyn PanelView>>,
+    /// The panes between the menu bar and the status bar, and their layouts.
+    dock: Dock,
     /// The last thing the shell reported, shown in the status bar.
     status: Option<String>,
     /// Whether the window is to close.
@@ -248,12 +247,9 @@ impl ShellApp {
         let mut strings = Strings::new(tables, "en")?;
 
         let bus = ShellBus::default();
-        let mut mods = builtin_mods();
-        mods.push(Box::new(ShellMod::new(bus.clone())));
-        mods.extend(config.mods);
-        let registry = Arc::new(Registry::from_mods(
-            mods.iter().map(|a_mod| a_mod.as_ref()),
-        )?);
+        let extra: Vec<&dyn Mod> = config.mods.iter().map(|a_mod| a_mod.as_ref()).collect();
+        let (registry, toggles) = assemble_registry(&extra, &bus)?;
+        let registry = Arc::new(registry);
         let mut ui_mods: Vec<Box<dyn UiMod>> = vec![Box::new(ShellUiMod)];
         ui_mods.extend(config.ui_mods);
         let ui_refs: Vec<&dyn UiMod> = ui_mods.iter().map(|a_mod| a_mod.as_ref()).collect();
@@ -275,18 +271,20 @@ impl ShellApp {
             strings.format(Text::StatusSettingsUnusable, &args)
         });
 
-        let document_panel = PanelId::parse(PANEL_DOCUMENT)
-            .expect("the id constants of the shell are qualified names");
-        let document_view = ui_registry.panel_view(&document_panel).map(|make| make());
+        let layouts_path = config.dirs.config.join(LAYOUTS_FILE);
+        let (dock, layout_messages) = Dock::load(layouts_path, &registry);
+        let status = status
+            .into_iter()
+            .chain(layout_messages)
+            .reduce(|all, next| all + " " + &next);
         let mut app = ShellApp {
             session,
             strings,
             preferences,
             ui_registry,
             bus,
-            toggles: BTreeMap::new(),
-            document_panel,
-            document_view,
+            toggles,
+            dock,
             status,
             close: false,
         };
@@ -434,21 +432,19 @@ impl ShellApp {
             toggles: &self.toggles,
             platform: self.session.keymap().platform(),
         };
+        let layouts = self.dock.names();
         let bar = MenuBar {
             env,
             placements: &self.ui_registry,
+            layouts: &layouts,
         };
         let top = egui::Panel::top("menu_bar");
-        let chosen = top.show(ui, |ui| bar.show(ui)).inner;
+        let chosen = top.show(ui, |ui| bar.show(ui, effects)).inner;
         let message = self.status.as_deref();
         egui::Panel::bottom("status_bar")
             .show(ui, |ui| status::show(ui, env.strings, env.session, message));
         egui::CentralPanel::default().show(ui, |ui| {
-            if let Some(view) = &mut self.document_view {
-                let focus = PaneFocus::default();
-                let mut context = PanelContext::new(env, &self.document_panel, focus, effects);
-                view.ui(ui, &mut context);
-            }
+            self.dock.ui(ui, env, &self.ui_registry, effects);
         });
         chosen
     }
@@ -552,10 +548,65 @@ impl ShellApp {
     /// Does what one of the shell's own commands asked of the window.
     fn handle(&mut self, request: &ShellRequest) {
         match request {
-            ShellRequest::Quit => self.close = true,
+            ShellRequest::Quit => {
+                if let Err(error) = self.dock.save() {
+                    tracing::warn!(%error, "the layouts could not be saved");
+                }
+                self.close = true;
+            }
             ShellRequest::NextDocument => self.step_document(1),
             ShellRequest::PreviousDocument => self.step_document(-1),
+            ShellRequest::ResetLayout => self.dock.reset(self.session.registry()),
+            ShellRequest::SaveLayout(name) => self.save_layout(name),
+            ShellRequest::UseLayout(name) => self.use_layout(name),
+            ShellRequest::TogglePanel(panel) => {
+                self.dock.toggle(panel);
+            }
+            ShellRequest::FocusNextPanel => self.dock.focus_next(),
         }
+    }
+
+    /// Keeps the current layout under `name`, writes the layouts file, and reports the result
+    /// in the status bar.
+    fn save_layout(&mut self, name: &str) {
+        self.dock.save_named(name);
+        match self.dock.save() {
+            Ok(_) => {
+                let saved = self
+                    .strings
+                    .format(Text::StatusLayoutSaved, &[("name", name)]);
+                self.status = Some(saved);
+            }
+            Err(error) => {
+                let command = CommandId::parse(CMD_SAVE_LAYOUT)
+                    .expect("the id constants of the shell are qualified names");
+                self.report_failure(&self.command_name(&command), &error.to_string());
+            }
+        }
+    }
+
+    /// Makes the layout named `name` the current one, or reports in the status bar why it
+    /// cannot be.
+    fn use_layout(&mut self, name: &str) {
+        let used = self.dock.use_named(name, self.session.registry());
+        let text = match used {
+            Ok(()) => return,
+            Err(LayoutProblem::Unknown) => Text::StatusLayoutUnknown,
+            Err(LayoutProblem::Mismatch) => Text::StatusLayoutMismatch,
+        };
+        self.status = Some(self.strings.format(text, &[("name", name)]));
+    }
+
+    /// The panels that are not hidden, in layout order.
+    #[cfg(test)]
+    pub(crate) fn visible_panels(&self) -> Vec<PanelId> {
+        self.dock.visible_panels()
+    }
+
+    /// The panel that has the panel focus.
+    #[cfg(test)]
+    pub(crate) fn focused_panel(&self) -> Option<PanelId> {
+        self.dock.focused().cloned()
     }
 
     /// Makes the document `step` places after the active one, in the order opened, the active

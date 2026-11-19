@@ -32,6 +32,10 @@ Files by subject: `strings` (`Text`, `StringTable`, `Strings`, `SchemaOwner`, `S
 - **Banned literal shapes.** The comment scan reads every string literal, declared identifier and file base name. A capital A, C, F, H, R or V followed by a single digit, and a capital D, I, T or W followed by digits, fail anywhere in code or comments.
 - **An honest literal that trips the scan** gets a proposed entry in `.claude/comment-scan-allowlist.toml` for that file and exact text, and the owner rules on it. Never reword, split or assemble a string to hide it from the scan.
 
+- **The dock** (`dock`) owns the egui_tiles tree, the named layouts and `layouts.json`. `ShellApp` holds one and reaches it only through `ShellRequest` (`ResetLayout`, `SaveLayout`, `UseLayout`, `TogglePanel`, `FocusNextPanel`) drained after the frame. `Dock::load` reads no language setting, so its status messages are English.
+- **Toggle commands** (`shell.toggle_panel_<hash>`) exist only because `assemble_registry` builds the registry twice: the first pass finds the non-centre panels. Every registry the shell runs on comes from it.
+- **Layout names in the View menu** are `MenuEntry::Layout`; a click queues a `PanelEffect::Run` of `shell.use_layout`, so `MenuBar::show` takes the effect queue.
+
 ## Tests and fixtures
 
 - `strings` has its tests in `strings/tests.rs`. `LoneMod` there is a one-off mod with no line in any table, for the fallback to a mod's own label.

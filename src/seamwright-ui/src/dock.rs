@@ -10,8 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use egui_tiles::{
-    Behavior, Container, Linear, LinearDir, SimplificationOptions, Tile, TileId, Tiles, Tree,
-    UiResponse,
+    Behavior, Linear, LinearDir, SimplificationOptions, Tile, TileId, Tiles, Tree, UiResponse,
 };
 use seamwright_cmd::{CommandId, DockSide, PanelId, Registry};
 use serde::{Deserialize, Serialize};
@@ -21,7 +20,7 @@ use crate::generic_panel::draw_content;
 use crate::panel_context::{PaneFocus, PanelEffect, PanelEnv};
 use crate::settings_file::{SettingsError, SettingsFile, SettingsLoad};
 use crate::shell_mod::{CMD_RESET_LAYOUT, PANEL_DOCUMENT, toggle_panel_command};
-use crate::{PanelContext, PanelView, Strings, Text, UiRegistry};
+use crate::{PanelContext, PanelView, Strings, Text, UiRegistry, builtin_tables};
 
 #[cfg(test)]
 mod tests;
@@ -308,11 +307,11 @@ impl Dock {
     /// layout and a message that names it, and is not written in this run. A file whose
     /// current layout is not usable with these panels gives the default layout and a message,
     /// and stays writable.
-    pub(crate) fn load(
-        path: PathBuf,
-        registry: &Registry,
-        strings: &Strings,
-    ) -> (Dock, Vec<String>) {
+    ///
+    /// The messages are in English: the dock loads before the user's language is read.
+    pub(crate) fn load(path: PathBuf, registry: &Registry) -> (Dock, Vec<String>) {
+        let strings = builtin_tables().and_then(|tables| Strings::new(tables, "en"));
+        let strings = strings.expect("the built-in string tables hold English");
         let slots = Slots::of(registry);
         let mut dock = Dock {
             file: SettingsFile::new(path, LAYOUTS_TAG),
@@ -489,7 +488,7 @@ impl Dock {
         let group = |panel| {
             let parent = self.tree.tiles.parent_of(self.pane_tile(panel)?)?;
             let container = self.tree.tiles.get_container(parent)?;
-            matches!(container, Container::Tabs(_)).then_some(parent)
+            matches!(container, egui_tiles::Container::Tabs(_)).then_some(parent)
         };
         group(a).is_some() && group(a) == group(b)
     }

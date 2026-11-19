@@ -4,18 +4,15 @@
 use std::sync::Arc;
 
 use seamwright_cmd::KeyChord;
-use seamwright_cmd::builtin::builtin_mods;
 use seamwright_doc::{Message, ParamValues};
 
 use super::*;
 use crate::builtin_tables;
-use crate::shell_mod::{PANEL_PROPERTIES, ShellBus, ShellMod};
+use crate::shell_mod::{PANEL_PROPERTIES, ShellBus, assemble_registry};
 
 /// A session over the built-in mods and the shell mod, with one new document.
 fn labels_session() -> Session {
-    let mut mods = builtin_mods();
-    mods.push(Box::new(ShellMod::new(ShellBus::default())));
-    let registry = Registry::from_mods(mods.iter().map(|a_mod| a_mod.as_ref())).unwrap();
+    let (registry, _) = assemble_registry(&[], &ShellBus::default()).unwrap();
     let mut session = Session::new(Arc::new(registry));
     let new = CommandId::parse("seamwright.new").unwrap();
     session.run(&new, &ParamValues::new(), None).unwrap();

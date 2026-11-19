@@ -6,9 +6,10 @@
 
 use seamwright_cmd::builtin::{CMD_REDO, CMD_UNDO};
 use seamwright_cmd::{Action, CommandDef, CommandId};
-use seamwright_doc::Namespace;
+use seamwright_doc::{Namespace, ParamName, ParamValues, Value};
 
-use crate::panel_context::PanelEnv;
+use crate::panel_context::{PanelEffect, PanelEnv};
+use crate::shell_mod::{CMD_USE_LAYOUT, PARAM_LAYOUT_NAME};
 use crate::{Menu, Text, UiRegistry, labels};
 
 /// The menus of the bar, left to right, each with the text of its title.
@@ -52,6 +53,16 @@ pub(crate) enum MenuEntry {
         /// Whether the entry can be chosen now.
         enabled: bool,
     },
+    /// The name of a saved layout; a click makes the layout the current one.
+    Layout {
+        /// The layout's name.
+        name: String,
+    },
+    /// A greyed-out line of text.
+    Note {
+        /// The line's text.
+        text: String,
+    },
     /// A submenu.
     Group {
         /// The submenu's text.
@@ -68,20 +79,23 @@ pub(crate) struct MenuBar<'a> {
     pub(crate) env: PanelEnv<'a>,
     /// Where each command sits in the menus.
     pub(crate) placements: &'a UiRegistry,
+    /// The names of the saved layouts, sorted.
+    pub(crate) layouts: &'a [String],
 }
 
 impl MenuBar<'_> {
-    /// Draws the bar into `ui` and returns the actions of the entries clicked this frame.
+    /// Draws the bar into `ui` and returns the actions of the entries clicked this frame. A
+    /// click on a layout name adds the run of the use-layout command to `effects`.
     ///
     /// The menus stand in the order of `MENUS`. A menu with no entries is not drawn.
-    pub(crate) fn show(&self, ui: &mut egui::Ui) -> Vec<Action> {
+    pub(crate) fn show(&self, ui: &mut egui::Ui, effects: &mut Vec<PanelEffect>) -> Vec<Action> {
         let mut chosen = Vec::new();
         egui::MenuBar::new().ui(ui, |ui| {
             for (menu, title) in MENUS {
                 let entries = self.entries(menu);
                 if !entries.is_empty() {
                     let title = self.env.strings.text(title);
-                    ui.menu_button(title, |ui| draw(ui, &entries, &mut chosen));
+                    ui.menu_button(title, |ui| draw(ui, &entries, &mut chosen, effects));
                 }
             }
         });
@@ -90,11 +104,17 @@ impl MenuBar<'_> {
 
     /// The entries of `menu`, top to bottom.
     ///
-    /// They are the commands placed in the menu, in the order placed. The tools menu then lists
-    /// every tool, and then one submenu for each namespace that has commands no mod placed.
+    /// They are the commands placed in the menu, in the order placed. The view menu then has
+    /// the submenu of the show-or-hide commands and the submenu of the saved layouts. The tools
+    /// menu lists every tool, and then one submenu for each namespace that has commands no mod
+    /// placed.
     pub(crate) fn entries(&self, menu: Menu) -> Vec<MenuEntry> {
         let placed = self.placements.menu_items(menu).iter();
         let mut entries: Vec<MenuEntry> = placed.filter_map(|id| self.command(id)).collect();
+        if menu == Menu::View {
+            entries.push(self.panels_group());
+            entries.push(self.layouts_group());
+        }
         if menu == Menu::Tools {
             let registry = self.env.session.registry();
             entries.extend(registry.tools().map(|tool| {
@@ -110,6 +130,35 @@ impl MenuBar<'_> {
             entries.extend(groups);
         }
         entries
+    }
+
+    /// The submenu of the show-or-hide command of every panel that can be hidden, in the order
+    /// the commands registered.
+    fn panels_group(&self) -> MenuEntry {
+        let commands = self.env.session.registry().commands();
+        let toggles = commands.filter(|def| self.env.toggles.contains_key(&def.id));
+        MenuEntry::Group {
+            label: self.env.strings.text(Text::MenuPanels).to_owned(),
+            entries: toggles.filter_map(|def| self.command(&def.id)).collect(),
+        }
+    }
+
+    /// The submenu of the saved layouts: one entry for each name, or a greyed-out note when
+    /// there are none.
+    fn layouts_group(&self) -> MenuEntry {
+        let entries = if self.layouts.is_empty() {
+            let text = self.env.strings.text(Text::MenuNoLayouts).to_owned();
+            vec![MenuEntry::Note { text }]
+        } else {
+            let layouts = self.layouts.iter();
+            layouts
+                .map(|name| MenuEntry::Layout { name: name.clone() })
+                .collect()
+        };
+        MenuEntry::Group {
+            label: self.env.strings.text(Text::MenuLayouts).to_owned(),
+            entries,
+        }
     }
 
     /// The first chord that starts `action`, as the platform shows it.
@@ -177,9 +226,26 @@ impl MenuBar<'_> {
     }
 }
 
+/// The effect of a click on the layout `name`: a run of the use-layout command with the name.
+fn use_layout_effect(name: &str) -> PanelEffect {
+    let param = ParamName::new(PARAM_LAYOUT_NAME).expect("the parameter name constant is valid");
+    let command = CommandId::parse(CMD_USE_LAYOUT)
+        .expect("the id constants of the shell are qualified names");
+    PanelEffect::Run {
+        command,
+        params: ParamValues::from([(param, Value::Text(name.to_owned()))]),
+        gesture: None,
+    }
+}
+
 /// Draws `entries` into the open menu `ui`, and adds the action of each clicked entry to
-/// `chosen`.
-fn draw(ui: &mut egui::Ui, entries: &[MenuEntry], chosen: &mut Vec<Action>) {
+/// `chosen`. A clicked layout name adds the run of the use-layout command to `effects`.
+fn draw(
+    ui: &mut egui::Ui,
+    entries: &[MenuEntry],
+    chosen: &mut Vec<Action>,
+    effects: &mut Vec<PanelEffect>,
+) {
     for menu_entry in entries {
         match menu_entry {
             MenuEntry::Item {
@@ -192,8 +258,16 @@ fn draw(ui: &mut egui::Ui, entries: &[MenuEntry], chosen: &mut Vec<Action>) {
                     chosen.push(action.clone());
                 }
             }
+            MenuEntry::Layout { name } => {
+                if entry(ui, name, None, true) {
+                    effects.push(use_layout_effect(name));
+                }
+            }
+            MenuEntry::Note { text } => {
+                entry(ui, text, None, false);
+            }
             MenuEntry::Group { label, entries } => {
-                ui.menu_button(label.as_str(), |ui| draw(ui, entries, chosen));
+                ui.menu_button(label.as_str(), |ui| draw(ui, entries, chosen, effects));
             }
         }
     }

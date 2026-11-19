@@ -50,7 +50,7 @@ pub(crate) const PARAM_LAYOUT_NAME: &str = "name";
 const MSG_LAYOUT_NEEDS_NAME: &str = "shell.layout_needs_name";
 
 /// The most characters a layout name holds.
-const MAX_LAYOUT_NAME_CHARS: u32 = 64;
+const MAX_LAYOUT_NAME_CHARS: usize = 64;
 
 /// The id of the panel that stands for the active document in the middle of the window.
 pub(crate) const PANEL_DOCUMENT: &str = "shell.document";
