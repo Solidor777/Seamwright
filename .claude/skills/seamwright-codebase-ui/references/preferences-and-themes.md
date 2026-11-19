@@ -21,5 +21,10 @@ Files: `prefs_window` (the window), `theme` (colours), `prefs` (the data and its
 
 - Radio buttons have role `RadioButton`; the `Shell` fixture lists it in `INTERACTIVE`.
 - A combo box is named with `combo.response.accessible_name(..)` and its options are `selectable_label` buttons, so a test uses `Shell::choose(combo, option)`.
-- The add-shortcut button shows `+`; its accessible name and hover text are the full `PrefsAddShortcut` text.
+- The add-shortcut button shows the `PrefsAddShortcutFace` text (`+`); its accessible name and
+  hover text are the full `PrefsAddShortcut` text.
+- Changing the page ends a capture and drops a pending `Taken`. A capture ignores plain Enter,
+  Space and Tab, shows `PrefsKeyReserved` and keeps waiting. A chord the action already has ends
+  the capture with no message and no change.
+- The harness starts dark, so a theme test chooses Light and asserts `!is_dark()`.
 - Fixture `ClashMod` (namespace `clash`) gives `Mod+N` to a second command so the registry-conflict list is not empty.

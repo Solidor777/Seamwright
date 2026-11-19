@@ -58,12 +58,12 @@ fn choosing_a_theme_applies_it_and_persists() {
     let mut shell = Shell::start();
     let root = shell.root().to_path_buf();
     open_page(&mut shell, "Appearance");
-    shell.click("Dark");
-    assert!(shell.is_dark());
-    assert_eq!(stored_prefs(&shell).theme, ThemeChoice::Dark);
+    shell.click("Light");
+    assert!(!shell.is_dark());
+    assert_eq!(stored_prefs(&shell).theme, ThemeChoice::Light);
     let shell = Shell::start_at(&root, |c| c);
-    assert_eq!(shell.app().preferences().theme, ThemeChoice::Dark);
-    assert!(shell.is_dark());
+    assert_eq!(shell.app().preferences().theme, ThemeChoice::Light);
+    assert!(!shell.is_dark());
 }
 
 /// A language chosen in the window changes the strings on the next frame, and is saved.
@@ -195,7 +195,91 @@ fn an_unwritable_preferences_file_is_left_alone_after_changes() {
     std::fs::write(&path, b"{broken").unwrap();
     let mut shell = Shell::start_at(&root, |c| c);
     open_page(&mut shell, "Appearance");
-    shell.click("Dark");
-    assert!(shell.is_dark());
+    shell.click("Light");
+    assert!(!shell.is_dark());
     assert_eq!(std::fs::read(&path).unwrap(), b"{broken");
+}
+
+/// The label shown while a chord is being captured.
+const PRESS_KEYS: &str = "Press the new shortcut, or Escape to cancel";
+
+/// The line shown when a key that activates the focused button is pressed during a capture.
+const KEY_RESERVED: &str = "Enter, Space and Tab cannot be shortcuts";
+
+/// Changing the page ends a capture: the next key press binds nothing, and shortcuts work.
+#[test]
+fn changing_the_page_ends_a_capture() {
+    let mut shell = Shell::start();
+    open_page(&mut shell, "Keyboard");
+    shell.click("Add Shortcut for Quit");
+    shell.click("Units");
+    shell.press("J");
+    let free = KeyChord::parse("J").unwrap();
+    assert_eq!(shell.app().session().keymap().lookup(&free), None);
+    shell.click("Keyboard");
+    assert!(!shell.has(PRESS_KEYS));
+    shell.press("Mod+N");
+    assert_eq!(shell.app().session().documents().count(), 2);
+}
+
+/// Changing the page drops a pending question about a chord another action has.
+#[test]
+fn changing_the_page_drops_the_taken_question() {
+    let mut shell = Shell::start();
+    open_page(&mut shell, "Keyboard");
+    shell.click("Add Shortcut for Quit");
+    shell.press("Mod+N");
+    let line = format!("{} is already used by New", chord_label("Mod+N"));
+    assert!(shell.has(&line));
+    shell.click("Units");
+    shell.click("Keyboard");
+    assert!(!shell.has(&line));
+    assert!(!shell.has("Replace"));
+}
+
+/// Enter, Space and Tab activate the focused button, so a capture ignores them, says so and
+/// keeps waiting.
+#[test]
+fn a_capture_ignores_the_keys_that_activate_a_button() {
+    for key in ["Enter", "Space", "Tab"] {
+        let mut shell = Shell::start();
+        open_page(&mut shell, "Keyboard");
+        shell.click("Add Shortcut for Quit");
+        assert!(!shell.has(KEY_RESERVED), "{key}");
+        shell.press(key);
+        let chord = KeyChord::parse(key).unwrap();
+        assert_eq!(shell.app().session().keymap().lookup(&chord), None, "{key}");
+        assert!(shell.has(KEY_RESERVED), "{key}");
+        assert!(shell.has(PRESS_KEYS), "{key}");
+        shell.press("J");
+        let free = KeyChord::parse("J").unwrap();
+        let quit = Action::Command(CommandId::parse("shell.quit").unwrap());
+        assert_eq!(shell.app().session().keymap().lookup(&free), Some(&quit));
+        assert!(!shell.has(KEY_RESERVED), "{key}");
+    }
+}
+
+/// Capturing a chord the action already has changes nothing and ends the capture.
+#[test]
+fn capturing_a_chord_the_action_has_changes_nothing() {
+    let mut shell = Shell::start();
+    open_page(&mut shell, "Keyboard");
+    shell.click("Add Shortcut for New");
+    shell.press("Mod+N");
+    let mod_n = KeyChord::parse("Mod+N").unwrap();
+    let new = Action::Command(CommandId::parse("seamwright.new").unwrap());
+    assert_eq!(shell.app().session().keymap().lookup(&mod_n), Some(&new));
+    assert!(!shell.has(PRESS_KEYS));
+    assert!(!shell.has("Replace"));
+    assert_eq!(shell.app().session().documents().count(), 1);
+}
+
+/// The window's close button closes it.
+#[test]
+fn the_close_button_closes_the_window() {
+    let mut shell = Shell::start();
+    open_page(&mut shell, "Appearance");
+    assert!(shell.app().preferences_open());
+    shell.click("Close window");
+    assert!(!shell.app().preferences_open());
 }

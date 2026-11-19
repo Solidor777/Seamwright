@@ -104,6 +104,9 @@ pub(crate) struct PrefsWindow {
     capture: Option<Action>,
     /// A chord pressed that another action has, until the user replaces or cancels.
     taken: Option<Taken>,
+    /// Whether the last key pressed during the capture was one that activates a focused button
+    /// and cannot be a shortcut.
+    reserved: bool,
 }
 
 impl PrefsWindow {
@@ -114,7 +117,15 @@ impl PrefsWindow {
             filter: String::new(),
             capture: None,
             taken: None,
+            reserved: false,
         }
+    }
+
+    /// Ends any capture and drops any pending question about a taken chord.
+    fn end_capture(&mut self) {
+        self.capture = None;
+        self.taken = None;
+        self.reserved = false;
     }
 
     /// Whether the next key press is taken as a new chord. While it is, no shortcut starts
@@ -126,8 +137,8 @@ impl PrefsWindow {
     /// Draws the window over `ctx` and returns what the user decided.
     ///
     /// `theme` is the theme in use. While a chord is being captured, the first key press that
-    /// makes a chord is taken from the frame's input: Escape cancels the capture, a chord
-    /// nothing has is bound at once, and a chord another action has waits for the user's
+    /// makes a chord is taken from the frame's input: Escape cancels the capture, Enter, Space
+    /// and Tab are refused, a chord nothing has is bound at once, and a chord another action has waits for the user's
     /// answer. Otherwise Escape closes the window when `escape_closes` is true.
     pub(crate) fn show(
         &mut self,
@@ -146,6 +157,7 @@ impl PrefsWindow {
             return answer;
         }
         let mut open = true;
+        let page_before = self.page;
         egui::Window::new(env.strings.text(Text::PrefsTitle))
             .id(egui::Id::unique(WINDOW_ID))
             .open(&mut open)
@@ -172,6 +184,11 @@ impl PrefsWindow {
                     });
                 });
             });
+        // A capture lives on the keyboard page only: elsewhere it would suspend the shortcuts
+        // and bind a key with nothing on screen saying so.
+        if self.page != page_before {
+            self.end_capture();
+        }
         answer.close |= !open;
         answer
     }
@@ -189,12 +206,21 @@ impl PrefsWindow {
         let Some(chord) = pressed else {
             return;
         };
+        if chord == plain(Key::Escape) {
+            self.end_capture();
+            return;
+        }
+        // Enter, Space and Tab start the focused button, so binding them would break keyboard
+        // use of every button; the capture refuses them and keeps waiting.
+        let reserved = [Key::Enter, Key::Space, Key::Tab];
+        if reserved.into_iter().any(|key| chord == plain(key)) {
+            self.reserved = true;
+            return;
+        }
         let Some(action) = self.capture.take() else {
             return;
         };
-        if chord == plain(Key::Escape) {
-            return;
-        }
+        self.reserved = false;
         match env.session.keymap().lookup(&chord) {
             None => answer.changes.push(PrefsChange::Bind { chord, action }),
             Some(other) if *other == action => {}
@@ -221,8 +247,7 @@ impl PrefsWindow {
                 .desired_width(200.0);
             ui.add(field).accessible_name(filter_name);
             if ui.button(strings.text(Text::PrefsResetShortcuts)).clicked() {
-                self.capture = None;
-                self.taken = None;
+                self.end_capture();
                 answer.changes.push(PrefsChange::ResetKeymap);
             }
         });
@@ -238,6 +263,9 @@ impl PrefsWindow {
         }
         if self.capture.is_some() {
             ui.label(strings.text(Text::PrefsPressKeys));
+            if self.reserved {
+                ui.label(strings.text(Text::PrefsKeyReserved));
+            }
         }
         if let Some(taken) = self.taken.clone() {
             self.show_taken(ui, env, &taken, &name(&taken.other), answer);
@@ -320,10 +348,11 @@ impl PrefsWindow {
             }
         });
         let add = strings.format(Text::PrefsAddShortcut, &[("action", label)]);
-        let button = ui.button("+").accessible_name(&add);
+        let face = strings.text(Text::PrefsAddShortcutFace);
+        let button = ui.button(face).accessible_name(&add);
         if button.on_hover_text(&add).clicked() {
+            self.end_capture();
             self.capture = Some(action.clone());
-            self.taken = None;
         }
     }
 }

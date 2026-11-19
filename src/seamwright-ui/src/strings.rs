@@ -193,8 +193,12 @@ define_texts! {
     PrefsRemoveShortcut => "prefs.remove_shortcut",
     /// The button that starts the capture of a new chord. Placeholder: `action`.
     PrefsAddShortcut => "prefs.add_shortcut",
+    /// The face of the button that starts the capture of a new chord.
+    PrefsAddShortcutFace => "prefs.add_shortcut_face",
     /// The line shown while the next key press is taken as the new chord.
     PrefsPressKeys => "prefs.press_keys",
+    /// The line shown when Enter, Space or Tab is pressed while a chord is captured.
+    PrefsKeyReserved => "prefs.key_reserved",
     /// The line shown when the chord pressed starts another action. Placeholders: `chord`,
     /// `action`.
     PrefsAlreadyUsed => "prefs.already_used",
