@@ -705,10 +705,29 @@ impl Shell {
     /// Presses and releases the secondary button at the centre of the node labelled "Document
     /// area", whatever its role, then runs frames until idle.
     pub(crate) fn secondary_click_document_area(&mut self) {
-        let center = self.harness.get_by_label("Document area").rect().center();
+        let middle = |rect: egui::Rect| rect.center();
+        self.click_document_area(egui::PointerButton::Secondary, middle);
+    }
+
+    /// Presses and releases the primary button 20 logical pixels inside the top left corner of
+    /// the node labelled "Document area", which is clear of the command palette, then runs
+    /// frames until idle.
+    pub(crate) fn primary_click_document_area(&mut self) {
+        let corner = |rect: egui::Rect| rect.left_top() + egui::vec2(20.0, 20.0);
+        self.click_document_area(egui::PointerButton::Primary, corner);
+    }
+
+    /// Presses and releases `pointer_button` at the point `at` picks from the rectangle of the
+    /// node labelled "Document area", whatever its role, then runs frames until idle.
+    fn click_document_area(
+        &mut self,
+        pointer_button: egui::PointerButton,
+        at: fn(egui::Rect) -> egui::Pos2,
+    ) {
+        let center = at(self.harness.get_by_label("Document area").rect());
         let button = |pressed| Event::PointerButton {
             pos: center,
-            button: egui::PointerButton::Secondary,
+            button: pointer_button,
             pressed,
             modifiers: Modifiers::default(),
         };

@@ -164,6 +164,8 @@ pub(crate) struct Palette {
     choice: usize,
     /// Whether the query field still has to take the keyboard focus.
     focus_query: bool,
+    /// The id of the query field, known once the field has been drawn.
+    field: Option<egui::Id>,
 }
 
 impl Palette {
@@ -173,6 +175,7 @@ impl Palette {
             query: String::new(),
             choice: 0,
             focus_query: true,
+            field: None,
         }
     }
 
@@ -191,7 +194,10 @@ impl Palette {
     /// Draws the palette over `ctx` and returns what the user decided.
     ///
     /// Up and Down move the choice, Enter chooses it and Escape closes the palette. The keys
-    /// are taken from the frame's input before the query field sees them. A click on an entry
+    /// are taken from the frame's input before the query field sees them, and only while the
+    /// query field has the keyboard focus. The palette closes on the first frame after the
+    /// focus request in which the field has lost the focus, for example after a click outside
+    /// it; a click on an entry in that frame still chooses the entry. A click on an entry
     /// chooses it. A disabled entry is drawn weak and can still be chosen, so that choosing it
     /// can say why it does nothing.
     pub(crate) fn show(
@@ -200,15 +206,23 @@ impl Palette {
         entries: &[PaletteEntry],
         strings: &Strings,
     ) -> PaletteAnswer {
-        let (up, down, enter, escape) = ctx.input_mut(|input| {
-            let mut take = |key| input.consume_key(egui::Modifiers::NONE, key);
-            (
-                take(egui::Key::ArrowUp),
-                take(egui::Key::ArrowDown),
-                take(egui::Key::Enter),
-                take(egui::Key::Escape),
-            )
-        });
+        let focused = self.focus_query
+            || self
+                .field
+                .is_some_and(|id| ctx.memory(|memory| memory.has_focus(id)));
+        let (up, down, enter, escape) = if focused {
+            ctx.input_mut(|input| {
+                let mut take = |key| input.consume_key(egui::Modifiers::NONE, key);
+                (
+                    take(egui::Key::ArrowUp),
+                    take(egui::Key::ArrowDown),
+                    take(egui::Key::Enter),
+                    take(egui::Key::Escape),
+                )
+            })
+        } else {
+            (false, false, false, false)
+        };
         if escape {
             return PaletteAnswer::Close;
         }
@@ -227,6 +241,7 @@ impl Palette {
             return PaletteAnswer::Choose(entries[*index].clone());
         }
         let mut chosen = None;
+        let mut lost_focus = false;
         let name = strings.text(Text::PaletteQuery);
         egui::Window::new(PALETTE_ID)
             .title_bar(false)
@@ -239,9 +254,12 @@ impl Palette {
                     .hint_text(name)
                     .desired_width(f32::INFINITY);
                 let field = ui.add(field).accessible_name(name);
+                self.field = Some(field.id);
                 if self.focus_query {
                     field.request_focus();
                     self.focus_query = false;
+                } else {
+                    lost_focus = !field.has_focus();
                 }
                 if field.changed() {
                     self.choice = 0;
@@ -272,6 +290,10 @@ impl Palette {
                         }
                     });
             });
-        chosen.map_or(PaletteAnswer::Open, PaletteAnswer::Choose)
+        match chosen {
+            Some(entry) => PaletteAnswer::Choose(entry),
+            None if lost_focus => PaletteAnswer::Close,
+            None => PaletteAnswer::Open,
+        }
     }
 }

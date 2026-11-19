@@ -6,7 +6,7 @@ use seamwright_cmd::PanelId;
 use seamwright_doc::{ParamName, ParamValues, Value};
 
 use super::*;
-use crate::fixtures::Shell;
+use crate::fixtures::{Shell, value_of};
 
 /// The layout-saving parameters for a layout called `name`.
 fn named(name: &str) -> ParamValues {
@@ -152,11 +152,42 @@ fn choosing_a_layout_makes_it_the_current_one() {
 }
 
 #[test]
-fn shortcuts_do_not_run_while_the_palette_is_open() {
+fn shortcuts_do_not_run_while_the_palette_is_open_and_focused() {
     let mut shell = Shell::start();
     shell.press("Mod+Shift+P");
-    shell.secondary_click_document_area();
     shell.press("Mod+N");
     assert_eq!(shell.app().session().documents().count(), 1);
     assert!(shell.app().palette_labels().is_some());
+}
+
+#[test]
+fn a_click_outside_closes_the_palette() {
+    let mut shell = Shell::start();
+    shell.press("Mod+Shift+P");
+    assert!(shell.app().palette_labels().is_some());
+    shell.primary_click_document_area();
+    assert_eq!(shell.app().palette_labels(), None);
+}
+
+#[test]
+fn enter_in_a_property_field_after_the_palette_closed_runs_no_entry() {
+    let mut shell = Shell::start();
+    shell.run("pad.add_note", ParamValues::new());
+    shell.select_all();
+    shell.press("Mod+Shift+P");
+    shell.primary_click_document_area();
+    assert_eq!(shell.app().palette_labels(), None);
+    shell.enter_value("Title", "Hem");
+    assert_eq!(shell.app().session().documents().count(), 1);
+    let ids = shell.select_all();
+    assert_eq!(value_of(&shell, ids[0], "title"), Value::Text("Hem".into()));
+}
+
+#[test]
+fn shortcuts_run_again_after_the_palette_closed() {
+    let mut shell = Shell::start();
+    shell.press("Mod+Shift+P");
+    shell.primary_click_document_area();
+    shell.press("Mod+N");
+    assert_eq!(shell.app().session().documents().count(), 2);
 }

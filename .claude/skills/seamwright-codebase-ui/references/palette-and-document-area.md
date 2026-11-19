@@ -12,8 +12,9 @@ Files: `palette` (`fuzzy_score`, `rank`, `PaletteEntry`, `PaletteAction`, `entri
 
 ## Gotchas
 
-- **Palette keys are consumed first.** `Palette::show` takes Up, Down, Enter and Escape with `consume_key` before the query field is drawn, so the field does not move its cursor or surrender focus on them. Enter on an empty list does nothing.
-- **Shortcut dispatch skips while the palette is open**, as it does for the parameter prompt. The palette is not modal: a click outside it does not close it.
+- **Palette keys are consumed first, and only while the query field has focus.** `Palette::show` takes Up, Down, Enter and Escape with `consume_key` before the query field is drawn, so the field does not move its cursor or surrender focus on them. It reads focus from the field id kept from the previous frame; on the opening frame (`focus_query`) it counts as focused. Enter on an empty list does nothing.
+- **The palette closes when the query field loses focus**, a click outside it included. The check runs after the field is drawn and never on the opening frame, where the focus request has not yet taken effect. A click on an entry in the frame focus is lost still chooses the entry. Once closed it takes no keys, so Enter in a property field commits that field only.
+- **Shortcut dispatch skips while the palette is open** (so while its field has focus), as it does for the parameter prompt. Shortcuts run again from the frame after it closes.
 - **A disabled entry is a normal button drawn weak**, not an `add_enabled(false, ..)` widget, because egui ignores clicks on a disabled widget and the entry must report why it did nothing.
 - **The list scrolls** (320 logical pixels). A positional click on an entry outside the visible part misses it: a test types a query first so the entry is on screen.
-- **Fixture.** `Shell::secondary_click_document_area` sends positional secondary press and release at the centre of the node labelled "Document area", whatever its role.
+- **Fixture.** `Shell::secondary_click_document_area` sends positional secondary press and release at the centre of the node labelled "Document area", whatever its role. `Shell::primary_click_document_area` clicks 20 logical pixels inside its top left corner, because the centre lies under the open palette's list.
