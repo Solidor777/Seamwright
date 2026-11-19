@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests of command invocation: the pickers, the parameter prompt and what follows a run.
+
+use seamwright_cmd::CommandId;
+use seamwright_doc::{ParamName, ParamValues, Value};
+
+use crate::SchemaOwner;
+use crate::fixtures::{DialogCall, Shell};
+
+/// The label the prompt gives the parameter `param` of the command `command`.
+fn param_text(shell: &Shell, command: &str, param: &str) -> String {
+    let id = CommandId::parse(command).unwrap();
+    let name = ParamName::new(param).unwrap();
+    let registry = shell.app().session().registry();
+    let def = registry.command(&id).unwrap().params.get(&name).unwrap();
+    shell
+        .app()
+        .strings()
+        .param_label(SchemaOwner::Command(&id), def)
+}
+
+#[test]
+fn a_command_missing_only_a_file_path_opens_the_picker() {
+    let (mut shell, dialogs) = Shell::start_with_dialogs();
+    let path = shell.root().join("front.seamwright");
+    dialogs.answer_save(Some(path.clone()));
+    shell.click("File");
+    shell.click("Save As…");
+    assert!(path.is_file());
+    assert_eq!(
+        dialogs.calls(),
+        [DialogCall::Save {
+            title: "Save As…".into(),
+            extensions: vec!["seamwright".into()],
+            suggested: "Untitled.seamwright".into()
+        }]
+    );
+    let open = shell.app().session().active_document().unwrap();
+    assert_eq!(open.path(), Some(path.as_path()));
+}
+
+#[test]
+fn cancelling_the_picker_runs_nothing() {
+    let (mut shell, dialogs) = Shell::start_with_dialogs();
+    dialogs.answer_save(None);
+    shell.click("File");
+    shell.click("Save As…");
+    let open = shell.app().session().active_document().unwrap();
+    assert_eq!(open.path(), None);
+    assert_eq!(shell.status(), "");
+}
+
+#[test]
+fn save_without_a_path_continues_as_save_as() {
+    let (mut shell, dialogs) = Shell::start_with_dialogs();
+    let path = shell.root().join("front.seamwright");
+    dialogs.answer_save(Some(path.clone()));
+    shell.press("Mod+S");
+    assert!(path.is_file());
+    assert!(matches!(&dialogs.calls()[..], [DialogCall::Save { .. }]));
+}
+
+#[test]
+fn a_save_path_without_an_extension_gets_the_first_one() {
+    let (mut shell, dialogs) = Shell::start_with_dialogs();
+    dialogs.answer_save(Some(shell.root().join("front")));
+    shell.press("Mod+Shift+S");
+    assert!(shell.root().join("front.seamwright").is_file());
+}
+
+#[test]
+fn without_a_picker_the_prompt_asks_for_the_path() {
+    let mut shell = Shell::start();
+    let path = shell.root().join("front.seamwright");
+    let given = ParamValues::from([(ParamName::new("path").unwrap(), Value::Path(path.clone()))]);
+    shell.run("seamwright.save_as", given);
+    shell.click("File");
+    shell.click("Open…");
+    let label = param_text(&shell, "seamwright.open", "path");
+    shell.type_into(&label, path.to_str().unwrap());
+    shell.click("Run");
+    assert_eq!(shell.app().session().documents().count(), 2);
+    assert!(!shell.has("Run"));
+}
+
+#[test]
+fn the_prompt_asks_for_missing_text_and_runs_on_enter() {
+    let mut shell = Shell::start();
+    shell.click("View");
+    shell.click("Save Layout…");
+    shell.type_into("Name", "Cutting");
+    shell.press("Enter");
+    assert!(shell.status().contains("Cutting"));
+    assert!(!shell.has("Run"));
+}
+
+#[test]
+fn run_with_a_required_value_missing_explains_inside_the_prompt() {
+    let mut shell = Shell::start();
+    shell.click("View");
+    shell.click("Save Layout…");
+    shell.click("Run");
+    assert!(shell.has("Name is required"));
+    assert!(shell.has("Run"));
+}
+
+#[test]
+fn escape_closes_the_prompt_without_running() {
+    let mut shell = Shell::start();
+    shell.click("View");
+    shell.click("Save Layout…");
+    shell.type_into("Name", "Cutting");
+    shell.press("Escape");
+    assert!(!shell.has("Run"));
+    assert_eq!(shell.status(), "");
+}
+
+#[test]
+fn browse_fills_a_path_row_from_the_picker() {
+    let (mut shell, dialogs) = Shell::start_with_dialogs();
+    dialogs.answer_open(Some(shell.root().join("notes.txt")));
+    shell.click("Tools");
+    shell.click("pad");
+    shell.click("Label File…");
+    shell.click("Browse…");
+    let label = param_text(&shell, "pad.label_file", "label");
+    shell.type_into(&label, "Hem");
+    shell.click("Run");
+    let document = shell
+        .app()
+        .session()
+        .active_document()
+        .unwrap()
+        .editor()
+        .document();
+    let title = ParamName::new("title").unwrap();
+    assert_eq!(
+        document.objects().next().unwrap().value(&title),
+        Some(&Value::Text("Hem".into()))
+    );
+    assert!(matches!(&dialogs.calls()[..], [DialogCall::Open { .. }]));
+}

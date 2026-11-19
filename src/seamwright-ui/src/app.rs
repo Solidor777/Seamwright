@@ -8,22 +8,26 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use seamwright_cmd::builtin::CMD_NEW;
+use seamwright_cmd::builtin::{CMD_NEW, CMD_SAVE, CMD_SAVE_AS};
 use seamwright_cmd::{
-    Action, CommandId, DocumentHandle, Mod, PanelId, RegistryError, Session, ToolId,
+    Action, CommandError, CommandId, DocumentHandle, Key, Mod, PanelId, PickKind, RegistryError,
+    Session, ToolId, ToolInput,
 };
-use seamwright_doc::ParamValues;
+use seamwright_doc::{ParamType, ParamValues, Value};
 
 use crate::dock::{Dock, LAYOUTS_FILE, LayoutProblem};
+use crate::invoke::{ParamPrompt, PromptAnswer, PromptEnv, add_save_extensions, suggested_name};
 use crate::menu::MenuBar;
 use crate::panel_context::{PanelEffect, PanelEnv};
 use crate::prefs::{PREFERENCES_FILE, PREFERENCES_TAG};
 use crate::settings_file::{SettingsFile, SettingsLoad};
 use crate::shell_mod::{CMD_SAVE_LAYOUT, ShellBus, ShellRequest, assemble_registry};
 use crate::shell_ui_mod::ShellUiMod;
+use crate::shortcuts::{plain, press_of};
+use crate::tool_bar::ToolBar;
 use crate::{
-    AppDirs, DirsError, Preferences, StringTable, Strings, StringsError, Text, UiMod, UiRegistry,
-    UiRegistryError, builtin_tables, labels, prefs, status,
+    AppDirs, DirsError, FileDialogs, Preferences, StringTable, Strings, StringsError, Text, UiMod,
+    UiRegistry, UiRegistryError, builtin_tables, labels, prefs, status,
 };
 
 #[cfg(test)]
@@ -83,6 +87,8 @@ pub struct ShellConfig {
     ui_mods: Vec<Box<dyn UiMod>>,
     /// The string tables added after the built-in ones.
     tables: Vec<StringTable>,
+    /// The system file pickers, when the program has them.
+    file_dialogs: Option<Box<dyn FileDialogs>>,
 }
 
 impl ShellConfig {
@@ -105,6 +111,7 @@ impl ShellConfig {
             mods: Vec::new(),
             ui_mods: Vec::new(),
             tables: Vec::new(),
+            file_dialogs: None,
         }
     }
 
@@ -172,6 +179,44 @@ impl ShellConfig {
         self
     }
 
+    /// Sets the system file pickers. A command whose only missing parameter is a file path then
+    /// opens a picker, and the path rows of a parameter prompt get a browse button. Without
+    /// pickers the prompt's path field is the only way to give a path.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::path::{Path, PathBuf};
+    ///
+    /// use seamwright_ui::{AppDirs, FileDialogs, ShellApp, ShellConfig};
+    ///
+    /// struct Declining;
+    ///
+    /// impl FileDialogs for Declining {
+    ///     fn pick_open(&self, _title: &str, _extensions: &[String]) -> Option<PathBuf> {
+    ///         None
+    ///     }
+    ///
+    ///     fn pick_save(
+    ///         &self,
+    ///         _title: &str,
+    ///         _extensions: &[String],
+    ///         _suggested_name: &str,
+    ///     ) -> Option<PathBuf> {
+    ///         None
+    ///     }
+    /// }
+    ///
+    /// let dirs = AppDirs::at(Path::new("seamwright-example"));
+    /// let config = ShellConfig::new(dirs).with_file_dialogs(Box::new(Declining));
+    /// assert!(ShellApp::new(config).is_ok());
+    /// ```
+    #[must_use]
+    pub fn with_file_dialogs(mut self, dialogs: Box<dyn FileDialogs>) -> ShellConfig {
+        self.file_dialogs = Some(dialogs);
+        self
+    }
+
     /// Adds a string table after the built-in ones.
     #[cfg(test)]
     pub(crate) fn with_string_table(mut self, table: StringTable) -> ShellConfig {
@@ -216,6 +261,20 @@ pub struct ShellApp {
     status: Option<String>,
     /// Whether the window is to close.
     close: bool,
+    /// The system file pickers, when the program has them.
+    file_dialogs: Option<Box<dyn FileDialogs>>,
+    /// The open prompt for the parameters of a command, if any.
+    prompt: Option<ParamPrompt>,
+    /// The options of the tools and the values typed for the running tool.
+    tool_bar: ToolBar,
+}
+
+/// What one frame's drawing asked for.
+struct Drawn {
+    /// The actions of the menu entries clicked.
+    chosen: Vec<Action>,
+    /// What the user decided in the parameter prompt.
+    prompt: PromptAnswer,
 }
 
 impl ShellApp {
@@ -287,6 +346,9 @@ impl ShellApp {
             dock,
             status,
             close: false,
+            file_dialogs: config.file_dialogs,
+            prompt: None,
+            tool_bar: ToolBar::default(),
         };
         let new = CommandId::parse(CMD_NEW).expect("the built-in command ids are qualified names");
         app.run_command(&new, &ParamValues::new(), None);
@@ -315,16 +377,18 @@ impl ShellApp {
     /// ```
     pub fn frame(&mut self, ui: &mut egui::Ui) {
         self.read_close_request(ui.ctx());
+        self.dispatch_shortcuts(ui.ctx());
         let mut effects = Vec::new();
-        let chosen = self.draw(ui, &mut effects);
-        for action in chosen {
-            match action {
-                Action::Command(command) => self.invoke(&command),
-                Action::Tool(tool) => self.start_tool(&tool),
-            }
+        let drawn = self.draw(ui, &mut effects);
+        self.answer_prompt(drawn.prompt);
+        for action in drawn.chosen {
+            self.start(&action);
         }
         for effect in effects {
             self.apply(effect);
+        }
+        if self.session.active_tool().is_none() {
+            self.tool_bar.clear_pending();
         }
         for request in self.bus.drain() {
             self.handle(&request);
@@ -427,9 +491,10 @@ impl ShellApp {
         }
     }
 
-    /// Draws the window into `ui`. Returns the actions of the menu entries clicked, and adds
-    /// what the document view asked for to `effects`.
-    fn draw(&mut self, ui: &mut egui::Ui, effects: &mut Vec<PanelEffect>) -> Vec<Action> {
+    /// Draws the window into `ui`. Returns the actions of the menu entries clicked and what the
+    /// user decided in the parameter prompt, and adds what the document view asked for to
+    /// `effects`.
+    fn draw(&mut self, ui: &mut egui::Ui, effects: &mut Vec<PanelEffect>) -> Drawn {
         let env = PanelEnv {
             session: &self.session,
             strings: &self.strings,
@@ -446,13 +511,31 @@ impl ShellApp {
         };
         let top = egui::Panel::top("menu_bar");
         let chosen = top.show(ui, |ui| bar.show(ui, effects)).inner;
+        if self.session.active_tool().is_some() {
+            let tools = egui::Panel::top("tool_bar");
+            tools.show(ui, |ui| self.tool_bar.show_options(ui, env, effects));
+        }
         let message = self.status.as_deref();
-        egui::Panel::bottom("status_bar")
-            .show(ui, |ui| status::show(ui, env.strings, env.session, message));
+        egui::Panel::bottom("status_bar").show(ui, |ui| {
+            let prompt = |ui: &mut egui::Ui| self.tool_bar.show_prompt(ui, env, effects);
+            status::show(ui, env.strings, env.session, message, prompt);
+        });
         egui::CentralPanel::default().show(ui, |ui| {
             self.dock.ui(ui, env, &self.ui_registry, effects);
         });
-        chosen
+        let prompt = match self.prompt.as_mut() {
+            Some(prompt) => {
+                let prompt_env = PromptEnv {
+                    strings: env.strings,
+                    units: env.units,
+                    dialogs: self.file_dialogs.as_deref(),
+                    session: env.session,
+                };
+                prompt.show(ui.ctx(), &prompt_env)
+            }
+            None => PromptAnswer::Open,
+        };
+        Drawn { chosen, prompt }
     }
 
     /// Sets the status message to say that the thing named `name` failed with `detail`.
@@ -479,6 +562,14 @@ impl ShellApp {
         }
     }
 
+    /// Reports the failure `error` of `command` in the status bar.
+    fn report_command_failure(&mut self, command: &CommandId, error: &CommandError) {
+        let registry = self.session.registry();
+        let units = &self.preferences.units;
+        let detail = labels::command_error_text(&self.strings, registry, units, error);
+        self.report_failure(&self.command_name(command), &detail);
+    }
+
     /// Runs `command` with `params`, and reports a failure in the status bar.
     fn run_command(
         &mut self,
@@ -487,25 +578,143 @@ impl ShellApp {
         gesture: Option<seamwright_doc::GestureId>,
     ) {
         if let Err(error) = self.session.run(command, params, gesture) {
-            let registry = self.session.registry();
-            let units = &self.preferences.units;
-            let detail = labels::command_error_text(&self.strings, registry, units, &error);
-            self.report_failure(&self.command_name(command), &detail);
+            self.report_command_failure(command, &error);
         }
     }
 
-    /// Runs `command` the way a menu does: a disabled command is reported as not available,
-    /// and any other runs with its default parameters, with a failure reported in the status
-    /// bar.
+    /// Starts an action: runs a command through `invoke` or starts a tool.
+    fn start(&mut self, action: &Action) {
+        match action {
+            Action::Command(command) => self.invoke(command),
+            Action::Tool(tool) => self.start_tool(tool),
+        }
+    }
+
+    /// Runs `command` the way a menu, a shortcut and a toolbar do, asking for the parameters it
+    /// lacks.
+    ///
+    /// An unknown or disabled command is reported as not available. The parameters that lack a
+    /// default are the missing ones. With none missing the command runs. When the only one is a
+    /// file path and the program has file pickers, a picker opens and its answer is the path,
+    /// and cancelling it runs nothing. Otherwise a prompt asks for the missing values.
     pub(crate) fn invoke(&mut self, command: &CommandId) {
-        if self.session.is_enabled(command) {
-            self.run_command(command, &ParamValues::new(), None);
-        } else {
+        let registry = self.session.registry();
+        let Some(def) = registry
+            .command(command)
+            .filter(|_| self.session.is_enabled(command))
+        else {
             let name = self.command_name(command);
-            let unavailable = self
-                .strings
-                .format(Text::StatusUnavailable, &[("command", &name)]);
-            self.status = Some(unavailable);
+            let args = [("command", name.as_str())];
+            self.status = Some(self.strings.format(Text::StatusUnavailable, &args));
+            return;
+        };
+        let missing: Vec<_> = def
+            .params
+            .defs()
+            .iter()
+            .filter(|param| param.default.is_none())
+            .collect();
+        if missing.is_empty() {
+            self.run_invoked(command, &ParamValues::new());
+            return;
+        }
+        let title = self.command_name(command);
+        if let [only] = missing.as_slice()
+            && let ParamType::FilePath { save, extensions } = &only.ty
+            && let Some(dialogs) = &self.file_dialogs
+        {
+            let picked = if *save {
+                let suggested = suggested_name(&self.strings, &self.session, extensions);
+                dialogs.pick_save(&title, extensions, &suggested)
+            } else {
+                dialogs.pick_open(&title, extensions)
+            };
+            let Some(path) = picked else {
+                return;
+            };
+            let mut params = ParamValues::from([(only.name.clone(), Value::Path(path))]);
+            add_save_extensions(&def.params, &mut params);
+            self.run_invoked(command, &params);
+            return;
+        }
+        self.prompt = Some(ParamPrompt::new(def, title));
+    }
+
+    /// Runs the invoked `command` with `params`. Success clears the status message. A save with
+    /// no file continues as save-as, and any other failure is reported in the status bar.
+    fn run_invoked(&mut self, command: &CommandId, params: &ParamValues) {
+        match self.session.run(command, params, None) {
+            Ok(()) => self.status = None,
+            Err(CommandError::NoPath) if command.to_string() == CMD_SAVE => {
+                let save_as = CommandId::parse(CMD_SAVE_AS)
+                    .expect("the built-in command ids are qualified names");
+                self.invoke(&save_as);
+            }
+            Err(error) => self.report_command_failure(command, &error),
+        }
+    }
+
+    /// Closes the prompt when the user cancelled it, and runs its command when the user asked
+    /// to.
+    fn answer_prompt(&mut self, answer: PromptAnswer) {
+        match answer {
+            PromptAnswer::Open => {}
+            PromptAnswer::Cancel => self.prompt = None,
+            PromptAnswer::Run(params) => {
+                if let Some(prompt) = self.prompt.take() {
+                    self.run_invoked(prompt.command(), &params);
+                }
+            }
+        }
+    }
+
+    /// Starts the actions of the keys pressed this frame.
+    ///
+    /// Nothing starts while the toolkit wants keyboard input, because a text field has the
+    /// focus, or while the parameter prompt is open. While a tool runs, Escape cancels it and
+    /// Enter confirms it when its prompt takes a confirmation. Every other press is looked up
+    /// in the keymap. A press that starts something is removed from the frame's events, and so
+    /// is a held key's repeat, which starts nothing.
+    fn dispatch_shortcuts(&mut self, ctx: &egui::Context) {
+        if self.prompt.is_some() || ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        let platform = self.session.keymap().platform();
+        let events = ctx.input(|input| input.events.clone());
+        let mut used = Vec::new();
+        for (index, event) in events.iter().enumerate() {
+            let Some(chord) = press_of(event, platform) else {
+                continue;
+            };
+            if self.session.active_tool().is_some() {
+                let confirm = self
+                    .session
+                    .tool_prompt()
+                    .is_some_and(|prompt| prompt.accepts.contains(&PickKind::Confirm));
+                if chord == plain(Key::Escape) {
+                    self.apply(PanelEffect::CancelTool);
+                    used.push(index);
+                    continue;
+                }
+                if chord == plain(Key::Enter) && confirm {
+                    self.apply(PanelEffect::ToolInput(ToolInput::Confirm));
+                    used.push(index);
+                    continue;
+                }
+            }
+            if let Some(action) = self.session.keymap().lookup(&chord).cloned() {
+                self.start(&action);
+                used.push(index);
+            }
+        }
+        if !used.is_empty() {
+            ctx.input_mut(|input| {
+                let mut at = 0;
+                input.events.retain(|_| {
+                    at += 1;
+                    !used.contains(&(at - 1))
+                });
+            });
         }
     }
 
@@ -517,9 +726,15 @@ impl ShellApp {
         self.report_failure(name, &detail);
     }
 
-    /// Starts `tool` with its default options, and reports a failure in the status bar.
-    fn start_tool(&mut self, tool: &ToolId) {
-        if let Err(error) = self.session.start_tool(tool, &ParamValues::new()) {
+    /// Starts `tool` with the options the user last gave it, or its defaults, and reports a
+    /// failure in the status bar.
+    pub(crate) fn start_tool(&mut self, tool: &ToolId) {
+        let options = match self.session.registry().tool(tool) {
+            Some(def) => self.tool_bar.options_for(def),
+            None => ParamValues::new(),
+        };
+        self.tool_bar.clear_pending();
+        if let Err(error) = self.session.start_tool(tool, &options) {
             self.report_tool_failure(&self.tool_name(tool), &error);
         }
     }
@@ -533,6 +748,7 @@ impl ShellApp {
                 gesture,
             } => self.run_command(&command, &params, gesture),
             PanelEffect::Invoke(command) => self.invoke(&command),
+            PanelEffect::StartTool(tool) => self.start_tool(&tool),
             PanelEffect::SetSelection(selection) => {
                 if let Some(active) = self.session.active() {
                     self.session.set_selection(active, selection);

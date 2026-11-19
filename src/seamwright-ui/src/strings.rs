@@ -131,6 +131,21 @@ define_texts! {
     PropertiesObjects => "properties.objects",
     /// The entry that sets a property back to its default value.
     PropertiesResetToDefault => "properties.reset_to_default",
+    /// The button of a parameter prompt that runs the command.
+    PromptRun => "prompt.run",
+    /// The button of a parameter prompt that closes it without running the command.
+    PromptCancel => "prompt.cancel",
+    /// The button that fills a file path row from the system file picker.
+    PromptBrowse => "prompt.browse",
+    /// The line of a parameter prompt that names a required value left empty. Placeholder:
+    /// `param`.
+    PromptMissing => "prompt.missing",
+    /// The button that gives the typed value to the running tool.
+    ToolApply => "tool.apply",
+    /// The button that tells the running tool its input is complete.
+    ToolConfirm => "tool.confirm",
+    /// The button that ends the running tool without running its command.
+    ToolCancel => "tool.cancel",
 }
 
 /// Why a string table or a set of tables was refused.

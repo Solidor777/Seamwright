@@ -12,6 +12,7 @@ mod editors;
 #[cfg(test)]
 mod fixtures;
 mod generic_panel;
+mod invoke;
 mod labels;
 mod menu;
 mod navigation;
@@ -21,14 +22,17 @@ mod properties;
 mod settings_file;
 mod shell_mod;
 mod shell_ui_mod;
+mod shortcuts;
 mod status;
 mod strings;
+mod tool_bar;
 mod ui_registry;
 mod units;
 
 pub use app::{ShellApp, ShellConfig, ShellError, run};
 pub use dirs::{AppDirs, DirsError};
 pub use editors::{EditorEnv, FieldValue, ParamChange, ParamEdit, param_field};
+pub use invoke::FileDialogs;
 pub use navigation::{DragGesture, NavAction, NavigationMap, PointerButton, WheelAction};
 pub use panel_context::PanelContext;
 pub use prefs::{KeymapOverrides, Preferences, ThemeChoice};

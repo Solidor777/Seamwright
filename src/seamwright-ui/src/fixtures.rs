@@ -2,10 +2,11 @@
 //! Test fixtures shared by the interface crate's tests: a scratch folder, a small mod of
 //! notes and pins, and a wrapper that drives the shell through its accessibility tree.
 
+use std::collections::VecDeque;
 use std::f64::consts::TAU;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use egui::accesskit::{Role, Toggled};
 use egui::{Event, Key, Modifiers};
@@ -13,16 +14,16 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use glam::DVec2;
 use seamwright_cmd::{
-    CommandDef, CommandError, CommandId, DockSide, MessageDef, Mod, PanelContent, PanelDef,
-    PanelId, PanelItem, PickKind, Preview, Prompt, Registrar, RegistryError, Selection, Session,
-    Tool, ToolDef, ToolError, ToolId, ToolInput, ToolStep,
+    CommandDef, CommandError, CommandId, DockSide, Key as ChordKey, KeyChord, MessageDef, Mod,
+    PanelContent, PanelDef, PanelId, PanelItem, PickKind, Platform, Preview, Prompt, Registrar,
+    RegistryError, Selection, Session, Tool, ToolDef, ToolError, ToolId, ToolInput, ToolStep,
 };
 use seamwright_doc::{
     ChoiceOption, Document, KindId, KindSchema, Message, Object, ObjectId, ParamDef, ParamName,
     ParamSchema, ParamType, ParamValues, QualifiedName, Unit, Value,
 };
 
-use crate::{AppDirs, ShellApp, ShellConfig};
+use crate::{AppDirs, FileDialogs, ShellApp, ShellConfig};
 
 /// A fresh, empty folder under the workspace's temporary folder, for a test that writes files.
 pub(crate) fn scratch_dir() -> PathBuf {
@@ -202,12 +203,45 @@ impl Mod for PadMod {
             label: "Pin".into(),
             params: ParamSchema::new(vec![width_def(50.0), short_text_def("label")]).unwrap(),
         })?;
+        let labelled = note.clone();
         registrar.command(
             CommandDef::new(cmd("pad.add_note"), "Add Note", move |context, params| {
                 context.edit_active(|tx| Ok(tx.insert(&note, params.clone())?))?;
                 Ok(())
             })
             .with_params(ParamSchema::new(vec![anchor_def(), count_def(0, 99)]).unwrap())
+            .with_enabled(|session| session.active().is_some()),
+        )?;
+        let path = ParamDef {
+            name: pn("path"),
+            label: "File".into(),
+            ty: ParamType::FilePath {
+                save: false,
+                extensions: vec!["txt".into()],
+            },
+            default: None,
+        };
+        let label = ParamDef {
+            name: pn("label"),
+            label: "Label".into(),
+            ty: ParamType::Text {
+                multiline: false,
+                max_chars: 32,
+            },
+            default: None,
+        };
+        registrar.command(
+            CommandDef::new(
+                cmd("pad.label_file"),
+                "Label File…",
+                move |context, params| {
+                    let title = params.get(&pn("label")).cloned();
+                    let values = ParamValues::from_iter(title.map(|title| (pn("title"), title)));
+                    context.edit_active(|tx| Ok(tx.insert(&labelled, values)?))?;
+                    Ok(())
+                },
+            )
+            .with_params(ParamSchema::new(vec![path, label]).unwrap())
             .with_enabled(|session| session.active().is_some()),
         )?;
         registrar.command(CommandDef::new(
@@ -266,6 +300,254 @@ const INTERACTIVE: [Role; 7] = [
     Role::Tab,
 ];
 
+/// The roles of the nodes the user types into.
+const FIELDS: [Role; 2] = [Role::TextInput, Role::SpinButton];
+
+/// One request a `FakeDialogs` received.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum DialogCall {
+    /// A request for a file to read.
+    Open {
+        /// The title the picker was given.
+        title: String,
+        /// The extensions the picker was given.
+        extensions: Vec<String>,
+    },
+    /// A request for a file to write.
+    Save {
+        /// The title the picker was given.
+        title: String,
+        /// The extensions the picker was given.
+        extensions: Vec<String>,
+        /// The file name the picker was given to start with.
+        suggested: String,
+    },
+}
+
+/// What the clones of one `FakeDialogs` share: the answers still to give and the requests seen.
+#[derive(Default)]
+struct DialogState {
+    /// The answers to the next open requests, first first.
+    open: VecDeque<Option<PathBuf>>,
+    /// The answers to the next save requests, first first.
+    save: VecDeque<Option<PathBuf>>,
+    /// Every request so far, in order.
+    calls: Vec<DialogCall>,
+}
+
+/// File pickers that answer from a queue and record what they were asked. Clones share their
+/// state, so a test keeps one while the shell holds another. An empty queue answers `None`, as a
+/// cancelled picker does.
+#[derive(Clone, Default)]
+pub(crate) struct FakeDialogs {
+    /// The queues and the record.
+    state: Arc<Mutex<DialogState>>,
+}
+
+impl FakeDialogs {
+    /// Queues `answer` for the next open request that has no answer queued before it.
+    pub(crate) fn answer_open(&self, answer: Option<PathBuf>) {
+        self.state.lock().unwrap().open.push_back(answer);
+    }
+
+    /// Queues `answer` for the next save request that has no answer queued before it.
+    pub(crate) fn answer_save(&self, answer: Option<PathBuf>) {
+        self.state.lock().unwrap().save.push_back(answer);
+    }
+
+    /// The requests so far, in order.
+    pub(crate) fn calls(&self) -> Vec<DialogCall> {
+        self.state.lock().unwrap().calls.clone()
+    }
+}
+
+impl FileDialogs for FakeDialogs {
+    fn pick_open(&self, title: &str, extensions: &[String]) -> Option<PathBuf> {
+        let mut state = self.state.lock().unwrap();
+        state.calls.push(DialogCall::Open {
+            title: title.to_owned(),
+            extensions: extensions.to_vec(),
+        });
+        state.open.pop_front().flatten()
+    }
+
+    fn pick_save(
+        &self,
+        title: &str,
+        extensions: &[String],
+        suggested_name: &str,
+    ) -> Option<PathBuf> {
+        let mut state = self.state.lock().unwrap();
+        state.calls.push(DialogCall::Save {
+            title: title.to_owned(),
+            extensions: extensions.to_vec(),
+            suggested: suggested_name.to_owned(),
+        });
+        state.save.pop_front().flatten()
+    }
+}
+
+/// Every key of the keymap, with the function keys 1 to 24.
+pub(crate) fn all_keys() -> Vec<ChordKey> {
+    use ChordKey as K;
+    let mut keys = vec![
+        K::A,
+        K::B,
+        K::C,
+        K::D,
+        K::E,
+        K::F,
+        K::G,
+        K::H,
+        K::I,
+        K::J,
+        K::K,
+        K::L,
+        K::M,
+        K::N,
+        K::O,
+        K::P,
+        K::Q,
+        K::R,
+        K::S,
+        K::T,
+        K::U,
+        K::V,
+        K::W,
+        K::X,
+        K::Y,
+        K::Z,
+        K::Num0,
+        K::Num1,
+        K::Num2,
+        K::Num3,
+        K::Num4,
+        K::Num5,
+        K::Num6,
+        K::Num7,
+        K::Num8,
+        K::Num9,
+        K::Enter,
+        K::Escape,
+        K::Tab,
+        K::Space,
+        K::Backspace,
+        K::Delete,
+        K::Insert,
+        K::Home,
+        K::End,
+        K::PageUp,
+        K::PageDown,
+        K::ArrowUp,
+        K::ArrowDown,
+        K::ArrowLeft,
+        K::ArrowRight,
+        K::Minus,
+        K::Equals,
+        K::Plus,
+        K::Comma,
+        K::Period,
+        K::Slash,
+        K::Backslash,
+        K::Semicolon,
+        K::Quote,
+        K::OpenBracket,
+        K::CloseBracket,
+        K::Backtick,
+    ];
+    keys.extend((1..=24).map(K::Function));
+    keys
+}
+
+/// The toolkit key that stands for `key`; the reverse of the shell's reading of key events.
+pub(crate) fn egui_key(key: ChordKey) -> Key {
+    use ChordKey as K;
+    match key {
+        K::A => Key::A,
+        K::B => Key::B,
+        K::C => Key::C,
+        K::D => Key::D,
+        K::E => Key::E,
+        K::F => Key::F,
+        K::G => Key::G,
+        K::H => Key::H,
+        K::I => Key::I,
+        K::J => Key::J,
+        K::K => Key::K,
+        K::L => Key::L,
+        K::M => Key::M,
+        K::N => Key::N,
+        K::O => Key::O,
+        K::P => Key::P,
+        K::Q => Key::Q,
+        K::R => Key::R,
+        K::S => Key::S,
+        K::T => Key::T,
+        K::U => Key::U,
+        K::V => Key::V,
+        K::W => Key::W,
+        K::X => Key::X,
+        K::Y => Key::Y,
+        K::Z => Key::Z,
+        K::Num0 => Key::Num0,
+        K::Num1 => Key::Num1,
+        K::Num2 => Key::Num2,
+        K::Num3 => Key::Num3,
+        K::Num4 => Key::Num4,
+        K::Num5 => Key::Num5,
+        K::Num6 => Key::Num6,
+        K::Num7 => Key::Num7,
+        K::Num8 => Key::Num8,
+        K::Num9 => Key::Num9,
+        K::Function(number) => Key::from_name(&format!("F{number}"))
+            .expect("the toolkit names the function keys 1 to 24"),
+        K::Enter => Key::Enter,
+        K::Escape => Key::Escape,
+        K::Tab => Key::Tab,
+        K::Space => Key::Space,
+        K::Backspace => Key::Backspace,
+        K::Delete => Key::Delete,
+        K::Insert => Key::Insert,
+        K::Home => Key::Home,
+        K::End => Key::End,
+        K::PageUp => Key::PageUp,
+        K::PageDown => Key::PageDown,
+        K::ArrowUp => Key::ArrowUp,
+        K::ArrowDown => Key::ArrowDown,
+        K::ArrowLeft => Key::ArrowLeft,
+        K::ArrowRight => Key::ArrowRight,
+        K::Minus => Key::Minus,
+        K::Equals => Key::Equals,
+        K::Plus => Key::Plus,
+        K::Comma => Key::Comma,
+        K::Period => Key::Period,
+        K::Slash => Key::Slash,
+        K::Backslash => Key::Backslash,
+        K::Semicolon => Key::Semicolon,
+        K::Quote => Key::Quote,
+        K::OpenBracket => Key::OpenBracket,
+        K::CloseBracket => Key::CloseBracket,
+        K::Backtick => Key::Backtick,
+    }
+}
+
+/// The toolkit key and modifiers of the chord text `chord`, as the keyboard of the platform the
+/// tests run on sends it. `Mod` is the Cmd key on macOS and the Control key elsewhere, and the
+/// toolkit's `command` flag is set for it on both. `Ctrl` is the Control key everywhere.
+fn press_parts(chord: &str) -> (Key, Modifiers) {
+    let chord = KeyChord::parse(chord).unwrap();
+    let mac = Platform::current() == Platform::MacOs;
+    let held = chord.modifiers;
+    let modifiers = Modifiers {
+        alt: held.alt,
+        shift: held.shift,
+        ctrl: held.control || (held.command && !mac),
+        mac_cmd: held.command && mac,
+        command: held.command || (held.control && !mac),
+    };
+    (egui_key(chord.key), modifiers)
+}
+
 /// The shell in a window of 1280 by 800 logical pixels with no display, driven through its
 /// accessibility tree.
 pub(crate) struct Shell {
@@ -298,6 +580,16 @@ impl Shell {
         };
         shell.step();
         shell
+    }
+
+    /// A shell like [`Shell::start`] that has file pickers, and those pickers.
+    pub(crate) fn start_with_dialogs() -> (Shell, FakeDialogs) {
+        let dialogs = FakeDialogs::default();
+        let given = dialogs.clone();
+        let shell = Shell::start_at(&scratch_dir(), |config| {
+            config.with_file_dialogs(Box::new(given))
+        });
+        (shell, dialogs)
     }
 
     /// The folder the shell's per-user folders are under.
@@ -341,6 +633,18 @@ impl Shell {
             .filter(|node| INTERACTIVE.contains(&node.accesskit_node().role()))
             .collect();
         assert_eq!(found.len(), 1, "interactive nodes labelled `{label}`");
+        found.remove(0)
+    }
+
+    /// The one text or number field with the label `label`. Unlike `interactive`, a button with
+    /// the same label, such as a menu title, does not count. Fails the test when there are none or
+    /// several.
+    fn field<'a>(&'a self, label: &'a str) -> egui_kittest::Node<'a> {
+        let labelled = self.harness.query_all_by_label(label);
+        let mut found: Vec<_> = labelled
+            .filter(|node| FIELDS.contains(&node.accesskit_node().role()))
+            .collect();
+        assert_eq!(found.len(), 1, "fields labelled `{label}`");
         found.remove(0)
     }
 
@@ -395,6 +699,52 @@ impl Shell {
         self.harness.event(Event::Text(text.to_owned()));
         self.harness.key_press(Key::Enter);
         self.step();
+    }
+
+    /// Presses and releases the chord `chord`, written as in a keymap, with the modifiers the
+    /// keyboard of this platform sends, then runs frames until idle.
+    pub(crate) fn press(&mut self, chord: &str) {
+        let (key, modifiers) = press_parts(chord);
+        self.harness.key_press_modifiers(modifiers, key);
+        self.step();
+    }
+
+    /// Presses the chord `chord`, sends `repeats` repeats of the press as a held key does, and
+    /// releases it, then runs frames until idle.
+    pub(crate) fn press_held(&mut self, chord: &str, repeats: usize) {
+        let (key, modifiers) = press_parts(chord);
+        self.harness.key_down_modifiers(modifiers, key);
+        for _ in 0..repeats {
+            self.harness.event(Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: true,
+                modifiers,
+            });
+        }
+        self.harness.key_up_modifiers(modifiers, key);
+        self.step();
+    }
+
+    /// Sends the event `event`, then runs frames until idle.
+    pub(crate) fn send(&mut self, event: Event) {
+        self.harness.event(event);
+        self.step();
+    }
+
+    /// Types `text` into the widget that has the keyboard focus, then runs frames until idle.
+    pub(crate) fn type_text(&mut self, text: &str) {
+        self.send(Event::Text(text.to_owned()));
+    }
+
+    /// Clicks the field with the label `label`, selects its whole text and types `text` over it,
+    /// without pressing Enter, then runs frames until idle.
+    pub(crate) fn type_into(&mut self, label: &str, text: &str) {
+        self.field(label).click();
+        self.step();
+        self.harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        self.type_text(text);
     }
 
     /// Clicks the field with the label `label` and presses Tab, then runs frames until idle.

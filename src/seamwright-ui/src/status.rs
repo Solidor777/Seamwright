@@ -37,11 +37,28 @@ pub(crate) fn document_text(strings: &Strings, session: &Session) -> Option<Stri
     Some(strings.format(Text::StatusDocumentIndex, &args))
 }
 
-/// Draws the status bar into `ui`: `message`, or the ready text when there is none, and the
-/// text of the active document at the right edge.
-pub(crate) fn show(ui: &mut egui::Ui, strings: &Strings, session: &Session, message: Option<&str>) {
+/// Draws the status bar into `ui`: the running tool's prompt, then `message`, or the ready text
+/// when there is neither, and the text of the active document at the right edge.
+///
+/// `tool_prompt` draws the prompt into the bar and returns whether a tool runs.
+pub(crate) fn show(
+    ui: &mut egui::Ui,
+    strings: &Strings,
+    session: &Session,
+    message: Option<&str>,
+    tool_prompt: impl FnOnce(&mut egui::Ui) -> bool,
+) {
     ui.horizontal(|ui| {
-        ui.label(message.unwrap_or_else(|| strings.text(Text::StatusReady)));
+        let tool_runs = tool_prompt(ui);
+        match message {
+            Some(message) => {
+                ui.label(message);
+            }
+            None if !tool_runs => {
+                ui.label(strings.text(Text::StatusReady));
+            }
+            None => {}
+        }
         if let Some(document) = document_text(strings, session) {
             let right = egui::Layout::right_to_left(egui::Align::Center);
             ui.with_layout(right, |ui| ui.label(document));

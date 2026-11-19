@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Invoking a command: the system file pickers and the prompt that asks for the parameters a
+//! command lacks.
+//!
+//! One invocation path serves menus, the palette, toolbars, context menus and shortcuts. It
+//! asks for a missing file path through a picker when there is one, and for any other missing
+//! parameter through a prompt generated from the command's schema.
+
+use std::path::{Path, PathBuf};
+
+use egui::{Context, Response};
+use glam::DVec2;
+use seamwright_cmd::{CommandDef, CommandId, Session};
+use seamwright_doc::{ParamDef, ParamSchema, ParamType, ParamValues, Value};
+
+use crate::editors::{is_editable, show_field};
+use crate::{
+    DisplayUnits, EditorEnv, FieldValue, ParamChange, ParamEdit, SchemaOwner, Strings, Text,
+};
+
+#[cfg(test)]
+mod tests;
+
+/// The source of the interface id of the parameter prompt.
+const PROMPT_ID: &str = "param_prompt";
+
+/// The system file pickers.
+///
+/// The shell calls a provider when the only parameter a command lacks is a file path, and when
+/// the user presses the browse button of a path row in a parameter prompt. Each call blocks until
+/// the user answers. `None` means the user cancelled.
+///
+/// # Examples
+///
+/// ```
+/// use std::path::PathBuf;
+///
+/// use seamwright_ui::FileDialogs;
+///
+/// struct Fixed;
+///
+/// impl FileDialogs for Fixed {
+///     fn pick_open(&self, _title: &str, _extensions: &[String]) -> Option<PathBuf> {
+///         Some(PathBuf::from("front.seamwright"))
+///     }
+///
+///     fn pick_save(
+///         &self,
+///         _title: &str,
+///         _extensions: &[String],
+///         suggested_name: &str,
+///     ) -> Option<PathBuf> {
+///         Some(PathBuf::from(suggested_name))
+///     }
+/// }
+///
+/// assert_eq!(Fixed.pick_save("Save", &[], "Untitled"), Some(PathBuf::from("Untitled")));
+/// ```
+pub trait FileDialogs {
+    /// Asks the user for an existing file to read. `title` names the command, and `extensions`
+    /// are the file extensions to offer, without the dot; none offers every file.
+    fn pick_open(&self, title: &str, extensions: &[String]) -> Option<PathBuf>;
+
+    /// Asks the user for a file to write. `suggested_name` is the file name the picker starts
+    /// with.
+    fn pick_save(
+        &self,
+        title: &str,
+        extensions: &[String],
+        suggested_name: &str,
+    ) -> Option<PathBuf>;
+}
+
+/// The file name a save picker starts with: the active document's file name, or the untitled
+/// text with the first of `extensions` when the document has no file.
+pub(crate) fn suggested_name(
+    strings: &Strings,
+    session: &Session,
+    extensions: &[String],
+) -> String {
+    let file_name = session
+        .active_document()
+        .and_then(|open| open.path())
+        .and_then(Path::file_name);
+    if let Some(name) = file_name {
+        return name.to_string_lossy().into_owned();
+    }
+    let untitled = strings.text(Text::DocumentUntitled);
+    match extensions.first() {
+        Some(extension) => format!("{untitled}.{extension}"),
+        None => untitled.to_owned(),
+    }
+}
+
+/// Gives each path of `params` that `schema` declares as a file to write, and that has no
+/// extension, the first extension the schema offers.
+pub(crate) fn add_save_extensions(schema: &ParamSchema, params: &mut ParamValues) {
+    for def in schema.defs() {
+        let ParamType::FilePath {
+            save: true,
+            extensions,
+        } = &def.ty
+        else {
+            continue;
+        };
+        let Some(first) = extensions.first() else {
+            continue;
+        };
+        if let Some(Value::Path(path)) = params.get_mut(&def.name)
+            && path.extension().is_none()
+        {
+            *path = path.with_extension(first);
+        }
+    }
+}
+
+/// The value that `edit` makes of `current`.
+///
+/// A coordinate edit replaces one coordinate of the current point, in millimetres. A point that
+/// is not set yet starts at the origin.
+pub(crate) fn edited(current: &FieldValue, edit: &ParamEdit) -> Value {
+    let point = match current {
+        FieldValue::Single(Value::Point(point)) => *point,
+        _ => DVec2::ZERO,
+    };
+    match edit {
+        ParamEdit::Set(value) => value.clone(),
+        ParamEdit::PointX(x) => Value::Point(DVec2::new(*x, point.y)),
+        ParamEdit::PointY(y) => Value::Point(DVec2::new(point.x, *y)),
+    }
+}
+
+/// Names the editor `response` of the parameter `def` after its visible label `label`, as a
+/// screen reader reads a row. A point's two fields keep their own axis names.
+pub(crate) fn attach_label(response: &Response, label: &Response, name: &str, def: &ParamDef) {
+    if !matches!(def.ty, ParamType::Point) {
+        response.clone().labelled_by(label.id).accessible_name(name);
+    }
+}
+
+/// What a prompt reads besides the command: the string catalogue, the display units, the pickers
+/// and the session.
+#[derive(Clone, Copy)]
+pub(crate) struct PromptEnv<'a> {
+    /// The string catalogue.
+    pub(crate) strings: &'a Strings,
+    /// The units numbers are shown in.
+    pub(crate) units: &'a DisplayUnits,
+    /// The system file pickers, when the program has them.
+    pub(crate) dialogs: Option<&'a dyn FileDialogs>,
+    /// The session, which names the document a save picker suggests a file name from.
+    pub(crate) session: &'a Session,
+}
+
+/// What the user decided in one frame of a prompt.
+#[derive(Debug, PartialEq)]
+pub(crate) enum PromptAnswer {
+    /// The prompt stays open.
+    Open,
+    /// The user closed the prompt without running the command.
+    Cancel,
+    /// The user asked to run the command with these parameters, which pass the schema.
+    Run(ParamValues),
+}
+
+/// The prompt that asks for the parameters of one command.
+pub(crate) struct ParamPrompt {
+    /// The command the prompt runs.
+    command: CommandId,
+    /// The parameters of the command.
+    schema: ParamSchema,
+    /// The window's title: the command's name.
+    title: String,
+    /// The value of each parameter, in schema order. A required parameter starts missing.
+    values: Vec<FieldValue>,
+    /// What stops the command running, shown inside the prompt.
+    problem: Option<String>,
+    /// Whether the first field still has to take the keyboard focus.
+    focus_first: bool,
+}
+
+impl ParamPrompt {
+    /// A prompt for `def`, titled `title`. Every parameter starts from its default, or missing
+    /// when it has none.
+    pub(crate) fn new(def: &CommandDef, title: String) -> ParamPrompt {
+        let start = |param: &ParamDef| {
+            let default = param.default.clone();
+            default.map_or(FieldValue::Missing, FieldValue::Single)
+        };
+        ParamPrompt {
+            command: def.id.clone(),
+            schema: def.params.clone(),
+            title,
+            values: def.params.defs().iter().map(start).collect(),
+            problem: None,
+            focus_first: true,
+        }
+    }
+
+    /// The command the prompt runs.
+    pub(crate) fn command(&self) -> &CommandId {
+        &self.command
+    }
+
+    /// The parameters the user gave, or the reason the command cannot run with them.
+    ///
+    /// A required parameter that is still missing is named first. Then a path to write gets its
+    /// extension, and last the schema checks every value.
+    fn collect(&self, strings: &Strings) -> Result<ParamValues, String> {
+        let defs = self.schema.defs();
+        let owner = SchemaOwner::Command(&self.command);
+        let mut params = ParamValues::new();
+        for (param, value) in defs.iter().zip(&self.values) {
+            match value {
+                FieldValue::Single(value) => {
+                    params.insert(param.name.clone(), value.clone());
+                }
+                _ if param.default.is_none() => {
+                    let name = strings.param_label(owner, param);
+                    return Err(strings.format(Text::PromptMissing, &[("param", &name)]));
+                }
+                _ => {}
+            }
+        }
+        add_save_extensions(&self.schema, &mut params);
+        match self.schema.resolve(&params) {
+            Ok(_) => Ok(params),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    /// Draws the prompt as a modal window over `ctx` and returns what the user decided.
+    ///
+    /// One row per parameter, in schema order. A path row has a browse button when the program
+    /// has file pickers. Enter runs and Escape cancels, unless a multi-line text field has the
+    /// keyboard focus. Run first takes in the edit in progress, which an editor commits when it
+    /// loses the focus, then names a required value still missing or the schema's refusal inside
+    /// the prompt, which then stays open.
+    pub(crate) fn show(&mut self, ctx: &Context, env: &PromptEnv<'_>) -> PromptAnswer {
+        let editor = EditorEnv {
+            strings: env.strings,
+            units: env.units,
+            owner: SchemaOwner::Command(&self.command),
+            enabled: true,
+        };
+        let mut edits: Vec<(usize, ParamChange)> = Vec::new();
+        let mut browsed: Option<(usize, PathBuf)> = None;
+        let mut multiline_focus = false;
+        let (mut run, mut cancel) = (false, false);
+        let mut focus_wanted = self.focus_first;
+        let modal = egui::Modal::new(egui::Id::unique(PROMPT_ID)).show(ctx, |ui| {
+            ui.heading(&self.title);
+            for (index, param) in self.schema.defs().iter().enumerate() {
+                let name = env.strings.param_label(editor.owner, param);
+                let label = ui.label(&name);
+                let (change, response) = ui
+                    .horizontal(|ui| {
+                        let value = &self.values[index];
+                        let shown = show_field(ui, param, value, &editor);
+                        if let ParamType::FilePath { save, extensions } = &param.ty
+                            && let Some(dialogs) = env.dialogs
+                            && ui.button(env.strings.text(Text::PromptBrowse)).clicked()
+                        {
+                            let picked = if *save {
+                                let suggested =
+                                    suggested_name(env.strings, env.session, extensions);
+                                dialogs.pick_save(&self.title, extensions, &suggested)
+                            } else {
+                                dialogs.pick_open(&self.title, extensions)
+                            };
+                            browsed = picked.map(|path| (index, path));
+                        }
+                        shown
+                    })
+                    .inner;
+                attach_label(&response, &label, &name, param);
+                if focus_wanted && is_editable(&param.ty) {
+                    response.request_focus();
+                    focus_wanted = false;
+                }
+                let multiline = matches!(
+                    param.ty,
+                    ParamType::Text {
+                        multiline: true,
+                        ..
+                    }
+                );
+                multiline_focus |= multiline && response.has_focus();
+                edits.extend(change.map(|change| (index, change)));
+            }
+            if let Some(problem) = &self.problem {
+                let colour = ui.visuals().error_fg_color;
+                ui.label(egui::RichText::new(problem).color(colour));
+            }
+            ui.horizontal(|ui| {
+                run = ui.button(env.strings.text(Text::PromptRun)).clicked();
+                cancel = ui.button(env.strings.text(Text::PromptCancel)).clicked();
+            });
+        });
+        let closed = modal.should_close();
+        let enter = ctx.input(|input| input.key_pressed(egui::Key::Enter));
+        self.focus_first = false;
+        for (index, change) in edits {
+            let value = edited(&self.values[index], &change.edit);
+            self.values[index] = FieldValue::Single(value);
+        }
+        if let Some((index, path)) = browsed {
+            self.values[index] = FieldValue::Single(Value::Path(path));
+        }
+        if cancel || (closed && !multiline_focus) {
+            return PromptAnswer::Cancel;
+        }
+        if !(run || (enter && !multiline_focus)) {
+            return PromptAnswer::Open;
+        }
+        match self.collect(env.strings) {
+            Ok(params) => PromptAnswer::Run(params),
+            Err(problem) => {
+                self.problem = Some(problem);
+                PromptAnswer::Open
+            }
+        }
+    }
+}

@@ -1,0 +1,27 @@
+# Command invocation, shortcuts and the tool bar
+
+Files: `invoke` (`FileDialogs`, `ParamPrompt`, `PromptAnswer`, path helpers), `shortcuts` (`chord_from_key`, `press_of`), `tool_bar` (`ToolBar`). The orchestration (`invoke`, `run_invoked`, `answer_prompt`, `dispatch_shortcuts`, `start_tool`) lives in `app.rs`, because `ShellApp`'s fields are private.
+
+## Seams
+
+- **One entry for every command start.** Menus, shortcuts and `PanelEffect::Invoke` all reach `ShellApp::invoke`. It reports an unknown or disabled command, runs one with no missing parameters, opens a picker when the only missing parameter is a `FilePath` and `FileDialogs` is set, and otherwise opens the `ParamPrompt`.
+- **Missing means `default: None`.** `ParamSchema::resolve` is the final check, and its error shows inside the prompt.
+- **`FileDialogs`** is the public trait the executable implements with native dialogs. `ShellConfig::with_file_dialogs` sets it. Without it a path parameter is typed in the prompt.
+- **A `FilePath{save:true}` path with no extension** gets the schema's first extension, for the picker and the prompt alike (`add_save_extensions`).
+- **Save without a path** (`CommandError::NoPath` from `seamwright.save`) continues as `seamwright.save_as`.
+- **Tool options** are remembered per tool in `ToolBar::options` for the session. A change queues `PanelEffect::StartTool`, which `apply` turns into `start_tool` with the remembered options. Option effects are pushed before the status bar's button effects, so they apply first.
+- **Status-bar tool prompt.** `status::show` takes a closure for it. A value pick keeps its typed text in `ToolBar::pending`, cleared when a tool starts or none is active.
+
+## Gotchas
+
+- **Shortcuts are skipped** while the prompt is open or `egui_wants_keyboard_input()` is true. A consumed press is removed from `input.events`, so a widget does not also see it.
+- **While a tool runs**, Escape cancels it and Enter confirms it when its prompt accepts `PickKind::Confirm`, before the keymap is read.
+- **`press_of`** ignores repeats, and maps Copy, Cut and Paste events to Mod+C, Mod+X and Mod+V.
+- **`chord_from_key`** reads function keys from `Key::name()`. On macOS command is `mac_cmd`; elsewhere it is `ctrl` and the Cmd/Windows key is ignored.
+- **The prompt is an `egui::Modal`.** Enter runs, Escape and a backdrop click cancel, except while a multi-line text field has the focus. Run reads the field being edited because an editor commits on `lost_focus`.
+- **Do not use `egui::Grid` in the prompt.** Its state keeps requesting repaints, so `Harness::run` exceeds its step limit. The rows are a label and a `horizontal` pair.
+- **Visible labels** are tied to their field with `attach_label` (`labelled_by` plus an accessible name, except for points).
+
+## Fixtures
+
+`fixtures`: `FakeDialogs` (queued answers, `calls()`), `DialogCall`, `Shell::start_with_dialogs`, `press`, `press_held`, `send`, `type_text`, `type_into`, `egui_key`, `all_keys`. `PadMod` has `pad.label_file` (a required `FilePath` and a required `Text`). `Shell::press` sets egui's `command` flag for Mod on every platform. `type_into` finds a text or number field by role, so a menu button of the same name does not clash.

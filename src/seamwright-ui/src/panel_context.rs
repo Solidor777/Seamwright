@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use seamwright_cmd::{Action, CommandId, PanelId, Platform, Selection, Session, ToolInput};
+use seamwright_cmd::{Action, CommandId, PanelId, Platform, Selection, Session, ToolId, ToolInput};
 use seamwright_doc::{GestureId, ParamValues};
 
 use crate::{DisplayUnits, NavigationMap, Strings, labels, menu};
@@ -30,6 +30,8 @@ pub(crate) enum PanelEffect {
     /// Run a command the way a menu does: check that it is enabled, ask for the parameters it
     /// lacks, and show a failure in the status line.
     Invoke(CommandId),
+    /// Start a tool, or start it again, with the options the user last gave it.
+    StartTool(ToolId),
     /// Make this the selection of the active document.
     SetSelection(Selection),
     /// Give this input to the running tool.
