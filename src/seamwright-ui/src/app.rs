@@ -272,7 +272,7 @@ impl ShellApp {
         });
 
         let layouts_path = config.dirs.config.join(LAYOUTS_FILE);
-        let (dock, layout_messages) = Dock::load(layouts_path, &registry);
+        let (dock, layout_messages) = Dock::load(layouts_path, &registry, &strings);
         let status = status
             .into_iter()
             .chain(layout_messages)
@@ -571,7 +571,11 @@ impl ShellApp {
     fn save_layout(&mut self, name: &str) {
         self.dock.save_named(name);
         match self.dock.save() {
-            Ok(_) => {
+            Ok(false) => {
+                let unusable = self.dock.unusable_message();
+                self.status = unusable.map(str::to_owned);
+            }
+            Ok(true) => {
                 let saved = self
                     .strings
                     .format(Text::StatusLayoutSaved, &[("name", name)]);

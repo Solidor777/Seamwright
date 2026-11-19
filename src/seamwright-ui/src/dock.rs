@@ -20,7 +20,7 @@ use crate::generic_panel::draw_content;
 use crate::panel_context::{PaneFocus, PanelEffect, PanelEnv};
 use crate::settings_file::{SettingsError, SettingsFile, SettingsLoad};
 use crate::shell_mod::{CMD_RESET_LAYOUT, PANEL_DOCUMENT, toggle_panel_command};
-use crate::{PanelContext, PanelView, Strings, Text, UiRegistry, builtin_tables};
+use crate::{PanelContext, PanelView, Strings, Text, UiRegistry};
 
 #[cfg(test)]
 mod tests;
@@ -283,6 +283,9 @@ fn usable_tree(layout: SavedLayout, slots: &Slots) -> Option<Tree<Pane>> {
 pub(crate) struct Dock {
     /// The layouts file.
     file: SettingsFile,
+    /// The message the load gave for a layouts file it could not use, kept to show again when a
+    /// save finds nothing can be written. `None` when the file was usable or missing.
+    unusable: Option<String>,
     /// The current layout.
     tree: Tree<Pane>,
     /// Each named layout as raw JSON. A layout is checked when it is used, so one saved for
@@ -308,14 +311,16 @@ impl Dock {
     /// current layout is not usable with these panels gives the default layout and a message,
     /// and stays writable.
     ///
-    /// The messages are in English: the signature takes no `Strings`, so the dock builds its own
-    /// English table.
-    pub(crate) fn load(path: PathBuf, registry: &Registry) -> (Dock, Vec<String>) {
-        let strings = builtin_tables().and_then(|tables| Strings::new(tables, "en"));
-        let strings = strings.expect("the built-in string tables hold English");
+    /// The messages are formatted with `strings`, so they follow its active language.
+    pub(crate) fn load(
+        path: PathBuf,
+        registry: &Registry,
+        strings: &Strings,
+    ) -> (Dock, Vec<String>) {
         let slots = Slots::of(registry);
         let mut dock = Dock {
             file: SettingsFile::new(path, LAYOUTS_TAG),
+            unusable: None,
             tree: default_tree(&slots),
             named: BTreeMap::new(),
             side: slots.side(),
@@ -336,10 +341,17 @@ impl Dock {
             SettingsLoad::Unusable { message } => {
                 let file = dock.file.path().display().to_string();
                 let args = [("file", file.as_str()), ("detail", message.as_str())];
-                messages.push(strings.format(Text::StatusSettingsUnusable, &args));
+                let text = strings.format(Text::StatusSettingsUnusable, &args);
+                dock.unusable = Some(text.clone());
+                messages.push(text);
             }
         }
         (dock, messages)
+    }
+
+    /// The message the load gave for a layouts file it could not use, if it could not.
+    pub(crate) fn unusable_message(&self) -> Option<&str> {
+        self.unusable.as_deref()
     }
 
     /// Makes the default layout for the panels of `registry` the current one.

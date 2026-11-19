@@ -7,6 +7,7 @@ use std::sync::Arc;
 use seamwright_cmd::{DockSide, Mod, PanelContent, PanelDef, Registrar, RegistryError};
 
 use super::*;
+use crate::builtin_tables;
 use crate::fixtures::{PadMod, scratch_dir};
 use crate::shell_mod::{ShellBus, assemble_registry};
 
@@ -56,6 +57,11 @@ fn registry_with(extra: &[&dyn Mod]) -> Registry {
     assemble_registry(&mods, &ShellBus::default()).unwrap().0
 }
 
+/// The English strings.
+fn english() -> Strings {
+    Strings::new(builtin_tables().unwrap(), "en").unwrap()
+}
+
 /// The panel id `id`.
 fn p(id: &str) -> PanelId {
     PanelId::parse(id).unwrap()
@@ -63,7 +69,7 @@ fn p(id: &str) -> PanelId {
 
 /// A dock over `registry` whose layouts file, in a new scratch folder, does not exist.
 fn fresh_dock(registry: &Registry) -> Dock {
-    Dock::load(scratch_dir().join(LAYOUTS_FILE), registry).0
+    Dock::load(scratch_dir().join(LAYOUTS_FILE), registry, &english()).0
 }
 
 /// The layouts file `path` with `current` as its current layout and no named layouts.
@@ -80,7 +86,7 @@ fn write_layouts(path: &std::path::Path, current: &Json) {
 /// The current layout of the file a fresh dock over `registry` saves, and the file's path.
 fn saved_default(registry: &Registry) -> (std::path::PathBuf, Json) {
     let path = scratch_dir().join(LAYOUTS_FILE);
-    let (dock, _) = Dock::load(path.clone(), registry);
+    let (dock, _) = Dock::load(path.clone(), registry, &english());
     assert_eq!(dock.save(), Ok(true));
     let file: Json = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     (path, file["current"].clone())
@@ -163,12 +169,12 @@ fn named_layouts_save_apply_and_reset() {
 fn layouts_round_trip_through_the_file() {
     let registry = registry_with(&[]);
     let path = scratch_dir().join(LAYOUTS_FILE);
-    let (mut dock, messages) = Dock::load(path.clone(), &registry);
+    let (mut dock, messages) = Dock::load(path.clone(), &registry, &english());
     assert!(messages.is_empty());
     dock.toggle(&p("shell.properties"));
     dock.save_named("Fitting");
     assert_eq!(dock.save(), Ok(true));
-    let (again, messages) = Dock::load(path, &registry);
+    let (again, messages) = Dock::load(path, &registry, &english());
     assert!(messages.is_empty());
     assert_eq!(again.visible_panels(), dock.visible_panels());
     assert_eq!(again.names(), ["Fitting"]);
@@ -179,11 +185,11 @@ fn layouts_round_trip_through_the_file() {
 #[test]
 fn a_layout_saved_for_other_panels_is_not_used() {
     let path = scratch_dir().join(LAYOUTS_FILE);
-    let (mut dock, _) = Dock::load(path.clone(), &registry_with(&[&ExtraMod]));
+    let (mut dock, _) = Dock::load(path.clone(), &registry_with(&[&ExtraMod]), &english());
     dock.save_named("Wide");
     dock.save().unwrap();
     let registry = registry_with(&[]);
-    let (mut narrow, messages) = Dock::load(path, &registry);
+    let (mut narrow, messages) = Dock::load(path, &registry, &english());
     assert_eq!(messages.len(), 1);
     assert_eq!(
         narrow.visible_panels(),
@@ -204,7 +210,7 @@ fn unusable_saved_layout_falls_back_to_default_and_keeps_the_file() {
     let path = scratch_dir().join(LAYOUTS_FILE);
     let bytes = br#"{"format":"seamwright-layouts","version":1,"current":7,"named":{}}"#;
     std::fs::write(&path, bytes).unwrap();
-    let (mut dock, messages) = Dock::load(path.clone(), &registry);
+    let (mut dock, messages) = Dock::load(path.clone(), &registry, &english());
     assert!(
         messages.iter().any(|m| m.contains(LAYOUTS_FILE)),
         "{messages:?}"
@@ -216,6 +222,27 @@ fn unusable_saved_layout_falls_back_to_default_and_keeps_the_file() {
     dock.save_named("Lost");
     assert_eq!(dock.save(), Ok(false));
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
+}
+
+/// The load messages follow the language of the strings it is given.
+#[test]
+fn load_messages_follow_the_language_of_the_strings() {
+    let registry = registry_with(&[]);
+    let path = scratch_dir().join(LAYOUTS_FILE);
+    std::fs::write(&path, b"not json").unwrap();
+    let mut tables = builtin_tables().unwrap();
+    tables.push(
+        crate::StringTable::parse(
+            r#"{"language":"xx","name":"Test language","strings":{"status.settings_unusable":"Xunusable {file}"}}"#,
+        )
+        .unwrap(),
+    );
+    let mut strings = Strings::new(tables, "en").unwrap();
+    assert!(strings.set_language("xx"));
+    let (dock, messages) = Dock::load(path.clone(), &registry, &strings);
+    assert_eq!(messages.len(), 1);
+    assert!(messages[0].starts_with("Xunusable "), "{messages:?}");
+    assert_eq!(dock.unusable_message(), Some(messages[0].as_str()));
 }
 
 /// A saved tree in which a container holds itself, or one that names a tile that does not
@@ -237,7 +264,7 @@ fn a_saved_tree_that_loops_or_dangles_is_not_used() {
             .unwrap();
         children.push(Json::from(bad_child));
         write_layouts(&path, &layout);
-        let (dock, messages) = Dock::load(path.clone(), &registry);
+        let (dock, messages) = Dock::load(path.clone(), &registry, &english());
         assert_eq!(messages.len(), 1, "{bad_child}");
         assert_eq!(dock.visible_panels(), default);
     }
@@ -250,7 +277,7 @@ fn the_hidden_list_of_a_file_hides_only_side_panels() {
     let (path, mut layout) = saved_default(&registry);
     layout["hidden"] = serde_json::json!(["shell.document", "ghost.panel", "pad.notes"]);
     write_layouts(&path, &layout);
-    let (dock, messages) = Dock::load(path, &registry);
+    let (dock, messages) = Dock::load(path, &registry, &english());
     assert!(messages.is_empty(), "{messages:?}");
     assert_eq!(
         dock.visible_panels(),

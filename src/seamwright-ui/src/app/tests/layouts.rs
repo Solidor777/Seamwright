@@ -131,6 +131,23 @@ fn an_unusable_layouts_file_is_reported_and_kept() {
     assert_eq!(std::fs::read(&found).unwrap(), b"not json");
 }
 
+/// Saving a layout while the layouts file is unusable shows the unusable-file message, not the
+/// saved message, and leaves the file as it was.
+#[test]
+fn saving_a_layout_over_an_unusable_file_reports_it() {
+    let mut shell = Shell::start();
+    let root = shell.root().to_path_buf();
+    shell.click("File");
+    shell.click("Quit");
+    let found = find_file(&root, LAYOUTS_FILE).expect("quitting writes the layouts file");
+    std::fs::write(&found, b"not json").unwrap();
+    let mut shell = Shell::start_at(&root, |c| c);
+    shell.run("shell.save_layout", named("Cutting"));
+    assert!(shell.status().contains(LAYOUTS_FILE), "{}", shell.status());
+    assert!(!shell.status().contains("Saved layout"));
+    assert_eq!(std::fs::read(&found).unwrap(), b"not json");
+}
+
 /// The first file named `name` under `folder`, searching its subfolders.
 fn find_file(folder: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
     for entry in std::fs::read_dir(folder).ok()?.flatten() {
