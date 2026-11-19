@@ -6,8 +6,8 @@ use std::collections::VecDeque;
 use std::f64::consts::TAU;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use egui::accesskit::{Role, Toggled};
 use egui::{Event, Key, Modifiers};
@@ -27,16 +27,31 @@ use seamwright_doc::{
 use crate::{AppDirs, FileDialogs, ShellApp, ShellConfig};
 
 /// A fresh, empty folder under the workspace's temporary folder, for a test that writes files.
+///
+/// The name holds the process id, the time this process made its first folder (in nanoseconds
+/// since the Unix epoch) and a counter, so a later process that gets the same process id never
+/// meets this process's files. The folder is made with `create_dir`, which fails when the name
+/// exists, so a reused folder fails the test instead of leaking its files into it.
 pub(crate) fn scratch_dir() -> PathBuf {
     /// The number of the next folder this process makes.
     static NEXT: AtomicU64 = AtomicU64::new(0);
+    /// The time this process made its first folder.
+    static STARTED: OnceLock<u128> = OnceLock::new();
+    let started = *STARTED.get_or_init(|| {
+        let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH);
+        since_epoch.map_or(0, |elapsed| elapsed.as_nanos())
+    });
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let temp = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")
-        .join("temp")
-        .join(format!("seamwright-ui-{}-{}", std::process::id(), n));
-    std::fs::create_dir_all(&dir).unwrap();
+        .join("temp");
+    std::fs::create_dir_all(&temp).unwrap();
+    let dir = temp.join(format!(
+        "seamwright-ui-{}-{started}-{n}",
+        std::process::id()
+    ));
+    std::fs::create_dir(&dir).unwrap();
     dir
 }
 
