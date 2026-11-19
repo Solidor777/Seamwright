@@ -841,7 +841,9 @@ impl ShellApp {
     }
 
     /// Runs `command` with `params`. When the command opens or saves a file and succeeds, the
-    /// file is noted as a recent file.
+    /// file is noted as a recent file. A successful save, save-as or close rewrites the recovery
+    /// copies at once: a copy written before the save is older than the file, and a crash before
+    /// the next timer would otherwise offer it in place of the saved file.
     fn run_noting_recent(
         &mut self,
         command: &CommandId,
@@ -856,6 +858,9 @@ impl ShellApp {
                 self.recent.add(path);
                 self.save_recent();
             }
+        }
+        if [CMD_SAVE, CMD_SAVE_AS, CMD_CLOSE].contains(&name.as_str()) {
+            self.write_copies();
         }
         Ok(())
     }
@@ -1224,9 +1229,16 @@ impl ShellApp {
         ctx.request_repaint_after(Duration::from_secs_f64(next - now));
     }
 
-    /// One autosave. A failure to write the recovery copies is reported once, until a write
-    /// succeeds again, and the next autosave tries again.
+    /// One autosave: the recovery copies, the session and the layouts.
     fn autosave(&mut self) {
+        self.write_copies();
+        self.write_session();
+        self.save_layouts();
+    }
+
+    /// Writes the recovery copies of the modified documents. A failure is reported once, until a
+    /// write succeeds again, and the next write tries again.
+    fn write_copies(&mut self) {
         if let Some(store) = self.recovery.as_mut() {
             match store.write_modified(&self.session) {
                 Ok(_) => self.autosave_failing = false,
@@ -1240,8 +1252,6 @@ impl ShellApp {
                 }
             }
         }
-        self.write_session();
-        self.save_layouts();
     }
 
     /// Opens the documents of the last session in order, except those a recovered document
@@ -1299,26 +1309,34 @@ impl ShellApp {
     }
 
     /// Opens every document of `runs` as a modified document, writes the new run's copies of
-    /// them, and only then answers the runs. When a document cannot be opened or the copies
-    /// cannot be written the runs stay unanswered, so the next start offers them again.
+    /// them, and only then answers the runs whose documents all opened. A run with a document
+    /// that cannot be opened stays unanswered, so the next start offers it again and no copy of
+    /// it is lost; the runs that opened are answered, so nothing is offered twice. When the
+    /// copies cannot be written no run is answered.
     fn recover(&mut self, runs: Vec<CrashedRun>) {
         let open = CommandId::parse(CMD_OPEN_RECOVERED)
             .expect("the built-in command ids are qualified names");
         let file = ParamName::new("path").expect("the parameter name is valid");
         let original = ParamName::new("original").expect("the parameter name is valid");
-        let mut opened = true;
-        for document in runs.iter().flat_map(CrashedRun::documents) {
-            let saved_in = document.original.clone().unwrap_or_default();
-            let params = ParamValues::from([
-                (file.clone(), Value::Path(document.file.clone())),
-                (original.clone(), Value::Path(saved_in)),
-            ]);
-            match self.session.run(&open, &params, None) {
-                Ok(()) => self.recovered_originals.extend(document.original.clone()),
-                Err(error) => {
-                    self.report_command_failure(&open, &error);
-                    opened = false;
+        let mut opened = Vec::new();
+        for run in runs {
+            let mut all_opened = true;
+            for document in run.documents() {
+                let saved_in = document.original.clone().unwrap_or_default();
+                let params = ParamValues::from([
+                    (file.clone(), Value::Path(document.file.clone())),
+                    (original.clone(), Value::Path(saved_in)),
+                ]);
+                match self.session.run(&open, &params, None) {
+                    Ok(()) => self.recovered_originals.extend(document.original.clone()),
+                    Err(error) => {
+                        self.report_command_failure(&open, &error);
+                        all_opened = false;
+                    }
                 }
+            }
+            if all_opened {
+                opened.push(run);
             }
         }
         let written = self
@@ -1330,9 +1348,7 @@ impl ShellApp {
             self.report_failure(&name, &error.to_string());
             return;
         }
-        if opened {
-            resolve_all(runs);
-        }
+        resolve_all(opened);
     }
 
     /// Does what the user chose in the quit dialog.
@@ -1359,6 +1375,7 @@ impl ShellApp {
         match choice {
             0 => self.begin_save(handle, AfterSave::CloseDocument),
             1 => {
+                self.session.set_active(handle);
                 let close = CommandId::parse(CMD_CLOSE)
                     .expect("the built-in command ids are qualified names");
                 let discard = ParamName::new("discard").expect("the parameter name is valid");

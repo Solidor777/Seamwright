@@ -2,12 +2,46 @@
 //! Tests for autosave, crash recovery, recent files, session restore, quitting and closing.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use seamwright_cmd::CommandId;
 use seamwright_doc::{ParamName, ParamValues, Value};
 
 use crate::AppDirs;
-use crate::fixtures::{Shell, scratch_dir};
+use crate::fixtures::{FakeDialogs, Shell, scratch_dir};
+
+/// The autosave interval of the shells that must not autosave again within the frames a command
+/// takes: long against the frames a key press runs, short against `Shell::advance`.
+const SLOW_AUTOSAVE_SECONDS: u64 = 30;
+
+/// A shell with an autosave interval of `SLOW_AUTOSAVE_SECONDS` and file pickers, and those
+/// pickers.
+fn slow_autosave_with_dialogs() -> (Shell, FakeDialogs) {
+    let dialogs = FakeDialogs::default();
+    let given = dialogs.clone();
+    let interval = Duration::from_secs(SLOW_AUTOSAVE_SECONDS);
+    let shell = Shell::start_at(&scratch_dir(), |config| {
+        config
+            .with_autosave_interval(interval)
+            .with_file_dialogs(Box::new(given))
+    });
+    (shell, dialogs)
+}
+
+/// The folder of the recovery slot `slot` under `root`.
+fn slot_dir(root: &Path, slot: &str) -> PathBuf {
+    AppDirs::at(root).data.join("recovery").join(slot)
+}
+
+/// Overwrites every recovery copy in the slot `slot` with bytes that are no document.
+fn corrupt_copies(root: &Path, slot: &str) {
+    for entry in std::fs::read_dir(slot_dir(root, slot)).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|ext| ext == "seamwright") {
+            std::fs::write(&path, b"not a document").unwrap();
+        }
+    }
+}
 
 /// The number of objects in the active document.
 fn note_count(shell: &Shell) -> usize {
@@ -286,6 +320,200 @@ fn an_open_dialog_stops_shortcuts_ignores_outside_clicks_and_takes_enter() {
     shell.press("Enter");
     assert!(path.is_file());
     assert_eq!(shell.app().session().documents().count(), 0);
+}
+
+/// A crash right after a save must not offer the older copy written before the save.
+#[test]
+fn a_crash_after_a_save_does_not_offer_the_older_copy() {
+    let (mut shell, dialogs) = slow_autosave_with_dialogs();
+    shell.run("pad.add_note", ParamValues::new());
+    shell.advance(SLOW_AUTOSAVE_SECONDS as f64 + 1.0);
+    let path = shell.root().join("front.seamwright");
+    dialogs.answer_save(Some(path.clone()));
+    shell.press("Mod+S");
+    assert!(path.is_file());
+    let root = shell.crash();
+    assert!(!Shell::start_quick_at(&root).app().recovery_offered());
+}
+
+/// A crash right after closing a document without saving does not offer its copy.
+#[test]
+fn a_crash_after_a_close_does_not_offer_the_closed_copy() {
+    let (mut shell, _dialogs) = slow_autosave_with_dialogs();
+    shell.run("pad.add_note", ParamValues::new());
+    shell.advance(SLOW_AUTOSAVE_SECONDS as f64 + 1.0);
+    shell.press("Mod+W");
+    shell.click("Close Without Saving");
+    assert_eq!(shell.app().session().documents().count(), 0);
+    let root = shell.crash();
+    assert!(!Shell::start_quick_at(&root).app().recovery_offered());
+}
+
+/// A copy that cannot be opened keeps its run for the next start.
+#[test]
+fn recover_keeps_a_run_whose_copy_cannot_be_opened() {
+    let root = scratch_dir();
+    let mut shell = Shell::start_quick_at(&root);
+    shell.run("pad.add_note", ParamValues::new());
+    shell.advance(1.5);
+    let root = shell.crash();
+    corrupt_copies(&root, "slot-0");
+    let mut shell = Shell::start_quick_at(&root);
+    shell.click("Recover");
+    assert!(!shell.app().recovery_offered());
+    assert!(!shell.status().is_empty());
+    let root = shell.quit();
+    assert!(Shell::start_quick_at(&root).app().recovery_offered());
+}
+
+/// With two crashed runs, Recover answers the run whose copy opened and keeps only the run whose
+/// copy failed, so nothing is lost and nothing is offered twice.
+#[test]
+fn recover_answers_the_runs_that_opened_and_keeps_the_one_that_failed() {
+    let root = scratch_dir();
+    let mut first = Shell::start_quick_at(&root);
+    save_as(&mut first, "a.seamwright");
+    first.run("pad.add_note", ParamValues::new());
+    first.advance(1.5);
+    let root = first.crash();
+    let mut second = Shell::start_quick_at(&root);
+    second.press("Escape");
+    second.run("seamwright.new", ParamValues::new());
+    let other = save_as(&mut second, "b.seamwright");
+    second.run("pad.add_note", ParamValues::new());
+    second.advance(1.5);
+    let root = second.crash();
+    corrupt_copies(&root, "slot-0");
+
+    let mut third = Shell::start_quick_at(&root);
+    assert!(third.has("a.seamwright") && third.has("b.seamwright"));
+    third.click("Recover");
+    let recovered = third.app().session().documents();
+    let recovered: Vec<_> = recovered
+        .filter(|(_, open)| open.editor().is_modified())
+        .map(|(_, open)| open.path().map(Path::to_path_buf))
+        .collect();
+    assert_eq!(recovered, [Some(other)]);
+    let root = third.quit();
+
+    let fourth = Shell::start_quick_at(&root);
+    assert!(fourth.app().recovery_offered());
+    assert!(fourth.has("a.seamwright"));
+    assert!(!fourth.has("b.seamwright"));
+}
+
+/// While the recovery dialog is open the autosave leaves the last run's session file alone.
+#[test]
+fn the_session_file_is_not_rewritten_while_the_recovery_dialog_is_open() {
+    let root = scratch_dir();
+    let mut shell = Shell::start_quick_at(&root);
+    save_as(&mut shell, "a.seamwright");
+    shell.run("pad.add_note", ParamValues::new());
+    shell.advance(1.5);
+    let root = shell.crash();
+    let mut shell = Shell::start_quick_at(&root);
+    assert!(shell.app().recovery_offered());
+    shell.advance(1.5);
+    let session = std::fs::read_to_string(AppDirs::at(&root).data.join("session.json")).unwrap();
+    assert!(session.contains("a.seamwright"));
+}
+
+/// Save All saves every modified document in turn, then quits.
+#[test]
+fn save_all_over_two_documents_saves_both_then_quits() {
+    let (mut shell, dialogs) = Shell::start_with_dialogs();
+    shell.run("pad.add_note", ParamValues::new());
+    shell.run("seamwright.new", ParamValues::new());
+    shell.run("pad.add_note", ParamValues::new());
+    let first = shell.root().join("one.seamwright");
+    let second = shell.root().join("two.seamwright");
+    dialogs.answer_save(Some(first.clone()));
+    dialogs.answer_save(Some(second.clone()));
+    shell.click("File");
+    shell.click("Quit");
+    shell.click("Save All");
+    assert!(first.is_file() && second.is_file());
+    assert!(shell.app().should_close());
+}
+
+/// A cancelled save of the second document stops the quit and leaves that document modified.
+#[test]
+fn cancelling_the_second_save_of_save_all_stops_the_quit() {
+    let (mut shell, dialogs) = Shell::start_with_dialogs();
+    shell.run("pad.add_note", ParamValues::new());
+    shell.run("seamwright.new", ParamValues::new());
+    shell.run("pad.add_note", ParamValues::new());
+    let first = shell.root().join("one.seamwright");
+    dialogs.answer_save(Some(first.clone()));
+    dialogs.answer_save(None);
+    shell.click("File");
+    shell.click("Quit");
+    shell.click("Save All");
+    assert!(first.is_file());
+    assert!(!shell.app().should_close());
+    assert!(!shell.app().quit_asked());
+    assert_eq!(shell.status(), "Quit cancelled");
+    let documents = shell.app().session().documents();
+    let modified = documents.filter(|(_, open)| open.editor().is_modified());
+    assert_eq!(modified.count(), 1);
+}
+
+/// A saved file that is gone at the next start is named in the status bar, and the start goes
+/// on with an empty document.
+#[test]
+fn session_restore_names_a_file_that_has_gone() {
+    let root = scratch_dir();
+    let mut shell = Shell::start_quick_at(&root);
+    let path = save_as(&mut shell, "front.seamwright");
+    let root = shell.quit();
+    std::fs::rename(&path, path.with_extension("moved")).unwrap();
+    let shell = Shell::start_quick_at(&root);
+    assert!(shell.status().contains("Could not reopen"));
+    assert_eq!(shell.app().session().documents().count(), 1);
+    assert!(open_paths(&shell).is_empty());
+}
+
+/// A failed autosave write is reported in the status bar.
+#[test]
+fn an_autosave_write_failure_is_reported() {
+    let root = scratch_dir();
+    let mut shell = Shell::start_quick_at(&root);
+    shell.run("pad.add_note", ParamValues::new());
+    let recovery = AppDirs::at(&root).data.join("recovery");
+    let slot = std::fs::read_dir(recovery)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    // A folder where the copy file belongs makes the write of the copy fail. A copy an earlier
+    // autosave wrote is moved aside first.
+    for number in 0..8 {
+        let blocker = slot.path().join(format!("doc-{number}.seamwright"));
+        if blocker.is_file() {
+            std::fs::rename(&blocker, blocker.with_extension("aside")).unwrap();
+        }
+        std::fs::create_dir(blocker).unwrap();
+    }
+    shell.advance(1.5);
+    assert!(shell.status().contains("Autosave is off"));
+}
+
+/// Close Without Saving closes the document the dialog asked about, even when another one has
+/// become active meanwhile.
+#[test]
+fn close_without_saving_closes_the_document_the_dialog_asked_about() {
+    let mut shell = Shell::start();
+    shell.run("pad.add_note", ParamValues::new());
+    shell.run("seamwright.new", ParamValues::new());
+    shell.run("pad.add_note", ParamValues::new());
+    let handles: Vec<_> = shell.app().session().documents().map(|(h, _)| h).collect();
+    shell.press("Mod+W");
+    assert!(shell.app().close_asked());
+    shell.app_mut().session.set_active(handles[0]);
+    shell.step();
+    shell.click("Close Without Saving");
+    let remaining: Vec<_> = shell.app().session().documents().map(|(h, _)| h).collect();
+    assert_eq!(remaining, [handles[0]]);
 }
 
 /// A cancelled save picker keeps the document open and says the close was cancelled.
