@@ -519,7 +519,7 @@ fn two_documents_with_failing_copies() -> (Shell, FakeDialogs, PathBuf) {
     shell.run("pad.add_note", ParamValues::new());
     shell.run("seamwright.new", ParamValues::new());
     shell.run("pad.add_note", ParamValues::new());
-    block_copy_writes(&shell.root());
+    block_copy_writes(shell.root());
     let path = shell.root().join("front.seamwright");
     dialogs.answer_save(Some(path.clone()));
     (shell, dialogs, path)
