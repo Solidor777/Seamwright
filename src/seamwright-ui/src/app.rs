@@ -6,26 +6,37 @@
 //! draw is collected and applied after it, in the order asked.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
-use seamwright_cmd::builtin::{CMD_NEW, CMD_SAVE, CMD_SAVE_AS};
+use seamwright_cmd::builtin::{
+    CMD_CLOSE, CMD_NEW, CMD_OPEN, CMD_OPEN_RECOVERED, CMD_SAVE, CMD_SAVE_AS,
+};
+use seamwright_cmd::recovery::{CrashedRun, RecoveryStore};
 use seamwright_cmd::{
     Action, CommandError, CommandId, DocumentHandle, Key, Keymap, Mod, PanelId, PickKind, Platform,
     RegistryError, Session, ToolId, ToolInput,
 };
-use seamwright_doc::{ParamType, ParamValues, Value};
+use seamwright_doc::{ParamName, ParamType, ParamValues, Value};
 
 use crate::dock::{Dock, LAYOUTS_FILE, LayoutProblem};
 use crate::invoke::{ParamPrompt, PromptAnswer, PromptEnv, add_save_extensions, suggested_name};
-use crate::menu::{MenuBar, use_layout_effect};
+use crate::menu::{MenuBar, open_recent_effect, use_layout_effect};
 use crate::palette::{self, Palette, PaletteAction, PaletteAnswer, PaletteEntry};
 use crate::panel_context::{PanelEffect, PanelEnv};
 use crate::prefs::{PREFERENCES_FILE, PREFERENCES_TAG};
 use crate::prefs_window::{PrefsAnswer, PrefsChange, PrefsWindow};
+use crate::recovery_ui::{
+    AfterSave, DialogAnswer, PendingSave, RECENT_FILE, RECENT_TAG, RECOVERY_FOLDER, RecentFiles,
+    RecoveryDialog, SESSION_FILE, SESSION_TAG, SessionList, recent_from_json, recent_to_json,
+    resolve_all, session_from_json, session_to_json, show_dialog,
+};
 use crate::settings_file::{SettingsFile, SettingsLoad};
 use crate::shell_mod::{CMD_SAVE_LAYOUT, ShellBus, ShellRequest, assemble_registry};
 use crate::shell_ui_mod::ShellUiMod;
 use crate::shortcuts::{plain, press_of};
+use crate::status::file_title;
 use crate::tool_bar::ToolBar;
 use crate::{
     AppDirs, DirsError, FileDialogs, KeymapOverrides, Preferences, StringTable, Strings,
@@ -38,6 +49,9 @@ mod tests;
 
 /// The width and height a new window opens with, in logical pixels.
 const WINDOW_SIZE: [f32; 2] = [1280.0, 800.0];
+
+/// The time between two autosaves, unless the configuration sets another.
+const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(120);
 
 /// Why the shell could not start or its window could not run.
 ///
@@ -78,7 +92,7 @@ pub enum ShellError {
 ///
 /// use seamwright_ui::{AppDirs, ShellApp, ShellConfig};
 ///
-/// let config = ShellConfig::new(AppDirs::at(Path::new("seamwright-example")));
+/// let config = ShellConfig::new(AppDirs::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("temp").as_path()));
 /// assert!(ShellApp::new(config).is_ok());
 /// ```
 pub struct ShellConfig {
@@ -92,6 +106,8 @@ pub struct ShellConfig {
     tables: Vec<StringTable>,
     /// The system file pickers, when the program has them.
     file_dialogs: Option<Box<dyn FileDialogs>>,
+    /// The time between two autosaves.
+    autosave_interval: Duration,
 }
 
 impl ShellConfig {
@@ -104,7 +120,7 @@ impl ShellConfig {
     ///
     /// use seamwright_ui::{AppDirs, ShellApp, ShellConfig};
     ///
-    /// let config = ShellConfig::new(AppDirs::at(Path::new("seamwright-example")));
+    /// let config = ShellConfig::new(AppDirs::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("temp").as_path()));
     /// let app = ShellApp::new(config).unwrap();
     /// assert_eq!(app.session().documents().count(), 1);
     /// ```
@@ -115,6 +131,7 @@ impl ShellConfig {
             ui_mods: Vec::new(),
             tables: Vec::new(),
             file_dialogs: None,
+            autosave_interval: AUTOSAVE_INTERVAL,
         }
     }
 
@@ -141,7 +158,7 @@ impl ShellConfig {
     ///     }
     /// }
     ///
-    /// let dirs = AppDirs::at(Path::new("seamwright-example"));
+    /// let dirs = AppDirs::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("temp").as_path());
     /// let app = ShellApp::new(ShellConfig::new(dirs).with_mod(Box::new(Bell))).unwrap();
     /// let ring = CommandId::parse("bell.ring").unwrap();
     /// assert!(app.session().registry().command(&ring).is_some());
@@ -173,7 +190,7 @@ impl ShellConfig {
     ///     }
     /// }
     ///
-    /// let dirs = AppDirs::at(Path::new("seamwright-example"));
+    /// let dirs = AppDirs::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("temp").as_path());
     /// assert!(ShellApp::new(ShellConfig::new(dirs).with_ui_mod(Box::new(Quiet))).is_ok());
     /// ```
     #[must_use]
@@ -210,13 +227,20 @@ impl ShellConfig {
     ///     }
     /// }
     ///
-    /// let dirs = AppDirs::at(Path::new("seamwright-example"));
+    /// let dirs = AppDirs::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("temp").as_path());
     /// let config = ShellConfig::new(dirs).with_file_dialogs(Box::new(Declining));
     /// assert!(ShellApp::new(config).is_ok());
     /// ```
     #[must_use]
     pub fn with_file_dialogs(mut self, dialogs: Box<dyn FileDialogs>) -> ShellConfig {
         self.file_dialogs = Some(dialogs);
+        self
+    }
+
+    /// Sets the time between two autosaves.
+    #[cfg(test)]
+    pub(crate) fn with_autosave_interval(mut self, interval: Duration) -> ShellConfig {
+        self.autosave_interval = interval;
         self
     }
 
@@ -238,7 +262,7 @@ impl ShellConfig {
 ///
 /// use seamwright_ui::{AppDirs, ShellApp, ShellConfig};
 ///
-/// let config = ShellConfig::new(AppDirs::at(Path::new("seamwright-example")));
+/// let config = ShellConfig::new(AppDirs::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("temp").as_path()));
 /// let mut app = ShellApp::new(config).unwrap();
 /// let ctx = egui::Context::default();
 /// let output = ctx.run_ui(egui::RawInput::default(), |ui| app.frame(ui));
@@ -278,6 +302,32 @@ pub struct ShellApp {
     preferences_window: Option<PrefsWindow>,
     /// The options of the tools and the values typed for the running tool.
     tool_bar: ToolBar,
+    /// This run's slot of the recovery store, or `None` when the store could not be opened and
+    /// after the run has ended.
+    recovery: Option<RecoveryStore>,
+    /// The open dialog that offers the documents crashed runs left, if any. The session is not
+    /// restored while it is open.
+    recovery_dialog: Option<RecoveryDialog>,
+    /// The files that the documents the user recovered were saved in.
+    recovered_originals: Vec<PathBuf>,
+    /// The files opened or saved last.
+    recent: RecentFiles,
+    /// The file the recent files are saved to.
+    recent_file: SettingsFile,
+    /// The file the open documents are saved to.
+    session_file: SettingsFile,
+    /// The time between two autosaves.
+    autosave_interval: Duration,
+    /// The input-clock time of the next autosave, or `None` before the first frame.
+    next_autosave: Option<f64>,
+    /// Whether the last autosave failed, so that a run of failures reports once.
+    autosave_failing: bool,
+    /// Whether the dialog that asks what to do with unsaved documents on quitting is open.
+    quit_dialog: bool,
+    /// The document the open close dialog asks about, if any.
+    close_dialog: Option<DocumentHandle>,
+    /// The save the shell waits on before it closes a document or goes on quitting.
+    pending_save: Option<PendingSave>,
 }
 
 /// What one frame's drawing asked for.
@@ -290,6 +340,12 @@ struct Drawn {
     palette: PaletteAnswer,
     /// What the user decided in the preferences window.
     preferences: PrefsAnswer,
+    /// What the user decided in the recovery dialog.
+    recovery: DialogAnswer,
+    /// What the user decided in the quit dialog.
+    quit: DialogAnswer,
+    /// What the user decided in the close dialog.
+    close: DialogAnswer,
 }
 
 impl ShellApp {
@@ -298,7 +354,10 @@ impl ShellApp {
     /// The engine registry holds the built-in mods, the shell's own mod and then the mods of
     /// the configuration. The preferences are read from the preferences file of the config
     /// folder: a missing file gives the defaults, and a file that cannot be used gives the
-    /// defaults, stays as it is, and is named in the status bar. One empty document is open.
+    /// defaults, stays as it is, and is named in the status bar. The recovery store of the data
+    /// folder is opened: documents that a crashed run left are offered in a dialog, and the
+    /// documents of the last session are opened once it is answered, or at once when nothing is
+    /// offered. One empty document is open when none was restored.
     ///
     /// # Errors
     ///
@@ -311,7 +370,7 @@ impl ShellApp {
     ///
     /// use seamwright_ui::{AppDirs, Preferences, ShellApp, ShellConfig};
     ///
-    /// let config = ShellConfig::new(AppDirs::at(Path::new("seamwright-example")));
+    /// let config = ShellConfig::new(AppDirs::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("temp").as_path()));
     /// let app = ShellApp::new(config).unwrap();
     /// assert_eq!(app.preferences(), &Preferences::default());
     /// ```
@@ -347,9 +406,29 @@ impl ShellApp {
 
         let layouts_path = config.dirs.config.join(LAYOUTS_FILE);
         let (dock, layout_messages) = Dock::load(layouts_path, &registry, &strings);
+
+        let data = &config.dirs.data;
+        let mut recent_file = SettingsFile::new(data.join(RECENT_FILE), RECENT_TAG);
+        let recent = match recent_file.load(recent_from_json) {
+            SettingsLoad::Loaded(recent) => recent,
+            SettingsLoad::Missing | SettingsLoad::Unusable { .. } => RecentFiles::default(),
+        };
+        let session_file = SettingsFile::new(data.join(SESSION_FILE), SESSION_TAG);
+        let (recovery, crashed, recovery_off) =
+            match RecoveryStore::open(&data.join(RECOVERY_FOLDER)) {
+                Ok((store, crashed)) => (Some(store), crashed, None),
+                Err(error) => {
+                    let detail = error.to_string();
+                    let args = [("detail", detail.as_str())];
+                    let off = strings.format(Text::StatusRecoveryOff, &args);
+                    (None, Vec::new(), Some(off))
+                }
+            };
+
         let status = status
             .into_iter()
             .chain(layout_messages)
+            .chain(recovery_off)
             .reduce(|all, next| all + " " + &next);
         let mut app = ShellApp {
             session,
@@ -368,9 +447,22 @@ impl ShellApp {
             palette: None,
             preferences_window: None,
             tool_bar: ToolBar::default(),
+            recovery,
+            recovery_dialog: (!crashed.is_empty()).then(|| RecoveryDialog::new(crashed)),
+            recovered_originals: Vec::new(),
+            recent,
+            recent_file,
+            session_file,
+            autosave_interval: config.autosave_interval,
+            next_autosave: None,
+            autosave_failing: false,
+            quit_dialog: false,
+            close_dialog: None,
+            pending_save: None,
         };
-        let new = CommandId::parse(CMD_NEW).expect("the built-in command ids are qualified names");
-        app.run_command(&new, &ParamValues::new(), None);
+        if app.recovery_dialog.is_none() {
+            app.restore_session();
+        }
         Ok(app)
     }
 
@@ -386,7 +478,7 @@ impl ShellApp {
     ///
     /// use seamwright_ui::{AppDirs, ShellApp, ShellConfig};
     ///
-    /// let config = ShellConfig::new(AppDirs::at(Path::new("seamwright-example")));
+    /// let config = ShellConfig::new(AppDirs::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("temp").as_path()));
     /// let mut app = ShellApp::new(config).unwrap();
     /// let ctx = egui::Context::default();
     /// let output = ctx.run_ui(egui::RawInput::default(), |ui| app.frame(ui));
@@ -395,6 +487,7 @@ impl ShellApp {
     /// assert!(!app.should_close());
     /// ```
     pub fn frame(&mut self, ui: &mut egui::Ui) {
+        let dialog_was_open = self.dialog_open();
         self.read_close_request(ui.ctx());
         self.sync_theme(ui.ctx());
         self.dispatch_shortcuts(ui.ctx());
@@ -403,6 +496,9 @@ impl ShellApp {
         self.answer_prompt(drawn.prompt);
         self.answer_palette(drawn.palette);
         self.answer_preferences(drawn.preferences, ui.ctx());
+        self.answer_recovery(drawn.recovery);
+        self.answer_quit(drawn.quit);
+        self.answer_close(drawn.close);
         for action in drawn.chosen {
             self.start(&action);
         }
@@ -415,6 +511,11 @@ impl ShellApp {
         for request in self.bus.drain() {
             self.handle(&request);
         }
+        self.settle_save();
+        if self.dialog_open() && !dialog_was_open {
+            ui.ctx().request_repaint();
+        }
+        self.autosave_tick(ui.ctx());
     }
 
     /// The session: the open documents, the keymap and the running tool.
@@ -426,7 +527,7 @@ impl ShellApp {
     ///
     /// use seamwright_ui::{AppDirs, ShellApp, ShellConfig};
     ///
-    /// let config = ShellConfig::new(AppDirs::at(Path::new("seamwright-example")));
+    /// let config = ShellConfig::new(AppDirs::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("temp").as_path()));
     /// let app = ShellApp::new(config).unwrap();
     /// assert!(app.session().active_document().is_some());
     /// ```
@@ -443,7 +544,7 @@ impl ShellApp {
     ///
     /// use seamwright_ui::{AppDirs, ShellApp, ShellConfig};
     ///
-    /// let config = ShellConfig::new(AppDirs::at(Path::new("seamwright-example")));
+    /// let config = ShellConfig::new(AppDirs::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("temp").as_path()));
     /// let app = ShellApp::new(config).unwrap();
     /// assert_eq!(app.strings().language(), "en");
     /// ```
@@ -460,7 +561,7 @@ impl ShellApp {
     ///
     /// use seamwright_ui::{AppDirs, ShellApp, ShellConfig};
     ///
-    /// let config = ShellConfig::new(AppDirs::at(Path::new("seamwright-example")));
+    /// let config = ShellConfig::new(AppDirs::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("temp").as_path()));
     /// let app = ShellApp::new(config).unwrap();
     /// assert_eq!(app.preferences().language, "en");
     /// ```
@@ -477,7 +578,7 @@ impl ShellApp {
     ///
     /// use seamwright_ui::{AppDirs, ShellApp, ShellConfig};
     ///
-    /// let config = ShellConfig::new(AppDirs::at(Path::new("seamwright-example")));
+    /// let config = ShellConfig::new(AppDirs::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("temp").as_path()));
     /// let app = ShellApp::new(config).unwrap();
     /// assert!(!app.should_close());
     /// ```
@@ -545,6 +646,7 @@ impl ShellApp {
             env,
             placements: &self.ui_registry,
             layouts: &layouts,
+            recent: self.recent.paths(),
         };
         let top = egui::Panel::top("menu_bar");
         let chosen = top.show(ui, |ui| bar.show(ui, effects)).inner;
@@ -574,23 +676,56 @@ impl ShellApp {
         };
         let palette = match self.palette.as_mut() {
             Some(palette) => {
-                let entries = palette::entries(env, &layouts);
+                let entries = palette::entries(env, &layouts, self.recent.paths());
                 palette.show(ui.ctx(), &entries, env.strings)
             }
             None => PaletteAnswer::Open,
         };
-        let on_top = self.prompt.is_none() && self.palette.is_none();
+        let dialog_open = self.dialog_open();
+        let on_top = self.prompt.is_none() && self.palette.is_none() && !dialog_open;
         let theme = self.preferences.theme;
         let preferences = match self.preferences_window.as_mut() {
             Some(window) => window.show(ui.ctx(), env, theme, on_top),
             None => PrefsAnswer::default(),
+        };
+        let strings = env.strings;
+        let recovery = match &self.recovery_dialog {
+            Some(dialog) => dialog.show(ui.ctx(), strings),
+            None => DialogAnswer::Open,
+        };
+        let quit = if self.quit_dialog {
+            let buttons = [Text::QuitSaveAll, Text::QuitDiscard, Text::PromptCancel];
+            let buttons = buttons.map(|text| strings.text(text));
+            let title = strings.text(Text::QuitTitle);
+            show_dialog(ui.ctx(), "quit_dialog", title, &[], buttons)
+        } else {
+            DialogAnswer::Open
+        };
+        let close = match self.close_dialog {
+            Some(handle) => {
+                let path = env.session.document(handle).and_then(|open| open.path());
+                let name = file_title(strings, path);
+                let title = strings.format(Text::CloseTitle, &[("title", name.as_str())]);
+                let buttons = [Text::CloseSave, Text::CloseDiscard, Text::PromptCancel];
+                let buttons = buttons.map(|text| strings.text(text));
+                show_dialog(ui.ctx(), "close_dialog", &title, &[], buttons)
+            }
+            None => DialogAnswer::Open,
         };
         Drawn {
             chosen,
             prompt,
             palette,
             preferences,
+            recovery,
+            quit,
+            close,
         }
+    }
+
+    /// Whether the recovery, quit or close dialog is open.
+    fn dialog_open(&self) -> bool {
+        self.recovery_dialog.is_some() || self.quit_dialog || self.close_dialog.is_some()
     }
 
     /// Puts the theme of the preferences into effect when it is not in effect yet.
@@ -690,15 +825,62 @@ impl ShellApp {
         self.report_failure(&self.command_name(command), &detail);
     }
 
-    /// Runs `command` with `params`, and reports a failure in the status bar.
+    /// Runs `command` with `params`, and reports a failure in the status bar. A failure to open
+    /// a recent file that is gone drops the file from the recent files and says so instead.
     fn run_command(
         &mut self,
         command: &CommandId,
         params: &ParamValues,
         gesture: Option<seamwright_doc::GestureId>,
     ) {
-        if let Err(error) = self.session.run(command, params, gesture) {
+        if let Err(error) = self.run_noting_recent(command, params, gesture)
+            && !self.drop_missing_recent(command, &error)
+        {
             self.report_command_failure(command, &error);
+        }
+    }
+
+    /// Runs `command` with `params`. When the command opens or saves a file and succeeds, the
+    /// file is noted as a recent file.
+    fn run_noting_recent(
+        &mut self,
+        command: &CommandId,
+        params: &ParamValues,
+        gesture: Option<seamwright_doc::GestureId>,
+    ) -> Result<(), CommandError> {
+        self.session.run(command, params, gesture)?;
+        let name = command.to_string();
+        if [CMD_OPEN, CMD_SAVE, CMD_SAVE_AS].contains(&name.as_str()) {
+            let path = self.session.active_document().and_then(|open| open.path());
+            if let Some(path) = path.map(Path::to_path_buf) {
+                self.recent.add(path);
+                self.save_recent();
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes the file of a failed open out of the recent files when it is listed there, and says
+    /// so in the status bar. Returns whether it did.
+    fn drop_missing_recent(&mut self, command: &CommandId, error: &CommandError) -> bool {
+        let CommandError::Io { path, .. } = error else {
+            return false;
+        };
+        if command.to_string() != CMD_OPEN || !self.recent.paths().contains(path) {
+            return false;
+        }
+        self.recent.remove(path);
+        self.save_recent();
+        let shown = path.display().to_string();
+        let args = [("path", shown.as_str())];
+        self.status = Some(self.strings.format(Text::StatusRecentMissing, &args));
+        true
+    }
+
+    /// Writes the recent files to their file.
+    fn save_recent(&self) {
+        if let Err(error) = self.recent_file.save(recent_to_json(&self.recent)) {
+            tracing::warn!(%error, "the recent files could not be saved");
         }
     }
 
@@ -761,14 +943,18 @@ impl ShellApp {
     }
 
     /// Runs the invoked `command` with `params`. Success clears the status message. A save with
-    /// no file continues as save-as, and any other failure is reported in the status bar.
+    /// no file continues as save-as, a close of a document with unsaved changes opens the close
+    /// dialog, and any other failure is reported in the status bar.
     fn run_invoked(&mut self, command: &CommandId, params: &ParamValues) {
-        match self.session.run(command, params, None) {
+        match self.run_noting_recent(command, params, None) {
             Ok(()) => self.status = None,
             Err(CommandError::NoPath) if command.to_string() == CMD_SAVE => {
                 let save_as = CommandId::parse(CMD_SAVE_AS)
                     .expect("the built-in command ids are qualified names");
                 self.invoke(&save_as);
+            }
+            Err(CommandError::UnsavedChanges) if command.to_string() == CMD_CLOSE => {
+                self.close_dialog = self.session.active();
             }
             Err(error) => self.report_command_failure(command, &error),
         }
@@ -814,14 +1000,16 @@ impl ShellApp {
             PaletteAction::Command(command) => self.invoke(&command),
             PaletteAction::Tool(tool) => self.start_tool(&tool),
             PaletteAction::Layout(name) => self.apply(use_layout_effect(&name)),
+            PaletteAction::Recent(path) => self.apply(open_recent_effect(&path)),
         }
     }
 
     /// Starts the actions of the keys pressed this frame.
     ///
-    /// Nothing starts while a text field has the focus, while the parameter prompt or the
-    /// command palette is open, or while the preferences window waits for a key press to give
-    /// a shortcut to an action. A focused button or other non-text widget does not stop it.
+    /// Nothing starts while a text field has the focus, while the parameter prompt, the command
+    /// palette or the recovery, quit or close dialog is open, or while the preferences window
+    /// waits for a key press to give a shortcut to an action. A focused button or other
+    /// non-text widget does not stop it.
     /// While a tool runs, Escape cancels it and Enter confirms it when its prompt takes a
     /// confirmation, even when a non-text widget has the focus; that widget then does not see
     /// the press. Every other press is looked up in the keymap. A press that starts something is removed from the frame's
@@ -831,7 +1019,8 @@ impl ShellApp {
             .preferences_window
             .as_ref()
             .is_some_and(PrefsWindow::is_capturing);
-        if self.prompt.is_some() || self.palette.is_some() || capturing || ctx.text_edit_focused() {
+        let blocked = self.prompt.is_some() || self.palette.is_some() || self.dialog_open();
+        if blocked || capturing || ctx.text_edit_focused() {
             return;
         }
         let platform = self.session.keymap().platform();
@@ -930,10 +1119,15 @@ impl ShellApp {
                 self.preferences_window.get_or_insert_with(PrefsWindow::new);
             }
             ShellRequest::Quit => {
-                if let Err(error) = self.dock.save() {
-                    tracing::warn!(%error, "the layouts could not be saved");
+                let unsaved = self
+                    .session
+                    .documents()
+                    .any(|(_, open)| open.editor().is_modified());
+                if unsaved {
+                    self.quit_dialog = true;
+                } else {
+                    self.finish_quit();
                 }
-                self.close = true;
             }
             ShellRequest::NextDocument => self.step_document(1),
             ShellRequest::PreviousDocument => self.step_document(-1),
@@ -982,6 +1176,275 @@ impl ShellApp {
         self.status = Some(self.strings.format(text, &[("name", name)]));
     }
 
+    /// Writes the layouts file.
+    fn save_layouts(&self) {
+        if let Err(error) = self.dock.save() {
+            tracing::warn!(%error, "the layouts could not be saved");
+        }
+    }
+
+    /// Writes the session file: the files of the open documents and which one is active. It
+    /// writes nothing while the recovery dialog is open, because the session is not restored
+    /// yet and the file still holds the last run's.
+    fn write_session(&self) {
+        if self.recovery_dialog.is_some() {
+            return;
+        }
+        let list = SessionList::of(&self.session);
+        if let Err(error) = self.session_file.save(session_to_json(&list)) {
+            tracing::warn!(%error, "the session could not be saved");
+        }
+    }
+
+    /// Ends the run in order: writes the session and the layouts, tells the recovery store the
+    /// run ended, and sets the close flag.
+    fn finish_quit(&mut self) {
+        self.write_session();
+        self.save_layouts();
+        if let Some(store) = self.recovery.take()
+            && let Err(error) = store.close()
+        {
+            tracing::warn!(%error, "the recovery store could not be closed");
+        }
+        self.close = true;
+    }
+
+    /// Writes the recovery copies, the session and the layouts when the autosave interval has
+    /// passed on the input clock, and asks for a repaint when the next one is due, so that an
+    /// idle window still autosaves.
+    fn autosave_tick(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|input| input.time);
+        let seconds = self.autosave_interval.as_secs_f64();
+        let mut next = *self.next_autosave.get_or_insert(now + seconds);
+        if now >= next {
+            self.autosave();
+            next = now + seconds;
+            self.next_autosave = Some(next);
+        }
+        ctx.request_repaint_after(Duration::from_secs_f64(next - now));
+    }
+
+    /// One autosave. A failure to write the recovery copies is reported once, until a write
+    /// succeeds again, and the next autosave tries again.
+    fn autosave(&mut self) {
+        if let Some(store) = self.recovery.as_mut() {
+            match store.write_modified(&self.session) {
+                Ok(_) => self.autosave_failing = false,
+                Err(error) => {
+                    if !self.autosave_failing {
+                        let detail = error.to_string();
+                        let args = [("detail", detail.as_str())];
+                        self.status = Some(self.strings.format(Text::StatusRecoveryOff, &args));
+                    }
+                    self.autosave_failing = true;
+                }
+            }
+        }
+        self.write_session();
+        self.save_layouts();
+    }
+
+    /// Opens the documents of the last session in order, except those a recovered document
+    /// stands in for, and makes the one that was active active. With no document open
+    /// afterwards, opens an empty one.
+    fn restore_session(&mut self) {
+        let saved = match self.session_file.load(session_from_json) {
+            SettingsLoad::Loaded(saved) => saved,
+            SettingsLoad::Missing | SettingsLoad::Unusable { .. } => SessionList::default(),
+        };
+        let open =
+            CommandId::parse(CMD_OPEN).expect("the built-in command ids are qualified names");
+        let param = ParamName::new("path").expect("the parameter name is valid");
+        for path in &saved.documents {
+            if self.recovered_originals.contains(path) {
+                continue;
+            }
+            let params = ParamValues::from([(param.clone(), Value::Path(path.clone()))]);
+            if self.session.run(&open, &params, None).is_err() {
+                let shown = path.display().to_string();
+                let args = [("path", shown.as_str())];
+                self.status = Some(self.strings.format(Text::StatusReopenFailed, &args));
+            }
+        }
+        let active = saved.active.and_then(|at| saved.documents.get(at));
+        let active = active.and_then(|path| {
+            let mut documents = self.session.documents();
+            documents.find(|(_, open)| open.path() == Some(path.as_path()))
+        });
+        if let Some((handle, _)) = active {
+            self.session.set_active(handle);
+        }
+        if self.session.documents().next().is_none() {
+            let new =
+                CommandId::parse(CMD_NEW).expect("the built-in command ids are qualified names");
+            self.run_command(&new, &ParamValues::new(), None);
+        }
+    }
+
+    /// Does what the user chose in the recovery dialog, then restores the session.
+    fn answer_recovery(&mut self, answer: DialogAnswer) {
+        let DialogAnswer::Button(choice) = answer else {
+            return;
+        };
+        let Some(dialog) = self.recovery_dialog.take() else {
+            return;
+        };
+        let runs = dialog.into_runs();
+        match choice {
+            0 => self.recover(runs),
+            1 => resolve_all(runs),
+            _ => {}
+        }
+        self.restore_session();
+    }
+
+    /// Opens every document of `runs` as a modified document, writes the new run's copies of
+    /// them, and only then answers the runs. When a document cannot be opened or the copies
+    /// cannot be written the runs stay unanswered, so the next start offers them again.
+    fn recover(&mut self, runs: Vec<CrashedRun>) {
+        let open = CommandId::parse(CMD_OPEN_RECOVERED)
+            .expect("the built-in command ids are qualified names");
+        let file = ParamName::new("path").expect("the parameter name is valid");
+        let original = ParamName::new("original").expect("the parameter name is valid");
+        let mut opened = true;
+        for document in runs.iter().flat_map(CrashedRun::documents) {
+            let saved_in = document.original.clone().unwrap_or_default();
+            let params = ParamValues::from([
+                (file.clone(), Value::Path(document.file.clone())),
+                (original.clone(), Value::Path(saved_in)),
+            ]);
+            match self.session.run(&open, &params, None) {
+                Ok(()) => self.recovered_originals.extend(document.original.clone()),
+                Err(error) => {
+                    self.report_command_failure(&open, &error);
+                    opened = false;
+                }
+            }
+        }
+        let written = self
+            .recovery
+            .as_mut()
+            .map(|store| store.write_modified(&self.session));
+        if let Some(Err(error)) = written {
+            let name = self.strings.text(Text::RecoveryRecover).to_owned();
+            self.report_failure(&name, &error.to_string());
+            return;
+        }
+        if opened {
+            resolve_all(runs);
+        }
+    }
+
+    /// Does what the user chose in the quit dialog.
+    fn answer_quit(&mut self, answer: DialogAnswer) {
+        let DialogAnswer::Button(choice) = answer else {
+            return;
+        };
+        self.quit_dialog = false;
+        match choice {
+            0 => self.save_next_for_quit(),
+            1 => self.finish_quit(),
+            _ => {}
+        }
+    }
+
+    /// Does what the user chose in the close dialog.
+    fn answer_close(&mut self, answer: DialogAnswer) {
+        let DialogAnswer::Button(choice) = answer else {
+            return;
+        };
+        let Some(handle) = self.close_dialog.take() else {
+            return;
+        };
+        match choice {
+            0 => self.begin_save(handle, AfterSave::CloseDocument),
+            1 => {
+                let close = CommandId::parse(CMD_CLOSE)
+                    .expect("the built-in command ids are qualified names");
+                let discard = ParamName::new("discard").expect("the parameter name is valid");
+                let params = ParamValues::from([(discard, Value::Bool(true))]);
+                self.run_invoked(&close, &params);
+            }
+            _ => {}
+        }
+    }
+
+    /// Saves the first modified document, or finishes the quit when none is left.
+    fn save_next_for_quit(&mut self) {
+        let modified = self
+            .session
+            .documents()
+            .find(|(_, open)| open.editor().is_modified());
+        match modified {
+            Some((handle, _)) => self.begin_save(handle, AfterSave::NextDocument),
+            None => self.finish_quit(),
+        }
+    }
+
+    /// Makes `handle` the active document and invokes save for it, then goes on as `then` says
+    /// once the save has happened.
+    fn begin_save(&mut self, handle: DocumentHandle, then: AfterSave) {
+        self.session.set_active(handle);
+        self.pending_save = Some(PendingSave { handle, then });
+        let save =
+            CommandId::parse(CMD_SAVE).expect("the built-in command ids are qualified names");
+        self.invoke(&save);
+        self.settle_save();
+    }
+
+    /// Goes on with the pending save once no prompt is open. The save succeeded when its
+    /// document is no longer modified: the next step follows. Otherwise the close or the quit
+    /// stops and the status bar says so.
+    fn settle_save(&mut self) {
+        if self.prompt.is_some() {
+            return;
+        }
+        let Some(pending) = self.pending_save.take() else {
+            return;
+        };
+        let document = self.session.document(pending.handle);
+        let saved = document.is_some_and(|open| !open.editor().is_modified());
+        match (saved, pending.then) {
+            (true, AfterSave::CloseDocument) => {
+                let close = CommandId::parse(CMD_CLOSE)
+                    .expect("the built-in command ids are qualified names");
+                self.session.set_active(pending.handle);
+                self.invoke(&close);
+            }
+            (true, AfterSave::NextDocument) => self.save_next_for_quit(),
+            (false, AfterSave::CloseDocument) => {
+                self.status = Some(self.strings.text(Text::StatusCloseCancelled).to_owned());
+            }
+            (false, AfterSave::NextDocument) => {
+                self.status = Some(self.strings.text(Text::StatusQuitCancelled).to_owned());
+            }
+        }
+    }
+
+    /// Whether the recovery dialog is open.
+    #[cfg(test)]
+    pub(crate) fn recovery_offered(&self) -> bool {
+        self.recovery_dialog.is_some()
+    }
+
+    /// Whether the quit dialog is open.
+    #[cfg(test)]
+    pub(crate) fn quit_asked(&self) -> bool {
+        self.quit_dialog
+    }
+
+    /// Whether the close dialog is open.
+    #[cfg(test)]
+    pub(crate) fn close_asked(&self) -> bool {
+        self.close_dialog.is_some()
+    }
+
+    /// The recent files, newest first.
+    #[cfg(test)]
+    pub(crate) fn recent_paths(&self) -> Vec<PathBuf> {
+        self.recent.paths().to_vec()
+    }
+
     /// Whether the preferences window is open.
     #[cfg(test)]
     pub(crate) fn preferences_open(&self) -> bool {
@@ -998,7 +1461,7 @@ impl ShellApp {
             &self.preferences,
             &self.toggles,
         );
-        let entries = palette::entries(env, &self.dock.names());
+        let entries = palette::entries(env, &self.dock.names(), self.recent.paths());
         let shown = palette.shown(&entries);
         Some(shown.iter().map(|at| entries[*at].label.clone()).collect())
     }

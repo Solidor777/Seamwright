@@ -241,6 +241,48 @@ define_texts! {
     ModifierOption => "modifier.option",
     /// The Shift key.
     ModifierShift => "modifier.shift",
+    /// The status line when the recovery store cannot be used or written. Placeholder: `detail`.
+    StatusRecoveryOff => "status.recovery_off",
+    /// The status line when a document of the last session cannot be opened again.
+    /// Placeholder: `path`.
+    StatusReopenFailed => "status.reopen_failed",
+    /// The title of the dialog that offers the documents a crashed run left.
+    RecoveryTitle => "recovery.title",
+    /// The line above the list of documents in the recovery dialog.
+    RecoveryIntro => "recovery.intro",
+    /// The button that opens the documents a crashed run left.
+    RecoveryRecover => "recovery.recover",
+    /// The button that throws away the documents a crashed run left.
+    RecoveryDiscard => "recovery.discard",
+    /// The button that closes the recovery dialog and offers the documents again next time.
+    RecoveryLater => "recovery.later",
+    /// The submenu of the files opened last.
+    MenuOpenRecent => "menu.open_recent",
+    /// One file of the recent-files submenu. Placeholders: `name`, `folder`.
+    MenuRecentEntry => "menu.recent_entry",
+    /// The one entry of the recent-files submenu when there is no recent file.
+    MenuNoRecent => "menu.no_recent",
+    /// The palette entry that opens a recent file. Placeholder: `name`.
+    PaletteRecent => "palette.recent",
+    /// The status line after a recent file could not be opened. Placeholder: `path`.
+    StatusRecentMissing => "status.recent_missing",
+    /// The title of the dialog that asks what to do with unsaved documents when quitting.
+    QuitTitle => "quit.title",
+    /// The button that saves every modified document and then quits.
+    QuitSaveAll => "quit.save_all",
+    /// The button that quits and leaves unsaved changes unsaved.
+    QuitDiscard => "quit.discard",
+    /// The status line after a quit was stopped because a save did not happen.
+    StatusQuitCancelled => "status.quit_cancelled",
+    /// The title of the dialog that asks what to do with a document before closing it.
+    /// Placeholder: `title`.
+    CloseTitle => "close.title",
+    /// The button that saves a document and then closes it.
+    CloseSave => "close.save",
+    /// The button that closes a document and leaves its changes unsaved.
+    CloseDiscard => "close.discard",
+    /// The status line after a close was stopped because a save did not happen.
+    StatusCloseCancelled => "status.close_cancelled",
 }
 
 /// Why a string table or a set of tables was refused.

@@ -1,0 +1,22 @@
+# Autosave, recovery, recent files, session restore, closing and quitting
+
+Files: `recovery_ui` (`RecentFiles`, `SessionList`, `PendingSave`, `AfterSave`, `DialogAnswer`, `show_dialog`, `RecoveryDialog`, `resolve_all`, the JSON bodies of `recent.json` and `session.json`), and the methods of `ShellApp` in `app.rs` that act on them (`restore_session`, `answer_recovery`, `recover`, `answer_quit`, `answer_close`, `begin_save`, `settle_save`, `finish_quit`, `autosave_tick`, `run_noting_recent`, `drop_missing_recent`).
+
+## Seams
+
+- **Data folder.** `<data>/recovery` is the `RecoveryStore` root; `recent.json` (tag `seamwright-recent`) and `session.json` (tag `seamwright-session`) are `SettingsFile`s, so an unusable file is left alone and never written in that run. A path that is not valid Unicode is left out of both.
+- **Startup.** `ShellApp::new` opens the store. Crashed runs show the recovery dialog and the session is NOT restored until it is answered; otherwise `restore_session` runs at once. `restore_session` opens each path of `session.json` through `session.run` (not through the recent-files tracking), skips a path equal to the original of a recovered document, makes the document at `active` active (found by path, so a recovered stand-in counts), and runs `seamwright.new` when none is open.
+- **Recovery answers.** Recover runs `seamwright.open_recovered` for each copy, writes this run's copies with `write_modified`, then resolves the runs; an open or write failure leaves the runs unresolved so the next start offers them again. Discard resolves them. Decide Later (and Escape) drops them untouched.
+- **Autosave.** `autosave_tick` reads the egui input clock (`input.time`), so a test moves time with `Shell::advance`. Every interval: `write_modified` (a failure sets `Text::StatusRecoveryOff` once per run of failures), `session.json`, the layouts file. It always asks for a repaint after the time left.
+- **No session write while the recovery dialog is open**: the file still holds the last run's list, and a quit or autosave at that moment would replace it with an empty one.
+- **Recent files.** `run_noting_recent` adds the active document's path after `seamwright.open`, `save_as` or `save` succeeds, in both `run_command` (panel effects, menu recent entries) and `run_invoked` (menu, shortcut, palette). A failed `seamwright.open` with `CommandError::Io` for a listed path drops it (`drop_missing_recent`). The File menu's submenu is `MenuEntry::Recent`, drawn after the open command; the palette has `PaletteAction::Recent`; both queue `menu::open_recent_effect`.
+- **Quit.** `ShellRequest::Quit` (the command or the window's close button) opens the quit dialog when a document is modified, else `finish_quit`. `finish_quit` writes the session and layouts, calls `RecoveryStore::close` and sets the close flag.
+- **Closing.** `seamwright.close` goes through `invoke`. `run_invoked` turns `CommandError::UnsavedChanges` of the close command into the close dialog for the active document; the shell has no close logic of its own.
+- **Pending save.** Save All and Save and Close share `PendingSave { handle, then }`. `begin_save` activates the document and invokes `seamwright.save` (which continues as save-as); `settle_save` runs every frame after the prompt answer and waits while a prompt is open. The save succeeded when the document is no longer modified; otherwise the close or quit stops with `Text::StatusCloseCancelled` or `Text::StatusQuitCancelled`.
+
+## Gotchas
+
+- **Dialogs** use `show_dialog`: a modal of three buttons; Escape is the last button, Enter is the first button only when no widget has focus, a click outside does nothing. Shortcut dispatch skips while any of the three dialogs is open (`ShellApp::dialog_open`), and the preferences window is not drawn on top then.
+- **A dialog opening in a frame requests a repaint**, because the flag is set after the frame drew; without it the dialog appears only on the next input.
+- **Doc tests** build a `ShellApp`, which opens a recovery slot under the config root; they use the workspace `temp/` folder as root, not a relative path in the crate folder.
+- **Fixtures.** `Shell::start_quick_at` (1-second autosave), `advance`, `crash` (drops the app without quitting), `quit` (runs `shell.quit`, answers Quit Without Saving), `request_close` (the window's close button). The lifecycle tests call the private `ShellApp::run_command` to save a file the way the shell does, because `Shell::run` goes straight to the session and bypasses recent-files tracking.

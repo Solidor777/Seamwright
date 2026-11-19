@@ -7,6 +7,7 @@ use std::f64::consts::TAU;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use egui::accesskit::{Role, Toggled};
 use egui::{Event, Key, Modifiers};
@@ -628,6 +629,13 @@ impl Shell {
         shell
     }
 
+    /// A shell whose per-user folders are under `root`, with `PadMod` added and an autosave
+    /// interval of 1 second.
+    pub(crate) fn start_quick_at(root: &Path) -> Shell {
+        let one_second = Duration::from_secs(1);
+        Shell::start_at(root, |config| config.with_autosave_interval(one_second))
+    }
+
     /// A shell like [`Shell::start`] that has file pickers, and those pickers.
     pub(crate) fn start_with_dialogs() -> (Shell, FakeDialogs) {
         let dialogs = FakeDialogs::default();
@@ -651,6 +659,31 @@ impl Shell {
     /// The shell, for changes.
     pub(crate) fn app_mut(&mut self) -> &mut ShellApp {
         self.harness.state_mut()
+    }
+
+    /// Runs frames until the harness clock has moved by `seconds`.
+    pub(crate) fn advance(&mut self, seconds: f64) {
+        let now = |harness: &Harness<'static, ShellApp>| harness.ctx.input(|input| input.time);
+        let start = now(&self.harness);
+        while now(&self.harness) - start < seconds {
+            self.harness.step();
+        }
+    }
+
+    /// Drops the shell without quitting, as a crash leaves it, and returns the root of its
+    /// per-user folders.
+    pub(crate) fn crash(self) -> PathBuf {
+        self.root
+    }
+
+    /// Runs the quit command, answers the question to quit without saving if one is asked, and
+    /// returns the root of the shell's per-user folders.
+    pub(crate) fn quit(mut self) -> PathBuf {
+        self.run("shell.quit", ParamValues::new());
+        if self.app().quit_asked() {
+            self.click("Quit Without Saving");
+        }
+        self.root
     }
 
     /// Whether the window is drawn with the dark look, as the harness's context reports it.

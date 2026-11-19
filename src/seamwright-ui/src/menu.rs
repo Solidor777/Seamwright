@@ -4,7 +4,9 @@
 //! The entries of a menu are worked out as data first and drawn second, so what a menu holds
 //! does not depend on which menu is open.
 
-use seamwright_cmd::builtin::{CMD_REDO, CMD_UNDO};
+use std::path::{Path, PathBuf};
+
+use seamwright_cmd::builtin::{CMD_OPEN, CMD_REDO, CMD_UNDO};
 use seamwright_cmd::{Action, CommandDef, CommandId};
 use seamwright_doc::{Namespace, ParamName, ParamValues, Value};
 
@@ -58,6 +60,13 @@ pub(crate) enum MenuEntry {
         /// The layout's name.
         name: String,
     },
+    /// A recent file; a click opens it.
+    Recent {
+        /// The file.
+        path: PathBuf,
+        /// The entry's text.
+        text: String,
+    },
     /// A greyed-out line of text.
     Note {
         /// The line's text.
@@ -81,6 +90,8 @@ pub(crate) struct MenuBar<'a> {
     pub(crate) placements: &'a UiRegistry,
     /// The names of the saved layouts, sorted.
     pub(crate) layouts: &'a [String],
+    /// The recent files, newest first.
+    pub(crate) recent: &'a [PathBuf],
 }
 
 impl MenuBar<'_> {
@@ -104,13 +115,18 @@ impl MenuBar<'_> {
 
     /// The entries of `menu`, top to bottom.
     ///
-    /// They are the commands placed in the menu, in the order placed. The view menu then has
-    /// the submenu of the show-or-hide commands and the submenu of the saved layouts. The tools
-    /// menu lists every tool, and then one submenu for each namespace that has commands no mod
-    /// placed.
+    /// They are the commands placed in the menu, in the order placed; the file menu has the
+    /// submenu of the recent files after the open command. The view menu then has the submenu
+    /// of the show-or-hide commands and the submenu of the saved layouts. The tools menu lists
+    /// every tool, and then one submenu for each namespace that has commands no mod placed.
     pub(crate) fn entries(&self, menu: Menu) -> Vec<MenuEntry> {
-        let placed = self.placements.menu_items(menu).iter();
-        let mut entries: Vec<MenuEntry> = placed.filter_map(|id| self.command(id)).collect();
+        let mut entries = Vec::new();
+        for id in self.placements.menu_items(menu) {
+            entries.extend(self.command(id));
+            if id.to_string() == CMD_OPEN {
+                entries.push(self.recent_group());
+            }
+        }
         if menu == Menu::View {
             entries.push(self.panels_group());
             entries.push(self.layouts_group());
@@ -157,6 +173,33 @@ impl MenuBar<'_> {
         };
         MenuEntry::Group {
             label: self.env.strings.text(Text::MenuLayouts).to_owned(),
+            entries,
+        }
+    }
+
+    /// The submenu of the recent files: one entry for each, or a greyed-out note when there are
+    /// none.
+    fn recent_group(&self) -> MenuEntry {
+        let strings = self.env.strings;
+        let entries = if self.recent.is_empty() {
+            let text = strings.text(Text::MenuNoRecent).to_owned();
+            vec![MenuEntry::Note { text }]
+        } else {
+            self.recent
+                .iter()
+                .map(|path| {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    let folder = path.parent().unwrap_or(path).display().to_string();
+                    let args = [("name", name.as_ref()), ("folder", folder.as_str())];
+                    MenuEntry::Recent {
+                        path: path.clone(),
+                        text: strings.format(Text::MenuRecentEntry, &args),
+                    }
+                })
+                .collect()
+        };
+        MenuEntry::Group {
+            label: strings.text(Text::MenuOpenRecent).to_owned(),
             entries,
         }
     }
@@ -238,8 +281,20 @@ pub(crate) fn use_layout_effect(name: &str) -> PanelEffect {
     }
 }
 
+/// The effect of a choice of the recent file `path`: a run of the open command with the path.
+pub(crate) fn open_recent_effect(path: &Path) -> PanelEffect {
+    let param = ParamName::new("path").expect("the parameter name is valid");
+    let command = CommandId::parse(CMD_OPEN).expect("the built-in command ids are qualified names");
+    PanelEffect::Run {
+        command,
+        params: ParamValues::from([(param, Value::Path(path.to_path_buf()))]),
+        gesture: None,
+    }
+}
+
 /// Draws `entries` into the open menu `ui`, and adds the action of each clicked entry to
-/// `chosen`. A clicked layout name adds the run of the use-layout command to `effects`.
+/// `chosen`. A clicked layout name adds the run of the use-layout command to `effects`, and a
+/// clicked recent file the run of the open command.
 fn draw(
     ui: &mut egui::Ui,
     entries: &[MenuEntry],
@@ -261,6 +316,11 @@ fn draw(
             MenuEntry::Layout { name } => {
                 if entry(ui, name, None, true) {
                     effects.push(use_layout_effect(name));
+                }
+            }
+            MenuEntry::Recent { path, text } => {
+                if entry(ui, text, None, true) {
+                    effects.push(open_recent_effect(path));
                 }
             }
             MenuEntry::Note { text } => {

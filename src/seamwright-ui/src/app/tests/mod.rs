@@ -2,5 +2,6 @@
 //! Tests that drive the whole shell through its accessibility tree, split by subject.
 
 mod layouts;
+mod lifecycle;
 mod menus;
 mod startup;

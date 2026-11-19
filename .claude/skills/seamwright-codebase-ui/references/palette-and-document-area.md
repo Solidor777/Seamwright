@@ -5,7 +5,7 @@ Files: `palette` (`fuzzy_score`, `rank`, `PaletteEntry`, `PaletteAction`, `entri
 ## Seams
 
 - **Opening.** The shell command `shell.command_palette` (`Mod+Shift+P`, first in the View menu) posts `ShellRequest::OpenPalette`, and `handle` creates the `Palette`.
-- **Entries are rebuilt every frame** by `palette::entries` from `PanelEnv` and the layout names: non-internal commands in registry order (label from `labels::command_text`, so a panel toggle reads "Show or Hide X"), then tools, then `Layout: {name}` for each saved layout. The `Palette` holds only the query and the choice.
+- **Entries are rebuilt every frame** by `palette::entries` from `PanelEnv` and the layout names: non-internal commands in registry order (label from `labels::command_text`, so a panel toggle reads "Show or Hide X"), then tools, then `Layout: {name}` for each saved layout, then `Open Recent: {name}` for each recent file (detail: the full path; choosing queues `menu::open_recent_effect`). The `Palette` holds only the query and the choice.
 - **Choosing** goes through `ShellApp::choose`: a disabled entry sets `Text::StatusUnavailable`; a command goes to `invoke` (so prompts and pickers apply); a tool to `start_tool`; a layout applies `menu::use_layout_effect`.
 - **Test accessors** `ShellApp::palette_labels` and `palette_choice` are `cfg(test)`; `ShellApp::env_of` builds a `PanelEnv` from the shell's parts so `draw` and the accessor share one construction while `draw` still borrows `self.palette` mutably.
 - **Document area.** `DocumentAreaView` allocates its whole pane with `Sense::click()`, names it `Text::DocumentArea` and opens a context menu of `seamwright.new`, `seamwright.open` and `shell.command_palette` through `PanelContext::command_menu_item`.

@@ -1,9 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The status bar: the last message at the left, the active document at the right.
 
+use std::path::Path;
+
 use seamwright_cmd::Session;
 
 use crate::{Strings, Text};
+
+/// The title of a document saved in `path`: the file's name, or the untitled text for a document
+/// with no file.
+pub(crate) fn file_title(strings: &Strings, path: Option<&Path>) -> String {
+    match path.and_then(Path::file_name) {
+        Some(name) => name.to_string_lossy().into_owned(),
+        None => strings.text(Text::DocumentUntitled).to_owned(),
+    }
+}
 
 /// The text that names the active document, or `None` when no document is open.
 ///
@@ -13,11 +24,7 @@ use crate::{Strings, Text};
 pub(crate) fn document_text(strings: &Strings, session: &Session) -> Option<String> {
     let active = session.active()?;
     let open = session.document(active)?;
-    let file_name = open.path().and_then(|path| path.file_name());
-    let mut title = match file_name {
-        Some(name) => name.to_string_lossy().into_owned(),
-        None => strings.text(Text::DocumentUntitled).to_owned(),
-    };
+    let mut title = file_title(strings, open.path());
     if open.editor().is_modified() {
         title = strings.format(Text::DocumentModified, &[("title", &title)]);
     }

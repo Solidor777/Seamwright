@@ -5,6 +5,7 @@
 //! palette holds only what the user typed and which entry is chosen.
 
 use std::cmp::Reverse;
+use std::path::PathBuf;
 
 use seamwright_cmd::{Action, CommandId, ToolId};
 
@@ -98,6 +99,8 @@ pub(crate) enum PaletteAction {
     Tool(ToolId),
     /// Make the saved layout of this name the current one.
     Layout(String),
+    /// Open the recent file at this path.
+    Recent(PathBuf),
 }
 
 /// One line of the palette.
@@ -114,8 +117,13 @@ pub(crate) struct PaletteEntry {
 }
 
 /// The entries of the palette, in order: every command that is not internal in registry order,
-/// every tool, then every saved layout in `layouts`.
-pub(crate) fn entries(env: PanelEnv<'_>, layouts: &[String]) -> Vec<PaletteEntry> {
+/// every tool, every saved layout in `layouts`, then every file of `recent`. A recent file's
+/// detail is its full path.
+pub(crate) fn entries(
+    env: PanelEnv<'_>,
+    layouts: &[String],
+    recent: &[PathBuf],
+) -> Vec<PaletteEntry> {
     let registry = env.session.registry();
     let shortcut = |action: &Action| labels::shortcut_text(env.session, action, env.platform);
     let commands = registry.commands().filter(|def| !def.internal);
@@ -142,7 +150,18 @@ pub(crate) fn entries(env: PanelEnv<'_>, layouts: &[String]) -> Vec<PaletteEntry
         enabled: true,
         action: PaletteAction::Layout(name.clone()),
     });
-    commands.chain(tools).chain(layouts).collect()
+    let recent = recent.iter().map(|path| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        PaletteEntry {
+            label: env
+                .strings
+                .format(Text::PaletteRecent, &[("name", name.as_ref())]),
+            detail: Some(path.display().to_string()),
+            enabled: true,
+            action: PaletteAction::Recent(path.clone()),
+        }
+    });
+    commands.chain(tools).chain(layouts).chain(recent).collect()
 }
 
 /// What the user decided in one frame of the palette.

@@ -21,6 +21,7 @@ mod panel_context;
 mod prefs;
 mod prefs_window;
 mod properties;
+mod recovery_ui;
 mod settings_file;
 mod shell_mod;
 mod shell_ui_mod;
