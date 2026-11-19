@@ -860,6 +860,9 @@ impl ShellApp {
             }
         }
         if [CMD_SAVE, CMD_SAVE_AS, CMD_CLOSE].contains(&name.as_str()) {
+            // The user has not seen a failure of this write, so the latch of an earlier failure
+            // must not silence it.
+            self.autosave_failing = false;
             self.write_copies();
         }
         Ok(())
@@ -947,18 +950,23 @@ impl ShellApp {
         self.prompt = Some(ParamPrompt::new(def, title));
     }
 
-    /// Runs the invoked `command` with `params`. Success clears the status message. A save with
-    /// no file continues as save-as, a close of a document with unsaved changes opens the close
-    /// dialog, and any other failure is reported in the status bar.
+    /// Runs the invoked `command` with `params`. The status message is cleared before the command
+    /// runs, so a message the command sets (a failed recovery copy write) stays. A save with no
+    /// file continues as save-as, a close of a document with unsaved changes opens the close
+    /// dialog, and any other failure is reported in the status bar. The two continuing cases
+    /// keep the message that was showing.
     fn run_invoked(&mut self, command: &CommandId, params: &ParamValues) {
+        let previous = self.status.take();
         match self.run_noting_recent(command, params, None) {
-            Ok(()) => self.status = None,
+            Ok(()) => {}
             Err(CommandError::NoPath) if command.to_string() == CMD_SAVE => {
+                self.status = previous;
                 let save_as = CommandId::parse(CMD_SAVE_AS)
                     .expect("the built-in command ids are qualified names");
                 self.invoke(&save_as);
             }
             Err(CommandError::UnsavedChanges) if command.to_string() == CMD_CLOSE => {
+                self.status = previous;
                 self.close_dialog = self.session.active();
             }
             Err(error) => self.report_command_failure(command, &error),
@@ -1375,7 +1383,9 @@ impl ShellApp {
         match choice {
             0 => self.begin_save(handle, AfterSave::CloseDocument),
             1 => {
-                self.session.set_active(handle);
+                if !self.session.set_active(handle) {
+                    return;
+                }
                 let close = CommandId::parse(CMD_CLOSE)
                     .expect("the built-in command ids are qualified names");
                 let discard = ParamName::new("discard").expect("the parameter name is valid");

@@ -498,6 +498,77 @@ fn an_autosave_write_failure_is_reported() {
     assert!(shell.status().contains("Autosave is off"));
 }
 
+/// Puts a folder where each copy file of the run's recovery slot belongs, so every copy write
+/// fails.
+fn block_copy_writes(root: &Path) {
+    let recovery = AppDirs::at(root).data.join("recovery");
+    let slot = std::fs::read_dir(recovery)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    for number in 0..8 {
+        std::fs::create_dir(slot.path().join(format!("doc-{number}.seamwright"))).unwrap();
+    }
+}
+
+/// Starts a slow-autosave shell with one modified document left open and a second, modified one
+/// that the next save writes to a file. Copy writes fail from then on.
+fn two_documents_with_failing_copies() -> (Shell, FakeDialogs, PathBuf) {
+    let (mut shell, dialogs) = slow_autosave_with_dialogs();
+    shell.run("pad.add_note", ParamValues::new());
+    shell.run("seamwright.new", ParamValues::new());
+    shell.run("pad.add_note", ParamValues::new());
+    block_copy_writes(&shell.root());
+    let path = shell.root().join("front.seamwright");
+    dialogs.answer_save(Some(path.clone()));
+    (shell, dialogs, path)
+}
+
+/// A save whose recovery copy write fails says so in the status bar, although a successful
+/// command clears the status.
+#[test]
+fn a_save_whose_recovery_write_fails_shows_the_failure() {
+    let (mut shell, _dialogs, path) = two_documents_with_failing_copies();
+    shell.press("Mod+S");
+    assert!(path.is_file());
+    assert!(shell.status().contains("Autosave is off"));
+}
+
+/// The failure of a save's copy write is shown even when a timer write failed before and its
+/// message is gone.
+#[test]
+fn a_save_reports_a_copy_failure_after_an_earlier_one() {
+    let (mut shell, _dialogs, path) = two_documents_with_failing_copies();
+    shell.advance(SLOW_AUTOSAVE_SECONDS as f64 + 1.0);
+    assert!(shell.status().contains("Autosave is off"));
+    shell.press("Mod+S");
+    assert!(path.is_file());
+    assert!(shell.status().contains("Autosave is off"));
+}
+
+/// Close Without Saving does nothing when the document the dialog asked about is no longer open.
+#[test]
+fn close_without_saving_leaves_the_active_document_when_the_asked_one_has_gone() {
+    let mut shell = Shell::start();
+    shell.run("pad.add_note", ParamValues::new());
+    shell.run("seamwright.new", ParamValues::new());
+    shell.run("pad.add_note", ParamValues::new());
+    let handles: Vec<_> = shell.app().session().documents().map(|(h, _)| h).collect();
+    shell.press("Mod+W");
+    assert!(shell.app().close_asked());
+    let close = CommandId::parse("seamwright.close").unwrap();
+    let discard = ParamValues::from([(ParamName::new("discard").unwrap(), Value::Bool(true))]);
+    let session = &mut shell.app_mut().session;
+    assert!(session.set_active(handles[1]));
+    session.run(&close, &discard, None).unwrap();
+    shell.step();
+    shell.click("Close Without Saving");
+    let remaining: Vec<_> = shell.app().session().documents().map(|(h, _)| h).collect();
+    assert_eq!(remaining, [handles[0]]);
+    assert!(!shell.app().close_asked());
+}
+
 /// Close Without Saving closes the document the dialog asked about, even when another one has
 /// become active meanwhile.
 #[test]
