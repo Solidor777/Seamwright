@@ -76,7 +76,8 @@ fn error_text_renders_a_failure_message_and_wraps_tool_errors() {
         tool_error_text(&strings, s.registry(), &units, &wrapped),
         "A coordinate edit needs a point parameter"
     );
-    let rejected = ToolError::Rejected(Message::parse("seamwright.set_param_needs_length").unwrap());
+    let rejected =
+        ToolError::Rejected(Message::parse("seamwright.set_param_needs_length").unwrap());
     assert_eq!(
         tool_error_text(&strings, s.registry(), &units, &rejected),
         "A coordinate edit needs a length in millimetres"

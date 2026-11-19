@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use glam::DVec2;
-use seamwright_cmd::builtin::builtin_registry;
+use seamwright_cmd::builtin::{builtin_mods, builtin_registry};
 use seamwright_cmd::{CommandDef, CommandId, MessageDef, Mod, Registrar, Registry, RegistryError};
 use seamwright_doc::{
     Blob, ChoiceOption, KindId, KindSchema, Message, Namespace, ObjectId, ParamDef, ParamName,
@@ -12,7 +12,7 @@ use seamwright_doc::{
 };
 
 use super::*;
-use crate::shell_mod::{CMD_TOGGLE_PANEL_PREFIX, ShellBus, assemble_registry};
+use crate::shell_mod::{ShellBus, ShellMod};
 use crate::{AngleUnit, LengthUnit};
 
 /// The built-in tables with English active.
@@ -22,7 +22,9 @@ fn english() -> Strings {
 
 /// The registry the program starts with: the built-in mods and the shell mod.
 fn program_registry() -> Registry {
-    assemble_registry(&[], &ShellBus::default()).unwrap().0
+    let mut mods = builtin_mods();
+    mods.push(Box::new(ShellMod::new(ShellBus::default())));
+    Registry::from_mods(mods.iter().map(|a_mod| a_mod.as_ref())).unwrap()
 }
 
 /// The table in `json`.
@@ -45,12 +47,10 @@ fn schema_keys(owner: &str, id: &str, params: &ParamSchema) -> Vec<String> {
     keys
 }
 
-/// Every catalogue key the items of `registry` derive. A show-or-hide command derives none:
-/// its name is the fixed toggle string filled with the panel's name.
+/// Every catalogue key the items of `registry` derive.
 fn registry_keys(registry: &Registry) -> Vec<String> {
     let mut keys = Vec::new();
-    let is_toggle = |id: &CommandId| id.to_string().starts_with(CMD_TOGGLE_PANEL_PREFIX);
-    for command in registry.commands().filter(|c| !is_toggle(&c.id)) {
+    for command in registry.commands() {
         keys.push(format!("command.{}", command.id));
         keys.extend(schema_keys(
             "command",

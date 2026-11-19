@@ -35,6 +35,7 @@ pub(crate) enum SettingsLoad<T> {
 }
 
 /// Why a settings file could not be written.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum SettingsError {
     /// The file system refused a step of the save.
@@ -143,6 +144,7 @@ impl SettingsFile {
     ///
     /// The parent folders are created. The bytes go to `<file name>.tmp` beside the file, then
     /// a rename moves it over the file, so the file is never half written.
+    #[cfg(test)]
     pub(crate) fn save(&self, body: Map<String, Json>) -> Result<bool, SettingsError> {
         if !self.writable {
             return Ok(false);

@@ -237,7 +237,10 @@ function main() {
       scanned += scanRange(range, violations, personal);
     }
   } else if (mode === '--all') {
-    scanned = scanRange(['HEAD'], violations, personal);
+    // Before the first commit HEAD does not resolve and there is no history to read; the working
+    // tree is covered by the --staged scan of the commit being made.
+    const head = runGit(['rev-parse', '--verify', 'HEAD'], 'HEAD', { execFile });
+    scanned = head.ok ? scanRange(['HEAD'], violations, personal) : 0;
   } else {
     console.error('usage: check-identity.mjs --staged | --message <file> | --push <remote> | --all');
     process.exit(2);

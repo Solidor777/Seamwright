@@ -101,3 +101,15 @@ test("--message mode keeps its exit codes and output", () => {
   expect(good.stdout).toMatch(/ruleset [0-9a-f]{8}/);
   expect(spawnSync(process.execPath, [SCRIPT_PATH], { encoding: "utf8" }).status).toBe(2);
 });
+
+test("--all mode passes in a repository with no commits", () => {
+  const dir = makeTempDir("identity-unborn");
+  expect(spawnSync("git", ["init", "-q"], { cwd: dir, encoding: "utf8" }).status).toBe(0);
+  const r = spawnSync(process.execPath, [SCRIPT_PATH, "--all"], {
+    cwd: dir,
+    encoding: "utf8",
+    env: { ...process.env, CI: "1" },
+  });
+  expect(r.status).toBe(0);
+  expect(r.stdout).toMatch(/0 violation/);
+});

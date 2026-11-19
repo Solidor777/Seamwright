@@ -100,7 +100,10 @@ fn a_command_menu_item_invokes_its_command_only_when_enabled() {
     );
     harness.get_by_label("New").click();
     harness.run();
-    assert_eq!(*effects.borrow(), [PanelEffect::Invoke(cmd("seamwright.new"))]);
+    assert_eq!(
+        *effects.borrow(),
+        [PanelEffect::Invoke(cmd("seamwright.new"))]
+    );
     harness.get_by_label("Undo").click();
     harness.run();
     assert_eq!(effects.borrow().len(), 1);

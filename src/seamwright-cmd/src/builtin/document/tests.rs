@@ -192,7 +192,9 @@ fn set_param_failures_carry_registered_messages() {
             CMD_SET_PARAM,
             set_params(&ids, "at", Value::rad(1.0), "x")
         ),
-        Err(CommandError::Failed(msg("seamwright.set_param_needs_length")))
+        Err(CommandError::Failed(msg(
+            "seamwright.set_param_needs_length"
+        )))
     );
     assert_eq!(
         run(
@@ -200,7 +202,9 @@ fn set_param_failures_carry_registered_messages() {
             CMD_SET_PARAM,
             set_params(&ids, "size", Value::mm(1.0), "x")
         ),
-        Err(CommandError::Failed(msg("seamwright.set_param_needs_point")))
+        Err(CommandError::Failed(msg(
+            "seamwright.set_param_needs_point"
+        )))
     );
     let registry = s.registry();
     for key in [
@@ -515,7 +519,12 @@ fn failed_save_keeps_the_previous_state() {
 fn save_leaves_no_temporary_file() {
     let (mut s, _, _) = session_with_note();
     let dir = scratch_dir();
-    run(&mut s, CMD_SAVE_AS, path_param(&dir.join("front.seamwright"))).unwrap();
+    run(
+        &mut s,
+        CMD_SAVE_AS,
+        path_param(&dir.join("front.seamwright")),
+    )
+    .unwrap();
     assert_eq!(names_in(&dir), ["front.seamwright"]);
 }
 

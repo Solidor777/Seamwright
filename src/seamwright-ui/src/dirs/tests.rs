@@ -70,7 +70,10 @@ fn linux_prefers_absolute_xdg_folders_and_falls_back_to_home() {
     )
     .unwrap();
     assert_eq!(dirs.config, home.join(".config").join("seamwright"));
-    assert_eq!(dirs.data, home.join(".local").join("share").join("seamwright"));
+    assert_eq!(
+        dirs.data,
+        home.join(".local").join("share").join("seamwright")
+    );
 }
 
 /// The error names the first variable that was needed and missing.

@@ -137,7 +137,10 @@ fn keymap_overrides_record_only_differences_and_reapply_them() {
     current.bind(chord("Mod+K"), command("seamwright.save"));
     let overrides = KeymapOverrides::diff(&defaults, &current);
     assert_eq!(overrides.unbound, [chord("Mod+S")]);
-    assert_eq!(overrides.bound, [(chord("Mod+K"), command("seamwright.save"))]);
+    assert_eq!(
+        overrides.bound,
+        [(chord("Mod+K"), command("seamwright.save"))]
+    );
     let mut rebuilt = Keymap::from_registry(&registry, Platform::current()).0;
     overrides.apply(&mut rebuilt, &registry);
     assert_eq!(

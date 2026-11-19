@@ -106,23 +106,6 @@ For egui 0.37.0, eframe 0.37.0, egui_kittest 0.37.0 and kittest 0.5.0. Signature
 - A click on a disabled node is sent and egui ignores it.
 - One headless pass, for a doctest: `let ctx = egui::Context::default(); let output = ctx.run_ui(egui::RawInput::default(), |ui| { .. }); output.drop_without_applying_deltas();`. An output that is just dropped panics in a debug build, because its texture updates were not handled. `ctx.run_pass(input, |ctx| ..)` gives the context instead of a `Ui`.
 
-### Docking with egui_tiles
-
-For egui_tiles 0.18.0, read from the crate source. The registry copy has no changelog; the changes since 0.15.0 below come from comparing the public items of the two source trees.
-
-- `Tree<Pane>`: `Tree::new(id, root: TileId, tiles: Tiles<Pane>)`, `Tree::empty(id)`, `new_tabs`, `new_horizontal`, `new_vertical`. Public fields `root: Option<TileId>` and `tiles`. `tree.ui(&mut behavior, ui)` simplifies, drops unreachable tiles, lays out and draws, in that order.
-- `Tiles<Pane>`: `insert_pane(pane) -> TileId`, `insert_container(impl Into<Container>) -> TileId`, `insert_tab_tile`, `insert_horizontal_tile`, `insert_vertical_tile`, `get(id) -> Option<&Tile<Pane>>`, `get_pane(&id)`, `get_container(id)`, `get_mut(id)`, `iter()` and `tile_ids()` (arbitrary order), `parent_of(id)` (a scan of every tile), `rect(id)` (set by the last `ui`).
-- `TileId(pub u64)`. `Tile::Pane(pane)` or `Tile::Container(container)`.
-- `Container::{Tabs(Tabs), Linear(Linear), Grid(Grid)}`; `container.children()` iterates the child ids in order. `Tabs::new(children)` with public `children` and `active: Option<TileId>`, and `set_active(child)`. `Linear::new(LinearDir::Horizontal | Vertical, children)` with public `children`, `dir` and `shares`; `linear.shares.set_share(child, share)`. Shares are relative weights and default to 1.
-- **Visibility.** `tiles.set_visible(id, bool)` and `is_visible(id)` are the flag set by the caller. A hidden tile keeps its place among its parent's children. `is_visible_in_layout(id)` is false too for a container whose children are all hidden.
-- **Making a tab active.** `tree.make_active(|id, tile| ..) -> bool` makes each matching tile, and its ancestors, the active tab of the tab containers above it.
-- **`Behavior<Pane>` hooks.** Required: `pane_ui(&mut self, ui, tile_id, pane: &mut Pane) -> UiResponse` (return `UiResponse::None` unless the pane starts its own drag) and `tab_title_for_pane(&mut self, pane: &Pane) -> WidgetText`. Optional: `is_tab_closable(&self, tiles, tile_id) -> bool` (false by default), `on_tab_button(&mut self, tiles: &mut Tiles<Pane>, tile_id, response: Response) -> Response` (called for each tab; the place for a context menu), `simplification_options(&self) -> SimplificationOptions`, `paint_on_top_of_tile(&self, painter, style, tile_id, rect)`, `tab_ui` to draw a tab entirely.
-- **Simplification runs every frame.** The default options remove a tab container that has one child, so a lone pane has no tab. `all_panes_must_have_tabs: true` keeps a tab on every pane. Container tiles can be removed, joined or replaced; a pane keeps its `TileId`.
-- **A tab is an accessibility node** of role `Button` named by its title, marked selected when active. A test finds it by label.
-- **Serde** (feature `serde`): `Tree`, `Tiles`, `Tile`, `TileId` and the containers derive both traits when `Pane` does. The hidden set is part of the serialised `Tiles`; the rectangles are not. An infinite tree width or height is written as null.
-- **A tree read from a file is not checked.** Drawing skips a child id that has no tile. Not confirmed by a run, but read from the recursive drawing code: a container that is its own descendant recurses without end. `Dock` checks a read tree before using it.
-- **Changed since 0.15.** New: `Behavior::cycle_tabs_with_keyboard` (true by default: `Ctrl+Tab` and `Ctrl+Shift+Tab` cycle the tab container under the pointer), `Behavior::is_tab_bar_visible`, `Container::replace_child`, `Tabs::cycle_active`, `Tiles::is_visible_in_layout`, `Tree::is_visible_in_layout`, `Tiles::recompute_next_tile_id`. `Linear::layout` is no longer public. The `ScrollState` arrow and update methods take a size and an id.
-
 ### Changed since 0.34
 
 - `App::update` is gone: the hooks are `ui` and `logic`.
