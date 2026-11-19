@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The document model, its schema, the undo log and the native file format.
+//!
+//! Objects refer to each other by stable id, and every edit goes through a recorded change. Among
+//! the workspace crates this crate may depend only on `seamwright-geom`.
+
+mod catalog;
+mod document;
+mod editor;
+mod file;
+#[cfg(test)]
+mod fixtures;
+mod history;
+mod message;
+mod name;
+pub mod native;
+mod object;
+mod schema;
+mod value;
+
+pub use catalog::{Catalog, CatalogError};
+pub use document::{Document, DocumentContent, OpaqueSection};
+pub use editor::{EditError, Editor, Transaction};
+pub use file::{
+    HistoryDiscardReason, LoadWarning, Loaded, Location, ReadError, ReadErrorKind, WriteError,
+};
+pub use history::{DEFAULT_UNDO_LIMIT, GestureId, History};
+pub use message::Message;
+pub use name::{KindId, NameError, Namespace, ParamName, QualifiedName};
+pub use object::{Object, ObjectId};
+pub use schema::{
+    ChoiceOption, KindSchema, ParamDef, ParamSchema, ParamType, ParamValues, SchemaError,
+    SectionMigration, SectionSchema,
+};
+pub use value::{Blob, Unit, Value};

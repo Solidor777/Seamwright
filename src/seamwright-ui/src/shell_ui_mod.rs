@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The shell's own interface mod: where the built-in commands sit in the menus, and the views
+//! of the shell's panels.
+
+use std::sync::Arc;
+
+use seamwright_cmd::builtin::{
+    CMD_CLOSE, CMD_NEW, CMD_OPEN, CMD_REDO, CMD_SAVE, CMD_SAVE_AS, CMD_UNDO,
+};
+use seamwright_cmd::{CommandId, PanelId};
+
+use crate::document_area::DocumentAreaView;
+use crate::shell_mod::{
+    CMD_FOCUS_NEXT_PANEL, CMD_NEXT_DOCUMENT, CMD_PREVIOUS_DOCUMENT, CMD_QUIT, CMD_RESET_LAYOUT,
+    CMD_SAVE_LAYOUT, CMD_USE_LAYOUT, PANEL_DOCUMENT,
+};
+use crate::{Menu, UiMod, UiRegistrar, UiRegistryError};
+
+/// The built-in commands of each menu, top to bottom.
+const PLACEMENTS: [(Menu, &[&str]); 4] = [
+    (
+        Menu::File,
+        &[
+            CMD_NEW,
+            CMD_OPEN,
+            CMD_SAVE,
+            CMD_SAVE_AS,
+            CMD_CLOSE,
+            CMD_QUIT,
+        ],
+    ),
+    (Menu::Edit, &[CMD_UNDO, CMD_REDO]),
+    (
+        Menu::View,
+        &[
+            CMD_SAVE_LAYOUT,
+            CMD_USE_LAYOUT,
+            CMD_RESET_LAYOUT,
+            CMD_FOCUS_NEXT_PANEL,
+        ],
+    ),
+    (Menu::Window, &[CMD_NEXT_DOCUMENT, CMD_PREVIOUS_DOCUMENT]),
+];
+
+/// The interface mod of the namespace `shell`.
+pub(crate) struct ShellUiMod;
+
+impl UiMod for ShellUiMod {
+    fn namespace(&self) -> &str {
+        "shell"
+    }
+
+    fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+        for (menu, commands) in PLACEMENTS {
+            for id in commands {
+                let id =
+                    CommandId::parse(id).expect("the built-in command ids are qualified names");
+                registrar.menu_item(menu, &id)?;
+            }
+        }
+        let document = PanelId::parse(PANEL_DOCUMENT)
+            .expect("the id constants of the shell are qualified names");
+        registrar.panel_view(&document, Arc::new(|| Box::new(DocumentAreaView)))
+    }
+}

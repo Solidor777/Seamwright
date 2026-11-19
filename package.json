@@ -1,0 +1,35 @@
+{
+  "name": "seamwright",
+  "version": "0.0.0",
+  "description": "Open source clothing and garment testing pattern drafting software",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "prepare": "node scripts/install-git-hooks.mjs",
+    "lint:allowances": "node scripts/check-lint-allowances.mjs",
+    "lint:file-size": "node scripts/check-file-lines.mjs",
+    "lint:inline-tests": "node scripts/check-inline-tests.mjs",
+    "lint:settings-privacy": "node scripts/check-tracked-settings-privacy.mjs",
+    "lint:gate-manifest": "node scripts/check-gate-manifest.mjs",
+    "lint:identity": "node scripts/check-identity.mjs --all",
+    "test:scripts": "vitest run scripts/",
+    "gate:commit": "node scripts/run-gate-tier.mjs commit",
+    "gate:push": "node scripts/run-gate-tier.mjs push",
+    "lint:comments": "node scripts/check-comment-refs.mjs",
+    "lint:module-docs": "node scripts/check-module-docs.mjs",
+    "docs:api:rust": "node scripts/cargo-doc-strict.mjs",
+    "docs:check-rust-examples": "node scripts/cargo-doc-strict.mjs examples",
+    "lint:binary-size": "node scripts/check-binary-size.mjs",
+    "lint:doc-sync": "node scripts/check-doc-sync.mjs",
+    "lint:debug-code": "node scripts/check-debug-code.mjs",
+    "lint:test-seams": "node scripts/check-test-seams.mjs",
+    "lint:license-headers": "node scripts/check-license-headers.mjs",
+    "lint:crate-deps": "node scripts/check-crate-deps.mjs"
+  },
+  "type": "module",
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.11"
+  }
+}

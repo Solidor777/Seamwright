@@ -1,0 +1,66 @@
+---
+name: seamwright-codebase-doc
+description: Use before reading, planning, implementing or reviewing code under src/seamwright-doc/, or any code that builds on the Seamwright document model, the undo history, the parameter schema types, messages or the native file format. Holds the crate's seams, the invariants every change must keep, the gotchas that are not obvious from the code, and where the tests and fixtures are.
+---
+
+# Seamwright codebase: the document crate
+
+`seamwright-doc` is the headless document core: objects with stable ids, parameter schemas, a recorded undo history, messages, and the native file format. Load `seamwright-codebase-core` first for the project-wide rules.
+
+## Seams
+
+What other crates call (all re-exported at the crate root unless noted):
+
+| Need | Types |
+|---|---|
+| Change a document | `Editor`, `Transaction`, `EditError`, `GestureId` |
+| Read a document | `Document`, `DocumentContent`, `Object`, `ObjectId`, `OpaqueSection`, `History` |
+| Declare what a mod stores | `Catalog`, `SectionSchema`, `SectionMigration`, `KindSchema`, `ParamSchema`, `ParamDef`, `ParamType`, `CatalogError`, `SchemaError` |
+| Values and names | `Value`, `Unit`, `Blob`, `ParamValues`, `Namespace`, `QualifiedName`, `KindId`, `ParamName`, `NameError` |
+| User-visible text | `Message` (a key plus named arguments) |
+| Files, any format | `Loaded`, `LoadWarning`, `HistoryDiscardReason`, `ReadError`, `ReadErrorKind`, `Location`, `WriteError` |
+| The native format | module `native`: `read`, `write`, `FILE_EXTENSION`, `FORMAT_TAG`, `FORMAT_VERSION`, `MAX_ENTRIES`, `MAX_ENTRY_BYTES`, `MAX_TOTAL_BYTES` |
+
+`seamwright-cmd` is the caller today. The exchange-format crate and the interface crate come later and use the same seam.
+
+What this crate calls: `seamwright-geom` (workspace), `glam` (`DVec2` for points), `serde_json` (JSON trees, built and read by hand), `zip` (the container), `thiserror`, `tracing`.
+
+## Invariants
+
+- Object ids come from a counter in the `Document` that never moves back. A file whose object id is at or past its stored counter is refused (`IdBeyondCounter`).
+- A `Document` changes only through a `Transaction` inside `Editor::edit`. Undo and redo replay what transactions recorded.
+- A closure passed to `Editor::edit` that returns an error rolls back everything it did.
+- One section per mod namespace. A kind's namespace names the section its objects are stored in, and a kind needs its section registered first (`CatalogError::SectionMissing`).
+- Values state their units in the file. Lengths are millimetres and angles radians, both `f64`.
+- A section whose mod is not loaded is kept as an `OpaqueSection` and written back as stored.
+- A broken history is discarded with `LoadWarning::HistoryDiscarded` and a `HistoryDiscardReason`. It does not fail the read. A fault in the manifest or in a section does.
+- Readers return a `ReadError` for bad input and do not panic. A `ReadError` carries a `Location` (entry, JSON pointer, line and column where known).
+- The writer gives the same bytes for the same document and history.
+- No user-visible text is composed in English. Labels and mod-supplied failure text are `Message` values. `&'static str` fields of errors hold tokens from closed lists. The file stores label keys and arguments.
+
+## Gotchas
+
+- **Gestures.** Edits with the same `GestureId`, with nothing recorded between them, merge into one undo step. `Editor::undo` and `Editor::redo` clear the open gesture. `Editor::mark_saved` does not.
+- **Modified flag.** `Editor::is_modified` compares the saved position with `History::position`. When the undo limit drops the oldest step, the history keeps that step's number as its base (`base_seq`), so the flag keeps its meaning. Read `History::trim` and `History::drop_all` before changing either.
+- **`ReadError` is boxed inside.** `ReadError::location` is a `Box<Location>`, to keep `Result` small. Field access reads through the box; building one needs `Box::new`.
+- **Non-finite numbers.** `ParamDef::check` refuses a number or point that is not finite, for the any-type too. `WriteError::NonFiniteNumber` covers a value that reaches the writer anyway.
+- **Blob deduplication.** The writer stores one entry for blobs that share an allocation (`Blob::shares_allocation`), not for blobs with equal bytes. Clone a `Blob` to share it.
+- **`Transaction::remove` leaves references.** Objects that refer to the removed object keep the id. The command that removes decides what to do with them.
+- **Loading does not check reference targets.** Target checks (`EditError::RefTarget`) run in `Transaction::insert` and `Transaction::set` only.
+- **Stored history is not schema-checked.** The reader checks section objects against the catalog, and checks that the history applies to the loaded document. It does not check history operations against parameter schemas.
+- **Label arguments the file cannot hold.** A label argument that JSON cannot carry is left out of the saved label with a `tracing::warn!`. The save still succeeds.
+- **Container limits.** `native::read` refuses a container past `MAX_ENTRIES`, `MAX_ENTRY_BYTES` or `MAX_TOTAL_BYTES`. Tests use the crate-private `read_with_limits` with small limits.
+- **Every item needs a doc comment, and every public function, struct and enum needs a doctest.** A doctest that needs a schema builds a `Catalog` in hidden lines.
+
+## Tests and fixtures
+
+- Shared fixtures: the crate-private `fixtures` module (`geo_catalog`, the kinds `note` and `shape`, the short constructors `p` and `msg`).
+- Each production file has its tests in `<stem>/tests.rs`.
+- The native format has four suites under `native/tests/`, with shared fixtures in `native/tests/mod.rs`:
+
+| Suite | Covers |
+|---|---|
+| `round_trip` | a document and its history come back unchanged |
+| `opaque` | the section of a mod that is not loaded survives a load and a save |
+| `versions` | the format version, section versions and section migrations |
+| `robustness` | damaged, hostile and oversized containers are refused with located errors, and a damaged history costs only the history |

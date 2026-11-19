@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests for preferences: the JSON body, refused fields and keymap overrides.
+
+use seamwright_cmd::builtin::builtin_registry;
+use seamwright_cmd::{CommandId, Key, Modifiers, Platform};
+
+use super::json::{PREFERENCES_FILE, PREFERENCES_TAG, from_json, to_json};
+use super::*;
+use crate::fixtures::scratch_dir;
+use crate::settings_file::{SettingsFile, SettingsLoad};
+use crate::{AngleUnit, DragGesture, LengthUnit, PointerButton, WheelAction};
+
+/// The chord `text`.
+fn chord(text: &str) -> KeyChord {
+    KeyChord::parse(text).unwrap()
+}
+
+/// The action that runs the command `id`.
+fn command(id: &str) -> Action {
+    Action::Command(CommandId::parse(id).unwrap())
+}
+
+/// Preferences with every field away from its default read back the same from their body.
+#[test]
+fn preferences_round_trip_through_json() {
+    let zoom = DragGesture {
+        button: PointerButton::Primary,
+        modifiers: Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        },
+        held_key: Some(Key::Space),
+    };
+    let p = Preferences {
+        theme: ThemeChoice::Dark,
+        language: "xx".into(),
+        units: DisplayUnits {
+            length: LengthUnit::Inch,
+            angle: AngleUnit::Radian,
+        },
+        keymap: KeymapOverrides {
+            bound: vec![(chord("Mod+K"), command("seamwright.new"))],
+            unbound: vec![chord("Mod+S")],
+        },
+        navigation: NavigationMap {
+            zoom: Some(zoom),
+            wheel: WheelAction::Pan,
+            ..NavigationMap::default()
+        },
+    };
+    assert_eq!(from_json(&to_json(&p)), Ok(p));
+}
+
+/// Preferences saved to their settings file load back the same.
+#[test]
+fn preferences_save_to_their_file_and_load_back() {
+    let p = Preferences {
+        theme: ThemeChoice::Light,
+        ..Preferences::default()
+    };
+    let mut file = SettingsFile::new(scratch_dir().join(PREFERENCES_FILE), PREFERENCES_TAG);
+    assert!(file.save(to_json(&p)).unwrap());
+    assert!(matches!(file.load(from_json), SettingsLoad::Loaded(ref loaded) if *loaded == p));
+}
+
+/// A held key written with a modifier, or as something that is not a key, is refused.
+#[test]
+fn a_held_key_must_be_one_key_with_no_modifiers() {
+    for held_key in ["Shift+Space", "Nope"] {
+        let mut body = to_json(&Preferences::default());
+        body["navigation"]["pan"]["held_key"] = held_key.into();
+        assert!(from_json(&body).unwrap_err().contains("navigation"));
+    }
+    let mut body = to_json(&Preferences::default());
+    body["navigation"]["pan"]["held_key"] = "space".into();
+    let pan = from_json(&body).unwrap().navigation.pan.unwrap();
+    assert_eq!(pan.held_key, Some(Key::Space));
+}
+
+/// The body of the default preferences has the documented fields and values.
+#[test]
+fn the_default_body_has_the_documented_shape() {
+    let expected = serde_json::json!({
+        "theme": "system", "language": "en",
+        "units": { "length": "mm", "angle": "deg" },
+        "keymap": { "bound": [], "unbound": [] },
+        "navigation": {
+            "pan": { "button": "middle", "command": false, "control": false, "alt": false, "shift": false, "held_key": null },
+            "zoom": null,
+            "orbit": { "button": "middle", "command": false, "control": false, "alt": false, "shift": true, "held_key": null },
+            "wheel": "zoom"
+        }
+    });
+    assert_eq!(
+        serde_json::Value::Object(to_json(&Preferences::default())),
+        expected
+    );
+}
+
+/// A field with a value outside its set is refused with an error that names the field.
+#[test]
+fn bad_fields_are_refused_by_name() {
+    let mut body = to_json(&Preferences::default());
+    body.insert("theme".into(), "purple".into());
+    assert!(from_json(&body).unwrap_err().contains("theme"));
+    let mut body = to_json(&Preferences::default());
+    body.insert(
+        "keymap".into(),
+        serde_json::json!({ "bound": [{ "chord": "Mod+Nope", "action": "command:seamwright.new" }], "unbound": [] }),
+    );
+    assert!(from_json(&body).unwrap_err().contains("keymap"));
+    let mut body = to_json(&Preferences::default());
+    body.insert(
+        "keymap".into(),
+        serde_json::json!({ "bound": [{ "chord": "Mod+K", "action": "verb:seamwright.new" }], "unbound": [] }),
+    );
+    assert!(from_json(&body).unwrap_err().contains("keymap"));
+    let mut body = to_json(&Preferences::default());
+    body.remove("navigation");
+    assert!(from_json(&body).unwrap_err().contains("navigation"));
+    let mut body = to_json(&Preferences::default());
+    body.insert(
+        "units".into(),
+        serde_json::json!({ "length": "furlong", "angle": "deg" }),
+    );
+    assert!(from_json(&body).unwrap_err().contains("units"));
+}
+
+/// The overrides hold only what differs from the defaults, and applying them to the defaults
+/// gives the changed keymap back.
+#[test]
+fn keymap_overrides_record_only_differences_and_reapply_them() {
+    let registry = builtin_registry().unwrap();
+    let defaults = Keymap::from_registry(&registry, Platform::current()).0;
+    let mut current = Keymap::from_registry(&registry, Platform::current()).0;
+    current.unbind(&chord("Mod+S"));
+    current.bind(chord("Mod+K"), command("seamwright.save"));
+    let overrides = KeymapOverrides::diff(&defaults, &current);
+    assert_eq!(overrides.unbound, [chord("Mod+S")]);
+    assert_eq!(overrides.bound, [(chord("Mod+K"), command("seamwright.save"))]);
+    let mut rebuilt = Keymap::from_registry(&registry, Platform::current()).0;
+    overrides.apply(&mut rebuilt, &registry);
+    assert_eq!(
+        rebuilt.bindings().collect::<Vec<_>>(),
+        current.bindings().collect::<Vec<_>>()
+    );
+    assert!(KeymapOverrides::diff(&defaults, &defaults).is_empty());
+}
+
+/// An override that names a command no mod registered binds nothing.
+#[test]
+fn overrides_for_unregistered_actions_are_skipped() {
+    let registry = builtin_registry().unwrap();
+    let mut keymap = Keymap::from_registry(&registry, Platform::current()).0;
+    let overrides = KeymapOverrides {
+        bound: vec![(chord("Mod+K"), command("ghost.wave"))],
+        unbound: vec![],
+    };
+    overrides.apply(&mut keymap, &registry);
+    assert_eq!(keymap.lookup(&chord("Mod+K")), None);
+}

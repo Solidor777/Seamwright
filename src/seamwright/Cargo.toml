@@ -1,0 +1,14 @@
+[package]
+name = "seamwright"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-only"
+publish.workspace = true
+description = "Seamwright desktop application"
+
+[[bin]]
+name = "seamwright"
+path = "src/main.rs"
+
+[dependencies]
+seamwright-ui = { path = "../seamwright-ui" }

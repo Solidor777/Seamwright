@@ -1,0 +1,352 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Test fixtures: a small mod of text notes, and helpers that parse names.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use glam::DVec2;
+use seamwright_doc::{
+    Document, KindId, KindSchema, Location, Message, ParamDef, ParamName, ParamSchema, ParamType,
+    ParamValues, QualifiedName, ReadError, ReadErrorKind, Unit, Value,
+};
+
+use crate::{
+    CommandContext, CommandDef, CommandError, CommandId, DockSide, FormatDef, FormatId, KeyChord,
+    MessageDef, Mod, PanelContent, PanelDef, PanelId, PanelItem, PickKind, Preview, PreviewShape,
+    Prompt, Registrar, Registry, RegistryError, Session, Tool, ToolDef, ToolError, ToolId,
+    ToolInput, ToolStep,
+};
+
+/// A fresh, empty folder under the workspace's temporary folder, for a test that writes files.
+pub(crate) fn scratch_dir() -> PathBuf {
+    /// The number of the next folder this process makes.
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("temp")
+        .join(format!("seamwright-cmd-{}-{}", std::process::id(), n));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// The command id `text`.
+pub(crate) fn cmd(text: &str) -> CommandId {
+    CommandId::parse(text).unwrap()
+}
+
+/// The parameter name `text`.
+pub(crate) fn pn(text: &str) -> ParamName {
+    ParamName::new(text).unwrap()
+}
+
+/// The qualified name `text`.
+pub(crate) fn qn(text: &str) -> QualifiedName {
+    QualifiedName::parse(text).unwrap()
+}
+
+/// The message with the key `key` and no arguments.
+pub(crate) fn msg(key: &str) -> Message {
+    Message::parse(key).unwrap()
+}
+
+/// The kind of a note.
+fn note_kind() -> KindId {
+    KindId::parse("geo.note").unwrap()
+}
+
+/// The definition of a note's text parameter, with the default `default`.
+fn text_def(default: Option<&str>) -> ParamDef {
+    ParamDef {
+        name: pn("text"),
+        label: "Text".into(),
+        ty: ParamType::Text {
+            multiline: false,
+            max_chars: 200,
+        },
+        default: default.map(|text| Value::Text(text.into())),
+    }
+}
+
+/// The values of a note with the text `text`.
+fn note_values(text: &str) -> ParamValues {
+    ParamValues::from([(pn("text"), Value::Text(text.into()))])
+}
+
+/// Inserts one note with the text `text` into the active document, as one recorded edit.
+fn insert_note(context: &mut CommandContext<'_>, text: &str) -> Result<(), CommandError> {
+    context.edit_active(|tx| Ok(tx.insert(&note_kind(), note_values(text))?))?;
+    Ok(())
+}
+
+/// The definition of a required point parameter named `name`.
+fn point_def(name: &str, label: &str) -> ParamDef {
+    ParamDef {
+        name: pn(name),
+        label: label.into(),
+        ty: ParamType::Point,
+        default: None,
+    }
+}
+
+/// The parameters of a segment: its two end points, both required.
+fn segment_params() -> ParamSchema {
+    ParamSchema::new(vec![point_def("from", "From"), point_def("to", "To")]).unwrap()
+}
+
+/// Draws a segment from two picked points.
+struct SegmentTool {
+    /// The first point picked, in millimetres.
+    first: Option<DVec2>,
+}
+
+impl Tool for SegmentTool {
+    fn prompt(&self) -> Prompt {
+        let key = match self.first {
+            None => "geo.pick_start",
+            Some(_) => "geo.pick_end",
+        };
+        Prompt {
+            message: msg(key),
+            accepts: vec![PickKind::Point],
+        }
+    }
+
+    fn preview(&self, _document: &Document, cursor_mm: DVec2) -> Preview {
+        let shapes = self.first.map(|first| PreviewShape::Polyline {
+            points: vec![first, cursor_mm],
+            closed: false,
+        });
+        Preview {
+            shapes: shapes.into_iter().collect(),
+        }
+    }
+
+    fn input(&mut self, _document: &Document, input: ToolInput) -> Result<ToolStep, ToolError> {
+        let ToolInput::Point(point) = input else {
+            return Err(ToolError::UnexpectedInput);
+        };
+        let Some(first) = self.first else {
+            self.first = Some(point);
+            return Ok(ToolStep::Continue);
+        };
+        Ok(ToolStep::Finish(ParamValues::from([
+            (pn("from"), Value::Point(first)),
+            (pn("to"), Value::Point(point)),
+        ])))
+    }
+}
+
+/// A mod of text notes, segments and markers, with commands that succeed, fail, and are
+/// disabled, and a tool that draws a segment.
+pub(crate) struct GeoMod;
+
+impl Mod for GeoMod {
+    fn namespace(&self) -> &str {
+        "geo"
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        registrar.section(1, None)?;
+        registrar.kind(KindSchema {
+            id: note_kind(),
+            label: "Note".into(),
+            params: ParamSchema::new(vec![text_def(Some(""))]).unwrap(),
+        })?;
+        registrar.command(
+            CommandDef::new(cmd("geo.add_note"), "Add note", |context, params| {
+                context.edit_active(|tx| Ok(tx.insert(&note_kind(), params.clone())?))?;
+                Ok(())
+            })
+            .with_params(ParamSchema::new(vec![text_def(Some("note"))]).unwrap())
+            .with_shortcut(KeyChord::parse("Mod+Shift+N").unwrap()),
+        )?;
+        registrar.command(CommandDef::new(
+            cmd("geo.add_two_notes"),
+            "Add two notes",
+            |context, _params| {
+                insert_note(context, "first")?;
+                insert_note(context, "second")
+            },
+        ))?;
+        registrar.command(CommandDef::new(
+            cmd("geo.fail_after_insert"),
+            "Fail",
+            |context, _params| {
+                context.edit_active(|tx| {
+                    tx.insert(&note_kind(), note_values("doomed"))?;
+                    Err(CommandError::Failed(msg("geo.refused")))
+                })
+            },
+        ))?;
+        registrar.command(
+            CommandDef::new(cmd("geo.never"), "Never", |_context, _params| Ok(()))
+                .with_enabled(|_session| false),
+        )?;
+        let note_def = ParamDef {
+            name: pn("note"),
+            label: "Note".into(),
+            ty: ParamType::Ref {
+                kinds: vec![note_kind()],
+                optional: false,
+            },
+            default: None,
+        };
+        registrar.command(
+            CommandDef::new(cmd("geo.set_text"), "Set text", |context, params| {
+                let (Some(Value::Ref(Some(note))), Some(text)) =
+                    (params.get(&pn("note")), params.get(&pn("text")))
+                else {
+                    return Err(CommandError::Failed(msg("geo.refused")));
+                };
+                context.edit_active(|tx| Ok(tx.set(*note, &pn("text"), text.clone())?))
+            })
+            .with_params(ParamSchema::new(vec![note_def, text_def(None)]).unwrap()),
+        )?;
+        registrar.message(MessageDef::new(qn("geo.refused"), "The note was refused."))?;
+        let segment_kind = KindId::parse("geo.segment").unwrap();
+        registrar.kind(KindSchema {
+            id: segment_kind.clone(),
+            label: "Segment".into(),
+            params: segment_params(),
+        })?;
+        registrar.command(
+            CommandDef::new(
+                cmd("geo.add_segment"),
+                "Add segment",
+                move |context, params| {
+                    context.edit_active(|tx| Ok(tx.insert(&segment_kind, params.clone())?))?;
+                    Ok(())
+                },
+            )
+            .with_params(segment_params()),
+        )?;
+        let closed = ParamDef {
+            name: pn("closed"),
+            label: "Closed".into(),
+            ty: ParamType::Bool,
+            default: Some(Value::Bool(false)),
+        };
+        registrar.tool(ToolDef {
+            id: ToolId::parse("geo.segment").unwrap(),
+            label: "Segment".into(),
+            default_shortcut: None,
+            options: ParamSchema::new(vec![closed]).unwrap(),
+            command: cmd("geo.add_segment"),
+            create: Arc::new(|_options| Box::new(SegmentTool { first: None })),
+        })?;
+        registrar.message(MessageDef::new(
+            qn("geo.pick_start"),
+            "Pick the start point",
+        ))?;
+        registrar.message(MessageDef::new(qn("geo.pick_end"), "Pick the end point"))?;
+        registrar.message(MessageDef::new(qn("geo.notes_heading"), "Notes"))?;
+        registrar.panel(PanelDef {
+            id: PanelId::parse("geo.notes").unwrap(),
+            label: "Notes".into(),
+            default_dock: DockSide::Right,
+            build: Arc::new(notes_panel),
+        })?;
+        registrar.message(MessageDef::new(
+            qn("geo.unsupported"),
+            "This file is not supported.",
+        ))?;
+        registrar.format(FormatDef {
+            id: FormatId::parse("geo.read_only").unwrap(),
+            label: "Geo text".into(),
+            extensions: vec!["geotxt".into()],
+            reader: Some(Arc::new(|_bytes, _catalog| {
+                Err(ReadError {
+                    location: Box::new(Location {
+                        entry: None,
+                        pointer: None,
+                        line: None,
+                        column: None,
+                    }),
+                    kind: ReadErrorKind::Malformed {
+                        message: msg("geo.unsupported"),
+                    },
+                })
+            })),
+            writer: None,
+        })?;
+        let marker_kind = KindId::parse("geo.marker").unwrap();
+        registrar.kind(KindSchema {
+            id: marker_kind.clone(),
+            label: "Marker".into(),
+            params: marker_params(),
+        })?;
+        registrar.command(
+            CommandDef::new(
+                cmd("geo.add_marker"),
+                "Add marker",
+                move |context, params| {
+                    context.edit_active(|tx| Ok(tx.insert(&marker_kind, params.clone())?))?;
+                    Ok(())
+                },
+            )
+            .with_params(marker_params()),
+        )
+    }
+}
+
+/// The parameters of a marker: its position, and its size in millimetres.
+fn marker_params() -> ParamSchema {
+    let at = ParamDef {
+        name: pn("at"),
+        label: "At".into(),
+        ty: ParamType::Point,
+        default: Some(Value::Point(DVec2::ZERO)),
+    };
+    let size = ParamDef {
+        name: pn("size"),
+        label: "Size".into(),
+        ty: ParamType::Number {
+            unit: Unit::Millimetre,
+            min: 0.0,
+            max: 1000.0,
+        },
+        default: Some(Value::mm(10.0)),
+    };
+    ParamSchema::new(vec![at, size]).unwrap()
+}
+
+/// The content of the notes panel: a heading, then the properties of each note of the active
+/// document.
+fn notes_panel(session: &Session) -> PanelContent {
+    let kind = note_kind();
+    let notes = session.active_document().into_iter().flat_map(|open| {
+        let notes = open.editor().document().objects_of_kind(&kind);
+        notes.map(|note| PanelItem::Properties { object: note.id() })
+    });
+    let heading = PanelItem::Heading(msg("geo.notes_heading"));
+    PanelContent {
+        items: std::iter::once(heading).chain(notes).collect(),
+    }
+}
+
+/// A mod whose command has the default shortcut of `GeoMod`'s add-note command.
+pub(crate) struct ClashMod;
+
+impl Mod for ClashMod {
+    fn namespace(&self) -> &str {
+        "clash"
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        registrar.command(
+            CommandDef::new(cmd("clash.add"), "Clash add", |_context, _params| Ok(()))
+                .with_shortcut(KeyChord::parse("Mod+Shift+N").unwrap()),
+        )
+    }
+}
+
+/// A session over `GeoMod` with one new, active document.
+pub(crate) fn geo_session() -> Session {
+    let registry = Registry::from_mods([&GeoMod as &dyn Mod]).unwrap();
+    let mut session = Session::new(Arc::new(registry));
+    session.add_document(session.new_editor(), None, Vec::new());
+    session
+}

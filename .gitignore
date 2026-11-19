@@ -1,0 +1,14 @@
+node_modules/
+target/
+dist/
+dist-docs/
+debug/dumps/
+temp/
+graphify-out/
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+.claude/worktrees/
+package-lock.json
+yarn.lock
+reference-samples/
+.playwright-mcp/

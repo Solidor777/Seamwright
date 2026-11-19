@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests for the session: running commands, undo steps, refusals and document tracking.
+
+use seamwright_doc::{ObjectId, SchemaError, Value};
+
+use super::*;
+use crate::builtin::DocumentMod;
+use crate::fixtures::{ClashMod, GeoMod, cmd, geo_session, msg, pn};
+use crate::{KeyChord, Mod, PanelItem};
+
+/// A session over the document commands and `GeoMod`, with one new, active document.
+fn doc_session() -> Session {
+    let registry = Registry::from_mods([&DocumentMod as &dyn Mod, &GeoMod]).unwrap();
+    let mut session = Session::new(Arc::new(registry));
+    session.add_document(session.new_editor(), None, Vec::new());
+    session
+}
+
+/// The id of the first object of the active document.
+fn first_object(session: &Session) -> ObjectId {
+    let document = session.active_document().unwrap().editor().document();
+    document.objects().next().unwrap().id()
+}
+
+/// Setting a selection drops ids the document has no object for, and records no undo step.
+#[test]
+fn set_selection_keeps_only_objects_of_that_document() {
+    let mut s = doc_session();
+    s.run(&cmd("geo.add_note"), &ParamValues::new(), None)
+        .unwrap();
+    let note = first_object(&s);
+    let doc = s.active().unwrap();
+    assert!(s.set_selection(
+        doc,
+        Selection::from_ids([ObjectId::from_raw(9_999).unwrap(), note])
+    ));
+    assert_eq!(s.active_document().unwrap().selection().ids(), &[note]);
+    assert_eq!(
+        s.active_document().unwrap().editor().history().undo_len(),
+        1
+    );
+}
+
+/// A handle no open document has is refused.
+#[test]
+fn set_selection_on_an_unknown_document_is_refused() {
+    let mut s = doc_session();
+    let mut other = doc_session();
+    let unknown = other.add_document(other.new_editor(), None, Vec::new());
+    assert!(!s.set_selection(unknown, Selection::new()));
+}
+
+/// An object that a run removes leaves the selection.
+#[test]
+fn undo_that_removes_a_selected_object_drops_it_from_the_selection() {
+    let mut s = doc_session();
+    s.run(&cmd("geo.add_note"), &ParamValues::new(), None)
+        .unwrap();
+    let doc = s.active().unwrap();
+    s.set_selection(doc, Selection::from_ids([first_object(&s)]));
+    s.run(&cmd("seamwright.undo"), &ParamValues::new(), None)
+        .unwrap();
+    assert!(s.active_document().unwrap().selection().is_empty());
+}
+
+/// A later document has a larger handle number.
+#[test]
+fn document_handles_have_increasing_numbers() {
+    let mut s = doc_session();
+    let first = s.active().unwrap();
+    let second = s.add_document(s.new_editor(), None, Vec::new());
+    assert!(second.raw() > first.raw());
+}
+
+/// A command's status carries its label, a chord the keymap binds to it, and whether it can run.
+#[test]
+fn command_statuses_list_label_shortcut_and_enabled_state() {
+    let mut s = geo_session();
+    let statuses = s.command_statuses();
+    let add = statuses
+        .iter()
+        .find(|c| c.id == cmd("geo.add_note"))
+        .unwrap();
+    assert_eq!(
+        (add.label.as_str(), add.shortcut, add.enabled),
+        (
+            "Add note",
+            Some(KeyChord::parse("Mod+Shift+N").unwrap()),
+            true
+        )
+    );
+    let never = statuses.iter().find(|c| c.id == cmd("geo.never")).unwrap();
+    assert!(!never.enabled);
+    let ids: Vec<_> = statuses.iter().map(|c| c.id.clone()).collect();
+    let registered: Vec<_> = s.registry().commands().map(|c| c.id.clone()).collect();
+    assert_eq!(ids, registered);
+    s.keymap_mut()
+        .unbind(&KeyChord::parse("Mod+Shift+N").unwrap());
+    let shortcut_of_add = |s: &Session| {
+        let statuses = s.command_statuses();
+        let add = statuses.iter().find(|c| c.id == cmd("geo.add_note"));
+        add.unwrap().shortcut
+    };
+    assert_eq!(shortcut_of_add(&s), None);
+    let other = KeyChord::parse("Alt+N").unwrap();
+    s.keymap_mut()
+        .bind(other, Action::Command(cmd("geo.add_note")));
+    assert_eq!(shortcut_of_add(&s), Some(other));
+}
+
+/// A session keeps the conflicts found when its keymap was built.
+#[test]
+fn session_reports_keymap_conflicts() {
+    let s = Session::new(Arc::new(
+        Registry::from_mods([&GeoMod as &dyn Mod, &ClashMod]).unwrap(),
+    ));
+    assert_eq!(s.keymap_conflicts().len(), 1);
+}
+
+/// A panel's content is built from the session's active document.
+#[test]
+fn panel_content_is_built_from_the_session() {
+    let mut s = geo_session();
+    s.run(&cmd("geo.add_note"), &ParamValues::new(), None)
+        .unwrap();
+    let document = s.active_document().unwrap().editor().document();
+    let note = document.objects().next().unwrap().id();
+    let content = s
+        .panel_content(&PanelId::parse("geo.notes").unwrap())
+        .unwrap();
+    assert_eq!(
+        content.items,
+        vec![
+            PanelItem::Heading(msg("geo.notes_heading")),
+            PanelItem::Properties { object: note }
+        ]
+    );
+    assert!(
+        s.panel_content(&PanelId::parse("geo.none").unwrap())
+            .is_none()
+    );
+}
+
+/// One run is one undo step, labelled by the command, and undo restores the document.
+#[test]
+fn run_records_one_labelled_step_that_undo_reverts() {
+    let mut s = geo_session();
+    let original = s.active_document().unwrap().editor().document().clone();
+    s.run(&cmd("geo.add_note"), &ParamValues::new(), None)
+        .unwrap();
+    let editor = s.active_document().unwrap().editor();
+    assert_eq!(editor.document().len(), 1);
+    assert_eq!(editor.history().undo_label(), Some(&msg("geo.add_note")));
+    s.active_document_mut()
+        .unwrap()
+        .editor_mut()
+        .undo()
+        .unwrap();
+    assert_eq!(
+        s.active_document().unwrap().editor().document().content(),
+        original.content()
+    );
+}
+
+/// Two edits made by one run undo together.
+#[test]
+fn two_edits_in_one_run_are_one_undo_step() {
+    let mut s = geo_session();
+    let original = s.active_document().unwrap().editor().document().clone();
+    s.run(&cmd("geo.add_two_notes"), &ParamValues::new(), None)
+        .unwrap();
+    assert_eq!(
+        s.active_document().unwrap().editor().history().undo_len(),
+        1
+    );
+    assert_eq!(s.active_document().unwrap().editor().document().len(), 2);
+    s.active_document_mut()
+        .unwrap()
+        .editor_mut()
+        .undo()
+        .unwrap();
+    assert_eq!(
+        s.active_document().unwrap().editor().document().content(),
+        original.content()
+    );
+}
+
+/// A command that fails inside its edit changes neither the document nor the history.
+#[test]
+fn failed_command_leaves_the_document_unchanged() {
+    let mut s = geo_session();
+    assert_eq!(
+        s.run(&cmd("geo.fail_after_insert"), &ParamValues::new(), None),
+        Err(CommandError::Failed(msg("geo.refused")))
+    );
+    assert!(s.active_document().unwrap().editor().document().is_empty());
+    assert_eq!(
+        s.active_document().unwrap().editor().history().undo_len(),
+        0
+    );
+}
+
+/// A disabled command, an unknown id and parameters outside the schema each give their error.
+#[test]
+fn disabled_unknown_and_badly_parameterised_commands_are_refused() {
+    let mut s = geo_session();
+    assert_eq!(
+        s.run(&cmd("geo.never"), &ParamValues::new(), None),
+        Err(CommandError::Disabled(cmd("geo.never")))
+    );
+    assert!(!s.is_enabled(&cmd("geo.never")));
+    assert_eq!(
+        s.run(&cmd("geo.nothing"), &ParamValues::new(), None),
+        Err(CommandError::UnknownCommand(cmd("geo.nothing")))
+    );
+    assert!(!s.is_enabled(&cmd("geo.nothing")));
+    assert!(s.is_enabled(&cmd("geo.add_note")));
+    let extra = ParamValues::from([(pn("colour"), Value::Text("red".into()))]);
+    assert!(matches!(
+        s.run(&cmd("geo.add_note"), &extra, None),
+        Err(CommandError::Params(SchemaError::UnknownParam { .. }))
+    ));
+    assert!(matches!(
+        s.run(&cmd("geo.set_text"), &ParamValues::new(), None),
+        Err(CommandError::Params(SchemaError::MissingParam { .. }))
+    ));
+}
+
+/// Runs given the same gesture form one undo step.
+#[test]
+fn runs_sharing_a_gesture_coalesce_and_undo_reverts_them_together() {
+    let mut s = geo_session();
+    s.run(&cmd("geo.add_note"), &ParamValues::new(), None)
+        .unwrap();
+    let editor = s.active_document().unwrap().editor();
+    let note = editor.document().objects().next().unwrap().id();
+    let before = editor.document().clone();
+    let g = GestureId::fresh();
+    for text in ["a", "ab", "abc"] {
+        let params = ParamValues::from([
+            (pn("note"), Value::Ref(Some(note))),
+            (pn("text"), Value::Text(text.into())),
+        ]);
+        s.run(&cmd("geo.set_text"), &params, Some(g)).unwrap();
+    }
+    let editor = s.active_document().unwrap().editor();
+    assert_eq!(
+        editor.document().object(note).unwrap().value(&pn("text")),
+        Some(&Value::Text("abc".into()))
+    );
+    assert_eq!(editor.history().undo_len(), 2);
+    s.active_document_mut()
+        .unwrap()
+        .editor_mut()
+        .undo()
+        .unwrap();
+    assert_eq!(
+        s.active_document().unwrap().editor().document().content(),
+        before.content()
+    );
+}
+
+/// Handles grow, the newest document is active, and documents list in handle order.
+#[test]
+fn documents_are_tracked_and_the_newest_is_active() {
+    let mut s = Session::new(Arc::new(
+        Registry::from_mods([&GeoMod as &dyn Mod]).unwrap(),
+    ));
+    assert_eq!(
+        s.run(&cmd("geo.add_note"), &ParamValues::new(), None),
+        Err(CommandError::NoActiveDocument)
+    );
+    let first = s.add_document(s.new_editor(), None, Vec::new());
+    let second = s.add_document(s.new_editor(), None, Vec::new());
+    assert!(second > first);
+    assert_eq!(s.active(), Some(second));
+    assert!(s.set_active(first));
+    assert_eq!(s.active(), Some(first));
+    assert_eq!(
+        s.documents().map(|(h, _)| h).collect::<Vec<_>>(),
+        vec![first, second]
+    );
+}

@@ -1,0 +1,483 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The document mod: new, open, save, save as, close, undo and redo, the native file format, and
+//! two commands the interface runs itself: set a property, and open a recovered copy.
+//!
+//! Only the set-property command adds an undo step. Saving writes the undo history into the
+//! file, so undo still works after the file is reopened.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use seamwright_doc::native::{self, FILE_EXTENSION};
+use seamwright_doc::{
+    ChoiceOption, EditError, Editor, Message, ParamDef, ParamName, ParamSchema, ParamType,
+    ParamValues, QualifiedName, SchemaError, Unit, Value,
+};
+
+use crate::retire::write_replacing;
+use crate::{
+    CommandContext, CommandDef, CommandError, CommandId, FormatDef, FormatDirection, FormatId, Key,
+    KeyChord, MessageDef, Mod, Modifiers, Registrar, RegistryError, Session,
+};
+
+#[cfg(test)]
+mod tests;
+
+/// The id of the command that adds an empty document.
+pub const CMD_NEW: &str = "seamwright.new";
+/// The id of the command that opens a file as a new document.
+pub const CMD_OPEN: &str = "seamwright.open";
+/// The id of the command that saves the active document to its file.
+pub const CMD_SAVE: &str = "seamwright.save";
+/// The id of the command that saves the active document to a chosen file.
+pub const CMD_SAVE_AS: &str = "seamwright.save_as";
+/// The id of the command that closes the active document.
+pub const CMD_CLOSE: &str = "seamwright.close";
+/// The id of the command that undoes the last step of the active document.
+pub const CMD_UNDO: &str = "seamwright.undo";
+/// The id of the command that redoes the last undone step of the active document.
+pub const CMD_REDO: &str = "seamwright.redo";
+/// The id of the internal command that sets one parameter on a list of objects.
+pub const CMD_SET_PARAM: &str = "seamwright.set_param";
+/// The id of the internal command that opens a recovered copy of a document.
+pub const CMD_OPEN_RECOVERED: &str = "seamwright.open_recovered";
+/// The id of the native file format.
+pub const FORMAT_NATIVE: &str = "seamwright.native";
+
+/// The name of the file path parameter of the open, save-as and open-recovered commands.
+const PATH: &str = "path";
+/// The name of the close command's parameter that allows unsaved changes to be lost.
+const DISCARD: &str = "discard";
+/// The name of the set-property command's parameter that lists the objects to change.
+const OBJECTS: &str = "objects";
+/// The name of the set-property command's parameter that holds the name of the parameter to
+/// set.
+const PARAM: &str = "param";
+/// The name of the set-property command's parameter that holds the new value.
+const VALUE: &str = "value";
+/// The name of the set-property command's parameter that says which part of the value to set.
+const COMPONENT: &str = "component";
+/// The component choice that replaces the whole value.
+const WHOLE: &str = "whole";
+/// The component choice that replaces the x coordinate of a point.
+const X: &str = "x";
+/// The component choice that replaces the y coordinate of a point.
+const Y: &str = "y";
+/// The name of the open-recovered command's parameter that holds the path the document gets.
+const ORIGINAL: &str = "original";
+/// The key of the message for a parameter name that is not a valid name.
+const MSG_BAD_NAME: &str = "seamwright.set_param_bad_name";
+/// The key of the message for a coordinate edit whose value is not a length.
+const MSG_NEEDS_LENGTH: &str = "seamwright.set_param_needs_length";
+/// The key of the message for a coordinate edit of a parameter that holds no point.
+const MSG_NEEDS_POINT: &str = "seamwright.set_param_needs_point";
+
+/// The built-in mod of the document commands and the native file format.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::builtin::{CMD_NEW, DocumentMod};
+/// use seamwright_cmd::{CommandId, Mod, Registry};
+///
+/// let registry = Registry::from_mods([&DocumentMod as &dyn Mod]).unwrap();
+/// let new = registry.command(&CommandId::parse(CMD_NEW).unwrap()).unwrap();
+/// assert_eq!(new.label, "New");
+/// ```
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DocumentMod;
+
+/// The id `text` of this module as a command id.
+fn id(text: &str) -> CommandId {
+    CommandId::parse(text).expect("the id constants of this module are qualified names")
+}
+
+/// The parameter name `text` of this module.
+fn name(text: &str) -> ParamName {
+    ParamName::new(text).expect("the parameter name constants of this module are valid names")
+}
+
+/// The chord of `key` with the main shortcut key, and with Shift if `shift`.
+fn chord(key: Key, shift: bool) -> KeyChord {
+    let modifiers = Modifiers {
+        command: true,
+        shift,
+        ..Modifiers::default()
+    };
+    KeyChord { key, modifiers }
+}
+
+/// A schema of the one parameter `def`.
+fn one_param(def: ParamDef) -> ParamSchema {
+    ParamSchema::new(vec![def]).expect("a single well-formed parameter is a valid schema")
+}
+
+/// The schema of a required path to a native file, for saving if `save`.
+fn path_params(save: bool) -> ParamSchema {
+    one_param(ParamDef {
+        name: name(PATH),
+        label: "File".into(),
+        ty: ParamType::FilePath {
+            save,
+            extensions: vec![FILE_EXTENSION.to_owned()],
+        },
+        default: None,
+    })
+}
+
+/// The error for a run that lacks the parameter `text` in the form its schema gives it.
+fn missing(text: &str) -> CommandError {
+    CommandError::Params(SchemaError::MissingParam { name: name(text) })
+}
+
+/// The path a run was given. The schema makes it required, so its absence is reported as a
+/// missing parameter.
+fn path_of(params: &ParamValues) -> Result<&Path, CommandError> {
+    match params.get(&name(PATH)) {
+        Some(Value::Path(path)) => Ok(path),
+        _ => Err(missing(PATH)),
+    }
+}
+
+/// The message of this module with the key `key` and no arguments.
+fn message(key: &str) -> Message {
+    Message::new(message_key(key))
+}
+
+/// The key `key` of this module as a qualified name.
+fn message_key(key: &str) -> QualifiedName {
+    QualifiedName::parse(key).expect("the message key constants of this module are qualified names")
+}
+
+/// The schema of the set-property command.
+fn set_param_params() -> ParamSchema {
+    let option = |id: &str, label: &str| ChoiceOption {
+        id: id.into(),
+        label: label.into(),
+    };
+    let def = |text: &str, label: &str, ty: ParamType, default: Option<Value>| ParamDef {
+        name: name(text),
+        label: label.into(),
+        ty,
+        default,
+    };
+    let text = ParamType::Text {
+        multiline: false,
+        max_chars: 64,
+    };
+    let components = ParamType::Choice {
+        options: vec![option(WHOLE, "Whole value"), option(X, "X"), option(Y, "Y")],
+    };
+    ParamSchema::new(vec![
+        def(
+            OBJECTS,
+            "Objects",
+            ParamType::RefList { kinds: Vec::new() },
+            None,
+        ),
+        def(PARAM, "Property", text, None),
+        def(VALUE, "Value", ParamType::Any, None),
+        def(
+            COMPONENT,
+            "Component",
+            components,
+            Some(Value::Choice(WHOLE.into())),
+        ),
+    ])
+    .expect("the set-property parameters have distinct names and a default among the choices")
+}
+
+/// The schema of the open-recovered command: the copy to read, and the path the document gets.
+fn open_recovered_params() -> ParamSchema {
+    let file = |save| ParamType::FilePath {
+        save,
+        extensions: vec![FILE_EXTENSION.to_owned()],
+    };
+    ParamSchema::new(vec![
+        ParamDef {
+            name: name(PATH),
+            label: "Recovered copy".into(),
+            ty: file(false),
+            default: None,
+        },
+        ParamDef {
+            name: name(ORIGINAL),
+            label: "Original file".into(),
+            ty: file(true),
+            default: Some(Value::Path(PathBuf::new())),
+        },
+    ])
+    .expect("the open-recovered parameters have distinct names")
+}
+
+/// Sets one parameter, or one coordinate of a point parameter, on every listed object as one
+/// recorded edit. A coordinate edit keeps each object's other coordinate.
+fn set_param(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<(), CommandError> {
+    let Some(Value::RefList(objects)) = params.get(&name(OBJECTS)) else {
+        return Err(missing(OBJECTS));
+    };
+    let Some(Value::Text(text)) = params.get(&name(PARAM)) else {
+        return Err(missing(PARAM));
+    };
+    let Some(value) = params.get(&name(VALUE)) else {
+        return Err(missing(VALUE));
+    };
+    let Some(Value::Choice(component)) = params.get(&name(COMPONENT)) else {
+        return Err(missing(COMPONENT));
+    };
+    let Ok(param) = ParamName::new(text) else {
+        let bad_name = message(MSG_BAD_NAME).with_arg(name("name"), Value::Text(text.clone()));
+        return Err(CommandError::Failed(bad_name));
+    };
+    if objects.is_empty() {
+        return Ok(());
+    }
+    // Whether the edit replaces the x coordinate, with the new coordinate in millimetres. `None`
+    // for an edit of the whole value.
+    let coordinate = match (component.as_str(), value) {
+        (WHOLE, _) => None,
+        (
+            axis,
+            Value::Number {
+                value: mm,
+                unit: Unit::Millimetre,
+            },
+        ) => Some((axis == X, *mm)),
+        _ => return Err(CommandError::Failed(message(MSG_NEEDS_LENGTH))),
+    };
+    context.edit_active(|tx| {
+        for &object in objects {
+            let Some((is_x, mm)) = coordinate else {
+                tx.set(object, &param, value.clone())?;
+                continue;
+            };
+            let current = tx
+                .document()
+                .object(object)
+                .ok_or(EditError::UnknownObject(object))?;
+            let Some(&Value::Point(mut point)) = current.value(&param) else {
+                return Err(CommandError::Failed(message(MSG_NEEDS_POINT)));
+            };
+            if is_x {
+                point.x = mm;
+            } else {
+                point.y = mm;
+            }
+            tx.set(object, &param, Value::Point(point))?;
+        }
+        Ok(())
+    })
+}
+
+/// An operating system refusal of a file operation on `path`.
+fn io_error(path: &Path, error: &io::Error) -> CommandError {
+    CommandError::Io {
+        path: path.to_owned(),
+        message: error.to_string(),
+    }
+}
+
+/// Whether a document is active.
+fn has_active(session: &Session) -> bool {
+    session.active().is_some()
+}
+
+/// Whether the active document's editor passes `test`.
+fn active_editor_is(session: &Session, test: fn(&Editor) -> bool) -> bool {
+    session
+        .active_document()
+        .is_some_and(|open| test(open.editor()))
+}
+
+/// Reads the file at `path` with the format registered for its extension, and adds it as the
+/// active document, saved in `saved_in`.
+fn open(
+    context: &mut CommandContext<'_>,
+    path: &Path,
+    saved_in: Option<PathBuf>,
+) -> Result<(), CommandError> {
+    let registry = Arc::clone(context.session().registry());
+    let reader = registry
+        .format_for_path(path, FormatDirection::Read)
+        .and_then(|format| format.reader.as_ref())
+        .ok_or_else(|| CommandError::NoFormat {
+            path: path.to_owned(),
+        })?;
+    let bytes = fs::read(path).map_err(|error| io_error(path, &error))?;
+    let loaded = reader(&bytes, registry.catalog()).map_err(|error| CommandError::Read {
+        path: path.to_owned(),
+        error,
+    })?;
+    for warning in &loaded.warnings {
+        tracing::warn!(path = %path.display(), ?warning, "the file was opened with a warning");
+    }
+    let catalog = Arc::clone(registry.catalog());
+    let editor = Editor::from_parts(loaded.document, loaded.history, catalog);
+    context.add_document(editor, saved_in, loaded.warnings);
+    Ok(())
+}
+
+/// Opens the recovered copy a run names as a modified document. The document gets the path of
+/// the file the copy stands in for, or none when that path is empty, and keeps the copy's undo
+/// history.
+fn open_recovered(
+    context: &mut CommandContext<'_>,
+    params: &ParamValues,
+) -> Result<(), CommandError> {
+    let Some(Value::Path(original)) = params.get(&name(ORIGINAL)) else {
+        return Err(missing(ORIGINAL));
+    };
+    let saved_in = (!original.as_os_str().is_empty()).then(|| original.clone());
+    open(context, path_of(params)?, saved_in)?;
+    context.active_editor_mut()?.mark_unsaved();
+    Ok(())
+}
+
+/// Writes the active document and its undo history to `path` with the format registered for
+/// its extension, then marks the document saved.
+fn save_to(context: &mut CommandContext<'_>, path: &Path) -> Result<(), CommandError> {
+    let no_format = || CommandError::NoFormat {
+        path: path.to_owned(),
+    };
+    let registry = Arc::clone(context.session().registry());
+    let writer = registry
+        .format_for_path(path, FormatDirection::Write)
+        .and_then(|format| format.writer.as_ref())
+        .ok_or_else(no_format)?;
+    let mut temporary_name = path.file_name().ok_or_else(no_format)?.to_owned();
+    temporary_name.push(".tmp");
+    let editor = context.active_editor_mut()?;
+    let written = writer(
+        editor.document(),
+        Some(editor.history()),
+        registry.catalog(),
+    );
+    let bytes = written.map_err(|error| CommandError::Write {
+        path: path.to_owned(),
+        error,
+    })?;
+    write_replacing(path, &path.with_file_name(temporary_name), &bytes)
+        .map_err(|error| io_error(path, &error))?;
+    context.active_editor_mut()?.mark_saved();
+    Ok(())
+}
+
+/// Closes the active document, unless it has unsaved changes and `params` does not allow
+/// losing them.
+fn close(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<(), CommandError> {
+    let discard = params.get(&name(DISCARD)) == Some(&Value::Bool(true));
+    if context.active_editor_mut()?.is_modified() && !discard {
+        return Err(CommandError::UnsavedChanges);
+    }
+    context.close_active()
+}
+
+impl Mod for DocumentMod {
+    fn namespace(&self) -> &str {
+        "seamwright"
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        registrar.command(
+            CommandDef::new(id(CMD_NEW), "New", |context, _params| {
+                let editor = context.session().new_editor();
+                context.add_document(editor, None, Vec::new());
+                Ok(())
+            })
+            .with_shortcut(chord(Key::N, false)),
+        )?;
+        registrar.command(
+            CommandDef::new(id(CMD_OPEN), "Open…", |context, params| {
+                let path = path_of(params)?;
+                open(context, path, Some(path.to_owned()))
+            })
+            .with_shortcut(chord(Key::O, false))
+            .with_params(path_params(false)),
+        )?;
+        registrar.command(
+            CommandDef::new(id(CMD_SAVE), "Save", |context, _params| {
+                let path: PathBuf = context
+                    .active_path()
+                    .ok_or(CommandError::NoPath)?
+                    .to_owned();
+                save_to(context, &path)
+            })
+            .with_shortcut(chord(Key::S, false))
+            .with_enabled(has_active),
+        )?;
+        registrar.command(
+            CommandDef::new(id(CMD_SAVE_AS), "Save As…", |context, params| {
+                let path = path_of(params)?;
+                save_to(context, path)?;
+                context.set_active_path(path.to_owned())
+            })
+            .with_shortcut(chord(Key::S, true))
+            .with_params(path_params(true))
+            .with_enabled(has_active),
+        )?;
+        registrar.command(
+            CommandDef::new(id(CMD_CLOSE), "Close", close)
+                .with_shortcut(chord(Key::W, false))
+                .with_params(one_param(ParamDef {
+                    name: name(DISCARD),
+                    label: "Discard changes".into(),
+                    ty: ParamType::Bool,
+                    default: Some(Value::Bool(false)),
+                }))
+                .with_enabled(has_active),
+        )?;
+        registrar.command(
+            CommandDef::new(id(CMD_UNDO), "Undo", |context, _params| {
+                context.active_editor_mut()?.undo()?;
+                Ok(())
+            })
+            .with_shortcut(chord(Key::Z, false))
+            .with_enabled(|session| active_editor_is(session, Editor::can_undo)),
+        )?;
+        registrar.command(
+            CommandDef::new(id(CMD_REDO), "Redo", |context, _params| {
+                context.active_editor_mut()?.redo()?;
+                Ok(())
+            })
+            .with_shortcut(chord(Key::Z, true))
+            .with_enabled(|session| active_editor_is(session, Editor::can_redo)),
+        )?;
+        registrar.command(
+            CommandDef::new(id(CMD_SET_PARAM), "Set property", set_param)
+                .with_params(set_param_params())
+                .with_enabled(has_active)
+                .internal(),
+        )?;
+        registrar.command(
+            CommandDef::new(
+                id(CMD_OPEN_RECOVERED),
+                "Open recovered copy",
+                open_recovered,
+            )
+            .with_params(open_recovered_params())
+            .internal(),
+        )?;
+        registrar.message(MessageDef::new(
+            message_key(MSG_BAD_NAME),
+            "{name} is not a parameter name",
+        ))?;
+        registrar.message(MessageDef::new(
+            message_key(MSG_NEEDS_LENGTH),
+            "A coordinate edit needs a length in millimetres",
+        ))?;
+        registrar.message(MessageDef::new(
+            message_key(MSG_NEEDS_POINT),
+            "A coordinate edit needs a point parameter",
+        ))?;
+        registrar.format(FormatDef {
+            id: FormatId::parse(FORMAT_NATIVE)
+                .expect("the id constants of this module are qualified names"),
+            label: "Seamwright document".into(),
+            extensions: vec![FILE_EXTENSION.to_owned()],
+            reader: Some(Arc::new(native::read)),
+            writer: Some(Arc::new(native::write)),
+        })
+    }
+}

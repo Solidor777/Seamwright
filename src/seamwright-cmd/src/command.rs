@@ -1,0 +1,528 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Commands: named actions that change a document through recorded edits.
+//!
+//! A command is the only way code outside this crate edits an open document. Everything one run
+//! of a command edits becomes one undo step, labelled with the message keyed by the command's id.
+
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use seamwright_doc::{
+    EditError, Editor, GestureId, LoadWarning, Message, ParamSchema, ParamValues, ReadError,
+    SchemaError, Transaction, WriteError,
+};
+
+use crate::{CommandId, DocumentHandle, KeyChord, Session};
+
+/// Decides from the session whether a command can run now.
+pub type EnabledFn = Arc<dyn Fn(&Session) -> bool + Send + Sync>;
+
+/// The body of a command. It gets the parameters resolved against the command's schema.
+pub type RunFn =
+    Arc<dyn Fn(&mut CommandContext<'_>, &ParamValues) -> Result<(), CommandError> + Send + Sync>;
+
+/// The definition of one command.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::{CommandDef, CommandId, KeyChord};
+///
+/// let id = CommandId::parse("notes.clear").unwrap();
+/// let clear = CommandDef::new(id, "Clear notes", |_context, _params| Ok(()))
+///     .with_shortcut(KeyChord::parse("Mod+Shift+K").unwrap());
+/// assert_eq!(clear.label, "Clear notes");
+/// assert!(clear.params.defs().is_empty());
+/// ```
+#[derive(Clone)]
+pub struct CommandDef {
+    /// The command's id. It is also the key of the message that holds the label.
+    pub id: CommandId,
+    /// The command's English text, shown in menus and as the undo label.
+    pub label: String,
+    /// The shortcut the command has until the user changes it.
+    pub default_shortcut: Option<KeyChord>,
+    /// The parameters a run takes.
+    pub params: ParamSchema,
+    /// Whether the command can run now.
+    pub enabled: EnabledFn,
+    /// The body of the command.
+    pub run: RunFn,
+    /// Whether only interface code and scripts run the command. Menus, the command palette and
+    /// the keymap editor leave an internal command out, since its parameters are ones a user
+    /// cannot type.
+    pub internal: bool,
+}
+
+impl CommandDef {
+    /// A command that is always enabled, with no shortcut and no parameters, and not internal.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    ///
+    /// let id = CommandId::parse("notes.clear").unwrap();
+    /// let clear = CommandDef::new(id.clone(), "Clear notes", |_context, _params| Ok(()));
+    /// assert_eq!(clear.id, id);
+    /// assert!(clear.default_shortcut.is_none());
+    /// ```
+    pub fn new(
+        id: CommandId,
+        label: &str,
+        run: impl Fn(&mut CommandContext<'_>, &ParamValues) -> Result<(), CommandError>
+        + Send
+        + Sync
+        + 'static,
+    ) -> CommandDef {
+        CommandDef {
+            id,
+            label: label.to_owned(),
+            default_shortcut: None,
+            params: ParamSchema::empty(),
+            enabled: Arc::new(|_| true),
+            run: Arc::new(run),
+            internal: false,
+        }
+    }
+
+    /// Marks the command as internal: run by interface code and scripts, and left out of
+    /// menus, the command palette and the keymap editor.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    ///
+    /// let id = CommandId::parse("notes.set_colour").unwrap();
+    /// let plain = CommandDef::new(id, "Set colour", |_, _| Ok(()));
+    /// assert!(!plain.internal);
+    /// assert!(plain.internal().internal);
+    /// ```
+    pub fn internal(mut self) -> CommandDef {
+        self.internal = true;
+        self
+    }
+
+    /// Sets the default shortcut.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId, KeyChord};
+    ///
+    /// let chord = KeyChord::parse("Mod+K").unwrap();
+    /// let id = CommandId::parse("notes.clear").unwrap();
+    /// let clear = CommandDef::new(id, "Clear notes", |_, _| Ok(())).with_shortcut(chord);
+    /// assert_eq!(clear.default_shortcut, Some(chord));
+    /// ```
+    pub fn with_shortcut(mut self, chord: KeyChord) -> CommandDef {
+        self.default_shortcut = Some(chord);
+        self
+    }
+
+    /// Sets the parameters a run takes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    /// use seamwright_doc::{ParamDef, ParamName, ParamSchema, ParamType, Value};
+    ///
+    /// let all = ParamDef {
+    ///     name: ParamName::new("all").unwrap(),
+    ///     label: "All".into(),
+    ///     ty: ParamType::Bool,
+    ///     default: Some(Value::Bool(false)),
+    /// };
+    /// let id = CommandId::parse("notes.clear").unwrap();
+    /// let clear = CommandDef::new(id, "Clear notes", |_, _| Ok(()))
+    ///     .with_params(ParamSchema::new(vec![all]).unwrap());
+    /// assert_eq!(clear.params.defs().len(), 1);
+    /// ```
+    pub fn with_params(mut self, params: ParamSchema) -> CommandDef {
+        self.params = params;
+        self
+    }
+
+    /// Sets the test for whether the command can run now.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::{CommandDef, CommandId, RegistryBuilder, Session};
+    ///
+    /// let id = CommandId::parse("notes.clear").unwrap();
+    /// let clear = CommandDef::new(id, "Clear notes", |_, _| Ok(()))
+    ///     .with_enabled(|session| session.active().is_some());
+    /// let session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
+    /// assert!(!(clear.enabled)(&session));
+    /// ```
+    pub fn with_enabled(
+        mut self,
+        enabled: impl Fn(&Session) -> bool + Send + Sync + 'static,
+    ) -> CommandDef {
+        self.enabled = Arc::new(enabled);
+        self
+    }
+}
+
+impl fmt::Debug for CommandDef {
+    /// Prints the id and the label; the closures have no text form.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CommandDef")
+            .field("id", &self.id)
+            .field("label", &self.label)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a menu or palette shows for one command now.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::{CommandId, CommandStatus};
+///
+/// let status = CommandStatus {
+///     id: CommandId::parse("notes.clear").unwrap(),
+///     label: "Clear notes".into(),
+///     shortcut: None,
+///     enabled: true,
+/// };
+/// assert!(status.enabled);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandStatus {
+    /// The command's id, which is also the key of its label's message.
+    pub id: CommandId,
+    /// The command's English text, for use when no translation has the key.
+    pub label: String,
+    /// A chord that runs the command, normalized for the session's platform.
+    pub shortcut: Option<KeyChord>,
+    /// Whether the command can run now.
+    pub enabled: bool,
+}
+
+/// Why a command did not run, or failed.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+///
+/// use seamwright_cmd::{CommandError, CommandId, RegistryBuilder, Session};
+/// use seamwright_doc::ParamValues;
+///
+/// let mut session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
+/// let id = CommandId::parse("notes.clear").unwrap();
+/// let error = session.run(&id, &ParamValues::new(), None).unwrap_err();
+/// assert_eq!(error, CommandError::UnknownCommand(id));
+/// ```
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum CommandError {
+    /// No command has the id.
+    #[error("command `{0}` is not registered")]
+    UnknownCommand(CommandId),
+    /// The command cannot run now.
+    #[error("command `{0}` is disabled")]
+    Disabled(CommandId),
+    /// The parameters do not fit the command's schema.
+    #[error("{0}")]
+    Params(SchemaError),
+    /// The command needs an active document and there is none.
+    #[error("no document is active")]
+    NoActiveDocument,
+    /// The command needs the document's file path and the document has none.
+    #[error("the document has no file path")]
+    NoPath,
+    /// No registered format reads or writes the path's extension.
+    #[error("no file format handles `{}`", .path.display())]
+    NoFormat {
+        /// The path given.
+        path: PathBuf,
+    },
+    /// The document has changes that the command would lose, and the run did not allow that.
+    #[error("the document has unsaved changes")]
+    UnsavedChanges,
+    /// An edit was refused.
+    #[error("{0}")]
+    Edit(EditError),
+    /// A file could not be read as its format.
+    #[error("cannot read `{}`: {error}", .path.display())]
+    Read {
+        /// The file.
+        path: PathBuf,
+        /// The located fault.
+        error: ReadError,
+    },
+    /// A document could not be written as the file's format.
+    #[error("cannot write `{}`: {error}", .path.display())]
+    Write {
+        /// The file.
+        path: PathBuf,
+        /// The fault.
+        error: WriteError,
+    },
+    /// The operating system refused a file operation.
+    #[error("file operation on `{}` failed: {message}", .path.display())]
+    Io {
+        /// The file.
+        path: PathBuf,
+        /// The operating system's own error text.
+        message: String,
+    },
+    /// The command itself refused. The message is in the namespace of the command's mod.
+    #[error("the command failed: {}", .0.key())]
+    Failed(Message),
+}
+
+impl From<EditError> for CommandError {
+    fn from(error: EditError) -> CommandError {
+        CommandError::Edit(error)
+    }
+}
+
+/// What a running command works with: the session, and the undo label and gesture of this run.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+///
+/// use seamwright_cmd::{CommandDef, CommandId, Mod, Registrar, Registry, RegistryError, Session};
+/// use seamwright_doc::{KindId, KindSchema, ParamSchema, ParamValues};
+///
+/// struct Notes;
+///
+/// impl Mod for Notes {
+///     fn namespace(&self) -> &str {
+///         "notes"
+///     }
+///
+///     fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+///         let note = KindId::parse("notes.note").unwrap();
+///         registrar.section(1, None)?;
+///         registrar.kind(KindSchema { id: note.clone(), label: "Note".into(), params: ParamSchema::empty() })?;
+///         let add = CommandId::parse("notes.add").unwrap();
+///         registrar.command(CommandDef::new(add, "Add note", move |context, _params| {
+///             context.edit_active(|tx| Ok(tx.insert(&note, ParamValues::new())?))?;
+///             Ok(())
+///         }))
+///     }
+/// }
+///
+/// let registry = Arc::new(Registry::from_mods([&Notes as &dyn Mod]).unwrap());
+/// let mut session = Session::new(registry);
+/// session.add_document(session.new_editor(), None, Vec::new());
+/// let add = CommandId::parse("notes.add").unwrap();
+/// session.run(&add, &ParamValues::new(), None).unwrap();
+/// let editor = session.active_document().unwrap().editor();
+/// assert_eq!(editor.document().len(), 1);
+/// assert_eq!(editor.history().undo_label().map(|label| label.key().to_string()), Some("notes.add".into()));
+/// ```
+#[derive(Debug)]
+pub struct CommandContext<'a> {
+    /// The session the command runs in.
+    session: &'a mut Session,
+    /// The undo label of this run.
+    label: Message,
+    /// The gesture every edit of this run is recorded with.
+    gesture: GestureId,
+}
+
+impl<'a> CommandContext<'a> {
+    /// The context of one run of the command `id`. With no `gesture` the run gets a fresh one,
+    /// so all its edits form one undo step.
+    pub(crate) fn new(
+        session: &'a mut Session,
+        id: &CommandId,
+        gesture: Option<GestureId>,
+    ) -> CommandContext<'a> {
+        CommandContext {
+            session,
+            label: Message::new(id.name().clone()),
+            gesture: gesture.unwrap_or_else(GestureId::fresh),
+        }
+    }
+
+    /// The session the command runs in.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandError, CommandId};
+    ///
+    /// let id = CommandId::parse("notes.count").unwrap();
+    /// let count = CommandDef::new(id, "Count", |context, _params| {
+    ///     match context.session().active() {
+    ///         Some(_) => Ok(()),
+    ///         None => Err(CommandError::NoActiveDocument),
+    ///     }
+    /// });
+    /// assert_eq!(count.label, "Count");
+    /// ```
+    pub fn session(&self) -> &Session {
+        self.session
+    }
+
+    /// The undo label of this run: the message keyed by the command's id.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    ///
+    /// let id = CommandId::parse("notes.clear").unwrap();
+    /// let clear = CommandDef::new(id, "Clear notes", |context, _params| {
+    ///     assert_eq!(context.label().key().to_string(), "notes.clear");
+    ///     Ok(())
+    /// });
+    /// assert_eq!(clear.id.to_string(), "notes.clear");
+    /// ```
+    pub fn label(&self) -> &Message {
+        &self.label
+    }
+
+    /// Runs `f` as one recorded edit of the active document and returns its result.
+    ///
+    /// When `f` fails, everything it did is rolled back. Every edit of one run joins the same
+    /// undo step. With no active document the result is `NoActiveDocument`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    /// use seamwright_doc::{KindId, ParamValues};
+    ///
+    /// let id = CommandId::parse("notes.add").unwrap();
+    /// let add = CommandDef::new(id, "Add note", |context, _params| {
+    ///     let note = KindId::parse("notes.note").unwrap();
+    ///     context.edit_active(|tx| Ok(tx.insert(&note, ParamValues::new())?))?;
+    ///     Ok(())
+    /// });
+    /// assert_eq!(add.label, "Add note");
+    /// ```
+    pub fn edit_active<R>(
+        &mut self,
+        f: impl FnOnce(&mut Transaction<'_>) -> Result<R, CommandError>,
+    ) -> Result<R, CommandError> {
+        let (label, gesture) = (&self.label, self.gesture);
+        let document = self
+            .session
+            .active_document_mut()
+            .ok_or(CommandError::NoActiveDocument)?;
+        document.editor_mut().edit(label, Some(gesture), f)
+    }
+
+    /// The editor of the active document, for undo, redo and the saved mark. With no active
+    /// document the result is `NoActiveDocument`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    ///
+    /// let id = CommandId::parse("notes.undo").unwrap();
+    /// let undo = CommandDef::new(id, "Undo", |context, _params| {
+    ///     context.active_editor_mut()?.undo()?;
+    ///     Ok(())
+    /// });
+    /// assert_eq!(undo.label, "Undo");
+    /// ```
+    pub fn active_editor_mut(&mut self) -> Result<&mut Editor, CommandError> {
+        let document = self.session.active_document_mut();
+        Ok(document.ok_or(CommandError::NoActiveDocument)?.editor_mut())
+    }
+
+    /// The file path of the active document, if there is an active document and it has one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandError, CommandId};
+    ///
+    /// let id = CommandId::parse("notes.reveal").unwrap();
+    /// let reveal = CommandDef::new(id, "Reveal", |context, _params| {
+    ///     context.active_path().map(|_| ()).ok_or(CommandError::NoPath)
+    /// });
+    /// assert_eq!(reveal.label, "Reveal");
+    /// ```
+    pub fn active_path(&self) -> Option<&Path> {
+        self.session.active_document()?.path()
+    }
+
+    /// Sets the file path of the active document. With no active document the result is
+    /// `NoActiveDocument`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::path::PathBuf;
+    ///
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    ///
+    /// let id = CommandId::parse("notes.rename").unwrap();
+    /// let rename = CommandDef::new(id, "Rename", |context, _params| {
+    ///     context.set_active_path(PathBuf::from("notes.seamwright"))
+    /// });
+    /// assert_eq!(rename.label, "Rename");
+    /// ```
+    pub fn set_active_path(&mut self, path: PathBuf) -> Result<(), CommandError> {
+        let document = self.session.active_document_mut();
+        document
+            .ok_or(CommandError::NoActiveDocument)?
+            .set_path(path);
+        Ok(())
+    }
+
+    /// Adds a document to the session and makes it the active one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    ///
+    /// let id = CommandId::parse("notes.new").unwrap();
+    /// let new = CommandDef::new(id, "New", |context, _params| {
+    ///     let editor = context.session().new_editor();
+    ///     context.add_document(editor, None, Vec::new());
+    ///     Ok(())
+    /// });
+    /// assert_eq!(new.label, "New");
+    /// ```
+    pub fn add_document(
+        &mut self,
+        editor: Editor,
+        path: Option<PathBuf>,
+        load_warnings: Vec<LoadWarning>,
+    ) -> DocumentHandle {
+        self.session.add_document(editor, path, load_warnings)
+    }
+
+    /// Closes the active document, whether or not it has unsaved changes, and ends a running
+    /// tool. With no active document the result is `NoActiveDocument`.
+    ///
+    /// The document after the closed one in handle order becomes active, else the one before
+    /// it, else none.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    ///
+    /// let id = CommandId::parse("notes.drop").unwrap();
+    /// let drop = CommandDef::new(id, "Drop", |context, _params| context.close_active());
+    /// assert_eq!(drop.label, "Drop");
+    /// ```
+    pub fn close_active(&mut self) -> Result<(), CommandError> {
+        if self.session.close_active() {
+            Ok(())
+        } else {
+            Err(CommandError::NoActiveDocument)
+        }
+    }
+}

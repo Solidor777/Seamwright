@@ -1,0 +1,15 @@
+[package]
+name = "seamwright-doc"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-only"
+publish.workspace = true
+description = "Seamwright document model, schema, undo log and native file format"
+
+[dependencies]
+seamwright-geom = { path = "../seamwright-geom" }
+glam = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+zip = { workspace = true }

@@ -1,0 +1,71 @@
+# TODO
+
+> Deferred-work backlog. Deferrals only: bugs belong in `OPEN_BUGS.md` and review anomalies in `POST_WORK_FINDINGS.md`. Every `TODO:` comment in source is logged here.
+
+## Gate machinery
+
+- Add a hook that injects a manual check when an edit adds a function-key name to a code file, so the name is confirmed as a key and not a work-item marker; the owner approved the function-key entries in `.claude/comment-scan-allowlist.toml` on that condition.
+- Let the comment scan pass the single-digit function-key names in every code file, in place of one allowlist entry per file and name.
+- Confirm the generated-types exclusion in `scripts/lib/gate-corpus.mjs` against the real generated-types location once one exists; it excludes that tree from the file-size and inline-test gates.
+- Add a manifest test for the derived push-tier mtime exemption once a generated-types sync gate is in the manifest.
+- Add an ESLint configuration with JSDoc requirements and a lint step once the TypeScript client exists.
+- Consider a check that each escalation twin under the project agents directory still matches its base agent; twins are mirrored by hand today.
+- Ask the repository owner to enable required status checks for the CI jobs on the default branch of the remote; agents do not change remote settings.
+
+## Workspace
+
+- Build the graphify knowledge graph and add the Graphify section to the project instruction file after the 2D pattern core milestone, when the workspace crates hold enough code for cross-file questions.
+- Decide then whether the graph output is committed or ignored, and whether graphify's git hooks are installed.
+- Have each codebase skill point into the graph for structure once the graph exists.
+- Compare `LICENSE` byte for byte with the Free Software Foundation's own copy of the GPL version 3 text once its site answers; the text in the tree came from the source mirrors of two GNU projects, which agree with each other.
+- Add a save option that writes a document without its undo history.
+- In the status line, translate the engine's own failures from their fields. A command or tool failure that is not a mod's message shows the engine's English text.
+- Check the operations of a stored undo history against the parameter schemas and the id counter when a file is read; the reader checks only that the history applies to the loaded document.
+
+## Owner rulings pending
+
+- Whether to add the line saying the project instruction file overrides other instructions back to that file.
+- Approve or reject each entry proposed in `.claude/comment-scan-allowlist.toml`.
+- Rule whether changing the active document ends a running tool; it keeps running today and acts on the newly active document.
+- Approve or reject the interface details added beyond the agreed plan text: the boxed location inside the read error, the refusal of non-finite points and any-typed numbers in parameter checks, and the write error for a non-finite number.
+- Rule how a specimen of a profile path, an off-domain address, a session trailer or a lint-disable directive is stored in a checker test, since the identity, settings-privacy and suppression checkers have no exemption list.
+
+## Research
+
+- Confirm the fabric test standard numbers in `docs/research/simulation/cloth-reference-candidates.md` that the researcher could not open, before they are cited in the fabric panel.
+- Check the licences of the body-model assets, separately from their code licences, before the parametric avatar milestone.
+- Search for sources on pins and tack points, fit maps and crease pressing; the reference search ran no dedicated queries for them.
+- Re-read manual pages 394 to 571 in full if an inventory entry in that range is found thin; the first reader skimmed and the gap-fill covered only its listed pages plus the ten longest others.
+- Recover the option lists that the manual shows only as pictures (seam allowance corner types, pattern symbols, fit map kinds, blend modes) by another route when the matching feature is planned in detail.
+- Read the reference manual's downloadable guide documents that the inventory lists as stubs.
+- Run the experiment that identifies the 64-character hash field in the commercial project format before any writer for that format is planned.
+- Study the external geometry kernel and constraint crates that the open CAD reference depends on, before the parametric drafting milestone.
+
+## Gate audit
+
+- Make `pnpm docs:check-rust-examples` see items that a crate root re-exports from a private module: the rustdoc lint it runs reports a missing example only on an item declared in a public module, so a public function, struct or enum in a private module passes with no example. Needs an owner ruling between public modules and a checker script that reads the re-exports.
+
+- Reject an allowlist entry for a dead-code or unused-item lint in `scripts/check-lint-allowances.mjs`, and list its files through git with the shared corpus module in place of its own disk walk and skip list.
+- Read the suppression forms the checker misses: an allow wrapped in a conditional attribute, an attribute split across lines, a bare or block lint-disable directive, and the expect-error directive.
+- Extend the manifest lint-level scan to member crate manifests, the workspace lint table and the cargo configuration file.
+- Set the documentation presence lints where every cargo invocation picks them up, once the suppression checker accepts a lint table that raises levels.
+- Add a scanner for documentation in the regions the presence lints skip, such as test modules.
+- Pin the Node version in a tracked file that the workflow reads.
+- Pin the Rust toolchain to a version in `rust-toolchain.toml` and in the workflow.
+- Derive the CI job timeouts from run history once enough runs exist, and record the derivation.
+- Deny the remaining shell delete commands for the Bash shell in `.claude/settings.json`: the directory remove, unlink and shred commands.
+- Add a guard to `scripts/cargo-doc-strict.mjs` that fails when the documentation build selects nothing, and report one by one each example it cannot resolve.
+- Bring the shell hook files under `scripts/git-hooks/` into the permanent-delete test, the licence header gate and the comment scan.
+- Decide whether the comment scan also reads comments in workflow, manifest and allowlist files, which its extension list leaves out.
+- Make `scripts/check-file-lines.mjs` measure repository-root code files, and fail an allowlist entry with an empty reason.
+- Make every checker exit with the fault code when it scans nothing or cannot read its input: the comment scan on a full run with zero files, the module-doc gate on an unreadable file list, uncaught errors in the gate-manifest and settings-privacy checkers, and the identity checker, which has no scanned-count guard.
+- Widen the self-test specimen sets so each banned form has a specimen, in the suppression, comment, gate-manifest, test-seam and debug-code checkers.
+- Decide whether comment-scan allowlist entries move from text and whole-file keys to item-symbol keys.
+- Decide whether the hard-coded path exemption in `scripts/check-doc-sync.mjs` and the fenced-block skip in `scripts/check-tracked-settings-privacy.mjs` move into tracked registries with reasons.
+- Decide whether a bare date or a time of day in a comment or string is banned; the pattern file matches only a parenthesised or as-of date.
+- Skip fenced code inside doc comments in `scripts/lib/comment-span.mjs`, or record why the scans read it.
+- Read a one-line inline test module and a compound test configuration in `scripts/check-inline-tests.mjs`.
+- Run the text checkers of the CI checks job on one runner, since they do not depend on the operating system.
+- Check that the gate order in `scripts/gates.toml` matches the step order in `.github/workflows/ci.yml`, since the tier runner follows the manifest.
+- Add dependency-graph guards, feature guards and a per-configuration compile check when the workspace gains features or shipping targets.
+- Add link checking for the documentation site when one is built.

@@ -1,0 +1,392 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests for parameter definitions and schemas.
+
+use super::*;
+use crate::Blob;
+
+/// A parameter name known to be valid.
+fn n(s: &str) -> ParamName {
+    ParamName::new(s).unwrap()
+}
+
+/// A width in millimetres from 0 to 1000, default 10.
+fn width() -> ParamDef {
+    ParamDef {
+        name: n("width"),
+        label: "Width".into(),
+        ty: ParamType::Number {
+            unit: Unit::Millimetre,
+            min: 0.0,
+            max: 1000.0,
+        },
+        default: Some(Value::mm(10.0)),
+    }
+}
+
+/// A number is checked for its type, then its unit, then finiteness, then its range.
+#[test]
+fn number_check_enforces_type_unit_finiteness_and_range() {
+    let w = width();
+    assert_eq!(w.check(&Value::mm(12.5)), Ok(()));
+    assert_eq!(w.check(&Value::mm(1000.0)), Ok(()));
+    assert!(matches!(
+        w.check(&Value::mm(1000.5)),
+        Err(SchemaError::OutOfRange { .. })
+    ));
+    assert!(matches!(
+        w.check(&Value::mm(f64::NAN)),
+        Err(SchemaError::NotFinite { .. })
+    ));
+    assert!(matches!(
+        w.check(&Value::mm(f64::INFINITY)),
+        Err(SchemaError::NotFinite { .. })
+    ));
+    assert!(matches!(
+        w.check(&Value::rad(1.0)),
+        Err(SchemaError::UnitMismatch {
+            expected: Unit::Millimetre,
+            found: Unit::Radian,
+            ..
+        })
+    ));
+    assert!(matches!(
+        w.check(&Value::Text("x".into())),
+        Err(SchemaError::TypeMismatch {
+            expected: "number",
+            found: "text",
+            ..
+        })
+    ));
+    assert_eq!(w.unit(), Unit::Millimetre);
+}
+
+/// An integer is checked against its inclusive range.
+#[test]
+fn int_check_enforces_the_range() {
+    let count = ParamDef {
+        name: n("count"),
+        label: "Count".into(),
+        ty: ParamType::Int { min: 1, max: 4 },
+        default: None,
+    };
+    assert_eq!(count.check(&Value::Int(1)), Ok(()));
+    assert_eq!(count.check(&Value::Int(4)), Ok(()));
+    assert_eq!(
+        count.check(&Value::Int(5)),
+        Err(SchemaError::IntOutOfRange {
+            name: n("count"),
+            value: 5,
+            min: 1,
+            max: 4
+        })
+    );
+    assert_eq!(count.unit(), Unit::Dimensionless);
+}
+
+/// A text limit of three accepts three characters of any byte length.
+#[test]
+fn text_limit_counts_characters_not_bytes() {
+    let t = ParamDef {
+        name: n("label"),
+        label: "Label".into(),
+        ty: ParamType::Text {
+            multiline: false,
+            max_chars: 3,
+        },
+        default: None,
+    };
+    assert_eq!(t.check(&Value::Text("éé日".into())), Ok(()));
+    assert!(matches!(
+        t.check(&Value::Text("abcd".into())),
+        Err(SchemaError::TextTooLong {
+            max_chars: 3,
+            found_chars: 4,
+            ..
+        })
+    ));
+}
+
+/// A choice must name an option, an empty reference needs an optional parameter, and the
+/// any-type accepts every value.
+#[test]
+fn choice_and_reference_rules() {
+    let options = vec![
+        ChoiceOption {
+            id: "solid".into(),
+            label: "Solid".into(),
+        },
+        ChoiceOption {
+            id: "dashed".into(),
+            label: "Dashed".into(),
+        },
+    ];
+    let style = ParamDef {
+        name: n("style"),
+        label: "Style".into(),
+        ty: ParamType::Choice { options },
+        default: None,
+    };
+    assert_eq!(style.check(&Value::Choice("dashed".into())), Ok(()));
+    assert!(matches!(
+        style.check(&Value::Choice("dotted".into())),
+        Err(SchemaError::UnknownChoice { .. })
+    ));
+    let required = ParamDef {
+        name: n("anchor"),
+        label: "Anchor".into(),
+        ty: ParamType::Ref {
+            kinds: vec![],
+            optional: false,
+        },
+        default: None,
+    };
+    assert!(matches!(
+        required.check(&Value::Ref(None)),
+        Err(SchemaError::NullRef { .. })
+    ));
+    let optional = ParamDef {
+        ty: ParamType::Ref {
+            kinds: vec![],
+            optional: true,
+        },
+        ..required
+    };
+    assert_eq!(optional.check(&Value::Ref(None)), Ok(()));
+    let any = ParamDef {
+        name: n("value"),
+        label: "Value".into(),
+        ty: ParamType::Any,
+        default: None,
+    };
+    assert_eq!(any.check(&Value::Bool(true)), Ok(()));
+}
+
+/// The point, path and blob types check only the variant, and a point is in millimetres.
+#[test]
+fn point_path_and_blob_check_only_the_variant() {
+    let def = |ty| ParamDef {
+        name: n("p"),
+        label: "P".into(),
+        ty,
+        default: None,
+    };
+    let point = def(ParamType::Point);
+    assert_eq!(
+        point.check(&Value::Point(glam::DVec2::new(1.0, 2.0))),
+        Ok(())
+    );
+    assert_eq!(point.unit(), Unit::Millimetre);
+    assert!(matches!(
+        point.check(&Value::Bool(true)),
+        Err(SchemaError::TypeMismatch {
+            expected: "point",
+            found: "bool",
+            ..
+        })
+    ));
+    let path = def(ParamType::FilePath {
+        save: false,
+        extensions: vec![],
+    });
+    assert_eq!(path.check(&Value::Path("a".into())), Ok(()));
+    assert_eq!(
+        def(ParamType::Blob).check(&Value::Blob(Blob::new(vec![1]))),
+        Ok(())
+    );
+    assert_eq!(
+        def(ParamType::RefList { kinds: vec![] }).check(&Value::RefList(vec![])),
+        Ok(())
+    );
+    assert_eq!(def(ParamType::Bool).check(&Value::Bool(false)), Ok(()));
+}
+
+/// A point or an any-typed value with a NaN or infinite component is refused: the file format
+/// cannot hold it, and NaN never compares equal, so undo could not match it.
+#[test]
+fn points_and_any_typed_values_must_be_finite() {
+    let def = |ty| ParamDef {
+        name: n("p"),
+        label: "P".into(),
+        ty,
+        default: None,
+    };
+    let not_finite = Err(SchemaError::NotFinite { name: n("p") });
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let point = Value::Point(glam::DVec2::new(1.0, bad));
+        assert_eq!(def(ParamType::Point).check(&point), not_finite);
+        assert_eq!(def(ParamType::Any).check(&point), not_finite);
+        assert_eq!(def(ParamType::Any).check(&Value::mm(bad)), not_finite);
+    }
+    assert_eq!(def(ParamType::Any).check(&Value::mm(1.0)), Ok(()));
+}
+
+/// Resolving returns every defined parameter, and names the first unknown or missing one.
+#[test]
+fn resolve_fills_defaults_and_rejects_unknown_and_missing() {
+    let label = ParamDef {
+        name: n("label"),
+        label: "Label".into(),
+        ty: ParamType::Text {
+            multiline: false,
+            max_chars: 50,
+        },
+        default: None,
+    };
+    let schema = ParamSchema::new(vec![width(), label]).unwrap();
+    let given = ParamValues::from([(n("label"), Value::Text("a".into()))]);
+    let resolved = schema.resolve(&given).unwrap();
+    assert_eq!(resolved.get(&n("width")), Some(&Value::mm(10.0)));
+    assert_eq!(resolved.get(&n("label")), Some(&Value::Text("a".into())));
+    assert_eq!(
+        schema.resolve(&ParamValues::new()),
+        Err(SchemaError::MissingParam { name: n("label") })
+    );
+    let extra = ParamValues::from([
+        (n("label"), Value::Text("a".into())),
+        (n("depth"), Value::mm(1.0)),
+    ]);
+    assert_eq!(
+        schema.resolve(&extra),
+        Err(SchemaError::UnknownParam { name: n("depth") })
+    );
+    let wrong = ParamValues::from([(n("label"), Value::Int(1))]);
+    assert!(matches!(
+        schema.resolve(&wrong),
+        Err(SchemaError::TypeMismatch { .. })
+    ));
+}
+
+/// A schema refuses each malformed definition with its own reason token.
+#[test]
+fn schema_rejects_bad_definitions() {
+    assert_eq!(
+        ParamSchema::new(vec![width(), width()]).err(),
+        Some(SchemaError::DuplicateParam { name: n("width") })
+    );
+    let inverted = ParamDef {
+        ty: ParamType::Number {
+            unit: Unit::Millimetre,
+            min: 5.0,
+            max: 1.0,
+        },
+        ..width()
+    };
+    assert!(matches!(
+        ParamSchema::new(vec![inverted]),
+        Err(SchemaError::InvalidDefinition {
+            reason: "inverted_range",
+            ..
+        })
+    ));
+    let bad_default = ParamDef {
+        default: Some(Value::mm(-1.0)),
+        ..width()
+    };
+    assert!(matches!(
+        ParamSchema::new(vec![bad_default]),
+        Err(SchemaError::InvalidDefinition {
+            reason: "default_fails_check",
+            ..
+        })
+    ));
+    let no_options = ParamDef {
+        name: n("style"),
+        label: "Style".into(),
+        ty: ParamType::Choice { options: vec![] },
+        default: None,
+    };
+    assert!(matches!(
+        ParamSchema::new(vec![no_options]),
+        Err(SchemaError::InvalidDefinition {
+            reason: "empty_choice_list",
+            ..
+        })
+    ));
+}
+
+/// The remaining definition faults each give their reason token.
+#[test]
+fn schema_names_every_definition_fault() {
+    let reason_of = |ty| {
+        let def = ParamDef {
+            name: n("p"),
+            label: "P".into(),
+            ty,
+            default: None,
+        };
+        match ParamSchema::new(vec![def]) {
+            Err(SchemaError::InvalidDefinition { reason, .. }) => Some(reason),
+            _ => None,
+        }
+    };
+    let option = |id: &str| ChoiceOption {
+        id: id.into(),
+        label: "Option".into(),
+    };
+    assert_eq!(
+        reason_of(ParamType::Number {
+            unit: Unit::Dimensionless,
+            min: 0.0,
+            max: f64::INFINITY
+        }),
+        Some("non_finite_bound")
+    );
+    assert_eq!(
+        reason_of(ParamType::Number {
+            unit: Unit::Dimensionless,
+            min: f64::NAN,
+            max: 1.0
+        }),
+        Some("non_finite_bound")
+    );
+    assert_eq!(
+        reason_of(ParamType::Int { min: 2, max: 1 }),
+        Some("inverted_range")
+    );
+    assert_eq!(
+        reason_of(ParamType::Choice {
+            options: vec![option("Solid")]
+        }),
+        Some("invalid_choice_id")
+    );
+    assert_eq!(
+        reason_of(ParamType::Choice {
+            options: vec![option("solid"), option("solid")]
+        }),
+        Some("duplicate_choice_id")
+    );
+    assert_eq!(
+        reason_of(ParamType::Text {
+            multiline: true,
+            max_chars: 0
+        }),
+        Some("zero_text_limit")
+    );
+    assert_eq!(reason_of(ParamType::Bool), None);
+}
+
+/// A schema keeps its definitions in the order given and finds one by name.
+#[test]
+fn schema_lists_and_finds_definitions() {
+    let schema = ParamSchema::new(vec![width()]).unwrap();
+    assert_eq!(schema.defs().len(), 1);
+    assert_eq!(schema.get(&n("width")), Some(&width()));
+    assert_eq!(schema.get(&n("depth")), None);
+    assert!(ParamSchema::empty().defs().is_empty());
+    assert_eq!(ParamSchema::default(), ParamSchema::empty());
+}
+
+/// A section's debug text says whether it carries a migration, without printing the closure.
+#[test]
+fn section_debug_reports_whether_a_migration_is_present() {
+    let geo = Namespace::new("geo").unwrap();
+    let plain = SectionSchema::new(geo.clone(), 2);
+    assert!(format!("{plain:?}").contains("migrate: false"));
+    let migrate: SectionMigration = std::sync::Arc::new(|_, json| Ok(json));
+    let migrating = SectionSchema {
+        migrate: Some(migrate),
+        ..plain.clone()
+    };
+    assert!(format!("{migrating:?}").contains("migrate: true"));
+    assert_eq!(migrating.clone().version, 2);
+}

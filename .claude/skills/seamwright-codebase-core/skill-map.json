@@ -1,0 +1,9 @@
+{
+  "src/": "seamwright-codebase-core",
+  "src/seamwright-doc/": "seamwright-codebase-doc",
+  "src/seamwright-cmd/": "seamwright-codebase-cmd",
+  "src/seamwright-ui/": "seamwright-codebase-ui",
+  "src/seamwright/": "seamwright-codebase-ui",
+  "scripts/": "seamwright-codebase-core",
+  "docs/design/": "seamwright-codebase-core"
+}

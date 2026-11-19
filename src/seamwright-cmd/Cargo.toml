@@ -1,0 +1,16 @@
+[package]
+name = "seamwright-cmd"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-only"
+publish.workspace = true
+description = "Seamwright registries for commands, tools, schemas, keymaps, panels and file formats"
+
+[dependencies]
+seamwright-geom = { path = "../seamwright-geom" }
+seamwright-doc = { path = "../seamwright-doc" }
+glam = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+trash = { workspace = true }

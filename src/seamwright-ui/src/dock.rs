@@ -1,0 +1,620 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The dock: the tree of tabbed, resizable panes that fills the window between the menu bar
+//! and the status bar, the named layouts of that tree, and the file they are kept in.
+//!
+//! Each pane shows one registered panel. A tree is used only when its panes name every
+//! expected panel exactly once, so a layout saved with other mods installed is never shown
+//! with a panel missing or doubled.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+use egui_tiles::{
+    Behavior, Container, Linear, LinearDir, SimplificationOptions, Tile, TileId, Tiles, Tree,
+    UiResponse,
+};
+use seamwright_cmd::{CommandId, DockSide, PanelId, Registry};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value as Json};
+
+use crate::generic_panel::draw_content;
+use crate::panel_context::{PaneFocus, PanelEffect, PanelEnv};
+use crate::settings_file::{SettingsError, SettingsFile, SettingsLoad};
+use crate::shell_mod::{CMD_RESET_LAYOUT, PANEL_DOCUMENT, toggle_panel_command};
+use crate::{PanelContext, PanelView, Strings, Text, UiRegistry};
+
+#[cfg(test)]
+mod tests;
+
+/// The name of the layouts file in the config folder.
+pub(crate) const LAYOUTS_FILE: &str = "layouts.json";
+
+/// The value of the `format` field of the layouts file.
+pub(crate) const LAYOUTS_TAG: &str = "seamwright-layouts";
+
+/// The source of the tree's interface id, which is the same in every run.
+const TREE_ID: &str = "seamwright_dock";
+
+/// The share of the window's width each side column takes by default.
+const SIDE_SHARE: f32 = 0.2;
+
+/// The share of the window's width the middle column takes by default.
+const MIDDLE_SHARE: f32 = 0.6;
+
+/// The share of the middle column's height the centre panels take by default.
+const CENTRE_SHARE: f32 = 0.75;
+
+/// The share of the middle column's height the bottom panels take by default.
+const BOTTOM_SHARE: f32 = 0.25;
+
+/// The most containers a pane of a tree read from a file may sit inside. The docking library
+/// walks a tree by recursion, so a deeper tree is refused before it can exhaust the stack.
+const MAX_TREE_DEPTH: usize = 32;
+
+/// One pane of the dock: the panel it shows.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub(crate) struct Pane {
+    /// The text of the panel's id.
+    pub(crate) panel: String,
+}
+
+/// Why a named layout was not made the current one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LayoutProblem {
+    /// No layout has the name.
+    Unknown,
+    /// The layout does not name every installed panel exactly once.
+    Mismatch,
+}
+
+/// One layout as the layouts file holds it.
+#[derive(Deserialize)]
+struct SavedLayout {
+    /// The tree of panes.
+    tree: Tree<Pane>,
+    /// The id text of each hidden panel.
+    hidden: Vec<String>,
+}
+
+/// One layout as it is written to the layouts file.
+#[derive(Serialize)]
+struct LayoutToSave<'a> {
+    /// The tree of panes.
+    tree: &'a Tree<Pane>,
+    /// The id text of each hidden panel, in layout order.
+    hidden: Vec<&'a str>,
+}
+
+/// The body of the layouts file.
+struct SavedFile {
+    /// The layout the window had when the file was written.
+    current: SavedLayout,
+    /// Each named layout as raw JSON, checked only when it is used.
+    named: BTreeMap<String, Json>,
+}
+
+/// Reads the body of the layouts file from the fields of its JSON object.
+fn parse_file(object: &Map<String, Json>) -> Result<SavedFile, String> {
+    let current = object.get("current").cloned();
+    let current = current.ok_or("the `current` field is missing")?;
+    let current = serde_json::from_value(current)
+        .map_err(|error| format!("the `current` field is not a layout: {error}"))?;
+    let named = object.get("named").and_then(Json::as_object);
+    let named = named.ok_or("the `named` field is not an object")?;
+    let named = named
+        .iter()
+        .map(|(name, layout)| (name.clone(), layout.clone()))
+        .collect();
+    Ok(SavedFile { current, named })
+}
+
+/// The panels a layout must hold, by where each goes in the default layout.
+struct Slots {
+    /// The panels of the left column.
+    left: Vec<PanelId>,
+    /// The panels of the middle of the window: every centre panel but the document host, or
+    /// the document host alone when no other panel asks for the centre.
+    centre: Vec<PanelId>,
+    /// The panels under the centre.
+    bottom: Vec<PanelId>,
+    /// The panels of the right column.
+    right: Vec<PanelId>,
+}
+
+impl Slots {
+    /// The slots of the panels of `registry`, each in registration order.
+    fn of(registry: &Registry) -> Slots {
+        let mut slots = Slots {
+            left: Vec::new(),
+            centre: Vec::new(),
+            bottom: Vec::new(),
+            right: Vec::new(),
+        };
+        let mut document = None;
+        for panel in registry.panels() {
+            let id = panel.id.clone();
+            match panel.default_dock {
+                DockSide::Left => slots.left.push(id),
+                DockSide::Bottom => slots.bottom.push(id),
+                DockSide::Right => slots.right.push(id),
+                DockSide::Center if id.to_string() == PANEL_DOCUMENT => document = Some(id),
+                DockSide::Center => slots.centre.push(id),
+            }
+        }
+        if slots.centre.is_empty() {
+            slots.centre.extend(document);
+        }
+        slots
+    }
+
+    /// The panels the user can hide: those outside the centre.
+    fn side(&self) -> BTreeSet<PanelId> {
+        let side = self.left.iter().chain(&self.bottom).chain(&self.right);
+        side.cloned().collect()
+    }
+
+    /// The id text of every panel a usable tree names, sorted.
+    fn expected(&self) -> Vec<String> {
+        let all = self.left.iter().chain(&self.centre);
+        let all = all.chain(&self.bottom).chain(&self.right);
+        let mut expected: Vec<String> = all.map(ToString::to_string).collect();
+        expected.sort();
+        expected
+    }
+}
+
+/// The interface id of the dock's tree.
+fn tree_id() -> egui::Id {
+    egui::Id::unique(TREE_ID)
+}
+
+/// Adds one tab container holding a pane for each of `panels`, and returns its tile. `None`,
+/// and no tile, when there are no panels.
+fn add_tabs(tiles: &mut Tiles<Pane>, panels: &[PanelId]) -> Option<TileId> {
+    if panels.is_empty() {
+        return None;
+    }
+    let pane = |panel: &PanelId| Pane {
+        panel: panel.to_string(),
+    };
+    let panes = panels.iter().map(|panel| tiles.insert_pane(pane(panel)));
+    let panes = panes.collect();
+    Some(tiles.insert_tab_tile(panes))
+}
+
+/// Adds one container that lays the present tiles of `parts` out along `dir`, each with its
+/// share of the space, and returns its tile. `None`, and no tile, when no part is present.
+fn add_linear(
+    tiles: &mut Tiles<Pane>,
+    dir: LinearDir,
+    parts: &[(Option<TileId>, f32)],
+) -> Option<TileId> {
+    let present = parts.iter().filter_map(|(tile, share)| Some(((*tile)?, *share)));
+    let present: Vec<(TileId, f32)> = present.collect();
+    if present.is_empty() {
+        return None;
+    }
+    let mut linear = Linear::new(dir, present.iter().map(|(tile, _)| *tile).collect());
+    for (tile, share) in present {
+        linear.shares.set_share(tile, share);
+    }
+    Some(tiles.insert_container(linear))
+}
+
+/// The default tree: the left panels, then the centre panels over the bottom panels, then the
+/// right panels, side by side. A group with no panel is left out.
+fn default_tree(slots: &Slots) -> Tree<Pane> {
+    let mut tiles = Tiles::default();
+    let left = add_tabs(&mut tiles, &slots.left);
+    let centre = add_tabs(&mut tiles, &slots.centre);
+    let bottom = add_tabs(&mut tiles, &slots.bottom);
+    let right = add_tabs(&mut tiles, &slots.right);
+    let rows = [(centre, CENTRE_SHARE), (bottom, BOTTOM_SHARE)];
+    let middle = add_linear(&mut tiles, LinearDir::Vertical, &rows);
+    let columns = [
+        (left, SIDE_SHARE),
+        (middle, MIDDLE_SHARE),
+        (right, SIDE_SHARE),
+    ];
+    match add_linear(&mut tiles, LinearDir::Horizontal, &columns) {
+        Some(root) => Tree::new(tree_id(), root, tiles),
+        None => Tree::empty(tree_id()),
+    }
+}
+
+/// The panes of `tree` in layout order: left to right and top to bottom, with the tabs of one
+/// group in tab order. `None` when the tree is not a tree no deeper than `MAX_TREE_DEPTH`: a
+/// tile is reached twice, a container names a tile that does not exist, or a pane sits inside
+/// too many containers.
+fn panes_in_order(tree: &Tree<Pane>) -> Option<Vec<(TileId, &Pane)>> {
+    let mut panes = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut pending: Vec<(TileId, usize)> = tree.root.map(|root| (root, 0)).into_iter().collect();
+    while let Some((id, depth)) = pending.pop() {
+        if !seen.insert(id.0) || depth > MAX_TREE_DEPTH {
+            return None;
+        }
+        match tree.tiles.get(id)? {
+            Tile::Pane(pane) => panes.push((id, pane)),
+            Tile::Container(container) => {
+                let children = container.children_vec().into_iter().rev();
+                pending.extend(children.map(|child| (child, depth + 1)));
+            }
+        }
+    }
+    Some(panes)
+}
+
+/// The tree of `layout`, with the panels of its hidden list hidden, when the tree is usable:
+/// its panes name each expected panel of `slots` exactly once and nothing else.
+///
+/// Visibility comes from the hidden list alone, whatever the tree's own record of it says, and
+/// only a panel outside the centre is hidden.
+fn usable_tree(layout: SavedLayout, slots: &Slots) -> Option<Tree<Pane>> {
+    let SavedLayout { mut tree, hidden } = layout;
+    let panes = panes_in_order(&tree)?;
+    let mut named: Vec<String> = panes.iter().map(|(_, pane)| pane.panel.clone()).collect();
+    named.sort();
+    if named != slots.expected() {
+        return None;
+    }
+    let side = slots.side();
+    let is_hidden = |pane: &Pane| {
+        let can_hide = side.iter().any(|panel| panel.to_string() == pane.panel);
+        can_hide && hidden.contains(&pane.panel)
+    };
+    let to_hide: Vec<TileId> = panes
+        .iter()
+        .filter(|(_, pane)| is_hidden(pane))
+        .map(|(tile, _)| *tile)
+        .collect();
+    let all: Vec<TileId> = tree.tiles.tile_ids().collect();
+    for tile in all {
+        tree.tiles.set_visible(tile, true);
+    }
+    for tile in to_hide {
+        tree.tiles.set_visible(tile, false);
+    }
+    Some(tree)
+}
+
+/// The dock of one window.
+pub(crate) struct Dock {
+    /// The layouts file.
+    file: SettingsFile,
+    /// The current layout.
+    tree: Tree<Pane>,
+    /// Each named layout as raw JSON. A layout is checked when it is used, so one saved for
+    /// other panels stays in the file for the day those panels are back.
+    named: BTreeMap<String, Json>,
+    /// The panels the user can hide: those outside the centre.
+    side: BTreeSet<PanelId>,
+    /// The panel the keyboard chose or the pointer last pressed in.
+    focused: Option<PanelId>,
+    /// Whether the focused pane has yet to be told that the keyboard chose it.
+    focus_requested: bool,
+    /// The view of each panel drawn so far, by the panel's id text. `None` for a panel with no
+    /// registered view.
+    views: BTreeMap<String, Option<Box<dyn PanelView>>>,
+}
+
+impl Dock {
+    /// The dock over the panels of `registry`, with the layouts of the file at `path`, and the
+    /// status messages the load gave.
+    ///
+    /// A missing file gives the default layout. A file that cannot be used gives the default
+    /// layout and a message that names it, and is not written in this run. A file whose
+    /// current layout is not usable with these panels gives the default layout and a message,
+    /// and stays writable.
+    pub(crate) fn load(path: PathBuf, registry: &Registry, strings: &Strings) -> (Dock, Vec<String>) {
+        let slots = Slots::of(registry);
+        let mut dock = Dock {
+            file: SettingsFile::new(path, LAYOUTS_TAG),
+            tree: default_tree(&slots),
+            named: BTreeMap::new(),
+            side: slots.side(),
+            focused: None,
+            focus_requested: false,
+            views: BTreeMap::new(),
+        };
+        let mut messages = Vec::new();
+        match dock.file.load(parse_file) {
+            SettingsLoad::Missing => {}
+            SettingsLoad::Loaded(saved) => {
+                dock.named = saved.named;
+                match usable_tree(saved.current, &slots) {
+                    Some(tree) => dock.tree = tree,
+                    None => messages.push(strings.text(Text::StatusLayoutDefault).to_owned()),
+                }
+            }
+            SettingsLoad::Unusable { message } => {
+                let file = dock.file.path().display().to_string();
+                let args = [("file", file.as_str()), ("detail", message.as_str())];
+                messages.push(strings.format(Text::StatusSettingsUnusable, &args));
+            }
+        }
+        (dock, messages)
+    }
+
+    /// Makes the default layout for the panels of `registry` the current one.
+    pub(crate) fn reset(&mut self, registry: &Registry) {
+        let slots = Slots::of(registry);
+        self.tree = default_tree(&slots);
+        self.side = slots.side();
+    }
+
+    /// The panes of the current layout, in layout order.
+    fn panes(&self) -> Vec<(TileId, &Pane)> {
+        panes_in_order(&self.tree).unwrap_or_default()
+    }
+
+    /// The tile of the pane that shows `panel`.
+    fn pane_tile(&self, panel: &PanelId) -> Option<TileId> {
+        let text = panel.to_string();
+        let mut panes = self.panes().into_iter();
+        panes.find(|(_, pane)| pane.panel == text).map(|(tile, _)| tile)
+    }
+
+    /// Makes the pane `tile` the open tab of each tab group it sits in.
+    fn bring_forward(&mut self, tile: TileId) {
+        self.tree.make_active(|id, _| id == tile);
+    }
+
+    /// Hides `panel` if it is shown and shows it if it is hidden, in place. A panel that
+    /// comes back is the open tab of its group. Hiding the focused panel leaves no panel
+    /// focused.
+    ///
+    /// Returns false, and changes nothing, for a centre panel or a panel the layout lacks.
+    pub(crate) fn toggle(&mut self, panel: &PanelId) -> bool {
+        if !self.side.contains(panel) {
+            return false;
+        }
+        let Some(tile) = self.pane_tile(panel) else {
+            return false;
+        };
+        let show = !self.tree.tiles.is_visible(tile);
+        self.tree.tiles.set_visible(tile, show);
+        if show {
+            self.bring_forward(tile);
+        } else if self.focused.as_ref() == Some(panel) {
+            self.focused = None;
+            self.focus_requested = false;
+        }
+        true
+    }
+
+    /// Whether `panel` is in the layout and not hidden.
+    #[cfg(test)]
+    pub(crate) fn is_visible(&self, panel: &PanelId) -> bool {
+        let tile = self.pane_tile(panel);
+        tile.is_some_and(|tile| self.tree.tiles.is_visible(tile))
+    }
+
+    /// The panels that are not hidden, in layout order. A panel behind another tab of its
+    /// group is not hidden.
+    pub(crate) fn visible_panels(&self) -> Vec<PanelId> {
+        let shown = self.panes().into_iter();
+        let shown = shown.filter(|(tile, _)| self.tree.tiles.is_visible(*tile));
+        shown
+            .filter_map(|(_, pane)| PanelId::parse(&pane.panel).ok())
+            .collect()
+    }
+
+    /// The current layout as the layouts file holds a layout.
+    fn layout_json(&self) -> Result<Json, serde_json::Error> {
+        let hidden = self.panes().into_iter();
+        let hidden = hidden.filter(|(tile, _)| !self.tree.tiles.is_visible(*tile));
+        serde_json::to_value(LayoutToSave {
+            tree: &self.tree,
+            hidden: hidden.map(|(_, pane)| pane.panel.as_str()).collect(),
+        })
+    }
+
+    /// Keeps the current layout under `name`, in place of a layout that had the name.
+    pub(crate) fn save_named(&mut self, name: &str) {
+        match self.layout_json() {
+            Ok(layout) => {
+                self.named.insert(name.to_owned(), layout);
+            }
+            Err(error) => tracing::warn!(%error, "the layout could not be made into JSON"),
+        }
+    }
+
+    /// Makes the layout named `name` the current one, if it is usable with the panels of
+    /// `registry`. On a failure the current layout stays as it is.
+    pub(crate) fn use_named(&mut self, name: &str, registry: &Registry) -> Result<(), LayoutProblem> {
+        let layout = self.named.get(name).ok_or(LayoutProblem::Unknown)?;
+        let layout = serde_json::from_value(layout.clone());
+        let layout: SavedLayout = layout.map_err(|_| LayoutProblem::Mismatch)?;
+        let slots = Slots::of(registry);
+        self.tree = usable_tree(layout, &slots).ok_or(LayoutProblem::Mismatch)?;
+        self.side = slots.side();
+        let focus_shown = self.focused.as_ref().and_then(|panel| self.pane_tile(panel));
+        if !focus_shown.is_some_and(|tile| self.tree.tiles.is_visible(tile)) {
+            self.focused = None;
+            self.focus_requested = false;
+        }
+        Ok(())
+    }
+
+    /// The names of the named layouts, sorted.
+    pub(crate) fn names(&self) -> Vec<String> {
+        self.named.keys().cloned().collect()
+    }
+
+    /// Gives the panel focus to the next panel that is not hidden, in layout order, going
+    /// round to the first after the last. With no panel focused, the first one gets it.
+    ///
+    /// The pane becomes the open tab of its group, and is told once that the keyboard chose
+    /// it.
+    pub(crate) fn focus_next(&mut self) {
+        let shown = self.visible_panels();
+        let at = self.focused.as_ref();
+        let at = at.and_then(|focused| shown.iter().position(|panel| panel == focused));
+        let next = at.map_or(0, |at| (at + 1) % shown.len().max(1));
+        let Some(panel) = shown.get(next) else {
+            return;
+        };
+        if let Some(tile) = self.pane_tile(panel) {
+            self.bring_forward(tile);
+        }
+        self.focused = Some(panel.clone());
+        self.focus_requested = true;
+    }
+
+    /// The panel that has the panel focus.
+    #[cfg(test)]
+    pub(crate) fn focused(&self) -> Option<&PanelId> {
+        self.focused.as_ref()
+    }
+
+    /// Whether `a` and `b` are tabs of one group.
+    #[cfg(test)]
+    pub(crate) fn same_tab_group(&self, a: &PanelId, b: &PanelId) -> bool {
+        let group = |panel| {
+            let parent = self.tree.tiles.parent_of(self.pane_tile(panel)?)?;
+            let container = self.tree.tiles.get_container(parent)?;
+            matches!(container, Container::Tabs(_)).then_some(parent)
+        };
+        group(a).is_some() && group(a) == group(b)
+    }
+
+    /// Writes the current layout and the named layouts to the layouts file. Returns
+    /// `Ok(false)`, and writes nothing, when the file was found unusable in this run.
+    pub(crate) fn save(&self) -> Result<bool, SettingsError> {
+        let current = self.layout_json().map_err(|error| SettingsError::Io {
+            path: self.file.path().to_path_buf(),
+            message: error.to_string(),
+        })?;
+        let named: Map<String, Json> = self.named.clone().into_iter().collect();
+        let mut body = Map::new();
+        body.insert("current".to_owned(), current);
+        body.insert("named".to_owned(), Json::Object(named));
+        self.file.save(body)
+    }
+
+    /// Draws the layout into all of `ui`.
+    ///
+    /// A pane draws the registered view of its panel, made once from the factory in `views`,
+    /// or else the panel's content. What a pane asks for is added to `effects`.
+    pub(crate) fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        env: PanelEnv<'_>,
+        views: &UiRegistry,
+        effects: &mut Vec<PanelEffect>,
+    ) {
+        let mut behavior = DockBehavior {
+            env,
+            factories: views,
+            views: &mut self.views,
+            side: &self.side,
+            focused: &mut self.focused,
+            focus_requested: &mut self.focus_requested,
+            effects,
+        };
+        self.tree.ui(&mut behavior, ui);
+    }
+}
+
+/// How the dock's tree draws its panes and tabs in one frame.
+struct DockBehavior<'a> {
+    /// The session and the user's settings.
+    env: PanelEnv<'a>,
+    /// The view factory of each panel that has one.
+    factories: &'a UiRegistry,
+    /// The view of each panel drawn so far.
+    views: &'a mut BTreeMap<String, Option<Box<dyn PanelView>>>,
+    /// The panels the user can hide.
+    side: &'a BTreeSet<PanelId>,
+    /// The panel that has the panel focus.
+    focused: &'a mut Option<PanelId>,
+    /// Whether the focused pane has yet to be told that the keyboard chose it.
+    focus_requested: &'a mut bool,
+    /// Where the panes queue what they ask for.
+    effects: &'a mut Vec<PanelEffect>,
+}
+
+impl Behavior<Pane> for DockBehavior<'_> {
+    fn pane_ui(&mut self, ui: &mut egui::Ui, _tile_id: TileId, pane: &mut Pane) -> UiResponse {
+        let Ok(panel) = PanelId::parse(&pane.panel) else {
+            return UiResponse::None;
+        };
+        let area = ui.max_rect();
+        let pressed = ui.input(|input| input.pointer.primary_pressed());
+        if pressed && ui.rect_contains_pointer(area) {
+            *self.focused = Some(panel.clone());
+        }
+        let focused = self.focused.as_ref() == Some(&panel);
+        let focus = PaneFocus {
+            focused,
+            requested: focused && std::mem::take(self.focus_requested),
+        };
+        let factories = self.factories;
+        let made = || factories.panel_view(&panel).map(|make| make());
+        let view = self.views.entry(pane.panel.clone()).or_insert_with(made);
+        let mut context = PanelContext::new(self.env, &panel, focus, self.effects);
+        match view {
+            Some(view) => view.ui(ui, &mut context),
+            None => {
+                if let Some(content) = self.env.session.panel_content(&panel) {
+                    draw_content(ui, &mut context, &content);
+                }
+            }
+        }
+        if focused {
+            let stroke = ui.visuals().widgets.active.bg_stroke;
+            ui.painter()
+                .rect_stroke(area, 0.0, stroke, egui::StrokeKind::Inside);
+        }
+        UiResponse::None
+    }
+
+    fn tab_title_for_pane(&mut self, pane: &Pane) -> egui::WidgetText {
+        let panel = PanelId::parse(&pane.panel).ok();
+        let def = panel.and_then(|panel| self.env.session.registry().panel(&panel));
+        match def {
+            Some(def) => self.env.strings.panel_label(def).into(),
+            None => pane.panel.as_str().into(),
+        }
+    }
+
+    /// A secondary click on a tab opens a menu: the show-or-hide command of the tab's panel,
+    /// for a panel that can be hidden, and the command that resets the layout.
+    fn on_tab_button(
+        &mut self,
+        tiles: &mut Tiles<Pane>,
+        tile_id: TileId,
+        button_response: egui::Response,
+    ) -> egui::Response {
+        let pane = tiles.get_pane(&tile_id);
+        let Some(panel) = pane.and_then(|pane| PanelId::parse(&pane.panel).ok()) else {
+            return button_response;
+        };
+        button_response.context_menu(|ui| {
+            let focus = PaneFocus::default();
+            let mut context = PanelContext::new(self.env, &panel, focus, self.effects);
+            if self.side.contains(&panel) {
+                context.command_menu_item(ui, &toggle_panel_command(&panel));
+            }
+            let reset = CommandId::parse(CMD_RESET_LAYOUT)
+                .expect("the id constants of the shell are qualified names");
+            context.command_menu_item(ui, &reset);
+        });
+        button_response
+    }
+
+    /// Every pane keeps a tab, so every panel has a title and a tab menu.
+    fn simplification_options(&self) -> SimplificationOptions {
+        SimplificationOptions {
+            all_panes_must_have_tabs: true,
+            ..SimplificationOptions::default()
+        }
+    }
+
+    /// The library's own tab-cycling chords are off: every shortcut of the program is a
+    /// binding of the keymap, where the user can see and change it.
+    fn cycle_tabs_with_keyboard(&self) -> bool {
+        false
+    }
+}

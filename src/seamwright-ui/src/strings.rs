@@ -1,0 +1,771 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The string catalogue: every text the interface shows, by key, in the active language.
+//!
+//! A fixed interface string is a `Text` variant. The name of a registry item is looked up by a
+//! key derived from its id. A lookup reads the active language's table, then the English table,
+//! then falls back to the key or to the English label the mod registered.
+
+use std::collections::BTreeMap;
+
+use seamwright_cmd::{CommandDef, CommandId, FormatDef, PanelDef, Registry, ToolDef, ToolId};
+use seamwright_doc::{
+    ChoiceOption, KindId, KindSchema, Message, Namespace, ParamDef, ParamName, Unit, Value,
+};
+use serde_json::Value as Json;
+
+use crate::DisplayUnits;
+use crate::units::display_number;
+
+#[cfg(test)]
+mod tests;
+
+/// The language code of the table every set of tables must hold.
+const ENGLISH: &str = "en";
+
+/// Declares `Text`, the list of its variants and their keys from one list of rows, so the list
+/// cannot miss a variant.
+macro_rules! define_texts {
+    ($($(#[doc = $doc:literal])* $variant:ident => $key:literal),* $(,)?) => {
+        /// One fixed string of the interface.
+        ///
+        /// # Examples
+        ///
+        /// ```
+        /// use seamwright_ui::Text;
+        ///
+        /// assert!(Text::ALL.contains(&Text::AppTitle));
+        /// ```
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum Text {
+            $($(#[doc = $doc])* $variant,)*
+        }
+
+        impl Text {
+            /// Every variant, in declaration order.
+            pub const ALL: &[Text] = &[$(Text::$variant),*];
+
+            /// The key of the string in a table: lower-case names joined by dots.
+            ///
+            /// # Examples
+            ///
+            /// ```
+            /// use seamwright_ui::Text;
+            ///
+            /// assert_eq!(Text::AppTitle.key(), "app.title");
+            /// ```
+            pub fn key(self) -> &'static str {
+                match self {
+                    $(Text::$variant => $key,)*
+                }
+            }
+        }
+    };
+}
+
+define_texts! {
+    /// The name of the program, shown in the window title.
+    AppTitle => "app.title",
+    /// The title of a document that has no file.
+    DocumentUntitled => "document.untitled",
+    /// The title of a document with unsaved changes. Placeholder: `title`.
+    DocumentModified => "document.modified",
+    /// A true value.
+    ValueYes => "value.yes",
+    /// A false value.
+    ValueNo => "value.no",
+    /// A reference to no object.
+    FieldNone => "field.none",
+    /// A list of references, by how many it holds. Placeholder: `count`.
+    FieldItems => "field.items",
+    /// Embedded bytes, by how many there are. Placeholder: `count`.
+    FieldBytes => "field.bytes",
+    /// The name of a command that shows or hides a panel. Placeholder: `panel`.
+    LabelTogglePanel => "label.toggle_panel",
+    /// The title of the menu of documents and the program.
+    MenuFile => "menu.file",
+    /// The title of the menu of changes to the document.
+    MenuEdit => "menu.edit",
+    /// The title of the menu of what the window shows.
+    MenuView => "menu.view",
+    /// The title of the menu of tools and the commands of mods.
+    MenuTools => "menu.tools",
+    /// The title of the menu of the open documents.
+    MenuWindow => "menu.window",
+    /// The undo entry when there is a step to undo. Placeholder: `label`.
+    MenuUndoNamed => "menu.undo_named",
+    /// The redo entry when there is a step to redo. Placeholder: `label`.
+    MenuRedoNamed => "menu.redo_named",
+    /// The status line when there is nothing to report.
+    StatusReady => "status.ready",
+    /// The status line after a disabled command was asked for. Placeholder: `command`.
+    StatusUnavailable => "status.unavailable",
+    /// The status line after a command or tool failed. Placeholders: `command`, `detail`.
+    StatusFailed => "status.failed",
+    /// The status line when a settings file cannot be used. Placeholders: `file`, `detail`.
+    StatusSettingsUnusable => "status.settings_unusable",
+    /// The active document among several. Placeholders: `title`, `index`, `count`.
+    StatusDocumentIndex => "status.document_index",
+    /// The submenu of the commands that show or hide a panel.
+    MenuPanels => "menu.panels",
+    /// The submenu of the saved layouts.
+    MenuLayouts => "menu.layouts",
+    /// The one entry of the layouts submenu when no layout is saved.
+    MenuNoLayouts => "menu.no_layouts",
+    /// The status line when the saved layout was for other panels and the default is used.
+    StatusLayoutDefault => "status.layout_default",
+    /// The status line after a layout was saved under a name. Placeholder: `name`.
+    StatusLayoutSaved => "status.layout_saved",
+    /// The status line after a layout that was never saved was asked for. Placeholder: `name`.
+    StatusLayoutUnknown => "status.layout_unknown",
+    /// The status line after a layout for other panels was asked for. Placeholder: `name`.
+    StatusLayoutMismatch => "status.layout_mismatch",
+    /// One object in a panel, by its kind and id. Placeholders: `kind`, `id`.
+    PanelObject => "panel.object",
+}
+
+/// Why a string table or a set of tables was refused.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_ui::{StringTable, StringsError};
+///
+/// assert!(matches!(StringTable::parse("{"), Err(StringsError::Json { .. })));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum StringsError {
+    /// The text is not JSON.
+    #[error("the string table is not valid JSON: {message}")]
+    Json {
+        /// The parser's own error text.
+        message: String,
+    },
+    /// The JSON does not have the layout of a string table.
+    #[error("the string table lacks {expected}")]
+    Shape {
+        /// What the layout needs at the place it was missing.
+        expected: &'static str,
+    },
+    /// No table has the language `en`.
+    #[error("no English string table was given")]
+    MissingEnglish,
+    /// Two tables have the same language.
+    #[error("two string tables have the language `{0}`")]
+    DuplicateLanguage(String),
+}
+
+/// The strings of one language.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_ui::StringTable;
+///
+/// let json = r#"{"language": "en", "name": "English", "strings": {"app.title": "Seamwright"}}"#;
+/// let table = StringTable::parse(json).unwrap();
+/// assert_eq!(table.get("app.title"), Some("Seamwright"));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StringTable {
+    /// The language code, such as `en`.
+    language: String,
+    /// The language's own name, for the language list.
+    name: String,
+    /// The text of each key.
+    strings: BTreeMap<String, String>,
+}
+
+impl StringTable {
+    /// Reads a table from the JSON object
+    /// `{"language": <code>, "name": <name>, "strings": {<key>: <text>, ...}}`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::{StringTable, StringsError};
+    ///
+    /// let table = StringTable::parse(r#"{"language": "en", "name": "English", "strings": {}}"#);
+    /// assert_eq!(table.unwrap().language(), "en");
+    /// let no_strings = StringTable::parse(r#"{"language": "en", "name": "English"}"#);
+    /// assert!(matches!(no_strings, Err(StringsError::Shape { .. })));
+    /// ```
+    pub fn parse(json: &str) -> Result<StringTable, StringsError> {
+        let json: Json = serde_json::from_str(json).map_err(|error| StringsError::Json {
+            message: error.to_string(),
+        })?;
+        let shape = |expected| StringsError::Shape { expected };
+        let object = json.as_object().ok_or(shape("a JSON object"))?;
+        let text = |field, expected| {
+            object
+                .get(field)
+                .and_then(Json::as_str)
+                .ok_or(shape(expected))
+        };
+        let language = text("language", "a `language` text")?;
+        let name = text("name", "a `name` text")?;
+        let entries = object.get("strings").and_then(Json::as_object);
+        let entries = entries.ok_or(shape("a `strings` object"))?;
+        let mut strings = BTreeMap::new();
+        for (key, value) in entries {
+            let value = value.as_str().ok_or(shape("a text for each key"))?;
+            strings.insert(key.clone(), value.to_owned());
+        }
+        Ok(StringTable {
+            language: language.to_owned(),
+            name: name.to_owned(),
+            strings,
+        })
+    }
+
+    /// The language code.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::builtin_tables;
+    ///
+    /// assert_eq!(builtin_tables().unwrap()[0].language(), "en");
+    /// ```
+    pub fn language(&self) -> &str {
+        &self.language
+    }
+
+    /// The language's own name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::builtin_tables;
+    ///
+    /// assert_eq!(builtin_tables().unwrap()[0].name(), "English");
+    /// ```
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The text of `key`, if the table has it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::builtin_tables;
+    ///
+    /// let english = &builtin_tables().unwrap()[0];
+    /// assert_eq!(english.get("app.title"), Some("Seamwright"));
+    /// assert_eq!(english.get("app.absent"), None);
+    /// ```
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.strings.get(key).map(String::as_str)
+    }
+
+    /// The keys the table has a text for, in sorted order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::StringTable;
+    ///
+    /// let json = r#"{"language": "en", "name": "English", "strings": {"b.b": "B", "a.a": "A"}}"#;
+    /// let table = StringTable::parse(json).unwrap();
+    /// assert_eq!(table.keys().collect::<Vec<_>>(), ["a.a", "b.b"]);
+    /// ```
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        self.strings.keys().map(String::as_str)
+    }
+}
+
+/// The tables compiled into the program.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_ui::builtin_tables;
+///
+/// let languages: Vec<String> =
+///     builtin_tables().unwrap().iter().map(|table| table.language().to_owned()).collect();
+/// assert_eq!(languages, ["en"]);
+/// ```
+pub fn builtin_tables() -> Result<Vec<StringTable>, StringsError> {
+    Ok(vec![StringTable::parse(include_str!(
+        "../strings/en.json"
+    ))?])
+}
+
+/// The registry item a parameter schema belongs to. It is part of the key of each parameter
+/// and choice option.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::CommandId;
+/// use seamwright_ui::SchemaOwner;
+///
+/// let close = CommandId::parse("seamwright.close").unwrap();
+/// assert!(matches!(SchemaOwner::Command(&close), SchemaOwner::Command(_)));
+/// ```
+#[derive(Debug, Clone, Copy)]
+pub enum SchemaOwner<'a> {
+    /// The parameters of an object kind.
+    Kind(&'a KindId),
+    /// The parameters of a command.
+    Command(&'a CommandId),
+    /// The options of a tool.
+    Tool(&'a ToolId),
+}
+
+impl SchemaOwner<'_> {
+    /// The owner's part of a parameter key: its sort, a dot, and its id.
+    fn key_part(self) -> String {
+        match self {
+            SchemaOwner::Kind(id) => format!("kind.{id}"),
+            SchemaOwner::Command(id) => format!("command.{id}"),
+            SchemaOwner::Tool(id) => format!("tool.{id}"),
+        }
+    }
+}
+
+/// Replaces each `{name}` of `template` for which `value` gives a text, reading the template
+/// once: a placeholder inside a replacement is not replaced again, and a placeholder `value`
+/// has nothing for stays as written.
+pub(crate) fn fill(template: &str, value: impl Fn(&str) -> Option<String>) -> String {
+    let mut filled = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        let (before, from_open) = rest.split_at(open);
+        filled.push_str(before);
+        let Some(close) = from_open.find('}') else {
+            rest = from_open;
+            break;
+        };
+        let (placeholder, after) = from_open.split_at(close + 1);
+        match value(&placeholder[1..close]) {
+            Some(text) => filled.push_str(&text),
+            None => filled.push_str(placeholder),
+        }
+        rest = after;
+    }
+    filled.push_str(rest);
+    filled
+}
+
+/// The tables of every language, and which one is active.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_ui::{Strings, Text, builtin_tables};
+///
+/// let strings = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+/// assert_eq!(strings.text(Text::AppTitle), "Seamwright");
+/// ```
+#[derive(Debug, Clone)]
+pub struct Strings {
+    /// One table per language, in the order given.
+    tables: Vec<StringTable>,
+    /// The index of the English table in `tables`.
+    english: usize,
+    /// The index of the active language's table in `tables`.
+    active: usize,
+}
+
+impl Strings {
+    /// The catalogue over `tables` with `language` active.
+    ///
+    /// The tables need one table per language and an English one. A `language` no table has
+    /// selects English and logs a warning.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::{Strings, StringsError, builtin_tables};
+    ///
+    /// let strings = Strings::new(builtin_tables().unwrap(), "zz").unwrap();
+    /// assert_eq!(strings.language(), "en");
+    /// assert_eq!(Strings::new(Vec::new(), "en").err(), Some(StringsError::MissingEnglish));
+    /// ```
+    pub fn new(tables: Vec<StringTable>, language: &str) -> Result<Strings, StringsError> {
+        let index_of = |code: &str| tables.iter().position(|table| table.language == code);
+        for (index, table) in tables.iter().enumerate() {
+            if index_of(&table.language) != Some(index) {
+                return Err(StringsError::DuplicateLanguage(table.language.clone()));
+            }
+        }
+        let english = index_of(ENGLISH).ok_or(StringsError::MissingEnglish)?;
+        let active = index_of(language).unwrap_or_else(|| {
+            tracing::warn!(
+                language,
+                "no string table has the language; English is used"
+            );
+            english
+        });
+        Ok(Strings {
+            tables,
+            english,
+            active,
+        })
+    }
+
+    /// The text of `key` in the active language, else in English, else `None`.
+    fn lookup(&self, key: &str) -> Option<&str> {
+        let in_table = |index: usize| self.tables.get(index).and_then(|table| table.get(key));
+        in_table(self.active).or_else(|| in_table(self.english))
+    }
+
+    /// The text of `key`, or `label` when no table has the key.
+    fn label(&self, key: &str, label: &str) -> String {
+        self.lookup(key).unwrap_or(label).to_owned()
+    }
+
+    /// The fixed string `text`. A string no table has shows as its key.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::{Strings, Text, builtin_tables};
+    ///
+    /// let strings = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+    /// assert_eq!(strings.text(Text::DocumentUntitled), "Untitled");
+    /// ```
+    pub fn text(&self, text: Text) -> &str {
+        self.lookup(text.key()).unwrap_or(text.key())
+    }
+
+    /// The fixed string `text` with each `{name}` placeholder replaced by the value `args`
+    /// pairs with that name.
+    ///
+    /// The string is read once, so braces inside a value are kept as they are. A placeholder
+    /// with no argument stays as written.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::{Strings, Text, builtin_tables};
+    ///
+    /// let strings = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+    /// let title = strings.format(Text::DocumentModified, &[("title", "Skirt")]);
+    /// assert_eq!(title, "Skirt (modified)");
+    /// ```
+    pub fn format(&self, text: Text, args: &[(&str, &str)]) -> String {
+        fill(self.text(text), |name| {
+            let found = args.iter().find(|(arg, _)| *arg == name);
+            found.map(|(_, value)| (*value).to_owned())
+        })
+    }
+
+    /// The name of a command: the text of `command.<id>`, else the command's own label.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::CommandId;
+    /// use seamwright_cmd::builtin::{CMD_SAVE, builtin_registry};
+    /// use seamwright_ui::{Strings, builtin_tables};
+    ///
+    /// let strings = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+    /// let registry = builtin_registry().unwrap();
+    /// let save = registry.command(&CommandId::parse(CMD_SAVE).unwrap()).unwrap();
+    /// assert_eq!(strings.command_label(save), "Save");
+    /// ```
+    pub fn command_label(&self, command: &CommandDef) -> String {
+        self.label(&format!("command.{}", command.id), &command.label)
+    }
+
+    /// The name of a tool: the text of `tool.<id>`, else the tool's own label.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::{CommandId, Prompt, Tool, ToolDef, ToolError, ToolId, ToolInput, ToolStep};
+    /// use seamwright_cmd::Preview;
+    /// use seamwright_doc::{Document, Message, ParamSchema, ParamValues};
+    /// use seamwright_ui::{Strings, builtin_tables};
+    ///
+    /// struct Stamp;
+    ///
+    /// impl Tool for Stamp {
+    ///     fn prompt(&self) -> Prompt {
+    ///         Prompt { message: Message::parse("marks.pick").unwrap(), accepts: Vec::new() }
+    ///     }
+    ///
+    ///     fn preview(&self, _document: &Document, _cursor_mm: glam::DVec2) -> Preview {
+    ///         Preview { shapes: Vec::new() }
+    ///     }
+    ///
+    ///     fn input(&mut self, _document: &Document, _input: ToolInput) -> Result<ToolStep, ToolError> {
+    ///         Ok(ToolStep::Finish(ParamValues::new()))
+    ///     }
+    /// }
+    ///
+    /// let stamp = ToolDef {
+    ///     id: ToolId::parse("marks.stamp").unwrap(),
+    ///     label: "Stamp".into(),
+    ///     default_shortcut: None,
+    ///     options: ParamSchema::empty(),
+    ///     command: CommandId::parse("marks.add").unwrap(),
+    ///     create: Arc::new(|_options| Box::new(Stamp)),
+    /// };
+    /// let strings = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+    /// assert_eq!(strings.tool_label(&stamp), "Stamp");
+    /// ```
+    pub fn tool_label(&self, tool: &ToolDef) -> String {
+        self.label(&format!("tool.{}", tool.id), &tool.label)
+    }
+
+    /// The name of a panel: the text of `panel.<id>`, else the panel's own label.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::{DockSide, PanelContent, PanelDef, PanelId};
+    /// use seamwright_ui::{Strings, builtin_tables};
+    ///
+    /// let notes = PanelDef {
+    ///     id: PanelId::parse("notes.list").unwrap(),
+    ///     label: "Notes".into(),
+    ///     default_dock: DockSide::Right,
+    ///     build: Arc::new(|_session| PanelContent { items: Vec::new() }),
+    /// };
+    /// let strings = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+    /// assert_eq!(strings.panel_label(&notes), "Notes");
+    /// ```
+    pub fn panel_label(&self, panel: &PanelDef) -> String {
+        self.label(&format!("panel.{}", panel.id), &panel.label)
+    }
+
+    /// The name of an object kind: the text of `kind.<id>`, else the kind's own label.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_doc::{KindId, KindSchema, ParamSchema};
+    /// use seamwright_ui::{Strings, builtin_tables};
+    ///
+    /// let note = KindSchema {
+    ///     id: KindId::parse("notes.note").unwrap(),
+    ///     label: "Note".into(),
+    ///     params: ParamSchema::empty(),
+    /// };
+    /// let strings = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+    /// assert_eq!(strings.kind_label(&note), "Note");
+    /// ```
+    pub fn kind_label(&self, kind: &KindSchema) -> String {
+        self.label(&format!("kind.{}", kind.id), &kind.label)
+    }
+
+    /// The name of a file format: the text of `format.<id>`, else the format's own label.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::FormatId;
+    /// use seamwright_cmd::builtin::{FORMAT_NATIVE, builtin_registry};
+    /// use seamwright_ui::{Strings, builtin_tables};
+    ///
+    /// let strings = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+    /// let registry = builtin_registry().unwrap();
+    /// let native = registry.format(&FormatId::parse(FORMAT_NATIVE).unwrap()).unwrap();
+    /// assert_eq!(strings.format_label(native), "Seamwright document");
+    /// ```
+    pub fn format_label(&self, format: &FormatDef) -> String {
+        self.label(&format!("format.{}", format.id), &format.label)
+    }
+
+    /// The name of a parameter of `owner`: the text of `param.<owner>.<owner id>.<param>`,
+    /// else the parameter's own label.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::CommandId;
+    /// use seamwright_cmd::builtin::{CMD_CLOSE, builtin_registry};
+    /// use seamwright_ui::{SchemaOwner, Strings, builtin_tables};
+    ///
+    /// let strings = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+    /// let registry = builtin_registry().unwrap();
+    /// let close = registry.command(&CommandId::parse(CMD_CLOSE).unwrap()).unwrap();
+    /// let discard = &close.params.defs()[0];
+    /// let label = strings.param_label(SchemaOwner::Command(&close.id), discard);
+    /// assert_eq!(label, "Discard changes");
+    /// ```
+    pub fn param_label(&self, owner: SchemaOwner<'_>, param: &ParamDef) -> String {
+        let key = format!("param.{}.{}", owner.key_part(), param.name.as_str());
+        self.label(&key, &param.label)
+    }
+
+    /// The name of one option of a choice parameter of `owner`: the text of
+    /// `choice.<owner>.<owner id>.<param>.<option id>`, else the option's own label.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::CommandId;
+    /// use seamwright_cmd::builtin::{CMD_SET_PARAM, builtin_registry};
+    /// use seamwright_doc::{ParamName, ParamType};
+    /// use seamwright_ui::{SchemaOwner, Strings, builtin_tables};
+    ///
+    /// let strings = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+    /// let registry = builtin_registry().unwrap();
+    /// let set = registry.command(&CommandId::parse(CMD_SET_PARAM).unwrap()).unwrap();
+    /// let component = set.params.get(&ParamName::new("component").unwrap()).unwrap();
+    /// let ParamType::Choice { options } = &component.ty else { unreachable!() };
+    /// let label = strings.choice_label(SchemaOwner::Command(&set.id), component, &options[0]);
+    /// assert_eq!(label, "Whole value");
+    /// ```
+    pub fn choice_label(
+        &self,
+        owner: SchemaOwner<'_>,
+        param: &ParamDef,
+        option: &ChoiceOption,
+    ) -> String {
+        let (owner, param) = (owner.key_part(), param.name.as_str());
+        let key = format!("choice.{owner}.{param}.{}", option.id);
+        self.label(&key, &option.label)
+    }
+
+    /// The name of a mod's namespace: the text of `namespace.<namespace>`, else the namespace
+    /// text itself.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_doc::Namespace;
+    /// use seamwright_ui::{Strings, builtin_tables};
+    ///
+    /// let strings = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+    /// assert_eq!(strings.namespace_label(&Namespace::new("seamwright").unwrap()), "Seamwright");
+    /// assert_eq!(strings.namespace_label(&Namespace::new("notes").unwrap()), "notes");
+    /// ```
+    pub fn namespace_label(&self, namespace: &Namespace) -> String {
+        let text = namespace.as_str();
+        self.label(&format!("namespace.{text}"), text)
+    }
+
+    /// The text of an engine message, with its arguments shown in `units`.
+    ///
+    /// When the message's key is the id of a command of `registry`, the text is that command's
+    /// name. Otherwise it is the text of `message.<key>`, else the English the mod registered
+    /// for the key, else the key itself.
+    ///
+    /// Each `{name}` placeholder that names an argument is replaced by the argument's text, and
+    /// the text is read once, so braces inside an argument are kept as they are. A placeholder
+    /// that names no argument stays as written.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::builtin::builtin_registry;
+    /// use seamwright_doc::{Message, ParamName, Value};
+    /// use seamwright_ui::{DisplayUnits, Strings, builtin_tables};
+    ///
+    /// let strings = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+    /// let registry = builtin_registry().unwrap();
+    /// let refused = Message::parse("seamwright.set_param_bad_name")
+    ///     .unwrap()
+    ///     .with_arg(ParamName::new("name").unwrap(), Value::Text("9x".into()));
+    /// let text = strings.message(&registry, &refused, &DisplayUnits::default());
+    /// assert_eq!(text, "9x is not a parameter name");
+    /// ```
+    pub fn message(&self, registry: &Registry, message: &Message, units: &DisplayUnits) -> String {
+        let key = message.key().to_string();
+        let command = CommandId::parse(&key).ok();
+        let command = command.and_then(|id| registry.command(&id));
+        let template = match command {
+            Some(command) => self.command_label(command),
+            None => {
+                let registered = registry.message(message.key());
+                let english = registered.map_or(key.as_str(), |def| def.english.as_str());
+                self.label(&format!("message.{key}"), english)
+            }
+        };
+        fill(&template, |name| {
+            let name = ParamName::new(name).ok()?;
+            let value = message.args().get(&name)?;
+            Some(self.argument(value, units))
+        })
+    }
+
+    /// The text of one message argument. A number and a point are shown in `units`, a
+    /// reference as `#` and the object's id, and a list of references or embedded bytes by its
+    /// size.
+    fn argument(&self, value: &Value, units: &DisplayUnits) -> String {
+        match value {
+            Value::Bool(true) => self.text(Text::ValueYes).to_owned(),
+            Value::Bool(false) => self.text(Text::ValueNo).to_owned(),
+            Value::Int(int) => int.to_string(),
+            Value::Number { value, unit } => display_number(units, *unit, *value),
+            Value::Text(text) | Value::Choice(text) => text.clone(),
+            Value::Point(point) => {
+                let x = display_number(units, Unit::Millimetre, point.x);
+                let y = display_number(units, Unit::Millimetre, point.y);
+                format!("{x}, {y}")
+            }
+            Value::Ref(Some(id)) => format!("#{id}"),
+            Value::Ref(None) => self.text(Text::FieldNone).to_owned(),
+            Value::RefList(ids) => {
+                self.format(Text::FieldItems, &[("count", &ids.len().to_string())])
+            }
+            Value::Path(path) => path.display().to_string(),
+            Value::Blob(blob) => {
+                self.format(Text::FieldBytes, &[("count", &blob.len().to_string())])
+            }
+        }
+    }
+
+    /// Makes `language` the active language. Returns false, and changes nothing, when no table
+    /// has it. The next lookup uses the new language.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::{Strings, builtin_tables};
+    ///
+    /// let mut strings = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+    /// assert!(!strings.set_language("zz"));
+    /// assert!(strings.set_language("en"));
+    /// ```
+    pub fn set_language(&mut self, language: &str) -> bool {
+        let found = self
+            .tables
+            .iter()
+            .position(|table| table.language == language);
+        if let Some(index) = found {
+            self.active = index;
+        }
+        found.is_some()
+    }
+
+    /// The code of the active language.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::{Strings, builtin_tables};
+    ///
+    /// let strings = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+    /// assert_eq!(strings.language(), "en");
+    /// ```
+    pub fn language(&self) -> &str {
+        self.tables
+            .get(self.active)
+            .map_or(ENGLISH, StringTable::language)
+    }
+
+    /// The code and the own name of every language, in the order the tables were given.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::{Strings, builtin_tables};
+    ///
+    /// let strings = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+    /// assert_eq!(strings.languages(), [("en".to_owned(), "English".to_owned())]);
+    /// ```
+    pub fn languages(&self) -> Vec<(String, String)> {
+        let pair = |table: &StringTable| (table.language.clone(), table.name.clone());
+        self.tables.iter().map(pair).collect()
+    }
+}

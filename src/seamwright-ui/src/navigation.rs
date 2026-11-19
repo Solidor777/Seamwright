@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The navigation mapping: which pointer gestures pan, zoom and orbit a view.
+
+use seamwright_cmd::{Key, Modifiers};
+
+#[cfg(test)]
+mod tests;
+
+/// A button of the pointing device.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_ui::PointerButton;
+///
+/// assert_ne!(PointerButton::Primary, PointerButton::Secondary);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PointerButton {
+    /// The main button: the left one of a right-handed mouse.
+    Primary,
+    /// The middle button, or a press of the wheel.
+    Middle,
+    /// The second button: the right one of a right-handed mouse.
+    Secondary,
+}
+
+/// A drag with one button, the modifiers held with it and, optionally, a key held with it.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::{Key, Modifiers};
+/// use seamwright_ui::{DragGesture, PointerButton};
+///
+/// let hand = DragGesture {
+///     button: PointerButton::Primary,
+///     modifiers: Modifiers::default(),
+///     held_key: Some(Key::Space),
+/// };
+/// assert_eq!(hand.held_key, Some(Key::Space));
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct DragGesture {
+    /// The button that is dragged.
+    pub button: PointerButton,
+    /// The modifiers held during the drag.
+    pub modifiers: Modifiers,
+    /// A key that must also be held, such as Space, or none.
+    pub held_key: Option<Key>,
+}
+
+/// What turning the wheel does.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_ui::{NavigationMap, WheelAction};
+///
+/// assert_eq!(NavigationMap::default().wheel, WheelAction::Zoom);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum WheelAction {
+    /// The wheel zooms about the pointer.
+    Zoom,
+    /// The wheel scrolls the view.
+    Pan,
+}
+
+/// A way to move a view that a drag can be mapped to.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_ui::NavAction;
+///
+/// assert_eq!(NavAction::ALL, [NavAction::Pan, NavAction::Zoom, NavAction::Orbit]);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NavAction {
+    /// Slides the view.
+    Pan,
+    /// Changes the magnification.
+    Zoom,
+    /// Turns a view of a scene about its centre.
+    Orbit,
+}
+
+impl NavAction {
+    /// Every action, in the order a list shows them.
+    pub const ALL: [NavAction; 3] = [NavAction::Pan, NavAction::Zoom, NavAction::Orbit];
+}
+
+/// The gesture of each navigation action, and what the wheel does.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_ui::{NavAction, NavigationMap, PointerButton};
+///
+/// let map = NavigationMap::default();
+/// assert_eq!(map.gesture(NavAction::Pan).unwrap().button, PointerButton::Middle);
+/// assert!(map.gesture(NavAction::Zoom).is_none());
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NavigationMap {
+    /// The drag that pans, or none.
+    pub pan: Option<DragGesture>,
+    /// The drag that zooms, or none.
+    pub zoom: Option<DragGesture>,
+    /// The drag that orbits, or none.
+    pub orbit: Option<DragGesture>,
+    /// What turning the wheel does.
+    pub wheel: WheelAction,
+}
+
+impl Default for NavigationMap {
+    /// The middle button pans, Shift with the middle button orbits, no drag zooms and the
+    /// wheel zooms.
+    fn default() -> NavigationMap {
+        let middle = |modifiers| DragGesture {
+            button: PointerButton::Middle,
+            modifiers,
+            held_key: None,
+        };
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        NavigationMap {
+            pan: Some(middle(Modifiers::default())),
+            zoom: None,
+            orbit: Some(middle(shift)),
+            wheel: WheelAction::Zoom,
+        }
+    }
+}
+
+impl NavigationMap {
+    /// The drag mapped to `action`, if it has one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::{NavAction, NavigationMap};
+    ///
+    /// let map = NavigationMap::default();
+    /// assert!(map.gesture(NavAction::Orbit).unwrap().modifiers.shift);
+    /// ```
+    pub fn gesture(&self, action: NavAction) -> Option<&DragGesture> {
+        match action {
+            NavAction::Pan => self.pan.as_ref(),
+            NavAction::Zoom => self.zoom.as_ref(),
+            NavAction::Orbit => self.orbit.as_ref(),
+        }
+    }
+
+    /// Maps `gesture` to `action`, or leaves the action with no drag.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::{NavAction, NavigationMap};
+    ///
+    /// let mut map = NavigationMap::default();
+    /// map.set_gesture(NavAction::Orbit, None);
+    /// assert!(map.gesture(NavAction::Orbit).is_none());
+    /// ```
+    pub fn set_gesture(&mut self, action: NavAction, gesture: Option<DragGesture>) {
+        match action {
+            NavAction::Pan => self.pan = gesture,
+            NavAction::Zoom => self.zoom = gesture,
+            NavAction::Orbit => self.orbit = gesture,
+        }
+    }
+
+    /// Each pair of actions mapped to the same drag, in the order of `NavAction::ALL`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::{NavAction, NavigationMap};
+    ///
+    /// let mut map = NavigationMap::default();
+    /// assert!(map.conflicts().is_empty());
+    /// map.set_gesture(NavAction::Zoom, map.pan);
+    /// assert_eq!(map.conflicts(), [(NavAction::Pan, NavAction::Zoom)]);
+    /// ```
+    pub fn conflicts(&self) -> Vec<(NavAction, NavAction)> {
+        let mut conflicts = Vec::new();
+        for (index, first) in NavAction::ALL.into_iter().enumerate() {
+            for second in NavAction::ALL.into_iter().skip(index + 1) {
+                let (a, b) = (self.gesture(first), self.gesture(second));
+                if a.is_some() && a == b {
+                    conflicts.push((first, second));
+                }
+            }
+        }
+        conflicts
+    }
+}

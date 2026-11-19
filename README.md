@@ -1,0 +1,17 @@
+# Seamwright
+
+Seamwright is open-source desktop software for drafting sewing patterns, sewing them virtually and draping them on a body with cloth simulation. It is built in Rust with wgpu and egui.
+
+## Licence
+
+Seamwright is licensed `GPL-3.0-only`. The full text is in `LICENSE`.
+
+Every authored source file starts with the line `// SPDX-License-Identifier: GPL-3.0-only`; stylesheets carry the same identifier in a block comment. `package.json` and the Cargo package manifests declare the same licence.
+
+## Attribution
+
+No third-party code or asset is included yet.
+
+- Each ported file keeps its original copyright and licence header, and gets a line in this section and an entry in `docs/PROVENANCE.md` in the same commit.
+- A bundled third-party asset, such as a font or an icon, is listed in `docs/PROVENANCE.md` with its origin and licence.
+- The commercial reference program is studied only through its public manual and its file format.

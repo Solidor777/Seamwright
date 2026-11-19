@@ -1,0 +1,26 @@
+[package]
+name = "seamwright-ui"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-only"
+publish.workspace = true
+description = "Seamwright egui front end: shell, docking, panels and canvas hosts"
+
+[dependencies]
+seamwright-geom = { path = "../seamwright-geom" }
+seamwright-doc = { path = "../seamwright-doc" }
+seamwright-cmd = { path = "../seamwright-cmd" }
+seamwright-io = { path = "../seamwright-io" }
+seamwright-sim = { path = "../seamwright-sim" }
+seamwright-render = { path = "../seamwright-render" }
+eframe = { workspace = true }
+egui = { workspace = true }
+egui_tiles = { workspace = true }
+glam = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+egui_kittest = { workspace = true }

@@ -1,0 +1,2793 @@
+# Capability inventory from the reference program's public manual
+
+This is a list of what the commercial garment-CAD program CLO can do, taken from its public online user manual (support.clo3d.com, English, 828 articles, read on 2026-10-14 and 2026-11-12). Seamwright uses it to plan feature parity: the same jobs can be done, with Seamwright's own interface, wording and tool design.
+
+How it was made:
+
+- Each manual page was read as text through an ordinary browser session. Pictures and videos were not read, so some option lists that the manual shows only as pictures are missing; the affected entries say so.
+- Every entry is written in our own words. No manual text is reproduced. Numbers (units, ranges, defaults) are facts taken from the pages.
+- `pages:` gives the page numbers in the local reading order (001 to 828). The saved pages are kept outside the repository.
+- Entries are grouped by area. Within an area the order follows the reading order and carries no priority.
+
+Scope tags:
+
+- `IN`: a capability Seamwright should match.
+- `OUT`: exists only to serve the vendor's own services (accounts, sign-in, licences, vendor cloud storage and libraries, vendor collaboration service, marketplace, installer). The project owner ruled these out.
+- `REVIEW`: depends on a third party's proprietary product or data, or on a generative-AI service, or could not be classified. Each needs the project owner's ruling.
+
+Known limits:
+
+- Several manual pages are download stubs for PDF guides that were not read.
+- The same capability is sometimes described on several pages (a tool page, a property page, an index page). Readers merged these within their own page range; a capability that the manual describes in two distant places can appear twice here.
+- Readers classified scope from the page text. The tags are a first pass, not a ruling.
+
+## Counts
+
+| Area | Capabilities | IN | OUT | REVIEW |
+|---|---|---|---|---|
+| 3d-editing | 11 | 11 | 0 | 0 |
+| ai | 8 | 0 | 0 | 8 |
+| animation | 12 | 12 | 0 | 0 |
+| arrangement | 18 | 18 | 0 | 0 |
+| avatar | 22 | 19 | 0 | 3 |
+| colorway | 2 | 2 | 0 | 0 |
+| darts-pleats-fullness | 13 | 13 | 0 | 0 |
+| display | 26 | 26 | 0 | 0 |
+| drafting | 19 | 19 | 0 | 0 |
+| fabric | 33 | 28 | 1 | 4 |
+| file-io | 29 | 23 | 0 | 6 |
+| grading | 11 | 11 | 0 | 0 |
+| graphics | 8 | 7 | 0 | 1 |
+| install-licence | 3 | 0 | 3 | 0 |
+| layout-print | 6 | 6 | 0 | 0 |
+| measurement-fit | 20 | 20 | 0 | 0 |
+| modular | 3 | 3 | 0 | 0 |
+| online | 6 | 0 | 4 | 2 |
+| other | 6 | 6 | 0 | 0 |
+| pattern-annotation | 13 | 13 | 0 | 0 |
+| pattern-edit | 74 | 74 | 0 | 0 |
+| preferences | 11 | 10 | 0 | 1 |
+| rendering | 21 | 13 | 0 | 8 |
+| review | 2 | 1 | 0 | 1 |
+| scripting | 2 | 2 | 0 | 0 |
+| sewing | 19 | 19 | 0 | 0 |
+| simulation | 45 | 45 | 0 | 0 |
+| tech-pack | 6 | 6 | 0 | 0 |
+| trims | 39 | 39 | 0 | 0 |
+| uv-texture | 13 | 13 | 0 | 0 |
+| **Total** | 501 | 459 | 8 | 34 |
+
+## Area: 3d-editing
+
+- **3D line editing and cutting from 3D lines** | scope: IN | pages: 292
+  - Does: Edits, deletes and acts on lines drawn on the draped garment in 3D. Actions: cut the pattern along the line, cut and sew, symmetric cut and symmetric cut-and-sew (keeps linked editing on both halves), trace the line as an internal shape, convert lines to an internal shape.
+  - Inputs and settings: drag points to reshape.
+  - Works on: 3D line on garment, pattern piece
+  - Notes: A non-symmetric cut breaks the link between mirrored pieces.
+- **Fold arrangement (fold patterns along internal/sewing lines)** | scope: IN | pages: 324
+  - Does: Lets the user fold a draped pattern about an internal line or sewing line by dragging a gizmo in 3D. The line's fold angle updates automatically and is shown in the property editor; setting the angle to 0 or 360 gives a crisp fold. A preference can stop the fold angle from being rewritten when folding by hand.
+  - Inputs and settings: fold angle (degrees; 0 or 360 named for sharp fold); user setting "sync fold arrangement angle" on/off (v4.2.0).
+  - Works on: internal lines, sewing lines, pattern pieces in the 3D view.
+  - Notes: requires an internal line or sewing line on the piece.
+- **Delete all pins** | scope: IN | pages: 381
+  - Does: Removes every pin from the 3D garment in one command.
+  - Inputs and settings: none.
+  - Works on: pins.
+  - Notes: pin creation documented elsewhere.
+- **NURBS curve display and conversion** | scope: IN | pages: 477
+  - Does: Shows NURBS curves loaded with an avatar file and converts them into avatar-based pen lines for pattern generation.
+  - Inputs and settings: show curve lines toggle.
+  - Works on: avatar-loaded NURBS.
+  - Notes: Only for avatar-type files.
+- **3D pencil sketching on avatar** | scope: IN | pages: 478
+  - Does: Sketches freehand on the avatar from a fixed front or back view with eraser and symmetry, then converts the sketch to 3D pen lines; a guide shows where points are, since unpointed areas become curves.
+  - Inputs and settings: symmetry, eraser size, viewpoint front/back.
+  - Works on: avatar.
+  - Notes: New in 2026.0. Front and back sketches sew together when flattened.
+- **Style line editing of 3D garment** | scope: IN | pages: 479
+  - Does: Edits, scales/moves and adds style lines directly on the 3D garment; sewn points move together, and drawing a style line cuts the piece.
+  - Inputs and settings: typed dimension while dragging (7.1).
+  - Works on: 3D garment outline.
+  - Notes: One-sided scaling of sewn lines excluded in 6.2.
+- **3D pen on garment (draw, edit, cut, sew, trace)** | scope: IN | pages: 481, 482, 483, 484
+  - Does: Draws lines and closed shapes on a 3D garment (appearing as baselines in 2D, curves with Ctrl, length shown), moves/deletes points, adds segment or curve points, cuts or cut-and-sews the pattern along lines (also on mirrored pattern), duplicates to the symmetric pattern, converts to internal shapes.
+  - Inputs and settings: none numeric.
+  - Works on: garment, baselines.
+  - Notes: none.
+- **3D pen on avatar: draw, edit, show** | scope: IN | pages: 486, 487, 488, 489
+  - Does: Draws lines and shapes on the avatar surface or in 3D space (with axis guides and distance to avatar), edits points, adds points/curve points, hides lengths, and toggles visibility. Lines are saved with project, garment or avatar files and removed with the avatar.
+  - Inputs and settings: none numeric.
+  - Works on: avatar.
+  - Notes: none.
+- **Flatten avatar lines into patterns** | scope: IN | pages: 490, 491
+  - Does: Turns closed shapes drawn on the avatar into 2D patterns, auto-sewing adjacent ones; Shift-Enter merges overlapping areas into one piece; a line can be forced straight on flatten.
+  - Inputs and settings: none.
+  - Works on: avatar-drawn closed shapes.
+  - Notes: Works best with the vendor's own avatar.
+- **Fold 3D garment (auto and manual)** | scope: IN | pages: 494
+  - Does: Auto mode: lays a draped garment flat, then folds it along default fold lines for the chosen garment type (currently only shirts), using typed fold-line dimensions; the garment can be unfolded and refolded with changed dimensions. Best from a T-pose avatar drape. Manual mode: after removing the avatar, rotate the garment 90 degrees about X (a garment in the air is moved to the ground centre), flip it horizontally so a part can be folded above or below the guideline (folding in the downward state then turning over is advised for stability), batch-apply optimised particle distance and collision thickness, apply physical-property sets for spreading and for folding, then draw a fold line (double-click ends it) and rotate the fold with a gizmo before simulating. A "fold selected" variant folds only chosen pieces (for example a long sleeve a second time).
+  - Inputs and settings: garment type; fold-line dimensions; guidelines at horizontal, vertical and 45 degrees while drawing; escape cancels a line being drawn.
+  - Works on: 3D garment, individual pattern pieces.
+  - Notes: No numeric defaults stated.
+- **Transform gizmo (unified, divided, coordinate space)** | scope: IN | pages: 745, 759, 760, 761
+  - Does: Moves and rotates selected pieces or avatars with an on-screen gizmo. Unified mode combines select, move and rotate in one gizmo; divided mode uses separate select, move and rotate gizmos. The gizmo axes follow the screen, the object's own orientation, or world space.
+  - Inputs and settings: gizmo style; coordinate space (screen, local, world).
+  - Works on: 3D patterns, avatars, avatar joint points.
+  - Notes: Local space is mainly for posing avatars from joint points.
+
+## Area: ai
+
+- **AI sketch-to-pattern drafting** | scope: REVIEW | pages: 3
+  - Does: From a text prompt (with keyword suggestions, prompt keeping, random samples) or an uploaded garment image, generates a background image and then derives measurements and a drafted pattern, optionally sized to an avatar. Keeps an image history to choose from.
+  - Inputs and settings: garment type, prompt text, uploaded image, match-to-avatar toggle.
+  - Works on: image, new pattern set
+  - Notes: generative AI service; beta. Treated as REVIEW per brief.
+- **AI pose generator** | scope: REVIEW | pages: 137
+  - Does: Generates a pose from text prompt or uploaded full-body image and saves a POS file.
+  - Inputs and settings: gender, prompt, image.
+  - Works on: avatar pose
+  - Notes: generative AI, beta.
+- **Automatic block labelling** | scope: REVIEW | pages: 722
+  - Does: Recognises which garment part each pattern is from its shape only, using a model trained on many patterns, then colours blocks by type for manual correction.
+  - Inputs and settings: none.
+  - Works on: patterns.
+  - Notes: Learned model, REVIEW.
+- **AI Studio activation** | scope: REVIEW | pages: 822
+  - Does: Single entry point to generative features; each feature must be turned on in the vendor's web account after accepting terms.
+  - Inputs and settings: per-feature on/off.
+  - Works on: account settings.
+  - Notes: Generative AI service.
+- **AI image generator (prompt, try-on, flat lay)** | scope: REVIEW | pages: 823
+  - Does: Generates images from prompts, edits uploaded images, makes virtual try-on images from a garment and model photo, and flat lays from a photo of a worn garment.
+  - Inputs and settings: prompt, uploaded images.
+  - Works on: images.
+  - Notes: Generative AI service.
+- **AI render compositing (face and background)** | scope: REVIEW | pages: 824
+  - Does: Composites an AI or uploaded face and a background onto a rendered garment image, with refinement for hair, hands and garment detail, plus prompt history.
+  - Inputs and settings: prompt with weighting by parentheses (1.1 and 1.21), face image of 1080 px or more, background of 1024 px or more, target image 2160 to 4320 px.
+  - Works on: render images.
+  - Notes: Beta; generative AI service.
+- **AI graphic generator** | scope: REVIEW | pages: 825
+  - Does: Generates embroidery-style or other graphic images from keywords or uploaded images, with transparent background option, prompt history, and applying to a graphic on the garment.
+  - Inputs and settings: content type, transparent background, prompt.
+  - Works on: graphics.
+  - Notes: Beta; generative AI service.
+- **AI texture generator** | scope: REVIEW | pages: 826
+  - Does: Generates seamless fabric textures from English prompts with fabric type, content type, style, repeat pattern and pattern size choices, history, and applying to a fabric.
+  - Inputs and settings: fabric type, content type, style, repeat type, pattern size, prompt.
+  - Works on: fabric textures.
+  - Notes: Generative AI service.
+
+## Area: animation
+
+- **Offset avatar joint in motion** | scope: IN | pages: 139
+  - Does: Adds per-joint rotation offsets to a motion layer to correct for body shape.
+  - Inputs and settings: rotation per axis.
+  - Works on: motion layer, joint
+  - Notes: 2024.2.
+- **Animation timeline transport (go to start, go to end, play)** | scope: IN | pages: 332, 333, 383
+  - Does: Jump to the first or last frame, or play a recorded animation, which stops at the final frame.
+  - Inputs and settings: none.
+  - Works on: animation timeline.
+  - Notes: part of an animation editor mode.
+- **Play pose or motion on avatar** | scope: IN | pages: 384
+  - Does: Plays a loaded motion file on the avatar, or pauses/replays a loaded pose; the control becomes active when such a file is loaded.
+  - Inputs and settings: play/pause.
+  - Works on: avatar, pose and motion files.
+  - Notes: file formats not named.
+- **Animation recording and loop playback** | scope: IN | pages: 394, 453
+  - Does: Records garment animation frame by frame in animation mode; recording stops by itself when an attached motion ends, or when the user stops it. A repeat toggle loops playback of the recording.
+  - Inputs and settings: record on/off, repeat on/off.
+  - Works on: 3D garment animation timeline.
+  - Notes: Depends on a motion file or avatar movement (see Avatar motion file). Pictures/video not available.
+- **Turntable video capture, preview/trim and save** | scope: IN | pages: 466, 545, 546, 547
+  - Does: Records a rotating view of the garment and avatar, lets the user split and delete timeline ranges, previews with play controls and saves as AVI (optionally an HTML version).
+  - Inputs and settings: video size/orientation, rotation axis (auto, centre, custom X/Z), direction, duration 1 to 60 s, codec.
+  - Works on: 3D view.
+  - Notes: none.
+- **Vertex-cache animation import (Maya MC/MCX, Point Cache 2, MDD)** | scope: IN | pages: 576
+  - Does: Imports animation cache data authored in other 3D tools and plays it on scene objects.
+  - Inputs and settings: choice of cache type (MC, MCX, PC2, MDD standard, MDD Maya/3ds Max); option window not described in text.
+  - Works on: file; animation cache.
+  - Notes: Points to FBX and Alembic pages for those formats. Option details only in pictures.
+- **Garment cache animation export (MC, MCX, PC2, MDD)** | scope: IN | pages: 578
+  - Does: Exports the recorded garment simulation as per-frame vertex cache for use in other 3D tools.
+  - Inputs and settings: weld vs unweld of seam vertices and weld-selected-pattern (the unweld/weld option is stated as removed from version 6.2 up).
+  - Works on: file; garment only (avatar not included).
+  - Notes: none.
+- **Animation markers** | scope: IN | pages: 690
+  - Does: Named, commented markers on the timeline; add, drag, rename, copy/paste, delete; names can act as API event triggers.
+  - Inputs and settings: name, frame, comment.
+  - Works on: timeline.
+  - Notes: New in 2026.0.
+- **Keyframe animation** | scope: IN | pages: 691
+  - Does: Sets keys on object properties and interpolates between them over time. Layers are hierarchical (object layer, property layers, groupable); a top-level bar shows the key range and stretching it rescales child keys with their relative spacing; a parent key stands for its children for select, move, copy, delete and interpolation changes. Keys can be inserted manually, automatically (after a first manual key on that property), in batch (selected layers, all layers, or create layers for every scene object). Keys can be copied and pasted relative to the current frame, preserving spacing, onto layers of the same data type.
+  - Inputs and settings: interpolation linear, cubic (visible with three or more keys) or constant (holds value until just before next key). Layer active toggle (children depend on parent), editable value synced with the property editor, previous/next key navigation. Playback range: set start frame, set end frame, clamp range to all active frames or to selected layers. Timeline view: fit to active frames, to playback range, or to full min-max frames.
+  - Works on, keyable properties by object: colorway (selected colorway); fabric (front, back and side material, physical properties); pattern (fabric index with interpolated transition between assigned fabrics, solidify, shrinkage weft and warp %, pressure); avatar (joints); trim (weight in g); camera (transform, local camera position, aim position, field of view); pin (activate); tack (activate, thread length mm); wind controller (active, unlimited bound, transform, strength, decay, frequency, turbulence); simulation properties (gravity, air damping); recorded caches (garment cache split into pattern and trim layers, softbody cache of avatar motion; cache layers can only be cut or merged); render lights: rectangle (activate, intensity, colour, width, height), sphere (activate, intensity, colour, radius), directional (activate, intensity, colour), spot (activate, intensity, colour, cone angle, penumbra angle, shadow radius), IES (activate, colour, custom intensity value), dome (activate, intensity, angle, and for finite dome radius, projection height, ground blend).
+  - Notes: New in 2025.0. Layer names follow the target's name. For a finite dome switched off while a key says on, the layer hides but the key value is kept. Back/side material layers do not appear if "same as front" is on.
+- **Camera motion keyframes** | scope: IN | pages: 692
+  - Does: Camera keyframes from the current view or via a camera object with gizmo and viewfinder; move/delete keys; show camera path; save/open camera motion file (.cak).
+  - Inputs and settings: preview size follows render image size.
+  - Works on: camera.
+  - Notes: none.
+- **Garment animation recording, playback and cleanup** | scope: IN | pages: 693, 694, 695, 697, 698, 699
+  - Does: Records simulation per frame against an avatar motion (auto stop at motion end and after a transition segment), playback controls, scene time warp (speed of frames), delete animation (not undoable). Tips: raise particle distance on inner layers (20 mm), 10 mm or 5-7 mm on outer layers, fix garment with tacks, extend transition time, use complete simulation quality.
+  - Inputs and settings: particle distance, quality, time warp value.
+  - Works on: animation timeline, garment.
+  - Notes: Page 693 is a stub.
+- **Animation video capture** | scope: IN | pages: 696
+  - Does: Records the animation view to a video file with preset or custom pixel size, orientation, codec (MP4/AVI Windows, MOV Mac without extra codec).
+  - Inputs and settings: width, height, codec.
+  - Works on: file.
+  - Notes: UI locked while recording.
+
+## Area: arrangement
+
+- **Auto 3D arrangement (learned placement)** | scope: IN | pages: 117
+  - Does: Places pieces around the avatar automatically from piece shape, plus symmetry and sewing; stepwise review with back/next.
+  - Inputs and settings: proceed/back/next.
+  - Works on: patterns, avatar
+  - Notes: model is trained on pattern data; small or ambiguous pieces may fail. Ver 7.1.
+- **Archive patterns** | scope: IN | pages: 118
+  - Does: Hide unused pieces in 3D; shown as dotted outline in 2D and still present in print layout.
+  - Inputs and settings: archive/unarchive.
+  - Works on: pattern piece
+  - Notes: none.
+- **Arrangement points and properties** | scope: IN | pages: 119, 120
+  - Does: Places pieces on avatar-fixed anchor points based on a bounding volume, with preview, symmetric placement and wrap-direction flip (long pieces spiral); later adjust style, offsets and orientation.
+  - Inputs and settings: shape style flat/curved; position X, Y; offset; orientation; wrap direction.
+  - Works on: pattern piece, avatar
+  - Notes: properties only for pieces placed this way.
+- **Gizmo and keyboard movement of pieces in 3D** | scope: IN | pages: 121, 122
+  - Does: Move/rotate pieces, objects and joints with a unified or split gizmo (axis arrows, rotation rings, free plane), or with arrow keys in a user-set step along X, Y, Z.
+  - Inputs and settings: arrow-key increment in grid properties.
+  - Works on: pieces, trims, objects, joints
+  - Notes: gizmo for pieces needs simulation off.
+- **Reset arrangement (2D layout or pre-simulation)** | scope: IN | pages: 123, 124
+  - Does: Lay selected or all pieces in 3D like the 2D layout, or return to the pre-simulation placement.
+  - Inputs and settings: selected vs all.
+  - Works on: pieces
+  - Notes: none.
+- **Direct positioning** | scope: IN | pages: 125
+  - Does: Hover a piece or object over the garment/avatar surface and click to drop it; hold a key to lock rotation.
+  - Inputs and settings: none.
+  - Works on: pieces, objects
+  - Notes: none.
+- **Superimpose and smart arrangement** | scope: IN | pages: 126, 127
+  - Does: Place a newly sewn piece over, under or beside its sewn partner (superimpose); or place it according to how it is sewn to a draped piece, retaining drape (smart arrangement).
+  - Inputs and settings: over/under/side.
+  - Works on: sewn pieces
+  - Notes: only for pieces already sewn.
+- **Re-drape on resized avatar** | scope: IN | pages: 128
+  - Does: Re-drapes patterns for a changed avatar size.
+  - Inputs and settings: none.
+  - Works on: garment, avatar
+  - Notes: needs vendor avatar or custom avatar with fitting suit.
+- **Flip, reverse-arrange and flip normal** | scope: IN | pages: 129, 130, 131
+  - Does: Rotate a piece 180 degrees horizontally or vertically; flip while keeping curvature (arrangement points only); swap fabric face (fold angle sign flips too).
+  - Inputs and settings: horizontal/vertical.
+  - Works on: pattern piece
+  - Notes: none.
+- **Fold arrangement** | scope: IN | pages: 132
+  - Does: Fold seam allowances, collars, cuffs about internal lines using a rotation gizmo before or after simulation; symmetric pieces fold symmetrically (ver 6.1).
+  - Inputs and settings: fold angle by gizmo.
+  - Works on: internal line, piece
+  - Notes: none.
+- **Copy and paste pieces in 3D** | scope: IN | pages: 134
+  - Does: Copy, paste and mirror-paste pieces in the 3D view with trims and buttons; paste across program instances (Windows only).
+  - Inputs and settings: none.
+  - Works on: pieces, trims, buttons
+  - Notes: buttons/subsidiary materials cannot go to other programs.
+- **Automatic arrangement points and bounding volumes on avatar load** | scope: IN | pages: 237
+  - Does: When loading an OBJ as an avatar, arrangement points and bounding volumes are automatically sized to it; works only for T-pose or A-pose and gives an error otherwise.
+  - Inputs and settings: Automatic option on by default.
+  - Works on: avatar mesh
+  - Notes: Pose restriction stated.
+- **Reset 2D and 3D arrangement (all / selected)** | scope: IN | pages: 401, 402, 403, 404
+  - Does: Re-places 3D patterns to follow their 2D layout positions (all or selected), or resets 3D placement to the pre-simulation flat/original state, e.g. undoing wrapping from arrangement points.
+  - Inputs and settings: all vs selected patterns.
+  - Works on: 3D pattern placement.
+  - Notes: Used before simulation when drape went wrong.
+- **Reverse arrange (flip pattern while keeping curvature)** | scope: IN | pages: 406
+  - Does: Flips a pattern placed with arrangement points to the opposite side vertically while preserving the curved shape it took around the avatar.
+  - Inputs and settings: none.
+  - Works on: 3D patterns arranged around an avatar.
+  - Notes: Depends on avatar arrangement points.
+- **Smart arrangement and superimpose (over / under / side)** | scope: IN | pages: 437, 446, 447, 448
+  - Does: Moves a selected 3D pattern next to the pattern it is sewn to without distorting drape; superimpose places it above, below, or beside its sewn partner along the sewing lines.
+  - Inputs and settings: mode (over, under, side).
+  - Works on: 3D patterns that are sewn to each other (superimpose needs exactly two sewn patterns).
+  - Notes: none.
+- **Flip, rotate, align, distribute, order in 2D** | scope: IN | pages: 515, 516, 519, 520, 521
+  - Does: Flips patterns/shapes; rotates by drag, typed angle, 45/90 degree steps, to an axis or parallel to an edge; aligns left/centre/right/top/middle/bottom; distributes with spacing; changes stacking order.
+  - Inputs and settings: angle, spacing.
+  - Works on: patterns, internal shapes/lines.
+  - Notes: Parallel-to details beyond line 110 not read.
+- **Rotate pattern, internal shape or line (drag, typed angle, 45/90 steps, to axis, parallel to)** | scope: IN | pages: 516
+  - Does: Rotates patterns, internal shapes/lines and baselines by dragging a handle, by a typed angle (from version 3.2.0), by fixed 45 or 90 degree clockwise/counterclockwise steps, so a chosen edge lies along the X or Y axis, or so a chosen edge becomes parallel to a reference edge picked on another piece or line.
+  - Inputs and settings: angle (typed); step choice 45 or 90, clockwise or counterclockwise; axis X or Y; reference edge and edge to align.
+  - Works on: pattern piece, internal shape, internal line, baseline, edges as references.
+  - Notes: Completes the "parallel to" detail that part-3 marked unread.
+- **Marker nesting and fabric consumption** | scope: IN | pages: 687
+  - Does: Auto nests all pieces on fabric rolls (all fabrics or current), with stop-anytime, texture/print-aware matching or lock of base-size placement, graded sizes and quantities, grouping by size, colorway selection, 1/2/4-way grain, one-bundle-one-direction, per-side buffer spacing, actual vs shrinkage dimension, preferred outline, seam allowance position, units, fabric width, manual marker length, efficiency/remnant percentages and areas. Manual nesting with nudge keys, auto-arrange labels, reset arrangement, vertical/horizontal marker orientation, 2D snapshot export with size, orientation, resolution, line style, colours, opacity.
+  - Inputs and settings: widths, buffers, shrinkage, quantities.
+  - Works on: pattern pieces, layout.
+  - Notes: Pattern Dimension feature removed in 2026.1.
+
+## Area: avatar
+
+- **Blend-shape avatar morphing and keyframes** | scope: IN | pages: 135
+  - Does: Loads avatars containing blend-shape data and lets weights be set for each parameter; favourites, reset, keyframes for animation.
+  - Inputs and settings: weight 0 to 100.
+  - Works on: avatar mesh
+  - Notes: animation via FBX, glTF/GLB, Alembic, USD. New in 2026.0.
+- **Avatar IK joint mapping and T-pose setup** | scope: IN | pages: 138
+  - Does: Maps a custom skeleton to the standard joint set so poses and motions apply; automatic when names match or from known third-party skeleton conventions, otherwise manual with left/right symmetry; define a T-pose; save/open mapping.
+  - Inputs and settings: required and optional joint lists; symmetry naming prefixes/suffixes.
+  - Works on: avatar skeleton
+  - Notes: no duplicate joint names; unsuited to non-human rigs; .iks only between mapped avatars.
+- **Register and convert poses/motions from FBX** | scope: IN | pages: 140, 144, 160
+  - Does: Convert FBX pose or motion into compatible pose/motion files (needs matching joint names; auto-convert option for other skeletons); preview in animation mode; play motion or pose.
+  - Inputs and settings: gender, shoe type for female, pose vs motion.
+  - Works on: avatar, motion
+  - Notes: outputs .pos and .mtn.
+- **Avatar size editor** | scope: IN | pages: 141, 150
+  - Does: Shape a parametric avatar by total body (width by bust, under-bust or weight; height by total, HPS or inseam), proportions, detailed measurements (basic, advanced, simple), movable circumference measures, cup sizes, hands/head size, crotch, breast, hip shape; open/save size files; reset.
+  - Inputs and settings: circumferences, heights, lengths, weight; cup names with bust minus under-bust difference.
+  - Works on: avatar mesh
+  - Notes: unspecified measures are inferred from body-scan statistics; files may be version-incompatible.
+- **Avatar fitting suit** | scope: IN | pages: 142
+  - Does: Creates the invisible suit enabling re-drape/auto-fit for custom avatars by placing circumference lines (symmetric option) and draping, or auto-create.
+  - Inputs and settings: circumference lines; reset/delete.
+  - Works on: custom avatar
+  - Notes: ver 7.3.
+- **Register avatar accessories (hair, shoes, glasses, earrings)** | scope: IN | pages: 143, 147
+  - Does: Package FBX or converted pattern as avatar accessory; standard vs rigged types; scale/axis conversion; mirrored creation; thumbnail; mark heel meshes; mesh preparation rules (Y-up, mm, naming hair / shoes_r / shoes_l, dummy meshes, separate materials).
+  - Inputs and settings: type, scale, axis, thumbnail.
+  - Works on: mesh, avatar
+  - Notes: output is accessory archive.
+- **Avatar style configurator** | scope: IN | pages: 145
+  - Does: Change colours (hair, skin, eyebrows, lips), blend mode and shapes (eyebrow, lips, underwear).
+  - Inputs and settings: colours; blend mode; shape; reset.
+  - Works on: avatar
+  - Notes: only vendor V2 avatars.
+- **Convert scan/dummy to rigged avatar** | scope: IN | pages: 149
+  - Does: Add skeleton to user meshes: keep appearance only, rig only, or make size-editable; manual alignment for custom avatar.
+  - Inputs and settings: gender; option; output avatar.
+  - Works on: mesh
+  - Notes: known third-party model recognised; conversion may take 5 to 10 minutes.
+- **Avatar context options** | scope: IN | pages: 151
+  - Does: Select faces, move avatar with garment, delete, centre/ground, flip pose, reset joints, heel raise, deactivate/hide, show/hide.
+  - Inputs and settings: none.
+  - Works on: avatar
+  - Notes: none.
+- **Scale imported avatar** | scope: IN | pages: 152
+  - Does: Resize an imported OBJ avatar via gizmo or typed values.
+  - Inputs and settings: scale per axis.
+  - Works on: avatar
+  - Notes: none.
+- **Avatar properties (skin offset, friction, soft body, mesh subdivision)** | scope: IN | pages: 153
+  - Does: Name, item number, tech-pack inclusion, style, eye position, skin offset (default 3 mm), static and kinetic friction, soft-body skin simulation, mesh subdivision, material.
+  - Inputs and settings: skin offset mm; friction values.
+  - Works on: avatar
+  - Notes: soft body fails on meshes with holes or self-intersections; GPU support from 2025.2.
+- **Avatar location and joint posing (FK/IK)** | scope: IN | pages: 154, 155, 156
+  - Does: Move the avatar by pelvis joint; display joints; pose by FK or IK with full-body or body-part scope, constraints, symmetry; set joint size; reset joints.
+  - Inputs and settings: IK scope; translation/rotation constraints; joint size.
+  - Works on: avatar skeleton
+  - Notes: foreign human IK not compatible.
+- **Pose change by morphing and joint data** | scope: IN | pages: 157, 158, 159
+  - Does: Change a dressed avatar to a new pose via OBJ morph targets over frame count, loading an avatar as morph target, or via skeleton-based COLLADA poses saved to POS.
+  - Inputs and settings: morphing frame count.
+  - Works on: avatar, garment
+  - Notes: large pose gaps need interim steps.
+- **Arrangement points and bounding volumes authoring** | scope: IN | pages: 161, 162, 163, 164, 165, 166, 167
+  - Does: Create, edit, delete, reset and save/open arrangement points and bounding volumes; set joint range, shape (cylinder or cuboid), height, lengths, round corners, hands/feet fit; symmetric points named with _L/_R.
+  - Inputs and settings: names, offsets, wrap direction.
+  - Works on: avatar
+  - Notes: files .arr and .pan.
+- **Attach pattern line to avatar tape** | scope: IN | pages: 236
+  - Does: Pins a pattern outline or internal line to an avatar tape so the line follows the avatar during simulation; detach by deleting the attachment.
+  - Inputs and settings: none
+  - Works on: pattern outline, internal line, avatar tape
+  - Notes: Takes effect on simulate.
+- **Convert body scan or 3D dummy to avatar** | scope: IN | pages: 257
+  - Does: Takes an imported 3D body model (ideally in a standing attention pose) and fits a parametric avatar to its shape. The user aligns height, inseam and joints (whole body, ankle, arm, neck) between the two, converts, checks by rotating, then saves as an avatar or goes back to adjust.
+  - Inputs and settings: choice of base avatar; pose reset to attention (joint rotation only); height and inseam adjustment via an avatar size editor; joint alignment.
+  - Works on: avatar, 3D mesh (body file)
+  - Notes: Input file format not named.
+- **Human IK (inverse-kinematics avatar posing)** | scope: IN | pages: 343, 344, 345, 346, 347
+  - Does: Shows avatar joints; dragging a joint moves linked joints naturally, a gizmo rotates it. A joint can be constrained against rotation or translation (soft constraint, not absolute), marked with R or T. Edit modes: full body (all joints respond) or body part (only directly connected joints respond). IK linking can be turned off so each joint moves alone.
+  - Inputs and settings: constraint flags per joint; full-body vs body-part mode; IK on/off.
+  - Works on: avatar skeleton joints.
+  - Notes: joint list not given.
+- **MetaHuman body types for outfit work** | scope: REVIEW | pages: 528
+  - Does: Library avatars based on a named third-party body product for creating outfits exported as USD.
+  - Inputs and settings: pose named Default_Pose and Apose.
+  - Works on: avatar.
+  - Notes: Third-party product.
+- **Certified Alvanon avatar loading** | scope: REVIEW | pages: 538
+  - Does: Loads a purchased certified avatar from a named vendor.
+  - Inputs and settings: platform ID.
+  - Works on: avatar.
+  - Notes: Unverified loads limit simulation and saving.
+- **Pose and motion files** | scope: IN | pages: 539, 540
+  - Does: Loads pose only or pose with joint translation, hand poses, motion files with start-position move and transition; saves poses and motion.
+  - Inputs and settings: partial pose, garment position, transition.
+  - Works on: avatar.
+  - Notes: none.
+- **Avatar editor guide (reference PDF)** | scope: IN | pages: 789
+  - Does: Only an outline of a downloadable guide: avatar sizing and shape, movable measurements, saving in the two avatar formats, arrangement points and bounding volumes (including automatic creation), surface vs basic tape measurements, linear and height measures, converting a mesh into an avatar.
+  - Inputs and settings: not stated.
+  - Works on: avatar.
+  - Notes: Content is in a PDF not saved; topics only.
+- **Third-party avatar styling guide** | scope: REVIEW | pages: 788
+  - Does: Outline of a PDF about exporting from a named third-party character tool, texturing, overlay colours, posing and lighting.
+  - Inputs and settings: not stated.
+  - Works on: avatar textures.
+  - Notes: Depends on a named commercial product.
+
+## Area: colorway
+
+- **Multi-colourway snapshot** | scope: IN | pages: 255
+  - Does: Saves one image showing a garment or outfit in all of its colourways at once, in several views.
+  - Inputs and settings: a "save all colourways" option in the snapshot dialog; file name and location.
+  - Works on: 3D garment, colourway set, image file
+  - Notes: Needs colourway mode.
+- **Colorway management** | scope: IN | pages: 685
+  - Does: Creates colorway variants by default (material-only change), or per item as materials-only, all-properties copy, or linked; edit materials per colorway; assign items to current or all colorways; unlink, select same colour, hide other graphics; thumbnail viewer; snapshots (scale 1x-4x); quick switching; keyframe-able.
+  - Inputs and settings: variation range per item; snapshot scale.
+  - Works on: fabric, graphics, trims.
+  - Notes: Project saved with colorways in 2024.1 may not open in older versions.
+
+## Area: darts-pleats-fullness
+
+- **Darts (base dart and segment dart)** | scope: IN | pages: 68, 69
+  - Does: Create an internal (base) dart by drag or dialog, and add or edit a dart on an outline point.
+  - Inputs and settings: base dart width left/right and height up/down from its centre; position by margin to outline or distance of centre to outline; segment dart total width, arm width, length; shape-cap option (ver 6.1).
+  - Works on: pattern piece, outline point
+  - Notes: none.
+- **Dart with fullness** | scope: IN | pages: 70
+  - Does: Split the piece along a reference line and insert a dart plus added fullness, choosing side or centre and width/length (typed values by right-click).
+  - Inputs and settings: dart width, dart length.
+  - Works on: pattern piece
+  - Notes: ver 5.2.
+- **Shape dart cap** | scope: IN | pages: 71
+  - Does: Smooth the outline across a dart by adjusting curve points on the cap; centre line becomes a baseline.
+  - Inputs and settings: curve points add/move/delete.
+  - Works on: dart on outline
+  - Notes: add-point behaviour from ver 7.3.
+- **Rotate dart / transfer dart** | scope: IN | pages: 72
+  - Does: Move a dart to a new outline location or fold its volume into another existing dart, setting pivot and new length; baseline created on rotated dart.
+  - Inputs and settings: typed rotation and length by right-click.
+  - Works on: dart with equal-length legs
+  - Notes: only offered when both dart legs are equal.
+- **Slash and spread; fullness by line** | scope: IN | pages: 73
+  - Does: Cut a piece along a line and spread by distance and angle (internal lines move with it), or add even fullness across a region from a line, with direction and length.
+  - Inputs and settings: distance, angle, direction, length; key to keep original curvature (ver 6.2).
+  - Works on: pattern piece
+  - Notes: natural curve applied by default on cut.
+- **Pleats (knife, box, accordion) with fold and sewing** | scope: IN | pages: 74, 75
+  - Does: Create pleats along a reference line, auto-sewn if the edge is sewn; separate fold-angle pleat tool and a pleats sewing tool that sews repeating three-segment units.
+  - Inputs and settings: pleat type; number; depth; interval; notch placement (both/start/end); reverse; outside and inside fold angles (outside 0 degrees, inside 360, flat 180).
+  - Works on: pattern piece, fold lines, sewing lines
+  - Notes: internal lines move with the pleated piece (ver 6.0).
+- **Create dart** | scope: IN | pages: 269
+  - Does: Creates a dart in a pattern by dragging or by typing values. The dart is sewn along the outline since seam allowances are not required.
+  - Inputs and settings: size (left and right widths, up and down heights from dart centre); position; outline margins (left, right, up, down from the outline); centre offsets (left, right, up, down). No ranges stated.
+  - Works on: pattern piece
+  - Notes: none.
+- **Pleats fold (auto fold angles)** | scope: IN | pages: 385
+  - Does: Sets fold angles on a set of internal lines automatically from a drawn direction guide. Pleat type: knife, box, accordion. Options: reverse direction, fold angle range (preset or typed), two or three internal lines per pleat. Outer folds show red, inner folds green; takes effect in simulation.
+  - Inputs and settings: type, reverse, fold angle (degrees), lines per pleat 2 or 3.
+  - Works on: internal lines in a pattern.
+  - Notes: guide must cover all lines to be assigned.
+- **Segment darts (create and edit)** | scope: IN | pages: 411
+  - Does: Adds a dart at a point on the outline and edits it later by selecting the lines that form it.
+  - Inputs and settings: total width, dart arm width (half length), length (depth).
+  - Works on: pattern outline.
+  - Notes: Unit not stated.
+- **Dart cap shaping** | scope: IN | pages: 424
+  - Does: Smooths the outline at a dart by showing the shape the outline takes when the dart is closed and letting the user bend that curve with a control point; folded outline remains as baseline.
+  - Inputs and settings: one draggable control point on the closed-dart curve.
+  - Works on: two segments forming a dart.
+  - Notes: none.
+- **Slash and spread** | scope: IN | pages: 436
+  - Does: Cuts a pattern along a line (outline, baseline or internal line) and rotates one half to add or remove spread, with live preview or typed values.
+  - Inputs and settings: distance, angle.
+  - Works on: pattern piece.
+  - Notes: none.
+- **Fold angle and strength on lines** | scope: IN | pages: 498, 500
+  - Does: Sets crease angle on seams or internal lines (pressed trouser lines, pleat direction) with a strength; 180 is flat and lower values fold toward the front.
+  - Inputs and settings: fold angle 0 to 360 degrees; fold strength 0 to 20 (internal line); fold rendering soft/sharp.
+  - Works on: seamline, internal line.
+  - Notes: Disabled for turned sewing type (4.0.0).
+- **Shirring** | scope: IN | pages: 512
+  - Does: Refines the mesh along a chosen edge to express gathers; works symmetrically.
+  - Inputs and settings: interval, height.
+  - Works on: outline.
+  - Notes: none.
+
+## Area: display
+
+- **View navigation (pan, zoom, rotate)** | scope: IN | pages: 82
+  - Does: Pan, zoom and orbit the views by mouse and keys; alternative Maya and 3ds Max control schemes.
+  - Inputs and settings: control scheme choice.
+  - Works on: 2D and 3D view
+  - Notes: none.
+- **Zoom extents (3D)** | scope: IN | pages: 133
+  - Does: Frames all pieces or resets the view to the grid centre.
+  - Inputs and settings: none.
+  - Works on: 3D view
+  - Notes: none.
+- **Avatar display styles** | scope: IN | pages: 238
+  - Does: Displays avatars as textured surface (default), mesh, or monochrome.
+  - Inputs and settings: three styles
+  - Works on: avatar
+  - Notes: none
+- **Camera focus on selected object** | scope: IN | pages: 246
+  - Does: Makes the view orbit around the selected object while navigating.
+  - Inputs and settings: none
+  - Works on: camera, selection
+  - Notes: Wording unclear.
+- **Saved camera views (custom view)** | scope: IN | pages: 266
+  - Does: Saves camera positions in a list, applies them by double click, and lets the user rename, overwrite, delete one or delete all. The list can be saved to and opened from a file.
+  - Inputs and settings: view name.
+  - Works on: 3D camera
+  - Notes: Save file extension not stated.
+- **Focus zoom on selection** | scope: IN | pages: 323
+  - Does: Frames the 3D view on the selected pattern or object and re-centres the camera control (orbit pivot) on it.
+  - Inputs and settings: none stated.
+  - Works on: selected 3D pattern or object, 3D camera.
+  - Notes: triggered from context menu or a key.
+- **Garment display styles (textured, thick, transparent, monochrome, mesh, random colour)** | scope: IN | pages: 331
+  - Does: Switches how the 3D garment is drawn: front-side-textured with darker back; both sides with thickness shown; translucent; black and white; wireframe mesh; and (v5.0.0) a mode giving each pattern a random colour to tell pieces apart. The page also says a colour scale can check tightness.
+  - Inputs and settings: style choice.
+  - Works on: 3D garment display.
+  - Notes: colour-scale tightness mode is only alluded to.
+- **Hide/show 3D patterns and avatar** | scope: IN | pages: 340, 341, 342
+  - Does: Hides selected patterns, all patterns, or an avatar in 3D; hidden items cannot be selected or moved; show-all restores.
+  - Inputs and settings: none.
+  - Works on: 3D patterns, avatar.
+  - Notes: none.
+- **View reset and zoom-to-extents (2D and 3D)** | scope: IN | pages: 405, 469
+  - Does: Fits the view to show all patterns while keeping the current view angle; also centres the view on the grid origin.
+  - Inputs and settings: none.
+  - Works on: 2D and 3D viewports.
+  - Notes: Page 405 also covers a "without patterns" case (view to grid centre); text cut at 40 lines.
+- **2D display toggles (sewing, texture, piping, grading, reference line, UV guide, seam allowance)** | scope: IN | pages: 426, 427, 429, 430, 432, 433, 435
+  - Does: Show or hide sewing lines, textures, piping (3D), grading, the original-shape reference line during point edits (on by default), the UV bounding area before export, and seam allowances (also in print layout mode). Grading can be hidden per size group.
+  - Inputs and settings: on/off toggles.
+  - Works on: 2D/3D display.
+  - Notes: none.
+- **Avatar display toggles** | scope: IN | pages: 434
+  - Does: Shows or hides the avatar, arrangement points, bounding volumes, measurements, avatar tapes and 3D lines.
+  - Inputs and settings: on/off toggles.
+  - Works on: avatar display.
+  - Notes: none.
+- **Show/hide all buttons and buttonholes** | scope: IN | pages: 596, 623
+  - Does: One toggle hides or shows every button and buttonhole in 3D.
+  - Inputs and settings: toggle.
+  - Works on: display state.
+  - Notes: none.
+- **Camera objects in scene** | scope: IN | pages: 733
+  - Does: Import and export cameras with FBX/glTF; mark a main camera; delete cameras except the default; a default camera always exists.
+  - Inputs and settings: none.
+  - Works on: scene graph.
+  - Notes: New in 2026.1.
+- **Isolate selection** | scope: IN | pages: 734
+  - Does: Shows only selected objects in 3D; toggled; snapshot of selection; no change to hide flags or renders.
+  - Inputs and settings: none.
+  - Works on: 3D view.
+  - Notes: New in 2026.0.
+- **Style line display on 3D garment** | scope: IN | pages: 736, 774
+  - Does: Draws emphasised lines on the draped garment (silhouette, internal lines, folds and wrinkles) with a chosen colour and thickness. Can be switched off per piece or per segment.
+  - Inputs and settings: line thickness, line colour, silhouette on/off, per-piece or per-segment visibility toggle.
+  - Works on: 3D garment, pattern segments, internal lines.
+  - Notes: Related to the schematic render (technical-drawing view).
+- **Saved camera viewpoints (custom views)** | scope: IN | pages: 738
+  - Does: Stores named camera positions of the 3D view, switches to them with one click, and renames, overwrites or deletes them. A view can restore only the camera or the camera plus saved display state. The list can be saved to and opened from a file.
+  - Inputs and settings: load mode (view only, or view with display settings).
+  - Works on: 3D camera, display state.
+  - Notes: File type `.zcmr`.
+- **2D view navigation (zoom to piece, zoom to all, auto-pan)** | scope: IN | pages: 739, 776
+  - Does: Zooms the 2D window to the selected piece, to all pieces, or recentres on the grid when empty. Auto-panning follows the cursor while creating or editing pieces, internal shapes, sewing lines and topstitches.
+  - Inputs and settings: none beyond toggles.
+  - Works on: 2D window view, pattern pieces.
+  - Notes: Auto-panning can also be turned on/off in view-control settings (see input mapping entry).
+- **3D background** | scope: IN | pages: 757
+  - Does: Sets the 3D window background to an image (aspect ratio can be kept), a solid colour, or default.
+  - Inputs and settings: image, colour, reset.
+  - Works on: 3D window.
+  - Notes: None.
+- **Viewport pixel size readout** | scope: IN | pages: 758
+  - Does: Shows the 3D window size in pixels.
+  - Inputs and settings: on/off.
+  - Works on: 3D window.
+  - Notes: None.
+- **Display of imported cameras** | scope: IN | pages: 764
+  - Does: Shows cameras that came in from an FBX file in the 3D window.
+  - Inputs and settings: on/off.
+  - Works on: imported cameras.
+  - Notes: None.
+- **3D shadow toggle** | scope: IN | pages: 766
+  - Does: Shows or hides avatar shadows in the 3D window.
+  - Inputs and settings: on/off.
+  - Works on: 3D window.
+  - Notes: None.
+- **Frame-rate and scene statistics readout** | scope: IN | pages: 767, 810
+  - Does: Shows simulation speed (FPS) and counts of patterns, trims, sewing lines and vertices. About 25 to 30 FPS is advised for the stock sample garment.
+  - Inputs and settings: on/off.
+  - Works on: 3D window.
+  - Notes: None.
+- **3D camera preset views and zoom** | scope: IN | pages: 773
+  - Does: Jumps to front, 3/4 left, back, left, right, 3/4 right, top and bottom views (relative to the avatar facing), zooms with keys, and zooms to the selected object.
+  - Inputs and settings: view choice.
+  - Works on: 3D camera.
+  - Notes: None.
+- **3D display toggles and render styles** | scope: IN | pages: 774
+  - Does: Toggles for garment, archived pieces, seamlines, internal lines, baselines, graphics, 3D-pen marks, threads, pins, measurements, buttons, pipings, bonding/skive, puckering, trims, avatar, arrangement points, bounding volumes, joints, avatar measures, fitting suit, lights, wind controller, shadow and grids. Garment styles: thick textured, textured, thick monochrome, monochrome, translucent, back-side textured, random colour per piece; wireframe; knit and fur-strand visibility and random fur colour. Avatar styles: textured, monochrome, mesh.
+  - Inputs and settings: on/off per item.
+  - Works on: 3D scene.
+  - Notes: Some items have shortcut keys; omitted.
+- **2D window display toggles and render styles** | scope: IN | pages: 775, 777
+  - Does: Toggles for sewing lines, topstitch, puckering, baseline, seam allowance, grading, 3D-pen lines, reference lines, symmetry/instance lines, pattern names, annotations, line lengths, grainlines, measurements, ruler, guidelines and UV guide. Piece styles: textured, monochrome, opaque, transparent, mesh, back texture, random colour.
+  - Inputs and settings: on/off per item.
+  - Works on: 2D window.
+  - Notes: Page 775 only says the 2D window is where patterns, seams and fabric textures are edited.
+- **Window layout presets** | scope: IN | pages: 780
+  - Does: Buttons switch among layouts of the 3D and 2D windows.
+  - Inputs and settings: layout choice.
+  - Works on: UI.
+  - Notes: Text is a single sentence; pictures missing.
+
+## Area: drafting
+
+- **Parametric pattern drafter (measurement-driven blocks with size table)** | scope: IN | pages: 3
+  - Does: Generate a garment block from a pattern type and a list of measurements, re-open it later to change measurements while keeping parametric relations, and optionally add a size table so the block is graded from either full per-size measurements or increments.
+  - Inputs and settings: measurement list modes (general, simple, custom with show/hide per item); some measurements have a total (full circumference) option and dropdown reference positions (e.g. across-back at 4, 5 or 6 inch below high point shoulder); symmetric or half-symmetric output; size add/rename/delete; match-to-avatar-size button.
+  - Works on: new pattern set, POM list, avatar (size match)
+  - Notes: generated POMs appear as 2D POMs and can be edited with the POM edit tool, which keeps parametric links; editing the geometry directly breaks the link. Avatar match works only with the vendor's own avatars.
+- **Spiral pattern creation** | scope: IN | pages: 5
+  - Does: Creates a spiral-shaped strip piece (e.g. for ruffles or spiral trims) from a parameter dialog.
+  - Inputs and settings: radius, length of inner/outer segment, side (inside/outside width), offset (centre-to-centre spacing between turns), rotation direction.
+  - Works on: new pattern piece
+  - Notes: units not stated on the page.
+- **Freehand polygon and Bezier pattern creation** | scope: IN | pages: 6, 22
+  - Does: Draw closed piece outlines by clicking points, with optional curve points (modifier key), 45-degree constraint, per-segment length entry, and mirror creation about local, X or Y axis. Bezier mode: drag at a point to pull handles, click the last point to change direction; undo of last point or whole operation.
+  - Inputs and settings: next-segment length; mirror creation on/off and axis (local/X/Y).
+  - Works on: new pattern piece, internal line
+  - Notes: Bezier curves are internal to the program and are converted to ordinary curve points on DXF export. The same Bezier drawing works for internal lines.
+- **Rectangle and ellipse/circle pattern creation** | scope: IN | pages: 7, 8
+  - Does: Create rectangle/square or ellipse/circle pieces by dragging (modifiers give square/circle and centre-origin), or by typing exact values in a dialog.
+  - Inputs and settings: width, height (with ratio link); ellipse diameter, radius, circumference.
+  - Works on: new pattern piece
+  - Notes: the dialog also offers replication (see replicate entry).
+- **Internal polygon, line, rectangle and ellipse creation** | scope: IN | pages: 9, 10, 11
+  - Does: Draw internal lines and closed internal shapes inside a piece (freehand, curved, 45-degree constrained, mirrored), or create them from typed values positioned relative to the piece outline or to the shape centre.
+  - Inputs and settings: segment length; mirror creation with axis; left/right/top/bottom distance to outline; rectangle width/height with link; ellipse diameter/radius/circumference; position basis (outline vs centre).
+  - Works on: pattern piece (internal geometry)
+  - Notes: closing an internal polygon needs a click on the start point; open lines end on double-click.
+- **Replicated shapes with count and interval** | scope: IN | pages: 13
+  - Does: When creating rectangles, ellipses, or their internal versions, make several copies at once spaced along a direction.
+  - Inputs and settings: number of shapes, interval distance, angle.
+  - Works on: new pattern pieces or internal shapes
+  - Notes: applies only to four listed creation tools.
+- **Perpendicular internal line from a point or segment** | scope: IN | pages: 12
+  - Does: Add an internal line at an angle (default 90 degrees) from an outline/internal point or the middle of a segment, relative to X axis, Y axis or the local segment, optionally extended to the outline, on both sides, or on the opposite segment.
+  - Inputs and settings: angle (default 90), length, extend flag (auto-cleared if length differs), both sides, reverse, distance to segment edge.
+  - Works on: point, segment
+  - Notes: none.
+- **Create ellipse or circle pattern** | scope: IN | pages: 263
+  - Does: Draws an ellipse or circle as a new pattern, by dragging (shift gives a circle) or by typing values. Can also create several copies in a row.
+  - Inputs and settings: width, height, diameter, radius, circumference; for replication: interval (distance between copies), angle of the row, number of shapes.
+  - Works on: new pattern piece
+  - Notes: Units follow program setting; no ranges stated.
+- **Flatten (extract patterns from lines on avatar)** | scope: IN | pages: 318
+  - Does: Turns shapes enclosed by lines drawn on an avatar into flat patterns, one by one or all. They get the default fabric, adjacent pieces are sewn together automatically, and the avatar lines stay.
+  - Inputs and settings: none.
+  - Works on: avatar surface lines, new patterns
+  - Notes: none.
+- **Internal ellipse / circle** | scope: IN | pages: 350
+  - Does: Draws an ellipse inside a pattern by drag (shift gives circle), or by dialog. Dialog: size by diameter, radius or circumference; replicate with interval, angle, count; position by outline offset or centre offset from pattern left/right/top/bottom.
+  - Inputs and settings: as listed.
+  - Works on: pattern piece (internal shape).
+  - Notes: none.
+- **Internal rectangle / square** | scope: IN | pages: 352
+  - Does: Draws a rectangle inside a pattern by drag (shift gives square) or dialog with width/height, replicate (interval, angle, count) and positioning by outline or centre offsets.
+  - Inputs and settings: as listed.
+  - Works on: pattern piece.
+  - Notes: none.
+- **Internal polygon / line** | scope: IN | pages: 351
+  - Does: Draws internal lines or closed internal shapes inside a pattern by clicking points; curves via a held key (free curve point) or by drag-created Bezier handles; shift snaps to straight/diagonal; right-click gives a dialog for length and position; undo last point or cancel all.
+  - Inputs and settings: length, position.
+  - Works on: pattern piece.
+  - Notes: none.
+- **Polygon pattern creation** | scope: IN | pages: 388
+  - Does: Draws a new pattern piece by clicking vertices, with curves (free curve point or Bezier handles), snapping to straight/diagonal, typed segment length, and undo last / cancel all.
+  - Inputs and settings: length per segment.
+  - Works on: 2D window, new pattern.
+  - Notes: none.
+- **Rectangle pattern creation with replication** | scope: IN | pages: 395
+  - Does: Creates a rectangular pattern piece by dragging (Shift gives a square) or by typing width and height; can replicate the shape several times.
+  - Inputs and settings: width, height; replicate interval (distance), angle, number of shapes.
+  - Works on: 2D pattern piece.
+  - Notes: Defaults not stated. Same page also lists "Create" options only briefly.
+- **3D base pen** | scope: IN | pages: 480
+  - Does: Draws baselines freehand on screen over a 3D garment or 2D pattern, not tied to the surface.
+  - Inputs and settings: none.
+  - Works on: patterns.
+  - Notes: Editable later with the edit tool.
+- **Smart guide snapping** | scope: IN | pages: 749
+  - Does: While creating or moving pieces and internal shapes, guides and snaps to surrounding points.
+  - Inputs and settings: on/off.
+  - Works on: pattern pieces, internal shapes.
+  - Notes: None.
+- **Snap to pattern geometry** | scope: IN | pages: 750
+  - Does: Snaps internal shapes and sewing lines to the nearest point or line of existing pieces. On by default.
+  - Inputs and settings: on/off.
+  - Works on: internal shapes, sewing lines.
+  - Notes: None.
+- **2D grid, grid snap and fixed grid spacing** | scope: IN | pages: 751, 752
+  - Does: Shows a 2D grid, snaps pieces and internal shapes to it, sets grid spacing, and optionally keeps the spacing fixed instead of scaling with zoom (auto-adjust is on by default).
+  - Inputs and settings: grid distance, snap on/off, auto-adjust-with-zoom on/off.
+  - Works on: 2D window.
+  - Notes: None.
+- **Rulers and guidelines** | scope: IN | pages: 753, 754, 755, 756
+  - Does: Shows rulers in inch, cm or mm with a movable origin (double-click resets it; modifier snaps to graduations). Guidelines are dragged from rulers, created along a segment or two points, moved by typed distance, flipped between horizontal and vertical, offset at regular intervals, locked, and deleted singly or all. Guidelines snap to piece points, and can be traced into internal shapes or pieces.
+  - Inputs and settings: ruler unit (defaults to the program unit), origin, move distance, offset interval.
+  - Works on: 2D window, segments, points.
+  - Notes: Offset and lock arrive in version 7.3; snapping to points in 6.1.
+
+## Area: fabric
+
+- **Third-party scanned-fabric plugin reference (U3M)** | scope: REVIEW | pages: 175
+  - Does: Points to a commercial plugin to read U3M fabric files.
+  - Inputs and settings: none.
+  - Works on: fabric file
+  - Notes: stub page.
+- **Knit swatch editor** | scope: IN | pages: 177
+  - Does: Design a knit repeat stitch by stitch (front/back knit, miss, tuck, transfer, cable), set wales, courses, yarn diameter, gauge, shrinkage values, tensions, flattening; preview simulation; apply to garment.
+  - Inputs and settings: wales and courses counts; yarn thickness mm; gauge needles per inch; wales/courses per inch; thickness; horizontal and vertical tension; flattening.
+  - Works on: knit fabric
+  - Notes: copy, mirror, stamp, eyedropper.
+- **Fabric map capture and tiling** | scope: IN | pages: 178
+  - Does: Crop, tile (auto or manual), equalise brightness, apply maps; save with textures.
+  - Inputs and settings: tiling type; crop; equalise.
+  - Works on: image, fabric
+  - Notes: normal map needed for auto tiling.
+- **Fabric physical properties from type and composition** | scope: IN | pages: 178
+  - Does: Pick fabric type and composition percentages to generate physical values, preview on shapes, adjust, save.
+  - Inputs and settings: type, composition percent, density.
+  - Works on: fabric
+  - Notes: database basis unstated.
+- **Fabric digitisation hardware kit integration** | scope: REVIEW | pages: 178
+  - Does: Mentions a vendor hardware kit for digitising fabrics.
+  - Inputs and settings: none.
+  - Works on: fabric scan
+  - Notes: no detail.
+- **Denim wet-wash effects** | scope: IN | pages: 179
+  - Does: Apply denim wash presets onto base colour map; wash maps, blend, absorbency, cycle duration, seam abrasion.
+  - Inputs and settings: preset; intensity; transformation; blend; absorbency; duration.
+  - Works on: fabric material
+  - Notes: 2025.1.
+- **Strand fur material** | scope: IN | pages: 180
+  - Does: Generate fur strands with presets, melanin, glossiness, gradation, length, thickness, bend, taper, density, segments, maps, clusters, gravity, curl, variance, seed; display options; export strands to USD.
+  - Inputs and settings: numeric parameters; maps.
+  - Works on: fabric material
+  - Notes: beta, Windows only.
+- **Batch import of PBR map set by file-name convention** | scope: IN | pages: 181
+  - Does: After a base colour map is loaded, the program can pull in the rest of the PBR maps from the same folder in one step, by matching a naming scheme (shared image name, underscore, map-type suffix).
+  - Inputs and settings: Suffix aliases per map: base colour (BASE, basecolor, color, COL, diffuse, DIFF), normal (normal, NRM), displacement (displacement, DISP, height), opacity (opacity, OPA, alpha, ALP), roughness (roughness, ROUGH), metalness (metalness, MTL). Case-insensitive; non-English image names allowed. A yes/no prompt chooses base-colour-only or all maps.
+  - Works on: fabric material, image files in one folder
+  - Notes: Triggered when importing or replacing the base colour map.
+- **PBR map generation from a single texture image** | scope: IN | pages: 184
+  - Does: Automatically derives normal, displacement, opacity, roughness and metalness maps from a plain texture image.
+  - Inputs and settings: None stated (one action per map from the map's property row). Page labelled version 2024.1.
+  - Works on: fabric texture image
+  - Notes: Algorithm not described; the quality and method are unknown.
+- **Fabric material model (front/back/side, colour, maps, opacity, reflection, metalness)** | scope: IN | pages: 193, 196, 197
+  - Does: Defines how a fabric looks: separate material settings for front, back and side faces (with "same as front" toggles and a front/back swap), base colour or colour map, normal map (auto-generated from the texture with an intensity, or loaded), displacement map, overall opacity and opacity map (alpha read from RGB or alpha channel), roughness (value or map, invertible), reflection intensity, metalness (value or grayscale map).
+  - Inputs and settings: Roughness intensity range was widened in version 2024.0 and old files are converted (example given: 50 becomes 100). Suggested metal example: roughness 10, reflection 90. A matte area can reuse the metalness map as an inverted roughness map. Optional colour-profile conversion to sRGB on texture load.
+  - Works on: fabric style (material)
+  - Notes: A built-in default fabric exists; edits persist until the garment is reopened or the program restarts, and can be reset.
+- **Recolour options for base colour map (desaturate, colour switch)** | scope: IN | pages: 197, 198
+  - Does: Remove colour from a base map to grayscale, or swap a solid fabric colour to a new colour while keeping accuracy. In the texture editor, a colour switch extracts a chosen number of dominant colours which can each be replaced.
+  - Inputs and settings: Number of extracted colours; per-chip sub colour.
+  - Works on: fabric base colour map, texture-editor layer
+  - Notes: Page says colour switch on multi-colour maps may not work well and recommends the texture editor; the two switch settings are not synced.
+- **Knitwear material generator** | scope: IN | pages: 185
+  - Does: Procedurally builds knit appearance from stitch type, yarn size and plying so a knit looks realistic.
+  - Inputs and settings: Stitching type, yarn thickness, gauge (stitches per inch; higher is denser and thinner), knit direction (can be linked to the pattern grain direction), position X/Y, ply amount, ply randomization (melange: factor, seed), yarn variance (irregularity scale, frequency), slub/pilling (length in mm, thickness, frequency), generate seams (extra yarn along seams and outlines), ply normal map, ply colours.
+  - Works on: fabric material, pattern grain direction
+  - Notes: Can slow the viewport; there is a display toggle for knitwear and a render mesh-optimization setting for areas outside the camera view.
+- **Substance (SBSAR) procedural material** | scope: REVIEW | pages: 183, 188
+  - Does: Uses Substance SBSAR material files (a proprietary third-party format) as a fabric material, with preset, resolution and file-specific custom parameters.
+  - Inputs and settings: File, preset, resolution, displacement/reflection/technical/transformation groups, custom properties that depend on the file.
+  - Works on: fabric material
+  - Notes: Page 188 says fabrics using SBSAR cannot be exported to glTF for licence reasons. Depends on a third-party product.
+- **Apply texture to fabric (browse, drag and drop, choose map type)** | scope: IN | pages: 197, 234
+  - Does: Assigns an image as the fabric texture via file dialog or drag and drop; dropping an image onto an object opens a map-type choice (texture, normal, etc.).
+  - Inputs and settings: Map type chosen at drop.
+  - Works on: fabric, image file
+  - Notes: Normal and roughness maps persist even if the texture is deleted.
+- **Edit texture placement on patterns (move, scale, rotate, flip, grainline)** | scope: IN | pages: 204, 205, 207, 219
+  - Does: Interactively moves, scales (uniform or per axis) and rotates the texture on individual patterns using a gizmo; rotates grainline and re-simulates; per-fabric texture size and angle can be typed. Context actions: assign new fabric, reset to basic fabric, reset angle, align grain to X/Y/custom axis, match grain to a segment for continuous texture (ver 7.3, symmetric patterns align to the symmetry line), delete texture, flip horizontally or vertically.
+  - Inputs and settings: Angle, width and height (absolute and percent), lock aspect ratio; grain direction angle per pattern, with per-colorway grain when linking across colorways is turned off. Back-side texture editable when the back texture surface display mode is used.
+  - Works on: pattern piece, fabric texture, grainline
+  - Notes: Right-click gives exact numeric input during rotate.
+- **Delete texture** | scope: IN | pages: 207
+  - Does: Removes a texture image from a fabric via the edit-texture context menu.
+  - Inputs and settings: none
+  - Works on: fabric texture
+  - Notes: Merged with page 204 behaviour.
+- **Reset fabric to defaults** | scope: IN | pages: 193, 219
+  - Does: Resets a fabric's texture, colour and physical properties to defaults, from the fabric list or from a pattern context menu.
+  - Inputs and settings: none
+  - Works on: fabric
+  - Notes: Also resets edited default fabric.
+- **Fabric information metadata and revision history** | scope: IN | pages: 194
+  - Does: Stores name, item number, classification (content), supplier and owner on a fabric, and shows revision history for the fabric file.
+  - Inputs and settings: Text fields.
+  - Works on: fabric
+  - Notes: Supplier and owner come from a library-authoring mode; the page mentions preview in the vendor library.
+- **Fabric list management (add, assign, group folders, delete)** | scope: IN | pages: 193, 195, 235
+  - Does: Adds fabrics (blank default or from files), assigns a fabric to selected patterns by button, drag onto patterns in 2D or 3D, or creates and assigns a new fabric in one step; organises fabrics in named folders (ver 7.1); deletes only fabrics not in use.
+  - Inputs and settings: Folder names, drag between folders.
+  - Works on: fabric list, pattern piece
+  - Notes: Fabric library loading from the vendor library is mentioned (OUT as a service).
+- **Fabric digitization service testability table** | scope: OUT | pages: 182
+  - Does: Lists which fabric types the vendor's physical testing and 3D scanning service cannot handle, and which built-in material types stand in for them (short and long fur, foil and PVC via iridescence, glitter, sequin and pleats by modelling).
+  - Inputs and settings: none
+  - Works on: n/a
+  - Notes: About the vendor's own paid service. The mapping of materials to fabric looks is useful as design hints only.
+- **Desaturate texture** | scope: IN | pages: 278
+  - Does: Strips colour from a fabric's texture but keeps its pattern and relief so a new colour can be applied. Shadow strength can be tuned.
+  - Inputs and settings: toggle; shadow intensity; shadow brightness (no ranges).
+  - Works on: fabric material
+  - Notes: none.
+- **Puckering edit** | scope: IN | pages: 299
+  - Does: Selects, lengthens, moves puckering effects; select all with same property; assign to a new puckering preset; delete. Properties: name, puckering preset, extend start/end to the outline, and side of seam where it shows (seam puckering only; either or both).
+  - Inputs and settings: toggles as listed.
+  - Works on: puckering line
+  - Notes: none.
+- **Material type presets (silk/satin, velvet, glass)** | scope: IN | pages: 309
+  - Does: Chooses a material type that changes how the object is shaded.
+  - Inputs and settings: type list.
+  - Works on: fabric, object
+  - Notes: none.
+- **Fabric item management** | scope: IN | pages: 312
+  - Does: Adds fabric items (new, drag and drop file, from library), copies, assigns to selected patterns, resets to defaults, deletes. Deleting is blocked while a pattern uses the item; a select-all-with-same-fabric action helps reassign.
+  - Inputs and settings: none.
+  - Works on: fabric item
+  - Notes: none.
+- **Fabric file preview** | scope: IN | pages: 313
+  - Does: Shows a hover preview of fabric data in a file library. Older files must be re-saved to enable it.
+  - Inputs and settings: ~0.5 s hover.
+  - Works on: fabric file
+  - Notes: none.
+- **Material colour (and eyedropper)** | scope: IN | pages: 314
+  - Does: Sets the colour of fabrics, avatars, buttons and topstitches with a colour picker and a screen eyedropper.
+  - Inputs and settings: colour value.
+  - Works on: material
+  - Notes: none.
+- **Normal map** | scope: IN | pages: 315
+  - Does: Adds relief shading to a fabric either by generating a normal map from the texture using an intensity value or by loading a custom normal-map image (via file, drag and drop, or a map-type prompt). The generated map can be saved with surface textures at original or cropped size and is included in OBJ, FBX, LXO exports. Normal and roughness maps are kept when the texture is removed (v4.2).
+  - Inputs and settings: intensity (0 = no generated map; max not stated).
+  - Works on: fabric material
+  - Notes: none.
+- **Fabric opacity** | scope: IN | pages: 372
+  - Does: Sets material opacity for see-through fabrics via slider or number.
+  - Inputs and settings: opacity value; range not stated.
+  - Works on: fabric material.
+  - Notes: none.
+- **Elastic on pattern or line** | scope: IN | pages: 509
+  - Does: Defines an elastic fabric type or elastic edge/line for bands and shirring, by physical preset or ratio/length.
+  - Inputs and settings: preset, strength, stiffness, thickness; line strength, ratio, segment/total length.
+  - Works on: fabric, outline, internal line.
+  - Notes: ver 7.2.
+- **Puckering creation and editing** | scope: IN | pages: 655, 657, 658, 659, 661, 662, 665
+  - Does: Adds puckering (seam-pucker effect) along outline/internal lines, free span, or sewn seamlines (one or both sides); marquee selection for many lines; move and resize spans; per-instance name, style, extend to outline, both-sides placement, offset (can include puckering width), Z offset; select same property, assign new style, delete, remove linked editing; show/hide all.
+  - Inputs and settings: offset, Z offset, direction.
+  - Works on: pattern outline, internal line, seamline.
+  - Notes: none.
+- **Puckering style library** | scope: IN | pages: 656, 660, 663, 664, 666, 667, 668
+  - Does: Add, copy, apply, reset, delete, open and save (.ptp) puckering styles; properties: name, material presets (cotton, denim, leather, nylon, polyester), texture, desaturation, shadow intensity and brightness, normal map with opacity %, density % and width mm.
+  - Inputs and settings: as above.
+  - Works on: style.
+  - Notes: Drag a .ptp file into the tab to add.
+- **Fabric measurement kit and emulator** | scope: REVIEW | pages: 710, 711
+  - Does: Guides weighing, thickness, bending and stretch tests on three 220 x 30 mm swatches (weft, warp, bias) with a vendor kit; user enters readings and the program computes fabric properties and saves a .zfab file; an enter-all-values shortcut exists.
+  - Inputs and settings: weight, thickness, bending contact distance and length, 3-5 stretch force/length pairs per swatch.
+  - Works on: fabric.
+  - Notes: Names vendor hardware; the computation of physics parameters from readings is the portable part.
+- **Material and fabric guides (reference PDFs)** | scope: IN | pages: 794, 795
+  - Does: Lists material types covered: fur, glass, leather, metal, plastic, matte, shiny, silk/satin and velvet fabric; and a fabric guide about physical properties and textures.
+  - Inputs and settings: not stated.
+  - Works on: fabric materials.
+  - Notes: Topics only.
+
+## Area: file-io
+
+- **X-Rite AxF material import** | scope: REVIEW | pages: 190, 191
+  - Does: Imports AxF scanned-material files (X-Rite format with maps from 3D scanning), either replacing the fabric properties or merging so existing properties are kept and only missing ones are filled (for example adding normal or alpha to a texture-only fabric). Drag and drop is supported.
+  - Inputs and settings: Import vs Import (Add).
+  - Works on: fabric
+  - Notes: Proprietary third-party format; page 191 adds a download manager for a third-party colour-data cloud service (DMIx), see below.
+- **Vizoo xTex scanned-material import** | scope: REVIEW | pages: 186, 218
+  - Does: Imports xTex files from a third-party fabric scanner service (colour, specular, normal maps) onto a fabric; related maps in the folder load with it.
+  - Inputs and settings: none
+  - Works on: fabric
+  - Notes: Third-party scanning product.
+- **glTF/GLB fabric import and export** | scope: IN | pages: 188
+  - Does: Exports selected fabrics (PBR material plus the program's physical properties) as glTF or GLB, and imports them back as fabrics, also by drag and drop.
+  - Inputs and settings: Choose which fabrics and glTF vs GLB at export.
+  - Works on: fabric, file
+  - Notes: Substance-based fabrics cannot be exported.
+- **Vector (AI/PDF) pattern import with graphics** | scope: IN | pages: 228
+  - Does: Imports vector files as patterns while also bringing in prints and graphics as separate editable items, with options to import as internal shape and as graphic.
+  - Inputs and settings: Toggles for internal shape and graphic; further options not listed.
+  - Works on: file, pattern piece, graphic
+  - Notes: Adobe formats are proprietary but commonly read; kept IN.
+- **Vector (PDF/AI) pattern export** | scope: IN | pages: 229
+  - Does: Exports patterns to a PDF/AI-compatible file with an options dialog.
+  - Inputs and settings: Options not listed.
+  - Works on: pattern pieces, file
+  - Notes: Page title says AI format via a PDF export command.
+- **Garment file save/open (.zpac)** | scope: IN | pages: 328
+  - Does: Saves and reloads a garment bundle containing the 3D garment, 2D patterns, colorways, print layout and comments.
+  - Inputs and settings: file path and name.
+  - Works on: file.
+  - Notes: distinct from the project file (which also holds environment and animation).
+- **Project file save/open/overwrite** | scope: IN | pages: 392
+  - Does: Saves and reopens a larger file holding the garment plus 3D environment settings (background, lighting, wind, camera, simulation) and animation information. An already-open project can be overwritten in place.
+  - Inputs and settings: file path and name.
+  - Works on: file.
+  - Notes: extension not stated on this page.
+- **New file / discard workspace** | scope: IN | pages: 367
+  - Does: Clears the current garment and starts a new one, prompting to save the current file first.
+  - Inputs and settings: save/discard choice.
+  - Works on: workspace.
+  - Notes: only enabled when a file is open.
+- **DXF pattern import (AAMA/ASTM)** | scope: IN | pages: 348
+  - Does: Opens or adds 2D patterns from DXF files made by common pattern CAD systems. Options: open vs add; scale unit or auto-detect; rotation direction; import annotations; auto-trace as internal lines; swap cutting and sewing line; auto distribute; optimize curve points.
+  - Inputs and settings: load type, scale unit/auto, rotation, five option toggles.
+  - Works on: file, pattern pieces.
+  - Notes: the exact rotation choices are not listed.
+- **OBJ mesh import and export** | scope: IN | pages: 349, 373
+  - Does: Imports OBJ as avatar, prop or other object (open or add). Settings include object type, scale unit/auto, axis conversion, translation. Garments can be exported to OBJ with an MTL file for textures. An OBJ can be loaded as a trim.
+  - Inputs and settings: load type, object type, unit, axis conversion, translation offset.
+  - Works on: 3D mesh, file.
+  - Notes: export dialog not covered here.
+- **Scene and props file with render properties** | scope: IN | pages: 529
+  - Does: Saves OBJ scenes/props plus render properties and thumbnail as one file and reloads selected parts.
+  - Inputs and settings: thumbnail auto/custom, load type, object choice.
+  - Works on: scene.
+  - Notes: none.
+- **3D state history snapshots** | scope: IN | pages: 530
+  - Does: Records project states in a history panel for preview, restore, rename and delete.
+  - Inputs and settings: none.
+  - Works on: project.
+  - Notes: Increases project file size.
+- **Native file formats and project/garment/pattern/trim/avatar I/O** | scope: IN | pages: 532, 533, 534, 535, 536, 537
+  - Does: Lists vendor file types and describes open/add/save for project, garment (selected only too), 2D pattern, trim and avatar files, with load type, position offset, colourway choice, display settings and morph target loading.
+  - Inputs and settings: X/Y/Z translation, unit, object filter, colourway.
+  - Works on: files.
+  - Notes: Encrypted avatars exist; see file formats.
+- **Knit plugin data exchange (Shima Seiki)** | scope: REVIEW | pages: 554
+  - Does: Connects a named third-party knit design tool to the program: each part in the knit tool maps to the pattern with exactly the same name, and all matching materials and PBR textures are assigned automatically. The design can be edited in the knit tool, re-exported and re-imported to update.
+  - Inputs and settings: export dialog sets colourway, resolution, name and file type; a default export folder is needed so files are found automatically; output is a main folder with one sub-folder per part named name_colourway_part, each holding material data (U3M) and PBR texture maps. Names should use single-byte letters and digits and avoid special characters such as slash, colon, asterisk, question mark, quotes, angle brackets, pipe.
+  - Works on: patterns, materials, textures; import works from project, garment or DXF patterns.
+  - Notes: Needs program 2026.0 or later and a recent version of the knit tool. Tips given: use the texture edit tool and print layout to align patterns to the texture.
+- **VRM avatar import/export** | scope: IN | pages: 555
+  - Does: Imports/exports VRM humanoid avatars; options match glTF 2.0.
+  - Inputs and settings: dialog options.
+  - Works on: avatar.
+  - Notes: Needs humanoid skeleton.
+- **Game-engine and DCC workflows (MetaHuman USD, Twinmotion FBX, DNA import)** | scope: REVIEW | pages: 556, 557, 558
+  - Does: (a) MetaHuman DNA import: loads the body and head `.dna` files of a named third-party digital human, combines them into one avatar, with optional auto-created arrangement points and fitting suit (humanoid only). Unit and scale and axis conversion are set; joints can be shown and posed or keyframed, but motion files are not supported. (b) The USD-to-MetaHuman guide: drape the garment on the imported body, pack UVs for the whole garment, then export USD with garment included, all patterns, single object, thick, unified UV coordinates with all maps, and garment simulation data included. The rest of page 556 (about 400 lines) is a step-by-step walk through a third-party game engine's cloth, dataflow and outfit-asset editors (skin-weight transfer by closest point on surface, remesh, resizable outfit with about 1500 interpolation points, range 1000 to 2500) plus a testing checklist; it describes the engine's tools, not this program's. (c) Twinmotion FBX: two settings recipes. To keep fabrics: bake texture maps in the UV editor, export FBX with unified UV, single object, thick, scale in cm, embedded media. To swap in new materials: same but unified UV off and diffuse colour combined into texture; this loses normal-map details such as seamlines and puckering.
+  - Inputs and settings: DNA unit/scale, auto arrangement points, auto fitting suit, axis conversion; USD and FBX export options listed above; import/export option presets can store the export settings.
+  - Works on: avatar, garment, UV maps.
+  - Notes: Names Unreal Engine, MetaHuman and Twinmotion (third-party products), hence REVIEW. The MetaHuman DNA import needs program 2025.2 or later. The text names the vendor product as Marvelous Designer in one place (inconsistency in the source).
+- **Import/export option presets** | scope: IN | pages: 559
+  - Does: Saves import/export dialog settings as JSON presets per format.
+  - Inputs and settings: path, name.
+  - Works on: 3D formats.
+  - Notes: none.
+- **USD layers and USD import/export** | scope: IN | pages: 561, 562
+  - Does: A layer panel for USD: create a new USD file (becomes the authoring layer; a texture folder is made next to it when materials are exported), open one, clear all layers, set a layer as authoring layer (double-click), delete non-authoring layers, and export a layer as read-only USDZ (an imported USDZ cannot be re-exported). Selected garments, trims, scenes and props are written into the authoring layer from a context command. Import reads USD as avatar, trims, or scene and props.
+  - Inputs and settings: Import: load type (open or add), object type, scale (value or unit), translation or align-bottom-to-ground (X/Y/Z offset when adding). Export: mesh and material each with an optional named prim path; objects (patterns, avatars, graphics, trims); single or multiple objects; thin or thick (thickness as geometry; garments shown in thick textured style export thick); unified UV coordinates with image size in pixels and fill texture seams; include garment simulation data (for a game-engine cloth setup); include fur strand data; animation: pattern cache animation exported as mesh, avatar animation as skeletal joint animation or as cache; scale as unit or percent; up-axis conversion (the program uses Y up).
+  - Works on: USD files, garments, avatars, trims.
+  - Notes: Layer window marked new in 2025.0.
+- **Laser washing (JEAN) file** | scope: REVIEW | pages: 563
+  - Does: Imports a washing file from a named third-party laser-finishing tool as graphics on a garment and exports the edited washing back. The import offers "apply all" (automatic face detection, works best for trousers; images missing from the match must be imported one at a time) or a single image. A pocket sewn on a back piece needs a copy-cut-resew step to receive washing on both layers. Export is PNG only, and only graphics classified as wash can be exported; a wash or breakage type exists from 6.1. Files can be dragged into the window.
+  - Inputs and settings: apply-all vs single image; graphic classification; wash or breakage type.
+  - Works on: graphics.
+  - Notes: Requires a third-party plugin and a login to the vendor tool.
+- **Compatible 3D formats and animation caches** | scope: IN | pages: 564, 570, 571
+  - Does: Format table: FBX in/out (mesh, material, joints, animation, camera); COLLADA in only (geometry, material, rig, skin, animation; use OpenCOLLADA exporter in other tools; avatar motion can be read and saved as the native motion file; file paths with # or network drives can fail); OBJ in/out; LXO out only; point caches (`.mc`, `.pc2`, `.mdd`) in/out; Alembic `.abc` in/out. Textures many image types (jpg, png, bmp, psd, tga, tif, exr, hdr, dds and others); the third-party renderer accepts a narrower set. Snapshots go to PNG (1:1 2D, single or multi-view 3D), video to AVI.
+  - Inputs and settings: OBJ import: object type avatar (with auto arrangement points, only valid for A or T pose), trim (no collision), garment (optional tracing of 2D patterns from the UV map), morph target (needs matching mesh structure; morphing frame count, higher is slower); scale value or unit; per-axis inversion; translation and align-bottom-to-ground. OBJ export: select patterns/avatars/graphics/topstitches; single or multiple objects; weld or unweld sewn vertices; thin or thick; combined UV; include internal shapes; scale; axis conversion; file options: save colourways (individual files, or one obj with one mtl per colourway), absolute texture paths, textures in a ZIP, diffuse colour combined into texture, exclude ambient map and colour (for Modo), transparency map from diffuse, metadata XML (pattern mesh, physical properties, sewing). COLLADA import: avatar or prop/scene; scale; garment position (move to first frame start, 2.5.0); morph transition frame count.
+  - Works on: meshes, textures, animation.
+  - Notes: Material properties written to an `.mtl` beside the OBJ.
+- **DXF, AI/PDF, MYU 2D pattern exchange** | scope: IN | pages: 565, 566, 567, 568, 569
+  - Does: DXF import: format picked by the user (standard, AAMA, ASTM); unit; whole-set rotation; options for importing annotations, tracing the baseline as an internal line, swapping cutting and sewing lines (with notches optionally following), notch placement on seam allowance, outline or both, notch position fixed or by ratio, auto-distribute pieces, optimise curve points, remove points with no grading data (AAMA files). CAD seam allowance is read and kept as locked custom seam allowance from 2026.1 (the older convert option was removed). DXF export: pick one grading size group per file; format standard/AAMA/ASTM; size information inside the file or as a separate rule file; unit; rotation; export current size without grading; omit baselines; duplicate notches onto the seam allowance; swap cutting and sewing lines; convert curve points to straight (for Illustrator round-trips); optimise curve points; export a bounding box (single or per pattern) for editing in image tools; export selected patterns only. AI/PDF import: unit, rotation, and a choice of treating shapes inside each outline as baselines, internal shapes, or graphics (open coloured shapes also become graphics, 3.1.0); PDF export with scale and rotation. MYU (a Japanese pattern CAD format) import: unit fixed to millimetre, swap cutting and sewing option. Yuka and Gerber pages are only hints for the other programs' export dialogs: patterns must be closed and not overlapping; choose AAMA type; check status after export.
+  - Inputs and settings: as above; units and rotation have no stated defaults.
+  - Works on: 2D patterns.
+  - Notes: Compatible with DXF from several named pattern CADs.
+- **FBX import and export (meshes, avatars, trims, cameras, animation)** | scope: IN | pages: 572, 733
+  - Does: Imports FBX as avatar or trim (geometry, material, joints/rig, camera and camera animation); exports garments, avatars, graphics and trims to FBX with optional rig, garment animation and cameras.
+  - Inputs and settings: import: open vs add, object type (avatar/trim), scale (unit or value), camera/animation/cache-animation toggles, axis conversion, option to move garment to the motion start frame. Export: avatar choice, single vs multiple objects, weld vs unweld of seam-joined vertices (also weld only selected sewn patterns), thin vs thick (render thickness), unified 0-1 UV texture PNG with image scale and seam-fill, include internal shapes, animation, cache animation, animation range (whole vs play range), scale/unit.
+  - Works on: file; avatar, pattern meshes, trims, cameras.
+  - Notes: Dual-quaternion and "Eblend" skinning types are stated as unsupported. Cameras import/export added in a 2026.1 page (733). Many option pictures missing.
+- **glTF 2.0 (GLTF/GLB) import and export** | scope: IN | pages: 573, 733
+  - Does: Imports glTF/GLB as avatar or trim (auto-generates bounding volume / arrangement points); exports avatars, patterns, graphics, trims, lights and garment animation.
+  - Inputs and settings: open vs add, object type, scale (default unit noted as metre), axis conversion; export object selection, single vs multiple objects, thick vs thin, combined UV coordinates, include lights (excluding render lights), include garment animation, cameras.
+  - Works on: file; meshes, cameras, lights.
+  - Notes: none further.
+- **LXO export (Modo-compatible)** | scope: REVIEW | pages: 574
+  - Does: Exports garments and avatars to the LXO format used by the Modo application, carrying geometry and materials.
+  - Inputs and settings: file path and name only.
+  - Works on: file.
+  - Notes: Proprietary third-party format; REVIEW.
+- **Alembic import and export** | scope: IN | pages: 575
+  - Does: Imports and exports Alembic files carrying objects, vertex cache, normals and animation.
+  - Inputs and settings: import: FPS of cache, scale, move garment to first-frame position. Export: file type (Ogawa or HDF5), weld/unweld seam vertices (and weld selected patterns), thin/thick, combined UV coordinates, include avatar shape, FPS.
+  - Works on: file; garment mesh cache, avatar.
+  - Notes: none.
+- **OBJ sequence export** | scope: IN | pages: 577
+  - Does: Writes one OBJ file per animation frame (e.g. 30 files for one second at 30 fps).
+  - Inputs and settings: choose patterns, avatars, graphics/trims to include; single vs multiple objects; unweld vs weld (and weld selected patterns); thickness export including quad meshes.
+  - Works on: file; animation frames.
+  - Notes: none.
+- **Default files, thumbnails and autosave** | scope: IN | pages: 747
+  - Does: Sets default start-up project, default avatar permission file, default fabric physical-property file, default simulation-property file, colour palette, garment info file and texture search paths. Chooses thumbnail saving (current view, four views, or custom multi-view). Configures autosave interval, maximum kept files, retention days and location.
+  - Inputs and settings: file paths; autosave interval in minutes; max file count; retention in days. Page 810 gives a 10 minute default interval.
+  - Works on: project files, presets.
+  - Notes: Thumbnail PNG is optional; by default none is written.
+- **Local asset library window** | scope: IN | pages: 769, 778
+  - Does: Lets the user register folders of garments, avatars, fabrics, trims and scenes, browse them as tree, list or icon views, search, preview thumbnails on hover, and open items by double-click or drag into the 3D window. Folder icons can be set by naming an image file. The newer window can be docked or floated and offers custom libraries and migration of old favourites.
+  - Inputs and settings: folder list, view mode, search text.
+  - Works on: files, folders.
+  - Notes: Default-asset download and community assets depend on the vendor service (see online-library entry).
+- **Vector pattern import (Illustrator/PDF) and failure causes** | scope: IN | pages: 801
+  - Does: Imports pattern outlines from Illustrator or PDF with an auto-scale choice or manual scale percent and unit. Import fails with points too close together, intersecting outlines, open outlines, or files saved without PDF compatibility. Lines can be imported as internal lines instead and converted to pieces by trace or clone.
+  - Inputs and settings: auto scale on/off, scale percent, pattern unit.
+  - Works on: pattern outlines, internal lines.
+  - Notes: Shows what validation a vector importer needs (close-point tolerance, self-intersection, closed paths).
+
+## Area: grading
+
+- **Trim grading** | scope: IN | pages: 76
+  - Does: Apply grading rules to trims so their placement shifts across sizes (size not changed).
+  - Inputs and settings: arrow-key or numeric grading rules; base size locked.
+  - Works on: trim on pattern
+  - Notes: new in 2024.2.
+- **Auto fitting to avatar size** | scope: IN | pages: 77
+  - Does: Resizes patterns to a changed avatar size and drapes the garment.
+  - Inputs and settings: maintain curvature percent; keep graphic size on/off; suggested particle distance 20 mm.
+  - Works on: patterns, graphics, avatar
+  - Notes: needs vendor avatar or custom avatar with a fitting suit; formerly named auto grading.
+- **Size groups and grading assignment** | scope: IN | pages: 78
+  - Does: Create size groups, add larger sizes or insert smaller/in-between, open grade rule (RUL) file, assign a group to selected patterns or a new rule, rename and show/hide grading segments.
+  - Inputs and settings: names; show flag.
+  - Works on: size group, pattern piece
+  - Notes: ties to RUL file.
+- **Grading edit (points, segments, notches, graphics)** | scope: IN | pages: 79
+  - Does: Edit per-size offsets by dragging, arrow keys or tables with X/Y distance or offset between sizes; calculations allowed inside fields; undockable table; graphic size grading with ratio and aspect lock; notch grading by ratio, fixed distance or fixed start with per-size chart; grade/non-grade points; copy/paste/mirror paste; flip; align; remove size; multi-cell editing.
+  - Inputs and settings: distance, offset, arrow-key step, ratio percent, notch distance (positive/negative), reverse direction.
+  - Works on: points, segments, notches, graphics, internal lines
+  - Notes: base size shown as zero and cannot change; sewing and graded notches stay synced.
+- **Pair avatars with sizes** | scope: IN | pages: 80
+  - Does: Attach an avatar or avatar size to each graded size so switching size loads the matching avatar.
+  - Inputs and settings: add/delete pairing.
+  - Works on: size group, avatar
+  - Notes: ver 7.1.
+- **Grading size groups assignment** | scope: IN | pages: 230
+  - Does: Attaches existing size groups to selected patterns or creates a new rule and applies it; assigned grading is highlighted pink; grading information survives cutting.
+  - Inputs and settings: Size group choice.
+  - Works on: pattern piece
+  - Notes: Rule contents are on other pages.
+- **Grading rule editing per point or edge** | scope: IN | pages: 291
+  - Does: Edits the grading shifts applied to a selected outline edge or point for every size in the applied size group. Two modes: distance of each size from the base size, or offset between sizes.
+  - Inputs and settings: X shift and Y shift per size; an "all" field to change every offset at once (v4.1.0); arrow-key step distance. An error appears if the selection has no grading.
+  - Works on: outline point, outline segment, size group
+  - Notes: none.
+- **Grading size groups and sizes** | scope: IN | pages: 334
+  - Does: Creates size groups, each starting with one base size, and adds or deletes sizes; one size is marked as base. Names get numeric suffixes in creation order. Deleting a group deletes its sizes. Grading values can be copied to points (one value to many points; not many values at once) and pasted only on points that have a size group; grading rules can be hidden.
+  - Inputs and settings: size name, base size flag.
+  - Works on: size groups, grade points.
+  - Notes: grading value entry itself is documented elsewhere.
+- **Graphic grading (placement offsets)** | scope: IN | pages: 337
+  - Does: Gives graphics on patterns per-size placement offsets via distance/offset values; grading changes only position, not size.
+  - Inputs and settings: distance and offset per size (arrow keys or numeric).
+  - Works on: graphics placed on patterns, grading sizes.
+  - Notes: needs a size group first.
+- **Grading review (3D)** | scope: IN | pages: 714, 715, 716, 717
+  - Does: Compares all graded sizes on avatars side by side; avatar can differ per size; each size re-simulated and cached; layout wrap/horizontal/vertical/panoramic; full screen; pressure map; save image PNG/JPG/PDF with transparent background or separate images.
+  - Inputs and settings: window width/height.
+  - Works on: grading sizes, avatar.
+  - Notes: Re-simulate after pattern changes. Page 714 is labelled review mode only.
+- **Grading review (2D)** | scope: IN | pages: 713
+  - Does: Split 2D windows of all sizes to check pattern grading, graphics and dimensions; layout options, lock camera, display of names, annotations, line lengths, snapshot with transparent background.
+  - Inputs and settings: layout.
+  - Works on: grading sizes.
+  - Notes: New in 2026.0.
+
+## Area: graphics
+
+- **Print layers on fabric** | scope: IN | pages: 192
+  - Does: Adds repeating image prints to a fabric, sets the printed side and repeat style, blends with fabric maps, copies prints between fabrics, and saves print settings to a file.
+  - Inputs and settings: Face (front, back, both); repeat type (block, half drop, brick, diamond, stripe); spacing and shift on X/Y; per-map "use same as fabric" for normal, displacement, opacity, roughness, metalness; image type; width, height, angle.
+  - Works on: fabric
+  - Notes: Print settings save to a print file (PRT) and into the fabric file (ZFAB). Texture editing affects fabric and print together and needs a fabric texture.
+- **Colour picker with custom palettes and swatch libraries** | scope: IN | pages: 203
+  - Does: Shared colour dialog for fabrics, graphics, trims, avatars and imported objects: pick by field or numeric values, eyedropper from the screen, custom palettes (add, rename, reorder, delete, list/detail/icon views, swatch size), palette search by name or code, and switching colour on another object while the dialog stays open (ver 7.1).
+  - Inputs and settings: Palette files import ACO, ASE, CCO, QTX; save ACO and CCO.
+  - Works on: colour of any scene object
+  - Notes: Built-in libraries are named colour systems from third parties (Coloro, Pantone sets, YKK): licensed data, so REVIEW for those libraries; the picker itself is IN.
+- **Add graphic to 2D pattern** | scope: IN | pages: 335, 391
+  - Does: Places an image on a pattern in 2D. A cursor guide shows distances to the outline. A dialog sets size and location.
+  - Inputs and settings: width, height; position either as outline margin or as distance from outline to graphic centre.
+  - Works on: pattern piece, image file.
+  - Notes: image formats not listed on the page other than AI (see below).
+- **Add graphic to 3D garment** | scope: IN | pages: 336, 391
+  - Does: Places an image directly on the draped garment in 3D with a dialog for size.
+  - Inputs and settings: width, height.
+  - Works on: 3D garment surface, image file.
+  - Notes: none.
+- **Illustrator (.ai) multi-artboard import for graphics** | scope: REVIEW | pages: 391
+  - Does: When an AI file has several artboards, a preview lets the user choose which one becomes the graphic.
+  - Inputs and settings: artboard choice.
+  - Works on: file, graphic.
+  - Notes: depends on a third-party proprietary format; flagged REVIEW per brief rule.
+- **Colour palettes and swatches** | scope: IN | pages: 375
+  - Does: Maintains a custom colour swatch set for avatar, fabric, button, topstitch colours: add, rename, reorder, reset, save to file, open (replace or add), switch among three display modes; extra palette library tabs from files, with copy into the custom palette.
+  - Inputs and settings: swatch names, palette files.
+  - Works on: colour of materials; palette files.
+  - Notes: palettes use the Adobe swatch format .aco (and Illustrator/Photoshop palettes are imported); third-party format but plainly a simple colour list.
+- **Graphic transform (2D and 3D)** | scope: IN | pages: 457, 458
+  - Does: Scales, rotates and moves a placed graphic with a gizmo in 2D or 3D windows; exact size via width/height fields.
+  - Inputs and settings: width, height.
+  - Works on: graphic.
+  - Notes: none.
+- **Graphic management and properties** | scope: IN | pages: 680, 681, 682, 683, 684
+  - Does: Select (marquee, shift, overlap picker), move (arrow keys, 45-degree constrain), copy/paste, mirror paste, duplicate to symmetric pattern, flip, delete, order, rotate, tile (x, y or whole piece), restore original size, trace image outline into internal shape. Style properties: name, classification (embroidery, logo, print, wash), tech-pack flag, print type (crack, vintage distress, foil, blend with base fabric PBR maps), material, size with lock. Per-graphic: face, tile, over-seamline placement, fur trimmer, angle, Z-offset, placement lock, 2D measurements.
+  - Inputs and settings: width/height, angle, Z-offset.
+  - Works on: graphic on pattern.
+  - Notes: Over-seamline hides graphic if seam mismatch is too large. Wash classification names a specific vendor.
+
+## Area: install-licence
+
+- **Licence member pool** | scope: OUT | pages: 786
+  - Does: Licence owner lists accounts allowed to use the licence.
+  - Inputs and settings: member email.
+  - Works on: licence.
+  - Notes: Vendor accounts.
+- **Dongle and network licence administration** | scope: OUT | pages: 796, 797, 798, 800, 819, 820, 821
+  - Does: Installing and troubleshooting hardware-key licence managers, server/client setup, port 1947, key update files, offline licence files, driver install.
+  - Inputs and settings: not applicable.
+  - Works on: licence.
+  - Notes: Excluded.
+- **Installer, login, firewall and device-activation support** | scope: OUT | pages: 803, 804, 811, 812, 813, 814, 815, 816, 817, 818
+  - Does: macOS first-launch warnings, login errors, retired-version login block, full uninstall, firewall allow-listing, proxy variables, silent install, device removal, missing runtime library.
+  - Inputs and settings: not applicable.
+  - Works on: installer, account.
+  - Notes: Excluded.
+
+## Area: layout-print
+
+- **2D pattern snapshot to image/PDF at 1:1** | scope: IN | pages: 223
+  - Does: Saves patterns at true scale to PNG or PDF with a size dialog.
+  - Inputs and settings: Preset, orientation, width, height, resolution; choice of which lines, images and extra information appear; transparent background.
+  - Works on: 2D pattern layout, file
+  - Notes: Exact option names not given.
+- **Snapshots (2D 1:1, 3D single and multiview)** | scope: IN | pages: 438, 543, 544
+  - Does: Saves 2D patterns at real size to PDF, PNG, JPEG or DXF (standard, AAMA, ASTM), and saves 3D window images either single or multi-angle layouts, optionally with all colorways and garment measures.
+  - Inputs and settings: preset size, orientation, width, height, unit, resolution (ppi), scale, rotation, line options, additional info, show texture/graphic; 3D: transparent background, save HTML, colourway choice, multiview count up to 10 (ver 5.2), horizontal/vertical/box layout, save separate images.
+  - Works on: 2D window, 3D window.
+  - Notes: none.
+- **Print layout: automatic placement and alignment** | scope: IN | pages: 470, 471
+  - Does: In print layout mode, patterns can be auto-placed according to the texture image and aligned left/centre/right/top/middle/bottom.
+  - Inputs and settings: alignment choice.
+  - Works on: patterns on paper layout.
+  - Notes: none.
+- **Plotting and USB plotter setup** | scope: IN | pages: 531, 548
+  - Does: Sends patterns to a plotter in print layout, cuts on outline or seam allowance, exports PLT; USB plotter shared via OS settings.
+  - Inputs and settings: cut on outline, line options, extra info, auto-arrange labels; recommended HP-GL, RS-232C.
+  - Works on: patterns.
+  - Notes: Windows only.
+- **Tape measure in print layout** | scope: IN | pages: 686
+  - Does: Point-to-point distance on the marker layout.
+  - Inputs and settings: two clicks; shows one measurement at a time.
+  - Works on: layout.
+  - Notes: none.
+- **Fabric roll and texture editing in print layout** | scope: IN | pages: 688
+  - Does: Sets roll width (preset or inch/mm) and position, description, and edits texture, colour and specular colour of patterns with gizmo and grainline.
+  - Inputs and settings: roll width.
+  - Works on: fabric, texture.
+  - Notes: Placement preserved when texture replaced.
+
+## Area: measurement-fit
+
+- **Calculator and calculation notepad for measurement points** | scope: IN | pages: 1
+  - Does: Pull point-of-measure (POM) values into a calculator, combine them with arithmetic, and store results in a notepad that shows which POMs fed each result. Results can be promoted into the POM list; folders organise them.
+  - Inputs and settings: free numeric entry plus POM references; standard operator precedence (parentheses needed to add before dividing); update action re-syncs when the source POM changes.
+  - Works on: POM list, graded size run
+  - Notes: shows results across all graded sizes when the source POMs are graded (toggle). New in 2026.0.
+- **Avatar tape measures (create, edit, save, display)** | scope: IN | pages: 146, 148, 168, 169, 170, 171, 172, 173
+  - Does: Create circumference (basic or surface), linear, and height tapes on an avatar; edit points, duplicate to symmetric position, show length, rename, change type, hide/show all, fit tapes to resized avatar, delete, save/open measurement files.
+  - Inputs and settings: modifier for vertical/horizontal/45-degree.
+  - Works on: avatar
+  - Notes: .mea files.
+- **Attach avatar tape to pattern/seam line** | scope: IN | pages: 174
+  - Does: Links an avatar tape to a seam or outline so the garment line follows the measurement.
+  - Inputs and settings: attach/detach.
+  - Works on: seam line, avatar tape
+  - Notes: none.
+- **Circumference avatar tape and basic measurement tools** | scope: IN | pages: 239, 240, 249
+  - Does: Measures an avatar's circumference (three clicks: start, direction, angle) and tape length between points along the surface (shows length). The circumference variant can be kept as a persistent tape; shift constrains to a straight line.
+  - Inputs and settings: Tape angle by mouse.
+  - Works on: avatar surface
+  - Notes: Result shown next to the tape; units not stated on these pages.
+- **Avatar tape (measuring tape on avatar) select and delete** | scope: IN | pages: 285
+  - Does: Selects and removes tape measures placed on the avatar.
+  - Inputs and settings: none.
+  - Works on: avatar tape
+  - Notes: Creation is on other pages.
+- **Avatar measurement edit** | scope: IN | pages: 293
+  - Does: Selects a measurement on the avatar, renames it, sets its type (basic: around protruding points; surface: along the body surface), shows basic and surface length, toggles visibility, and deletes it. Measurement sets are saved and opened as files.
+  - Inputs and settings: name; type; show toggle.
+  - Works on: avatar measurement
+  - Notes: File extension .mea.
+- **Fit map (tightness view)** | scope: IN | pages: 317
+  - Does: Colours the 3D garment by tightness: red for too tight to wear, yellow for tight, white otherwise; shows the percent area for each class.
+  - Inputs and settings: none.
+  - Works on: 3D garment
+  - Notes: Thresholds not stated.
+- **Fit maps (garment fit view overlays)** | scope: IN | pages: 329
+  - Does: Provides four view overlays (maps) to inspect how the 3D garment fits; each can be toggled on or off.
+  - Inputs and settings: toggles; map kinds not named on the page.
+  - Works on: 3D garment.
+  - Notes: details of each map missing (pictures). See also the garment rendering style entry, which mentions a tightness colour scale.
+- **Avatar height measurement** | scope: IN | pages: 338
+  - Does: Measures the vertical distance from the ground to a picked point on the avatar (e.g. head, shoulder), shown with a vertical line.
+  - Inputs and settings: picked point.
+  - Works on: avatar.
+  - Notes: none.
+- **Linear avatar tape** | scope: IN | pages: 359
+  - Does: Places a straight-segment tape measure over the avatar surface through several clicked points; shift constrains to guidelines (straight or diagonal).
+  - Inputs and settings: points; constraint modifier.
+  - Works on: avatar.
+  - Notes: length readout not described.
+- **Avatar surface measuring tapes** | scope: IN | pages: 449, 450
+  - Does: Measures avatar circumference or surface length along the avatar's curved surface by clicking points (three clicks for circumference, double-click to finish length).
+  - Inputs and settings: Shift for straight lines.
+  - Works on: avatar mesh.
+  - Notes: none.
+- **Garment measures in 3D (linear, circumference, volume)** | scope: IN | pages: 513, 514
+  - Does: Places and edits linear and circumference measures on a simulated garment; a volume tool computes bag/garment internal volume from selected patterns, shows a movable/scalable measurement mesh, with target and tolerance.
+  - Inputs and settings: name, length, square width, circle diameter; volume (L), target volume (L), tolerance in L or %, mesh scale; Shift snaps to 45 degree steps.
+  - Works on: 3D garment.
+  - Notes: Volume tool new in 2026.1.
+- **Walk pattern (compare edge lengths)** | scope: IN | pages: 523
+  - Does: Slides one piece along another's outline to compare edge lengths live, optionally adding notches, snapping to intersection and flipping.
+  - Inputs and settings: notch options.
+  - Works on: outline points.
+  - Notes: none.
+- **Points of measure on 2D patterns** | scope: IN | pages: 524, 525, 526, 527
+  - Does: Creates, groups, moves, reverses and deletes rulers on patterns; can be foldered, with graded sizes viewable; 2D measurements show internal shape distance to outline or centre.
+  - Inputs and settings: distance moved; straight vs segment type; X/Y distance mode.
+  - Works on: patterns, shapes.
+  - Notes: Group POM skips link gaps.
+- **Volume measurement mesh for bags and garments** | scope: IN | pages: 513
+  - Does: Computes the enclosed internal volume of a bag or accessory from the patterns that form its enclosed space and shows it as a movable, scalable measurement mesh inside the object. The mesh is a frozen reference: it does not update when patterns are edited or simulation is re-run; the user deletes and re-measures to refresh.
+  - Inputs and settings: name; measured volume (litres); target volume (litres); tolerance as plus/minus value in litres or in percent (example given: 10 L target with 2 L tolerance gives 8 to 12 L); unit toggle for tolerance (L or %); mesh scale (higher pushes the mesh outward, lower inward); mesh moves along X, Y, Z; reset restores the mesh to its first-calculation position and scale; delete clears it.
+  - Works on: selected patterns forming a closed bag, in 2D or 3D.
+  - Notes: Marked new in 2026.1. Linear and circumference garment measures are on page 514 (already in part-3).
+- **Point-of-measure folders and graded-size visibility** | scope: IN | pages: 524
+  - Does: Organises measurement rulers (points of measure) in a browser with user-named folders, drag-and-drop moves between folders (multi-select), and deletion of folders or items; when a folder with active items is deleted the user chooses to delete them or move them to the default folder. For graded patterns each size appears in the list and can be hidden or shown with a click.
+  - Inputs and settings: folder name; multi-select; per-size visibility toggle.
+  - Works on: point-of-measure objects, graded sizes.
+  - Notes: Marked new in 2024.2.
+- **Edit point of measure (move, reverse, type, X/Y distance)** | scope: IN | pages: 526
+  - Does: Moves a whole ruler or one of its points by dragging (a pop-up chooses among overlapping points; a held key moves only the selected curve or segment points of a curved ruler); right-click options delete it, reverse its direction, switch between following the outline (segment type) and a straight line, or show the horizontal/vertical distance relative to a chosen outline. A grouped ruler keeps its link line between pieces. Rulers follow when the outlines or internal lines they cross are moved.
+  - Inputs and settings: drag position; type (segment or straight); X/Y distance mode.
+  - Works on: point-of-measure objects on 2D patterns.
+  - Notes: Part-3 had these only in summary.
+- **2D measurements of internal shapes, lines and points to outline or centre** | scope: IN | pages: 527
+  - Does: Displays distances from an internal shape (or its segments, or an internal point/curve point) to the pattern outline: left/right/top/bottom to the outline, or from the shape centre to the outline sides. Shapes offer both modes; lines and points offer centre mode only.
+  - Inputs and settings: mode choice (to outline / to center).
+  - Works on: internal shapes, darts, internal lines, internal points.
+  - Notes: Marked from version 2.5.0.
+### Replacement entries (replace the part-3 entry of the same name)
+- **Graphic custom measurements and typed placement** | scope: IN | pages: 679
+  - Does: Measures from an anchor on a graphic to a pattern outline or point (straight-line or X/Y), anchored to graphic outline or pattern outline; exact X/Y values then move the graphic; expressions like 50+15 are evaluated; snap points from bounding box and image content.
+  - Inputs and settings: X, Y distances.
+  - Works on: graphic, pattern outline.
+  - Notes: Marked new in 2026.0.
+- **Garment fit maps (stress, strain, fit, pressure)** | scope: IN | pages: 774, 787
+  - Does: Colours the draped garment by stress (force along grain per area, kPa), strain (stretch percent from 100 percent), tightness, and contact pressure on the avatar. A guide PDF covers workflow and exporting the maps.
+  - Inputs and settings: map type.
+  - Works on: 3D garment, avatar.
+  - Notes: The PDF content is not in the saved page; only a table of contents.
+
+## Area: modular
+
+- **Modular library structure and block creation** | scope: IN | pages: 722, 723, 724, 725, 726, 727, 728
+  - Does: Library hierarchy is group, category, optional line, style, block. Group and category are folders (any accessible path can be added or created; path can be copied or deleted via right-click). A style acts as a fit family that blocks link to; thumbnail is taken automatically from a garment in the 3D window. A block is one or more pattern pieces for a part of the style (front body, sleeves, etc.) identified by type plus tag. Line is an optional tier between category and style created via "group style by line"; a new line can copy all styles and blocks of an existing one. Blocks are made in a creator: automatic labelling colours detected pieces, pieces can be relabelled by selecting them in 2D (multi-select) and confirming, then name and thumbnail are set, a ready check appears, and the block is added after verifying its sewing to neighbouring blocks (cancel to fix sewing). New blocks based on existing block files can be added directly per block section. Block menu: delete, share block among styles (edits propagate to all shared uses), change thumbnail, replace with a new block.
+  - Inputs and settings: block type; tag (needed for several of the same type; same type and tag overwrites the existing block); names and thumbnails for line, style, block.
+  - Works on: patterns, library folders and files.
+  - Notes: Page lists "Auto Modular Labeling" as a learned-model feature (see the REVIEW entry in part-4). Page read to its last line.
+- **Modular configurator (browse and mix blocks)** | scope: IN | pages: 729, 730, 731, 732
+  - Does: Configurator shows block libraries as category tabs. Folders are added through an open-category dialog, renamed from a tab context menu, and removed from the tab context menu (the removal also deletes the block files in that category, per the page). Window options: update (refresh after folder changes) and display (change how folder files are shown). Other behaviour (save structure beside blocks, select a structure and swap compatible blocks) is as in part-4.
+  - Inputs and settings: folder selection, tab name.
+  - Works on: library folders and files.
+  - Notes: A note says an empty library with missing defaults on macOS-type systems may need full-disk access granted to the program. Page 730 read to its last line.
+- **Modular library protection and sewing options** | scope: IN | pages: 722
+  - Does: Three user options: lock the modular library against all editing to preserve its configuration; warn when a block from one style is applied to a different style (prevent mix and match across styles); notch sewing, which saves sewing relationships so the modular sewing tags follow notch placement.
+  - Inputs and settings: three on/off toggles in user settings.
+  - Works on: modular library, sewing tags.
+  - Notes: Whether the warning blocks or only warns is stated as a pop-up warning.
+
+## Area: online
+
+- **Composite render onto stock-photo avatars (EcoShot)** | scope: REVIEW | pages: 136
+  - Does: Sign into an external avatar-image service, configure gender, type, pose, drape, preview composite and submit image requests.
+  - Inputs and settings: account email, avatar options.
+  - Works on: draped garment, remote avatar imagery
+  - Notes: third-party web service with login; may be OUT in practice.
+- **Third-party material cloud download manager (DMIx)** | scope: OUT | pages: 191
+  - Does: Drag AxF files from a third-party web catalog into the program, downloaded through a bundled download manager and assigned to selected fabric.
+  - Inputs and settings: none
+  - Works on: file, fabric
+  - Notes: Depends on an external vendor's online service.
+- **ISO topstitch preset download** | scope: OUT | pages: 354
+  - Does: Obtains a set of ISO-standard topstitch presets from the vendor's online library and drops them into the project.
+  - Inputs and settings: none.
+  - Works on: topstitch presets.
+  - Notes: depends on the vendor's download library; the idea of a built-in ISO stitch preset set is still useful to note for the local feature set.
+- **Share/upload to vendor cloud (CLOSET)** | scope: OUT | pages: 399, 550, 551, 552
+  - Does: Uploads garments for tech pack, remote render or sharing in vendor's service.
+  - Inputs and settings: none.
+  - Works on: files online.
+  - Notes: Vendor service.
+- **Omniverse live session** | scope: REVIEW | pages: 560
+  - Does: Adds a named third-party collaboration server, then joins a live session opened in that vendor's composer app, so USD changes from this program flow to the session. When the live layer is the authoring layer, exported clothing or trims appear directly in the composer; when a plain USD layer is the authoring layer, the composer is told the base file changed and the user fetches it. Exported items with a matching name at the same prim path overwrite; otherwise they are appended. Either side can leave the session.
+  - Inputs and settings: server address; export to USD layer from the context menu.
+  - Works on: USD layers.
+  - Notes: Marked new in 2025.0. Needs a vendor account and server.
+- **Vendor cloud library, account linking and marketplace** | scope: OUT | pages: 769, 827, 828
+  - Does: Library tabs that connect to the vendor's cloud storage (account link, groups, favourites, older file versions) and its marketplace (browse, buy, download to a local folder).
+  - Inputs and settings: account sign-in.
+  - Works on: remote content.
+  - Notes: Excluded as vendor service.
+
+## Area: other
+
+- **Application modes** | scope: IN | pages: 770
+  - Does: Three modes: simulation (pattern and drape work), print layout (place pieces on prints, calculate fabric use, make printable layouts), and an emulator mode for entering fabric values from the vendor's fabric-testing kit.
+  - Inputs and settings: mode choice.
+  - Works on: whole application.
+  - Notes: Emulator mode relates to a vendor measuring kit.
+- **Main menu and context menus (with categories and search)** | scope: IN | pages: 771, 785
+  - Does: Main menu plus right-click menus for 3D, avatar, garment, pattern, line/point and seam. In the 2026.1 version, menus for pieces, internal lines and shapes have category tabs and a search field.
+  - Inputs and settings: tab, search text.
+  - Works on: UI.
+  - Notes: The help menu points to vendor web help.
+- **History and saved 3D states** | scope: IN | pages: 779
+  - Does: Lists the action history and allows reverting to a past point. Named 3D states can be saved, renamed, deleted and reloaded (loading discards current history).
+  - Inputs and settings: state name.
+  - Works on: project state.
+  - Notes: None.
+- **Object browser** | scope: IN | pages: 781
+  - Does: Tabs listing scene structure, fabrics (reorderable), graphics, buttons, buttonholes, topstitches, puckerings, trims, grading rules and measurement points; supports selecting, adding, copying, resetting, renaming and deleting depending on tab.
+  - Inputs and settings: none.
+  - Works on: scene items.
+  - Notes: None.
+- **Property editor with calculator and unit conversion** | scope: IN | pages: 782
+  - Does: Shows editable properties for the selected piece, internal shape, sewing, stitch, sewing style, fabric, button, buttonhole, avatar, simulation, wind and 2D window. Numeric fields offer a calculator with unit conversion. Items have an item number field. Patterns can be selected by shared particle distance, layer or fabric.
+  - Inputs and settings: numeric fields in program units.
+  - Works on: any selected item.
+  - Notes: A converted value in a different unit is applied in the program unit.
+- **Global feature search** | scope: IN | pages: 783
+  - Does: Search box that lists matching features live and activates the chosen one.
+  - Inputs and settings: search text.
+  - Works on: commands.
+  - Notes: New in 2026.1.
+
+## Area: pattern-annotation
+
+- **Grainline direction, orientation and lock** | scope: IN | pages: 4
+  - Does: Sets the grain angle of a piece and how many orientations it may take on the fabric (one-way, two-way = angle and +180, four-way = every 90). Optionally applies the grain to all colourways, and locks the grainline against changes by other tools.
+  - Inputs and settings: angle in degrees (arrow keys step 45 for one-way, 90 for two/four-way); orientation enum; link-all-colourways flag; lock flag.
+  - Works on: pattern piece
+  - Notes: matters for print layout, texture editing, stretch behaviour and costing. New in 2024.2.
+- **Notches** | scope: IN | pages: 58, 60, 62
+  - Does: Add notches by hover or by typed split values (two lines by length or ratio, by segment length or count with direction, uniform), add from a point, add a point to a notch, select (all with Ctrl+A), drag or move by typed distance, delete.
+  - Inputs and settings: line 1/line 2 lengths, ratio percent, segment length, number of segments (default 2), direction, distance moved.
+  - Works on: outline, internal line
+  - Notes: notches also appear on seam allowance; corner notches land on only one of the two allowances.
+- **Pattern text annotations** | scope: IN | pages: 59
+  - Does: Place text on pieces, edit/move/rotate, set orientation, font size, colour, copy/paste, link to a line or point so it follows edits (dashed link shown on select), edit pattern names the same way, show or hide.
+  - Inputs and settings: orientation, font size, colour, text.
+  - Works on: pattern piece, line, point
+  - Notes: none.
+- **Pattern symbols (e.g. place on fold)** | scope: IN | pages: 61
+  - Does: Put instruction marks on outline or internal-line segments (place on fold is the default); multi-select by shift, marquee, lasso; show/hide.
+  - Inputs and settings: symbol type (only default stated).
+  - Works on: segments
+  - Notes: symbol list not on this page.
+- **Seam allowance** | scope: IN | pages: 63, 64, 65, 66, 67
+  - Does: Add, select, delete and show/hide seam allowances per outline segment; property set includes a custom mode (free 2D editing, F4 refreshes to the new outline) versus automatic follow, lock, width per line, smooth junction between differing widths, seam type at start/end/junction, corner types at points.
+  - Inputs and settings: width; seam type (3 options at ends, 6 at junction, 8 from 2026.1); corner type (8 options); custom flag; lock flag.
+  - Works on: outline segments, points
+  - Notes: no direct edit unless custom is on; per-point width and smooth intersection not supported in 2026.1; visible in print layout too.
+- **Pattern annotation edit (move or delete)** | scope: IN | pages: 284
+  - Does: Moves or deletes annotations on 2D patterns.
+  - Inputs and settings: none.
+  - Works on: annotation
+  - Notes: none.
+- **Seam allowance properties** | scope: IN | pages: 282
+  - Does: Edits an existing seam allowance: width, and how corners are finished.
+  - Inputs and settings: width; seam type at start (3 options), end (3 options) when only one allowance touches the segment end; intersection type (6 options) when allowances exist on both ends. The option names are pictures not saved.
+  - Works on: seam allowance on outline or internal line
+  - Notes: Option lists cannot be read from the text.
+- **Notch properties** | scope: IN | pages: 294
+  - Does: Edits a notch: name, type, angle (perpendicular or custom), direction when on a corner (centre, toward either segment), flip to the other side, and length (v5.0.0+).
+  - Inputs and settings: angle in degrees; length (no range stated).
+  - Works on: notch
+  - Notes: none.
+- **Pattern symbol (instruction line) properties** | scope: IN | pages: 296, 297
+  - Does: Edits a pattern symbol: name, shape or line type, and flip to the other side when placed on an internal line.
+  - Inputs and settings: name; line type; flip.
+  - Works on: pattern symbol
+  - Notes: Shape list not readable.
+- **Notches** | scope: IN | pages: 368
+  - Does: Creates, selects, moves, deletes notches on outlines and internal lines. Exact placement dialog: split into two lines by percentage ratio (total 100%), split by segment length or count with direction reverse, uniform split into equal parts. Moving can use a typed distance. Notches mirror to the seam allowance (v5.0.0), and at a corner appear on one side. Display setting: fixed screen length or actual length; the latter exposes a notch length property.
+  - Inputs and settings: ratio, segment length, number of segments, move distance, notch length.
+  - Works on: outline, internal line, seam allowance.
+  - Notes: units not stated.
+- **Pattern text annotation** | scope: IN | pages: 378
+  - Does: Places editable text notes on patterns in 2D, shown in blue, with re-edit.
+  - Inputs and settings: free text.
+  - Works on: pattern piece.
+  - Notes: none.
+- **Pattern symbols (e.g. place on fold)** | scope: IN | pages: 379, 380
+  - Does: Adds construction symbols on outline or internal-line segments, default symbol Place on Fold 1; multi-segment application by shift, drag or lasso; select (all at once too) and delete.
+  - Inputs and settings: symbol type (others not listed here).
+  - Works on: outline and internal line segments.
+  - Notes: none.
+- **Pattern symbol and annotation select / move / delete** | scope: IN | pages: 419, 422, 431
+  - Does: Selects, moves and deletes annotations and symbols on patterns; one display toggle shows both; annotations can be included on DXF import.
+  - Inputs and settings: visibility toggle; import-annotation option on DXF import.
+  - Works on: annotations, symbols on outline or internal line.
+  - Notes: none.
+
+## Area: pattern-edit
+
+- **Seamless blocking (colour/fabric regions inside one piece)** | scope: IN | pages: 2
+  - Does: Draw closed region lines inside a piece so different fabrics or textures can be assigned to regions without cutting the piece. Lines can be curved, snapped to 45 degrees, offset in multiples, edited with the normal point tools, and made by converting closed internal or base lines.
+  - Inputs and settings: offset count and distance; fabric drag-assigned per region; symmetry rules apply to line creation but not to fabric assignment.
+  - Works on: pattern piece, region
+  - Notes: whole-piece properties (info, bond/skive, geometry, arrangement) stay shared; topstitch and puckering can be placed on the lines; graphics ignore the lines; excluded from print layout; older versions show the lines as baselines. New in 2025.1.
+- **Variable fold angle on an internal line** | scope: IN | pages: 14
+  - Does: Lets a fold angle taper along an internal line from a set angle at one end to flat at the other (e.g. trouser crease), or stay uniform.
+  - Inputs and settings: mode uniform/variable; fold angle 0 to 360 degrees; reverse direction of taper.
+  - Works on: internal line
+  - Notes: mirrored to symmetric counterparts unless linked editing is removed first. New in 2026.1.
+- **Group internal lines/shapes and group patterns** | scope: IN | pages: 15, 30
+  - Does: Bind several internal lines/shapes (or whole pieces) so they select and move together; click again to pick one member; ungroup.
+  - Inputs and settings: group/ungroup commands.
+  - Works on: internal lines, shapes, base lines, pattern pieces
+  - Notes: grouping on one side of a symmetric piece affects both sides; groups survive copy/paste, symmetric copy, cut, and merge. Incomplete lines/points cannot be grouped.
+- **Linked editing between pieces/segments** | scope: IN | pages: 16, 32
+  - Does: Link two segments (or clone pieces as symmetric or instance copies) so editing one mirrors to the other; can link already-sewn lines, add sewing to a link, flip link direction, unlink, or remove link for internal lines only.
+  - Inputs and settings: link/unlink, flip direction, add sewing to linking, clone with sewing, instance copies with count and interval.
+  - Works on: segments, pattern pieces
+  - Notes: sewing first, then linking is recommended.
+- **Divide internal shape across a seamline** | scope: IN | pages: 17
+  - Does: Splits an internal shape that spans two sewn pieces into per-piece shapes at the outline intersections.
+  - Inputs and settings: none.
+  - Works on: internal shape across sewn pieces
+  - Notes: none.
+- **Perpendicular pattern corner** | scope: IN | pages: 18
+  - Does: Forces a corner (e.g. armhole or centre-front rise) to meet the adjacent segment at a right angle by adjusting a segment of given length.
+  - Inputs and settings: length of perpendicular segment; direction.
+  - Works on: outline point
+  - Notes: curve points may need re-optimising afterwards.
+- **Select, move, rotate, scale pieces; lasso and invert selection** | scope: IN | pages: 19, 28, 29
+  - Does: Click/shift/marquee select pieces, select all sewn neighbours, move with constraints (vertical, horizontal, diagonal) or typed distance, scale/rotate about a movable pivot, polygon lasso selection for any edit tool (pieces, points, sewing, topstitch, puckering, buttons, seam allowance, grading, UV), and invert selection.
+  - Inputs and settings: typed move distance; pivot position.
+  - Works on: pattern pieces and tool-specific items
+  - Notes: lasso only selects item types relevant to the active tool.
+- **Select and transform points/segments** | scope: IN | pages: 20, 21
+  - Does: Select points/segments (including from overlapping stacks via a list), by marquee or shift; move with arrow keys, axis constraint or typed distance (distance, or X/Y for points); scale or rotate a selected segment group.
+  - Inputs and settings: moved distance, X offset, Y offset.
+  - Works on: points, segments of outlines, internal and base shapes
+  - Notes: dart centre point moves along the dart centre line tilt (ver 7.3).
+- **Curve editing: curvature drag, curve points, Bezier handles** | scope: IN | pages: 24, 25, 26, 27
+  - Does: Turn a straight line into a curve by dragging, reshape curvature, add/move/delete free curve points (including typed X/Y or distance moves), edit Bezier handles (one side only, angle-preserving), convert a corner point to a Bezier point, delete handles or all curve points on a segment.
+  - Inputs and settings: distance moved, X/Y offsets.
+  - Works on: segments of outlines and internal lines
+  - Notes: multiple curve points cannot be moved together; deleting a segment point on a curve removes that line's curve points.
+- **Add point and split a line** | scope: IN | pages: 23
+  - Does: Add a point by click with snap guide, or split a segment by typed values: two parts by length or by ratio, N parts by length from start/opposite/centre, or uniform N.
+  - Inputs and settings: line lengths, ratio percent, segment length, number of segments, direction basis.
+  - Works on: segment, multi-segment selection
+  - Notes: similar split dialog is used for curve points and notches.
+- **Convert between segment, curve and Bezier points** | scope: IN | pages: 45, 50
+  - Does: Turn corner points into curve points (with or without extra points to keep the shape) and back; convert Bezier curves/handles into free curve points that preserve the curvature.
+  - Inputs and settings: mode maintain curve vs convert only.
+  - Works on: points, curves
+  - Notes: multi-select with shift.
+- **Optimise curve point count** | scope: IN | pages: 42
+  - Does: Reduces the number of curve points on selected lines or all patterns by a ratio, trading off fidelity to the original curve.
+  - Inputs and settings: ratio percent (near 0 gives fewer points, more deviation); auto-suggested optimum.
+  - Works on: curve segments
+  - Notes: none.
+- **Unfold a half piece** | scope: IN | pages: 31
+  - Does: Mirrors a half-pattern about its fold line into a full piece, with or without its internal lines and baselines, for several pieces at once.
+  - Inputs and settings: unfold vs unfold outline only.
+  - Works on: half-symmetric piece
+  - Notes: none.
+- **Copy, paste, mirror paste and replace pieces** | scope: IN | pages: 33, 37
+  - Does: Copy pieces or internal lines, paste with placement, angle snap, count and interval, mirror paste, paste between program instances; replace a piece's geometry (points, curves, notches, baselines, name, grading) with copied geometry while keeping sewing, fabric, graphics, topstitch, puckering and buttons. If point counts differ, user matches points manually.
+  - Inputs and settings: interval, number of shapes, position.
+  - Works on: pattern piece, internal line/shape, baseline
+  - Notes: direct replace requires equal point counts; half-symmetric pieces auto-align centres.
+- **Cut and cut-and-sew along an internal line** | scope: IN | pages: 34
+  - Does: Splits a piece along an internal line or baseline, optionally adding sewing between the parts.
+  - Inputs and settings: none; an internal-line end within 5 mm of the outline is auto-extended (ver 6.0).
+  - Works on: pattern piece
+  - Notes: none.
+- **Divide internal points/lines** | scope: IN | pages: 35
+  - Does: Break a continuous internal line/shape at a point or separate a line from its shape; ends become open points.
+  - Inputs and settings: none.
+  - Works on: internal line, point
+  - Notes: none.
+- **Merge two pieces** | scope: IN | pages: 36
+  - Does: Combine two pieces into one along chosen outline segments or along a sewing line; the old outlines turn into baselines.
+  - Inputs and settings: none.
+  - Works on: two pieces, sewing line
+  - Notes: none.
+- **Change segment length** | scope: IN | pages: 38
+  - Does: Set an exact length for a segment (or chained segments) with a chosen direction of change.
+  - Inputs and settings: length; direction; lock curve points flag.
+  - Works on: segment
+  - Notes: none.
+- **Layer clone (over/under)** | scope: IN | pages: 39
+  - Does: Duplicates a piece as a layer above or below, sewn to the original along outlines and internal lines, for padded jackets, collars and cuffs.
+  - Inputs and settings: over or under.
+  - Works on: pattern piece
+  - Notes: effect appears on simulation.
+- **Clone internal shape as pattern (and vice versa), with sewing** | scope: IN | pages: 40
+  - Does: Make a new piece from an internal shape; optionally auto-sew along the selected connecting segment (ver 7.3).
+  - Inputs and settings: with or without sewing.
+  - Works on: internal shape, segment
+  - Notes: none.
+- **Offset pattern outline (extend/retract)** | scope: IN | pages: 41
+  - Does: Grow or shrink all or part of an outline by a distance, with repeated offsets, optional internal line at the old outline, and choice of how side segments and corners are handled.
+  - Inputs and settings: direction extend/retract; distance; number of offsets; total distance (derived); create internal line; side segment type (perpendicular, extend side segments, mirror); corner type (default, right angle, unfilled).
+  - Works on: outline segment or whole piece
+  - Notes: retract only allows distance; curve points are auto-optimised (ver 5.2).
+- **Merge points on internal lines** | scope: IN | pages: 43
+  - Does: Join overlapping open points, merge one point into another, merge two to their average, or extend/shorten both lines along their slopes and merge at the intersection.
+  - Inputs and settings: none.
+  - Works on: open internal line points
+  - Notes: open points hollow, closed filled.
+- **Convert internal shape to hole and back** | scope: IN | pages: 44
+  - Does: Turns an internal shape into a cut-out hole or fills a hole into an internal shape.
+  - Inputs and settings: none.
+  - Works on: internal shape
+  - Notes: none.
+- **Align multiple points** | scope: IN | pages: 46
+  - Does: Aligns selected points left, centre, right, top, middle, bottom, or to a reference point on X or Y.
+  - Inputs and settings: alignment mode; reference point by right-click.
+  - Works on: points
+  - Notes: none.
+- **Lock patterns/segments/points against selection** | scope: IN | pages: 47
+  - Does: Lock all pieces, internal/base shapes or guidelines, or individual segments/points, to avoid accidental selection.
+  - Inputs and settings: lock category or selection.
+  - Works on: pieces, shapes, guidelines, points, segments
+  - Notes: none.
+- **Extend/trim internal lines to a target and add point** | scope: IN | pages: 48
+  - Does: Extend or trim an internal line end to the outline, another internal line, a seamless-block line, or an unfolded line (extend/trim only), optionally adding a point at the intersection.
+  - Inputs and settings: target type; add-point variant.
+  - Works on: internal line, point
+  - Notes: none.
+- **Trace (lines to pieces, shapes, POMs; boolean shape operations)** | scope: IN | pages: 49
+  - Does: Convert selected outlines, baselines and internal lines into a new piece, internal shape, internal lines, or a point of measure (group POM across pieces). Shape mode: union of overlapping pieces (keeping internals), fill-and-union closing gaps (no internals), trim (subtract last-selected piece, or punch hole if wholly inside), slice (split into each overlap region).
+  - Inputs and settings: mode line/shape; operation choice.
+  - Works on: lines, shapes, pieces, reference lines
+  - Notes: half-symmetric selections keep symmetry.
+- **Replace outline with internal line** | scope: IN | pages: 51
+  - Does: Makes an internal line the new outline; the old outline remains as a reference line.
+  - Inputs and settings: none.
+  - Works on: outline segment, internal line
+  - Notes: none.
+- **Convert internal lines to baselines** | scope: IN | pages: 52
+  - Does: Turns internal lines/shapes into guideline-only baselines (shown purple).
+  - Inputs and settings: none.
+  - Works on: internal lines, shapes
+  - Notes: none.
+- **Delete points, lines, shapes and pieces** | scope: IN | pages: 53
+  - Does: Delete selected geometry or whole pieces.
+  - Inputs and settings: none.
+  - Works on: points, lines, internal shapes, pieces
+  - Notes: none.
+- **Duplicate outline/line as mirrored internal line** | scope: IN | pages: 54
+  - Does: Mirrors a selected outline or internal line about a chosen reference line to compare before/after edits; result becomes an internal line of the same piece.
+  - Inputs and settings: reference line pick with live preview.
+  - Works on: outline, internal line
+  - Notes: none.
+- **Delete overlapping points** | scope: IN | pages: 55
+  - Does: Removes near-coincident points (below the minimum distance) that block editing, typically after DXF import or cutting.
+  - Inputs and settings: none.
+  - Works on: all patterns and internal shapes
+  - Notes: none.
+- **Reference line (clone outline to compare while editing)** | scope: IN | pages: 56
+  - Does: Leave a copy of a piece's current outline as a reference line while changing the piece; delete it later; reference lines can be traced to internal lines (ver 7.2).
+  - Inputs and settings: none.
+  - Works on: pattern piece
+  - Notes: none.
+- **Seam allowance create, select, delete (2D)** | scope: IN | pages: 222
+  - Does: Adds seam allowance to a pattern outline or internal line segment, selects it, deletes it by key or menu.
+  - Inputs and settings: none on this page (width is on other pages).
+  - Works on: pattern outline, internal line
+  - Notes: Shown in light grey.
+- **Perpendicular internal line from a point or segment** | scope: IN | pages: 225
+  - Does: Adds an internal line perpendicular to a chosen point or segment, or at an angle relative to the X axis, Y axis or local segment direction.
+  - Inputs and settings: Angle, length, extend-to-outline toggle (turns off if the typed length differs from the extended length), reverse direction, refer-to-opposite-segment (point mode, local), distance to segment edge (line mode).
+  - Works on: point, segment, pattern piece
+  - Notes: Reference frame choices are X axis, Y axis, local.
+- **Add point and split line (two lines, by length, uniform)** | scope: IN | pages: 226
+  - Does: Adds points to outlines and internal lines, or splits a line into two by length or ratio, by fixed segment length or segment count with direction, or into equal segments.
+  - Inputs and settings: Line 1 and line 2 lengths or proportions; segment length or number of segments; direction; uniform segment count.
+  - Works on: outline, internal line
+  - Notes: A guide point shows the split location.
+- **Linked editing: instance, symmetry, symmetry with sewing** | scope: IN | pages: 231, 232, 233
+  - Does: Links identical patterns so edits apply to all (instance), mirrored (symmetry) or mirrored including sewing lines; unlink returns them to independent editing.
+  - Inputs and settings: none; link types are shown in different highlight colours.
+  - Works on: pattern pieces, sewing lines
+  - Notes: Used also for button duplication to symmetric patterns (page 243).
+- **Change segment length from start, end or both** | scope: IN | pages: 247
+  - Does: Sets a segment to an exact length by moving its start, end, or both ends equally.
+  - Inputs and settings: Location (start, end, both), length value.
+  - Works on: segment
+  - Notes: none
+- **Clone pattern as internal shape** | scope: IN | pages: 250
+  - Does: Copies a pattern's outline as an internal shape and places it by click.
+  - Inputs and settings: none
+  - Works on: pattern piece, internal shape
+  - Notes: none
+- **Clone pattern as reference line** | scope: IN | pages: 251
+  - Does: Keeps the original shape as a reference line while the pattern is edited.
+  - Inputs and settings: none
+  - Works on: pattern piece
+  - Notes: none
+- **Linked clone (instance)** | scope: IN | pages: 252
+  - Does: Duplicates a pattern so the copy stays linked to the original and edits to either apply to both at once. Linked pieces are shown in a highlight colour.
+  - Inputs and settings: none stated; the copy is placed by clicking in the 2D view.
+  - Works on: pattern piece
+  - Notes: Part of the linked-editing family; see also entries for symmetric linked clones.
+- **Linked clone (mirrored symmetry), with or without sewing** | scope: IN | pages: 253, 254
+  - Does: Duplicates a pattern as a mirrored twin whose edits are mirrored live. A second variant also duplicates the sewing lines, so the sewing is edited symmetrically as well.
+  - Inputs and settings: none; the two variants differ by highlight colour (light blue without sewing, blue with sewing).
+  - Works on: pattern piece, sewing lines
+  - Notes: Related page 292 says cutting a pattern in 3D from a line on only one half breaks the link unless the "symmetry" cut variant is used.
+- **Convert point type (segment point to curve point and back)** | scope: IN | pages: 258, 259
+  - Does: Changes a corner/segment point into a curve point, and a curve point into a corner point.
+  - Inputs and settings: none.
+  - Works on: point on pattern outline
+  - Notes: none.
+- **Copy pattern or internal shape** | scope: IN | pages: 260
+  - Does: Duplicates a pattern piece or an internal shape.
+  - Inputs and settings: none.
+  - Works on: pattern piece, internal shape
+  - Notes: none.
+- **Smooth curve (round a corner)** | scope: IN | pages: 264
+  - Does: Rounds a corner of a pattern or internal shape by dragging; a dialog lets the user type an exact length or curvature. A second method uses a reference line drawn between two chosen outline edges and replaces the chosen side with it.
+  - Inputs and settings: line length, curvature (no ranges stated).
+  - Works on: corner point, pattern outline, internal shape
+  - Notes: none.
+- **Cut and cut-and-sew along an internal line** | scope: IN | pages: 267, 268
+  - Does: Splits a pattern into pieces along an internal line. The cut-and-sew variant also adds sewing between the new cut edges in one step.
+  - Inputs and settings: none.
+  - Works on: pattern piece, internal line
+  - Notes: Also reachable from the trace tool (page 267, 268).
+- **Delete points, lines, patterns, curve points, reference lines** | scope: IN | pages: 272, 273, 275, 276, 277
+  - Does: Deletes selected objects in 2D; deletes a single point or line; removes all curve points on a segment at once; removes a pattern's reference line (an editing guide line).
+  - Inputs and settings: none.
+  - Works on: point, line, segment, pattern piece, reference line
+  - Notes: none.
+- **Divide joined internal lines** | scope: IN | pages: 279
+  - Does: Separates joined internal lines at a chosen point, or detaches one internal line from its neighbours.
+  - Inputs and settings: none.
+  - Works on: internal line, point
+  - Notes: none.
+- **Curvature edit** | scope: IN | pages: 289
+  - Does: Bends a straight line into a curve by dragging, and exaggerates or softens an existing curve.
+  - Inputs and settings: none.
+  - Works on: segment, curve
+  - Notes: Works on curves made by the curve-point tool or an AI-assisted Bezier method.
+- **Curve point editing** | scope: IN | pages: 290
+  - Does: Adds free curve points on segments, drags them to shape curvature, adds points to an existing free curve, and deletes one or many. Several can be moved together with a typed distance.
+  - Inputs and settings: moved distance (typed).
+  - Works on: curve point, segment
+  - Notes: Multi-select added in v4.2.0.
+- **Edit pattern points and lines** | scope: IN | pages: 295
+  - Does: Selects points/lines by click, shift multi-select or lasso, and moves them by drag, arrow keys, typed distance, axis/diagonal guide lock, or along the item's own slope.
+  - Inputs and settings: arrow key step 0.25 in (stated); typed distance.
+  - Works on: point, line
+  - Notes: Lasso needs items fully enclosed.
+- **Extend or trim internal line to outline (with or without adding a point)** | scope: IN | pages: 310, 311
+  - Does: Stretches or cuts back an internal line to meet the pattern outline; one variant also inserts a point on the outline at the meeting place.
+  - Inputs and settings: none.
+  - Works on: internal line, outline
+  - Notes: none.
+- **Flip pattern (horizontal and vertical 2D, horizontal 3D, flip normal)** | scope: IN | pages: 319, 320, 321, 322
+  - Does: Mirrors a pattern in 2D horizontally or vertically; in 3D flips horizontally while keeping drape; flip normal turns a piece inside out (face to back) and reverses its fold angles.
+  - Inputs and settings: none.
+  - Works on: pattern piece
+  - Notes: none.
+- **Layer clone over/under** | scope: IN | pages: 356, 357
+  - Does: Duplicates a draped pattern directly above or below the original, auto-sewing outlines and internal lines to the original and keeping the clones in linked editing; suited to padding, collars, cuffs.
+  - Inputs and settings: over or under; placement click in 2D.
+  - Works on: pattern piece, sewing lines.
+  - Notes: linked-edit behaviour described only briefly.
+- **Lock patterns / internal lines in 2D** | scope: IN | pages: 360, 361
+  - Does: Locks all internal lines, all patterns, or selected patterns (v5.0.0) so they cannot be picked, greyed out; this isolates the other kind for selection. A locked pattern's internal lines lock with it; there is an unlock command.
+  - Inputs and settings: none.
+  - Works on: patterns, internal lines.
+  - Notes: none.
+- **Invert selection** | scope: IN | pages: 353
+  - Does: Selects every pattern not currently selected.
+  - Inputs and settings: none.
+  - Works on: 2D patterns.
+  - Notes: none.
+- **Draw lines/shapes on 3D garment as base lines** | scope: IN | pages: 358
+  - Does: Draws a polyline or closed shape on the draped garment; it appears in 3D and as a baseline on the 2D pattern. Curves with a held key.
+  - Inputs and settings: none.
+  - Works on: 3D garment, 2D pattern.
+  - Notes: none.
+- **Copy and paste patterns/internal shapes (with repeat)** | scope: IN | pages: 377
+  - Does: Pastes a copied pattern or internal shape at a clicked place, or as a repeated series using interval and count (shapes also take position). In v5.0.0 trims are copied with patterns.
+  - Inputs and settings: interval, number of shapes, position.
+  - Works on: pattern, internal shape, trims.
+  - Notes: none.
+- **Mirror paste** | scope: IN | pages: 365
+  - Does: Pastes a mirrored copy of a pattern or internal shape, with the same optional interval, count, position inputs.
+  - Inputs and settings: interval, number of shapes, position.
+  - Works on: pattern, internal shape.
+  - Notes: the page text says "identical", and the mirror axis is not stated (pictures missing).
+- **Offset internal line / shape** | scope: IN | pages: 369
+  - Does: Duplicates an internal line or shape as parallel copies. Inputs: number of offsets, distance, reverse direction, and (for lines) extend to meet the outline.
+  - Inputs and settings: count, distance, reverse, extend.
+  - Works on: internal line, internal shape.
+  - Notes: none.
+- **Offset internal lines between two outlines along curve** | scope: IN | pages: 370
+  - Does: Fills the space between two chosen outline segments with interpolated internal lines following their curve. Settings: number of offsets, spacing, distance to segment edge, reverse direction, opposite segment, straight-line option, perpendicular-to-outline option.
+  - Inputs and settings: as listed.
+  - Works on: two outline segments.
+  - Notes: effect of reverse versus opposite is only vaguely described.
+- **Offset pattern outline** | scope: IN | pages: 371
+  - Does: Grows the outline of a segment or whole pattern outward by a distance, optionally several times. Total distance = distance x count. Options: turn the original outline into an internal line; extend neighbouring segments at their slope (segment case only); corner style (default, right-angle, unfilled).
+  - Inputs and settings: distance, count, toggles, corner style.
+  - Works on: segment or pattern outline.
+  - Notes: effectively seam allowance-like growth.
+- **Optimize curve points** | scope: IN | pages: 374
+  - Does: Removes redundant curve points on all patterns while keeping the shape.
+  - Inputs and settings: none; tolerance not stated.
+  - Works on: curve points.
+  - Notes: also an import option for DXF.
+- **Replace pattern outline with internal line** | scope: IN | pages: 400
+  - Does: Swaps a chosen internal line with the pattern outline so the internal line becomes the outline and the old outline becomes a baseline.
+  - Inputs and settings: selection of one internal line and one outline.
+  - Works on: edges of a pattern piece.
+  - Notes: none.
+- **Pattern, point and segment selection (2D and 3D)** | scope: IN | pages: 415, 417, 418, 420
+  - Does: Click, marquee (fully enclosed) and lasso selection of patterns, points and segments in 2D, with shift for multiples, select-all, and double-click to select the whole piece; in 3D, click/shift to select and drag patterns. Mesh select by box or lasso in 3D, with add, subtract and invert modifiers; double-click selects a segment or a whole pattern's mesh.
+  - Inputs and settings: modifier keys only.
+  - Works on: patterns, points, segments, mesh vertices.
+  - Notes: Select-all behaves differently in sewing and button tools.
+- **Select all with same property** | scope: IN | pages: 416
+  - Does: Selects every pattern that shares the clicked pattern's particle distance, layer, or fabric (also available from the property panel).
+  - Inputs and settings: property choice.
+  - Works on: patterns.
+  - Notes: none.
+- **Split segment** | scope: IN | pages: 441
+  - Does: Splits one segment into several by length/ratio, by fixed segment length with count and direction, or evenly.
+  - Inputs and settings: line 1/line 2 length or ratio; segment length, count, direction; count.
+  - Works on: outline segment.
+  - Notes: none.
+- **Trace (as internal lines, internal shape or pattern)** | scope: IN | pages: 456, 485
+  - Does: Copies baselines, internal lines and outlines (selected by click, shift or marquee) into new objects via right-click: individual separate internal lines, a single closed internal shape built from the area enclosed by intersecting lines (all selected lines must be joined), or a new pattern (line ends must meet; more than three crossing lines can form the shape). Guidelines can be selected together with lines in version 5.0.0 and later, with the right-click done on an internal line or outline.
+  - Inputs and settings: selection only.
+  - Works on: lines, shapes.
+  - Notes: 3D pen lines can also be traced (page 485, in part-3).
+- **Pattern transform (move, scale, rotate, pivot)** | scope: IN | pages: 459
+  - Does: Moves patterns by mouse or arrow keys (1 cm per key press), moves along snapped guidelines with Shift, scales and rotates with a marquee box, with typed percentage or dimension and a movable pivot.
+  - Inputs and settings: percentage, dimension, pivot point.
+  - Works on: pattern piece.
+  - Notes: none.
+- **Point and segment transform with pivot; roll up** | scope: IN | pages: 460, 493
+  - Does: Moves, rotates and scales a selected point or segment, optionally about a movable pivot, with typed percentage/dimension. A roll-up command rolls an edge a chosen number of times.
+  - Inputs and settings: percentage, dimension; roll-up count (maximum 3) and distance.
+  - Works on: point, segment.
+  - Notes: Roll up may fail if distance exceeds the piece area.
+- **Unfold (mirror half pattern)** | scope: IN | pages: 461
+  - Does: Unfolds a half pattern about a chosen outline edge to form a single full piece.
+  - Inputs and settings: choice of mirror edge.
+  - Works on: pattern piece.
+  - Notes: none.
+- **Match up and match length** | scope: IN | pages: 517
+  - Does: Snaps two segments together by start, centre or end; version 7.3 also edits both to equal length.
+  - Inputs and settings: reference, direction, measurement.
+  - Works on: segments.
+  - Notes: none.
+- **Add point to intersection** | scope: IN | pages: 518
+  - Does: Adds a point where selected segments cross.
+  - Inputs and settings: one or both segments.
+  - Works on: segments.
+  - Notes: none.
+- **Arrow-key nudging** | scope: IN | pages: 763
+  - Does: Moves selected pieces, internal shapes, points or lines by a fixed step with the arrow keys.
+  - Inputs and settings: step size set in the 2D window properties.
+  - Works on: pieces, points, lines.
+  - Notes: None.
+
+## Area: preferences
+
+- **User settings file and autosave recovery** | scope: IN | pages: 541, 553
+  - Does: Saves settings (language, units, shortcuts) to file; reopens autosaved file after crash; interval default 10 min, minimum 5 min (6.0).
+  - Inputs and settings: interval, type, path.
+  - Works on: config.
+  - Notes: none.
+- **Graphics quality preferences** | scope: IN | pages: 740
+  - Does: Sets antialiasing level, vertex-buffer use, the normal-map blend method (alpha blending, partial derivative, whiteout, UDN, reoriented, unity) and the maximum texture resolution used while rendering.
+  - Inputs and settings: antialiasing level (higher is smoother and slower), blend method list, maximum image resolution.
+  - Works on: viewport rendering, normal maps.
+  - Notes: Page 810 says the vertex-buffer option was removed in 2024.2 and is now automatic.
+- **Mouse/key navigation mapping and view defaults** | scope: IN | pages: 741
+  - Does: Assigns key and mouse combinations for pan, zoom, rotate and popup menu; chooses an axis-constraint key (horizontal, vertical or 45 degrees); toggles smart panning; toggles auto-focus of the 3D view on clicked objects; sets default view axis positions and the default camera distance for view shortcuts. Presets are available.
+  - Inputs and settings: input combination per function, camera distance, axis positions, on/off toggles.
+  - Works on: viewport camera, input devices.
+  - Notes: Duplicate combinations may break the interface. Page also covers enabling right-click on a Mac mouse.
+- **Pen-tablet viewport control** | scope: REVIEW | pages: 768
+  - Does: Lets a named commercial pen tablet's pen buttons pan, zoom and rotate the view without keyboard modifiers, toggle simulation (3D pen model only), and scale the mesh-selection brush by pen pressure. Includes OS pen/touch settings advice.
+  - Inputs and settings: pen button assignments.
+  - Works on: viewport camera, mesh-select brush.
+  - Notes: Tied to a named third-party device. The general idea (pressure-sensitive brush, pen as navigation input) is vendor-neutral.
+- **Custom keyboard shortcuts** | scope: IN | pages: 742
+  - Does: Lets the user assign a key combination to any function, with a search box that finds functions by name or current key.
+  - Inputs and settings: key combination per function.
+  - Works on: commands.
+  - Notes: None.
+- **General interface preferences** | scope: IN | pages: 743, 802
+  - Does: Sets the unit system, decimals per unit, ligne for button size, default topstitch thread thickness unit, currency for the bill of materials, start-up mode, toolbar position, tool grouping, tooltip manual/video links, high-DPI scaling, and line colours/thicknesses and font size for the 2D view and 3D highlights.
+  - Inputs and settings: units mm / cm / inch; decimal places 1 to 5; toolbar position top/left/right/bottom; colours and thicknesses for outline, internal line, baseline, selection and hover; highlight colours for selection, freeze, solidify, layer, bonding.
+  - Works on: application settings, 2D line display.
+  - Notes: Tooltip links open vendor web pages (links themselves not a capability to reproduce).
+- **Dark/light colour theme** | scope: IN | pages: 744
+  - Does: Switches the interface between a dark and a light theme; needs restart.
+  - Inputs and settings: theme choice.
+  - Works on: UI.
+  - Notes: None.
+- **3D defaults: mesh type, arrangement, fold sync** | scope: IN | pages: 745
+  - Does: Sets default mesh type (triangle or quad), default arrangement shape (curved or flat around avatar bounds), default arrangement point radius, and whether Fold Arrangement updates the fold angle of the selected internal line or outline.
+  - Inputs and settings: mesh type, shape type, point size.
+  - Works on: garment mesh, arrangement points.
+  - Notes: Arrangement points are placed around the avatar to position pieces.
+- **Miscellaneous preferences (default library folder, plotter, texture editor)** | scope: IN | pages: 746
+  - Does: Sets the default modular-library folder, file dialog type on Mac, serial port for a plotter, network plotter printing, the external program used to edit textures, and a reset for suppressed "don't show again" dialogs.
+  - Inputs and settings: folder path, port, application path.
+  - Works on: application settings, plotter output.
+  - Notes: Plotter protocol is not described.
+- **Interface language selection** | scope: IN | pages: 748
+  - Does: Switches the UI among ten listed languages (Chinese, English, French, Italian, Japanese, Korean, Portuguese, Spanish, Taiwanese, Vietnamese); restart needed.
+  - Inputs and settings: language.
+  - Works on: UI.
+  - Notes: None.
+- **Toolbar customisation** | scope: IN | pages: 784
+  - Does: Groups, reorders and hides tools in 2D and 3D toolbars, saves and loads the layout as JSON, and resets to default.
+  - Inputs and settings: group layout; first tool in a group is the shown one.
+  - Works on: toolbars.
+  - Notes: Tools cannot move between the two toolbars.
+
+## Area: rendering
+
+- **Seamline appearance (normal map)** | scope: IN | pages: 101
+  - Does: Gives a sewing line a normal-map image with intensity and thickness for realistic seams.
+  - Inputs and settings: normal map image; intensity percent; thickness.
+  - Works on: sewing line
+  - Notes: ver 5.2.
+- **Toon (cartoon) material** | scope: IN | pages: 176
+  - Does: Viewport-only cartoon shading with base, shade, emission, matcap, rim light, outline.
+  - Inputs and settings: colours, maps, hardness, shift, fresnel power, lift, outline mode/width (mm).
+  - Works on: fabric, avatar material
+  - Notes: not in the external renderer. 2026.0.
+- **Material type presets (gloss/surface models)** | scope: IN | pages: 196
+  - Does: Selects a reflection model for a fabric or hardware: matte, shiny, silk/satin, velvet, denim (wet wash), fur, gem, glass, glitter, light-emitting, leather, metal, plastic, skin.
+  - Inputs and settings: Gem and glass have an absorption value (lower is more transparent, relative to thickness); gem also has an Abbe value; light type has a colour multiplier for brightness; roughness intensity, roughness map and map intensity, invert, reflection intensity.
+  - Works on: fabric style (also usable on trims, buttons, avatars per page 201)
+  - Notes: Fur, gem, glitter, light, skin are labelled render-only (visible only in the offline renderer). Page warns not to use a displacement map with the skin type because of a compatibility issue with the V-Ray renderer; the material types themselves are generic.
+- **Fur material (render-only)** | scope: IN | pages: 182, 196, 201
+  - Does: Strand-based fur with presets (fox, mink, angora, sherpa and more). Controls colour tinting, shine, strand geometry, gradation along strand length, per-region control maps, gravity, curl and randomness.
+  - Inputs and settings: Melanin, pheomelanin (ignored when melanin is 0), glossiness, glossiness boost, softness, energy compensation; gradation colours (mid and tip) with positions and interpolation; base length, thickness, bend, taper, density, segments; maps for length, thickness, density, curl, bend, gravity (grayscale multipliers 0 to 1) and for initial direction and bend direction (RGB, like normal maps); fur-cluster generator with cropping map (mode, level, low and high length), trimming (intensity, random), bend-direction cluster (intensity, pores density, direction and intensity random), detail cluster, relax; gravity force or per-axis vector; curl radius and number; variance for length, thickness, direction, gravity (gravity variance only with non-zero bend). Example values quoted: length 50 vs 10, thickness 10 vs 0.2, taper 1 vs 0, density 1 vs 0.2.
+  - Works on: any object with a material type (fabric, buttons, trims, avatars)
+  - Notes: Visible only in interactive render; a separate "Fur Strand" type exists for 3D-window preview but is not described in this slice.
+- **Glitter material (render-only)** | scope: IN | pages: 196, 202
+  - Does: Sparkle particles on a surface in the offline renderer.
+  - Inputs and settings: Colour, particle number, saturation variation (0 = no variation, 1 = most; has no visible effect if one RGB channel dominates).
+  - Works on: fabric
+  - Notes: Preview only via interactive render.
+- **Iridescence material (render-only)** | scope: IN | pages: 182, 189
+  - Does: View-angle-dependent colour shift for foil, holographic vinyl, pearls and shells.
+  - Inputs and settings: Five colours, roughness, hue shift (shifts all five), weight.
+  - Works on: fabric
+  - Notes: Result seen only in the render window.
+- **Subsurface scattering (skin) material (render-only)** | scope: IN | pages: 196, 199
+  - Does: Light penetrates and scatters beneath the surface for skin, leaves, fruit, candles.
+  - Inputs and settings: Mix (0 = surface only, 1 = fully scattered), mix map (ver 7.1), density scale (smaller means wider scatter), three layers (shallow, medium, deep) each with colour, colour map, weight, radius.
+  - Works on: fabric or object material
+  - Notes: Overlapping meshes can render wrongly; render window only.
+- **Displacement map (geometry-based bump/thickness)** | scope: IN | pages: 197, 200
+  - Does: Uses a grayscale height map to actually displace surface geometry (white is the maximum height); visible only in the render window.
+  - Inputs and settings: Amount (maximum height, example 10 mm gives white 10, gray 5, black 0), clipping (removes geometry below a level), particle distance (new mesh density; page advises not going below 1 on large areas because of memory), keep continuity (extends adjacent faces to remove seams; welded OBJ only).
+  - Works on: fabric material
+  - Notes: Page advises higher image resolution plus Gaussian blur for smooth results.
+- **Copy or save the current render image** | scope: REVIEW | pages: 261
+  - Does: Copies the shown render preview to the clipboard, saves it to a file, or opens the output folder.
+  - Inputs and settings: file name and path; the output folder comes from image/video output properties.
+  - Works on: rendered image
+  - Notes: Page is titled for a named commercial renderer (V-Ray). The copy/save function itself is generic.
+- **Emission colour** | scope: IN | pages: 307
+  - Does: Gives a material a self-lit colour, for retro-reflective or glowing materials.
+  - Inputs and settings: RGB.
+  - Works on: fabric material
+  - Notes: none.
+- **Specular colour and shininess** | scope: IN | pages: 440
+  - Does: Sets reflected highlight colour and shininess on a fabric; high shininess gives a tight enamel-like gloss, low gives a broader lame-like sheen.
+  - Inputs and settings: colour, shininess slider.
+  - Works on: fabric material.
+  - Notes: none.
+- **V-Ray interactive and final render** | scope: REVIEW | pages: 462
+  - Does: Realtime interactive preview render and a final image/video render of garment and avatar, with pause/resume.
+  - Inputs and settings: none on this page.
+  - Works on: 3D scene.
+  - Notes: Names a third-party commercial renderer.
+- **V-Ray render image/video, light and engine properties** | scope: REVIEW | pages: 463, 464, 465
+  - Does: Render output medium: single image (current or custom view), turntable image set, or turntable video, each with an option to render every colourway (4.1.0). Output size with presets, portrait/landscape, width, height and a ratio lock; colour correction (exposure, contrast); background colour or transparency; file name and path; settings can be opened and saved to reuse. Lighting: six built-in environment maps, light intensity, up to three rectangle lights placed with a gizmo (intensity, colour, width, height, visibility); the page says a key light is needed for a three-dimensional look, and when rectangle lights are combined with a dome light the HDRI should have no key light.
+  - Inputs and settings: image count and direction (clockwise/counterclockwise); video frame count, duration (with per-frame duration child), direction, codec; light intensity default 1.00, range 0.00 to 4.00. Engine and noise values as in part-3.
+  - Works on: render settings, 3D scene.
+  - Notes: Names a third-party renderer; generic turntable, lights and exposure ideas are reusable.
+- **Rendering thickness** | scope: IN | pages: 492
+  - Does: Gives patterns a visible thickness for display and export only (does not affect collision or simulation), with the extrusion direction selectable, the choice of which faces to generate, rounded edge geometry, and UV expansion to cover back and side faces.
+  - Inputs and settings: additional thickness for rendering; extrusion direction (both sides evenly, forward, backward); generate front face, back face, seam face (the surface where stitched or bonded parts meet) on/off; side geometry: curvature in percent, resolution (number of subdivisions), double-sided (same curve on both sides); UV expansion: switch UV from front to back, or expand UVs to include the side. Side and back UVs can be edited in the UV editor. Collision thickness is a separate simulation setting.
+  - Works on: pattern.
+  - Notes: Visible only when the garment is in a thick-surface display style. On export, the thick option writes side and back mesh with UVs.
+- **Curved side geometry and double-sided patterns** | scope: IN | pages: 502, 503
+  - Does: Rounds the thickness edge of a pattern for realism; a toggle shows a single pattern as double sided.
+  - Inputs and settings: curvature, max 50% of thickness (e.g. 0.5 mm at 1 mm).
+  - Works on: pattern or line.
+  - Notes: Needs thick textured display style.
+- **Render workflow and quality guidance** | scope: REVIEW | pages: 702, 703, 704, 709
+  - Does: Interactive and final render of garment and avatar, lock camera, pause/resume, copy or save preview. Settings: CPU or GPU (CUDA/OpenCL), noise threshold 0.001-0.100 (default 0.05), max time, light and material quality (low to very high), knitwear mesh culling/LOD, colour mapping (Reinhard, HSV exponential).
+  - Inputs and settings: as listed.
+  - Works on: scene render.
+  - Notes: Named commercial renderer (V-Ray), so REVIEW; a path-tracing renderer is generic but this is the vendor engine.
+- **Render lights** | scope: REVIEW | pages: 705, 706
+  - Does: Rectangle, sphere, spot, directional, IES and dome (HDR environment) lights; presets, intensity, colour, show/activate, ground shadow, save and open light setups.
+  - Inputs and settings: size, radius, cone and penumbra angles, shadow radius.
+  - Works on: scene lights.
+  - Notes: V-Ray specific; IES and HDR are open formats.
+- **Physical camera for rendering** | scope: REVIEW | pages: 707
+  - Does: Camera settings that mimic real cameras for the vendor's render engine, reachable from the render window, preferences, scene tree, and the 3D view menu.
+  - Inputs and settings: lens type default or panorama (render only) and field of view; view orientation spherical (distance, horizontal angle, vertical angle) or absolute (horizontal and vertical pan); near and far clipping planes; exposure (advised over changing light brightness); ISO (low darker); f-number (high darker); shutter speed entered as the denominator, e.g. 30 for 1/30 s (high darker); depth of field set by focus distance and f-number (larger f-number gives a bigger sharp zone), focus point can be picked with a click which computes the distance; each saved custom view can hold its own depth of field, set typed or adjusted during interactive render; effects stretch the image vertically or horizontally.
+  - Works on: camera.
+  - Notes: Engine-specific (V-Ray), so REVIEW. Page read to its last line.
+- **Render image, turntable and video output** | scope: REVIEW | pages: 708
+  - Does: Renders a single image, turntable image set, or recorded animation; shot of current or custom views; all or selected colorways and grading sizes; size presets, orientation, ratio lock, ppi; background colour, image or transparent; file naming; JPG/PNG; panorama contact sheets; video codec.
+  - Inputs and settings: frame count, start/end, direction, duration, FPS.
+  - Works on: render output.
+  - Notes: Page is in French.
+- **High-quality viewport render** | scope: IN | pages: 772, 774
+  - Does: Optionally improves render quality in the 3D window itself, at slower speed.
+  - Inputs and settings: on/off.
+  - Works on: 3D window.
+  - Notes: Since version 5.2.
+- **Photoreal renderer settings (named commercial engine)** | scope: REVIEW | pages: 807, 809
+  - Does: Uses an embedded commercial render SDK. Choose CPU, GPU (CUDA) or GPU (Metal), CPU assist during GPU render, low GPU priority, noise threshold (default 0.05, fine near 0.001), maximum render time (up to 100 min), image size; interactive vs final render; guidance on out-of-memory and fur/knit cost.
+  - Inputs and settings: engine, noise threshold, max time in minutes, image size.
+  - Works on: scene render, image/video files.
+  - Notes: Requires AVX2 on CPU; tied to a named commercial renderer.
+
+## Area: review
+
+- **Comment mode (3D notes)** | scope: IN | pages: 256, 281
+  - Does: Lets the user click on the 3D garment to attach text comments, then edit or delete comments and move comment lines drawn in that mode.
+  - Inputs and settings: free text per comment.
+  - Works on: 3D garment surface
+  - Notes: Page says the mode is to be dropped in a later version in favour of the vendor's online annotation, so the local-only form is legacy. Marked IN because the notes are local; the online replacement would be OUT.
+- **Comment-mode poly pen** | scope: REVIEW | pages: 387
+  - Does: Draws segments, polygons and curves as markup to request design changes inside a comment mode.
+  - Inputs and settings: none.
+  - Works on: markup on the view.
+  - Notes: unclear whether tied to the vendor's review service; the drawing tool itself could be local.
+
+## Area: scripting
+
+- **Plug-in API registration, edit and delete** | scope: IN | pages: 718, 719, 720
+  - Does: Registers native plug-in libraries built against the vendor API/SDK and places them in menus; registered plug-ins can be edited through the same registration dialog, deleted one by one, or all at once.
+  - Inputs and settings: name, menu position (from 718/719, as in part-4); edit and delete controls in a user settings API list.
+  - Works on: plug-in.
+  - Notes: Page 720 states the API is available only to enterprise customers (licence tier, OUT-of-scope concern for Seamwright). SDK is versioned per release.
+- **Python scripting editor** | scope: IN | pages: 721
+  - Does: Built-in editor to run, save and open API-based Python scripts with error output.
+  - Inputs and settings: script text.
+  - Works on: scene via API.
+  - Notes: Mentions generating code with a vendor AI chat; not covered here.
+
+## Area: sewing
+
+- **Auto sewing from arrangement points** | scope: IN | pages: 81
+  - Does: Sews pieces automatically based on where they were placed on avatar arrangement points; keeps existing sewing, auto-sews darts and pleats without placement.
+  - Inputs and settings: placement rules per part (neck, body, sleeves, legs).
+  - Works on: arranged pieces
+  - Notes: tops and one-pieces supported; bottoms limited (ver 6.1 adds legs); designed for vendor-provided bounding volumes.
+- **Segment sewing (1:1, 1:N, M:N) in 2D and 3D** | scope: IN | pages: 83, 84, 85, 90, 91, 92
+  - Does: Sew whole segments pairwise, one to many, or many to many; directional notch arrows must run parallel or the seam crosses and one piece flips; unequal totals are proportionally divided; invalid targets shown red; cancel last or all.
+  - Inputs and settings: modifier keys for N; snapping to length guide (ver 5.1).
+  - Works on: outline and internal segments
+  - Notes: same tools in both windows.
+- **Free sewing (1:1, 1:N, M:N) in 2D and 3D** | scope: IN | pages: 86, 87, 88, 93, 94, 95
+  - Does: Sew arbitrary sub-lengths of outlines or internal lines; second half snaps to a guide matching first-half length; typed length via dialog; 1 to N and M to N variants.
+  - Inputs and settings: typed sewing length.
+  - Works on: outline and internal line ranges
+  - Notes: direction depends on click order.
+- **Check sewing length mismatch** | scope: IN | pages: 89
+  - Does: Highlights sewing lines whose two halves differ in length by more than a threshold (default 5 mm).
+  - Inputs and settings: threshold default 5 mm.
+  - Works on: sewing lines
+  - Notes: none.
+- **Sewing line management (delete, reverse, hide, add end points, deactivate)** | scope: IN | pages: 96, 97, 98, 99, 100
+  - Does: Delete sewing, reverse direction, hide selected or all in 2D/3D, add a point on the outline at a sewing start or end, deactivate lines for later activation (e.g. slits sewn after draping).
+  - Inputs and settings: none.
+  - Works on: sewing lines
+  - Notes: deactivated lines display white.
+- **Sublayer ordering for self-folding sewing** | scope: IN | pages: 102
+  - Does: Defines which half of a seam is fixed and which moves, and which fabric face attaches, to stabilise simulation of seam allowances and pleats.
+  - Inputs and settings: reverse direction; front/back.
+  - Works on: sewing line pair
+  - Notes: none.
+- **3D-window sewing tools (segment, free, M:N variants)** | scope: IN | pages: 224
+  - Does: Creates sewing lines directly in the 3D view: segment-to-segment, free-drawn line pairs, and many-to-many variants where groups M and N are chosen then confirmed. Lines appear in both 2D and 3D.
+  - Inputs and settings: none
+  - Works on: segments and points on 3D garment
+  - Notes: Mirrors the 2D versions.
+- **Binding context actions** | scope: IN | pages: 241
+  - Does: Binding items can be deleted, re-arranged to fix unstable simulation, deactivated or activated, frozen or unfrozen.
+  - Inputs and settings: none
+  - Works on: binding
+  - Notes: Binding creation is on other pages.
+- **Check sewing length** | scope: IN | pages: 248
+  - Does: Highlights sewing line pairs whose lengths differ beyond a threshold. Default threshold 3 mm; optional length difference value and ratio difference value.
+  - Inputs and settings: Length difference (mm), ratio difference.
+  - Works on: sewing lines
+  - Notes: none
+- **Sewing lines snapped to notches** | scope: IN | pages: 280
+  - Does: Lets segment sewing lines start and end on notches so no extra segment points are needed.
+  - Inputs and settings: none.
+  - Works on: sewing line, notch
+  - Notes: Added in v4.1.0.
+- **Sewing line editing (2D and 3D)** | scope: IN | pages: 283, 300
+  - Does: Selects, moves, lengthens or shortens, deletes, merges, reverses, deactivates and hides sewing lines. Works in 2D (full detail) and in 3D. On symmetric patterns, the paired sewing line moves with it. Lengths can be dragged freely or given an exact moved distance. Overlapping lines on one edge are picked from a list. Select-all-with-same-property exists by fold strength or fold angle. Merge joins the patterns along the line. Add-point-at-start/end inserts outline points at the sewing line ends. Deleting one line deletes its pair. Reverse flips the direction notch to untwist sewing.
+  - Inputs and settings: moved distance (typed); fold strength and fold angle used for selection.
+  - Works on: sewing line, pattern outline
+  - Notes: Deactivated lines turn white and are ignored in simulation.
+- **Free sewing (freehand sewing line pairs)** | scope: IN | pages: 325
+  - Does: Creates a pair of sewing lines between arbitrary stretches of pattern outlines or internal lines; four clicks (start and direction for each half). A typed length can be entered so the end point is computed. Direction of the directional notch follows cursor movement and is reset only by cancelling and redoing the half.
+  - Inputs and settings: length of each half (numeric entry; unit not stated on page).
+  - Works on: pattern outline, internal line, sewing line.
+  - Notes: pictures missing for the length dialog.
+- **M:N free sewing** | scope: IN | pages: 363
+  - Does: Sews several sewing-line stretches (M) to several others (N) in one operation, with freely chosen start and end points. Afterwards the group can be unlinked into individual sewing lines.
+  - Inputs and settings: start/end points on outlines; confirm key finishes each group; undo-last vs cancel-all.
+  - Works on: pattern outlines, sewing lines.
+  - Notes: related to free sewing and segment sewing.
+- **M:N segment sewing** | scope: IN | pages: 364
+  - Does: Sews M whole outline segments to N whole segments; if total lengths differ, the N side is divided in proportion to the M side. Can be unlinked into individual sewing lines.
+  - Inputs and settings: segment selection per side.
+  - Works on: pattern outline segments, sewing lines.
+  - Notes: whole-segment counterpart of M:N free sewing.
+- **Pleats sewing** | scope: IN | pages: 386
+  - Does: Sews a pleated pattern to its paired flat pattern with correctly matched sewing lines. Preconditions: both pieces have internal lines at equal offsets, the line-count ratio of pleated piece to paired piece is 3:1, and points exist where outlines meet internal lines. Sewing line is made on the paired piece first, both halves in the same direction. Accordion pleats must use free sewing instead.
+  - Inputs and settings: none numeric; ratio constraint 3:1.
+  - Works on: pleated pattern, paired pattern, internal lines, sewing lines.
+  - Notes: depends on pleat layout made with internal lines.
+- **Puckering properties** | scope: IN | pages: 393
+  - Does: Edits a puckering effect applied to a seam: rename, one of five presets, intensity, density, width, normal-map texture, and face (front, back, both).
+  - Inputs and settings: preset (5), intensity, density, width (ranges not stated), texture image, face.
+  - Works on: seam segment, normal map.
+  - Notes: puckering creation documented elsewhere.
+- **Segment sewing with directional notches** | scope: IN | pages: 413
+  - Does: Creates paired sewing lines between segments; the direction of each line is set interactively; a live difference in length is shown and flagged when over 1 mm. Sewing lines can snap to notches without adding extra points (version 4.1.0).
+  - Inputs and settings: direction of notch, 1 mm warning threshold.
+  - Works on: pattern segments.
+  - Notes: none.
+- **Sewing tension** | scope: IN | pages: 423
+  - Does: Adjusts how strongly a sewing line pulls, to tune fit and drape.
+  - Inputs and settings: strength (value); ratio, maximum 200%.
+  - Works on: sewing line.
+  - Notes: none.
+- **Gluing (adhesive bonding of overlapping pattern pieces)** | scope: IN | pages: 581
+  - Does: Bonds a secondary piece (pocket, label, reinforcement) to a base piece so it follows the base's movement and deformation in simulation. Glue fill detects the boundary of a whole piece or its internal shape and bonds the overlap. Glue brush paints a free-hand bonded area (shown highlighted) and needs two layered pieces. Sticker picks up a piece and places it using a transparent ghost outline. Edit glue transforms the glued piece's position, scale and rotation with live update in 2D and 3D without breaking the bond.
+  - Inputs and settings: Fill mode add (whole piece or internal shape) or subtract (removes all glue). Brush mode add or subtract (subtract only partly erases painted areas), brush type over (glue on underside of the secondary piece) or under (glue on top surface of the base), brush size. Per-glue properties: name (auto-numbered, editable), strength (default 1.000), thickness offset in mm (default 0.0). Context actions in 2D: delete glue, rotate 45 or 90 degrees either way, flip horizontally or vertically. In 3D, on a glued primary piece: superimpose the selected piece over or under the glued pair.
+  - Works on: pattern pieces and internal shapes, in 2D or 3D; in 3D a draped garment requires the secondary piece to be in contact or close proximity with the base.
+  - Notes: New in 2026.0. In the 2D flow the secondary piece may be moved off the base afterwards while the bond stays. Pictures missing.
+
+## Area: simulation
+
+- **Tacks (garment-garment, garment-avatar)** | scope: IN | pages: 103, 104, 105, 106
+  - Does: Pin two points on the garment or a garment point to the avatar, temporarily during simulation; move end points, delete, copy/paste/mirror paste, duplicate to symmetric piece. Also editable in 2D.
+  - Inputs and settings: none stated.
+  - Works on: garment points, avatar surface
+  - Notes: copying tacks needs them within one piece.
+- **Quick pinching** | scope: IN | pages: 107
+  - Does: Drag a single picked point of the simulated garment; symmetric pinching for symmetric pieces.
+  - Inputs and settings: none.
+  - Works on: simulated cloth
+  - Notes: new tool toggle.
+- **Strain map** | scope: IN | pages: 108
+  - Does: Colours the draped garment by stretch percentage over 8 bands from 100 percent up to a maximum. Global scale or per-fabric stretch limit; point probe gives dominant direction (warp, weft, bias), actual stretch and fraction of fabric limit.
+  - Inputs and settings: maximum stretch (e.g. 120 percent), editable colours, stretch limit overridable.
+  - Works on: draped garment, fabric
+  - Notes: limit derived from fabric physics.
+- **Simulation modes and CPU/GPU solver choice** | scope: IN | pages: 109
+  - Does: Drapes garments with gravity and collision on avatars and objects, sewing pulls pieces together. Modes: normal, fitting (accurate stretch), animation (stable); solver on CPU or GPU.
+  - Inputs and settings: mode; CPU/GPU.
+  - Works on: garment, avatar
+  - Notes: trim collision and weight need CPU.
+- **Advanced pinching with soft falloff** | scope: IN | pages: 110
+  - Does: Pinch with a weighted falloff region.
+  - Inputs and settings: falloff shape (bump, linear); distance 1 to 500; power -2.0 to 2.0; surface or straight distance measure; limit to selected pieces; indicator; weight display.
+  - Works on: simulated cloth
+  - Notes: new in 2025.0.
+- **Strengthen / unstrengthen pieces** | scope: IN | pages: 111
+  - Does: Temporarily stiffens a piece so folds hold or overlaps flatten during simulation.
+  - Inputs and settings: toggle; colour indicator.
+  - Works on: pattern piece
+  - Notes: none.
+- **2D to 3D synchronisation** | scope: IN | pages: 112
+  - Does: Pushes 2D edits (shape, sewing, textures, particle distance) to 3D; editing in 2D while simulating stops simulation; piece colours show sync state.
+  - Inputs and settings: sync toggle.
+  - Works on: patterns
+  - Notes: simulate auto-syncs.
+- **Select and move garment in 3D (live or arrangement)** | scope: IN | pages: 113
+  - Does: Drag cloth while simulating, or move pieces as pattern arrangement when simulation is off.
+  - Inputs and settings: none.
+  - Works on: 3D garment
+  - Notes: none.
+- **Freeze pieces** | scope: IN | pages: 114
+  - Does: Make pieces rigid but still collidable, so inner layers can be frozen while outer layers are draped.
+  - Inputs and settings: toggle; colour indicator.
+  - Works on: pattern piece
+  - Notes: differs from deactivate (no collision).
+- **Deactivate pieces (with or without sewing)** | scope: IN | pages: 115, 116
+  - Does: Remove pieces (and optionally their sewing) from the simulation so others pass through; speeds simulation and protects details.
+  - Inputs and settings: toggle.
+  - Works on: pattern piece, sewing
+  - Notes: none.
+- **Fabric physical property detail settings** | scope: IN | pages: 208, 209, 210, 211, 212, 213, 214, 215
+  - Does: Fine control of the cloth model per fabric: stretch (weft, warp, shear), bending (weft, warp, plus bias in ver 5.1), buckling ratio (percent; near 100 bends easily, near 0 resists), buckling stiffness (percent of bending used at folded corners, example 80% of 60 gives 48; bias variant), internal damping (speed decay; matters mainly during animation), density (weight per square metre), friction coefficient (garment against garment).
+  - Inputs and settings: Two input modes: slider 0 to 99 steps, or numeric constant 0 to 1,000,000,000. Shear raised to match weft/warp suits cotton and denim; lowered suits silk and jersey.
+  - Works on: fabric
+  - Notes: Properties interact; presets exist but are not on these pages.
+- **Rendering and collision thickness** | scope: IN | pages: 216, 217
+  - Does: Rendering thickness is a visible-only thickness per fabric (default 0.5 mm from the garment centre) or per pattern as an additional value; collision thickness is a hidden per-pattern additional value that sets how close layers can approach in simulation. Collision thickness direction now matches rendering thickness.
+  - Inputs and settings: Thickness in mm; avatar skin offset default 3 mm should be tuned alongside for tight garments.
+  - Works on: fabric, pattern piece
+  - Notes: Rendering thickness only shows in the thick-textured-surface display mode.
+- **Trim weight for simulation** | scope: IN | pages: 227
+  - Does: Sets a weight on an imported object used as a trim so it pulls the drape of the garment during simulation.
+  - Inputs and settings: Weight value (units not stated).
+  - Works on: trim object (OBJ)
+  - Notes: Applies after re-simulating.
+- **Saved simulation-quality presets (custom resolution)** | scope: IN | pages: 265
+  - Does: Stores the current mesh and collision resolution settings under a name in a small list and recalls them by double click.
+  - Inputs and settings: the stored set is particle distance, additional thickness for collision and for rendering, avatar skin offset, and the simulation preset.
+  - Works on: 3D garment simulation settings
+  - Notes: none.
+- **Deactivate patterns (with or without sewing)** | scope: IN | pages: 270, 271
+  - Does: Freezes chosen patterns out of the simulation so they neither move nor collide, making close editing easier. Variant one also deactivates the pattern's sewing lines, so active pieces are not sewn to it; variant two leaves sewing active. An active piece can pass through an inactive overlapping one.
+  - Inputs and settings: none.
+  - Works on: pattern piece, sewing line
+  - Notes: Reversible with an activate action.
+- **Delete pins on selected patterns** | scope: IN | pages: 274
+  - Does: Removes every pin placed on the chosen patterns in 3D.
+  - Inputs and settings: none.
+  - Works on: pin, pattern piece
+  - Notes: Pins themselves are described elsewhere.
+- **Tack edit** | scope: IN | pages: 301
+  - Does: Moves tacks (point attachments) in 2D or 3D, sets thread length, deletes.
+  - Inputs and settings: thread length (value).
+  - Works on: tack
+  - Notes: For avatar tacks only the pattern end can be moved in 2D.
+- **Elastic** | scope: IN | pages: 306
+  - Does: Makes pattern edges or internal lines shrink or stretch during simulation, by percent or by typed final length (also over a sum of several selected segments).
+  - Inputs and settings: strength (default 10, recommended 10); ratio 0–200% (100 = unchanged); segment length; total length.
+  - Works on: outline segment, internal line, whole pattern
+  - Notes: none.
+- **Freeze patterns (fixed collision bodies)** | scope: IN | pages: 327
+  - Does: Marks selected patterns as frozen so they stay fixed during simulation and act as hard colliders, like an avatar; other pieces cannot pass through them. Can be unfrozen.
+  - Inputs and settings: toggle per pattern.
+  - Works on: pattern pieces in simulation.
+  - Notes: none.
+- **Hi-res garment preset** | scope: IN | pages: 339
+  - Does: One-step conversion of garment settings to higher quality. Sets particle distance to 5 mm, additional collision thickness to 1 mm, avatar skin offset to 0 mm, and simulation quality preset to "Complete (Nonlinear)", slower but more accurate for non-default fabrics. Each target has a tolerance range so only patterns whose current value falls inside are changed; each item can be toggled off.
+  - Inputs and settings: particle distance 5 mm; collision thickness 1 mm; skin offset 0 mm; simulation preset; tolerance ranges (values not stated).
+  - Works on: all patterns, avatar, simulation settings.
+  - Notes: companion of low-res.
+- **Low-res garment preset** | scope: IN | pages: 362
+  - Does: Opposite one-step preset for speed. Particle distance 20 mm, collision thickness 2.5 mm, skin offset 3 mm, simulation preset NORMAL; each item can be toggled off; tolerance for particle distance defaults to 5 mm to 20 mm.
+  - Inputs and settings: as listed; tolerance ranges.
+  - Works on: all patterns, avatar, simulation settings.
+  - Notes: applied when simulation next runs.
+- **Particle distance (mesh density) per pattern** | scope: IN | pages: 376
+  - Does: Sets the simulation particle spacing per pattern to trade quality for speed; smaller is finer.
+  - Inputs and settings: default 20 (mm presumed from the presets pages), 5 suggested for quality.
+  - Works on: pattern piece simulation properties.
+  - Notes: unit not stated on this page.
+- **Layer order for simulation** | scope: IN | pages: 355
+  - Does: Assigns an integer layer value to patterns so outer pieces (larger value) drape outside inner pieces; after the garment settles the values are reset to 0, after which placement order governs.
+  - Inputs and settings: layer integer, 0 means unused.
+  - Works on: pattern pieces.
+  - Notes: none.
+- **Pressure (inflation)** | scope: IN | pages: 390
+  - Does: Gives patterns positive or negative air pressure to inflate items such as padded jackets, pillows. Positive acts on the fabric's back side, negative on its front; for a two-layer item use equal and opposite values (example 10 and -10).
+  - Inputs and settings: signed pressure value.
+  - Works on: pattern simulation properties.
+  - Notes: none.
+- **Press (flatten bulged seams)** | scope: IN | pages: 389
+  - Does: Flattens bulky seams where layers are sewn together by picking the two pieces in order; simulation then flattens the seam. The affected sewing lines are switched to a "Turned" type (v4.1.0).
+  - Inputs and settings: piece pick order.
+  - Works on: patterns, sewing line type.
+  - Notes: none.
+- **Seam taping (edge reinforcement against stretch)** | scope: IN | pages: 408, 504
+  - Does: Applies tape to pattern edges so they resist stretching under gravity during simulation. Tape can be extended from a segment to the outline or to another tape.
+  - Inputs and settings: width, preset, extend start/end (none, to outline, to other seam taping); click-drag to apply over several segments.
+  - Works on: pattern outline segments.
+  - Notes: Extend option changed in version 2024.2.
+- **Puckering on seamlines and segments** | scope: IN | pages: 409, 412, 425
+  - Does: Adds a puckering effect along a seamline (both sides) or on any outline/internal-line segment; a display toggle shows or hides puckering lines in 2D.
+  - Inputs and settings: not stated on these pages (style preset file .ptp on page 532).
+  - Works on: seamline, segment.
+  - Notes: none.
+- **Mesh region operations (select brush/box/lasso, subdivide, freeze, solidify, strengthen)** | scope: IN | pages: 472
+  - Does: Select part of a garment mesh (including by brush) and apply local subdivision, freeze, solidify (6.1) or strengthen (7.1); regions are colour-coded and colours can be hidden.
+  - Inputs and settings: brush strength, size, focal; subdivision name, level (higher is finer), smooth blend; solidify/strengthen strength.
+  - Works on: 3D garment mesh regions.
+  - Notes: none.
+- **Solidify and strengthen (temporary stiffening)** | scope: IN | pages: 439, 443, 511
+  - Does: Solidify freezes a pattern's current drape (e.g. hat cap, bra cup, jean creases). Strengthen temporarily hardens patterns so folds hold during simulation.
+  - Inputs and settings: strength value (higher keeps shape better).
+  - Works on: pattern.
+  - Notes: none.
+- **Strain map and stress map** | scope: IN | pages: 442, 444
+  - Does: Colours the garment by stretch (green none to red high) and by stress along grain per area (blue none to red high). Pressure on the avatar is a separate map.
+  - Inputs and settings: none.
+  - Works on: simulated 3D garment.
+  - Notes: none.
+- **Sublayer ordering of overlapping patterns** | scope: IN | pages: 445, 522
+  - Does: Defines which of two patterns sits above or below the other (plus/minus sign on a link) to stabilise simulation of multi-layer garments; links can be deleted.
+  - Inputs and settings: pair order, sign.
+  - Works on: pattern pairs.
+  - Notes: Applied when simulation runs.
+- **Tack (garment-to-garment and garment-to-avatar)** | scope: IN | pages: 451, 452
+  - Does: Pins two points on the garment together, or a garment point to the avatar surface, as a holding constraint.
+  - Inputs and settings: two click points.
+  - Works on: 3D garment, avatar.
+  - Notes: none.
+- **Show mesh and mesh type (triangular / quad)** | scope: IN | pages: 473, 474
+  - Does: Displays the mesh in 2D and 3D; per-pattern mesh type switchable to triangular or quad (optimised), with the advice to work triangular and use quad for smooth details like collars and piping.
+  - Inputs and settings: mesh type.
+  - Works on: pattern mesh.
+  - Notes: none.
+- **Roll up selected mesh area** | scope: IN | pages: 475
+  - Does: Flips a selected mesh area horizontally or vertically during simulation.
+  - Inputs and settings: direction.
+  - Works on: selected mesh region.
+  - Notes: none.
+- **Seamline rip and fray** | scope: IN | pages: 476
+  - Does: Marks part or all of one sewing line as a tearable area; during simulation, force above a resistance threshold opens the seam and fraying appears along the torn edges. Creation is by two clicks on a sewing line in 3D or 2D (a preview point and a paired mark on the opposite sewing line appear), or in batch by applying to all selected sewing lines. Rips can be resized by dragging either end and moved along the same sewing line; deleting a rip and re-simulating merges the section again. A rip cannot cross onto a connected second sewing line and cannot be created twice on the same vertex. Paired rips are linked in position but their ripping properties can differ.
+  - Inputs and settings: Rip properties: activate; restore on deactivation (when switched off and simulated, the opened seam closes again while the rip object stays); rip resistance (a combined value derived internally from a yield force threshold and a damage accumulation rate; lower tears easier). Fray properties: preset (.zfray files kept in a synchronised folder); common activate switch (all fray parts show only when on); generation: distance threshold in mm that defines a "distress region", bridge probability (chance a thread stays as a loose warp bridge instead of fuzz), root offset in mm; variation of thickness, arch and waviness; gravity strength and X/Y/Z direction; option to use the fabric's own material. Fray types, each with its own on/off: Fuzz (density per mm, thickness mm, coverage %, length mm, length variation, taper and taper variation, segment count, lean probability and strength, rotation, grain angle, eyelash rolling, curl: curliness, curl width, damping, spiral/radial/height noise strength and frequency, clumping radius and damping, material colour, glossiness, softness); Loose Warp (density, thickness, segments, asymmetry, arch, wavy strength, frequency, material); Loose Weft (same set); Exposed (density per mm, probability that an exposed weft snaps into an exposed warp, clumping radius in mm and strength) with Exposed Weft and Exposed Warp sub-types (thickness, segments, shape, arch, waviness, for warp also length, taper, curl noise, material).
+  - Works on: sewing line (3D garment or 2D pattern).
+  - Notes: Marked new in 2026.1. Fray is for rendering only and cannot be exported as geometry. Not supported on macOS. Fray shows only after a rip has torn, so tune fray after tearing; fray values can change while simulation runs, but changing, moving or deleting a rip while simulating stops the simulation. Tearing is typically driven by an external pull such as pinching.
+- **Fill and quilting (puffy garments)** | scope: IN | pages: 495
+  - Does: Duplicates and sews a piece to make a filled/puffy piece with quilting lines, and simulates puff from filler weight and quilt spacing.
+  - Inputs and settings: filler type, weight (shared proportionally across selected pieces), quilting distance.
+  - Works on: pattern pieces, internal lines.
+  - Notes: Version 6.2.
+- **Press (flatten bulging seam edges)** | scope: IN | pages: 496
+  - Does: Flattens seams of two layers by marking sewing lines as turned type before simulating.
+  - Inputs and settings: two pattern selections.
+  - Works on: sewn pattern layers.
+  - Notes: none.
+- **Particle distance and resolution presets** | scope: IN | pages: 497, 499, 501
+  - Does: Controls mesh size per pattern (range 0.8 to 700 mm; advice 20 mm to work, under 5 mm for quality); hi/low-res presets apply particle distance, collision thickness, avatar skin offset and simulation quality in bulk; custom resolution stores named states.
+  - Inputs and settings: hi-res defaults: 5 mm particle, 1 mm collision, 0 mm skin offset, complete quality; low-res: 20 mm, 2.5 mm, 3 mm, normal; tolerance ranges (default 5 to 20 mm).
+  - Works on: patterns, avatar, simulation settings.
+  - Notes: none.
+- **Bond (interlining) and skive** | scope: IN | pages: 505, 506, 507
+  - Does: Marks a piece or internal shape as fused with interfacing, with physical presets, or as skived (thinned) with a percent amount; a toggle shows or hides these areas.
+  - Inputs and settings: bond presets (tricot 47 gsm, wefted 30 gsm, nonwoven 40/32 gsm, pocket bone 38-42 gsm, undercollar 180 gsm); skive 1 to 100%.
+  - Works on: pattern, internal shape.
+  - Notes: none.
+- **Air pressure (inflated pieces)** | scope: IN | pages: 508
+  - Does: Adds internal pressure to make padded or inflated forms.
+  - Inputs and settings: pressure value.
+  - Works on: pattern.
+  - Notes: Range not stated.
+- **Layer value for drape ordering** | scope: IN | pages: 510
+  - Does: Assigns integer layer numbers so outer patterns drape outside inner ones; 0 turns it off; reset to 0 after drape for stability.
+  - Inputs and settings: layer number.
+  - Works on: pattern.
+  - Notes: none.
+- **Garment fit maps** | scope: IN | pages: 735
+  - Does: Stress map (to 100 kPa, 8 colours), strain map (100 to 120 percent), fit map (can't wear, very tight, tight), pressure map on avatar.
+  - Inputs and settings: view choice.
+  - Works on: simulated garment.
+  - Notes: none.
+- **Ground plane collision and height** | scope: IN | pages: 762
+  - Does: Turns the ground on or off for collision (off lets pieces fall forever) and sets ground height.
+  - Inputs and settings: collision on/off; height value.
+  - Works on: simulation scene.
+  - Notes: None.
+- **Wind controller** | scope: IN | pages: 765
+  - Does: Adds wind sources that make the garment flutter during simulation. Multiple controllers can be created and duplicated. Wind can fill the scene or be limited to a bounded zone scaled with a gizmo.
+  - Inputs and settings: name, active, unlimited bound, type (spherical from a point, or planar from a direction), strength, decay 0 to 100 (0 means a straight endless wind), frequency in seconds (0 means steady), turbulence, XYZ position.
+  - Works on: simulation scene, cloth.
+  - Notes: None.
+- **Simulation modes, CPU/GPU and performance guidance** | scope: IN | pages: 807, 810
+  - Does: Normal mode for general use; fitting mode (at least 5 times the calculation) for accurate fabric; animation mode (stable) for recording motion. CPU simulation works everywhere; GPU simulation needs a CUDA graphics card on Windows (about 2 to 5 times faster typically, up to 20) and is also supported on Apple Silicon from 2026.1. Notes on particle distance (default 20; lower means more vertices), texture-type vs mesh-type topstitching, large images (above 4000x4000), export resolution (127 ppi suggested for PDF and 2D snapshot, over 200 can fail), and splitting long animation recordings into about 100 frame sections.
+  - Inputs and settings: simulation mode, CPU/GPU, particle distance.
+  - Works on: simulation, export.
+  - Notes: Hardware requirements are minimum 16 GB memory, recommended 64 GB.
+
+## Area: tech-pack
+
+- **Pattern information table with revisions** | scope: IN | pages: 57
+  - Does: One table of piece data for sampling and production: item number, thumbnail, name, type (shell, lining, facing, binding, neck tape, sleeve head, piping), fabric, grain angle, shrinkage, mirror axis, cut amount, description, stage (drafting, editing, production), and saved version history with restore.
+  - Inputs and settings: mirror axis (forced horizontal for symmetric pieces); cut amount auto-set by linked editing.
+  - Works on: pattern pieces
+  - Notes: new in 2026.0.
+- **Garment information sheet** | scope: IN | pages: 330
+  - Does: A per-garment record with default fields (style number, name, description, fabric, colorway, size). Users can add, reorder and delete fields (each with a chosen field type), choose whether it shows on file load, and save/load the field list and content as a template.
+  - Inputs and settings: free text fields; typed category; show-on-load toggle.
+  - Works on: garment file metadata.
+  - Notes: field type choices not listed.
+- **Garment information fields** | scope: IN | pages: 549
+  - Does: A per-garment metadata form. Default fields: style number, name, description, fabric, colourway, size. Fields can be added from a list of eleven (style number, name, description, fabric, colourway, size, category, memo, size memo, price, size chart), reordered by drag, deleted. The form can be set to open every time a file loads, saved and opened as a separate file, and a default information file can be designated.
+  - Inputs and settings: field choice and order; display-on-load toggle; default file.
+  - Works on: garment metadata.
+  - Notes: Version 4.1.0 and above. The page text says "four categories" but lists six; the list is trusted.
+- **BOM and project package export (XML)** | scope: IN | pages: 579
+  - Does: Exports garment data as an XML bill of materials plus the project file and PNG images of colorways, 2D patterns, 3D garment, avatar, buttons, fabrics, print layout, puckering and topstitch.
+  - Inputs and settings: file name and location.
+  - Works on: file; whole project.
+  - Notes: none.
+- **Bill of materials cost estimate** | scope: IN | pages: 689
+  - Does: Estimates cost per colorway from units and prices of fabric, buttons, buttonholes, topstitch and zippers; fabric cost uses nested consumption.
+  - Inputs and settings: unit and price per item.
+  - Works on: BOM.
+  - Notes: Needs print layout first and an update click.
+- **Schematic (technical drawing) render** | scope: IN | pages: 737, 774
+  - Does: Renders the 3D garment as a flat line drawing for tech packs, with silhouette, seam, internal and topstitch lines and an optional overlay of 2D pattern measurements. Topstitch appearance can be overridden locally for this view.
+  - Inputs and settings: line thickness, line colour, garment colour, brightness, measurement colour, measurement text size (percent); per-topstitch local scale with length, spacing, offset, thickness, width (for stitch classes 500/600) and distance between rows.
+  - Works on: 3D garment, topstitches, 2D measurements.
+  - Notes: Some picture content missing; values and ranges not stated.
+
+## Area: trims
+
+- **Button and buttonhole placement** | scope: IN | pages: 242, 244
+  - Does: Places buttons or buttonholes on a garment by clicking in 3D or 2D, or by typing values: distance moved along and position in the 2D window.
+  - Inputs and settings: Distance moved, position.
+  - Works on: pattern piece, garment
+  - Notes: Guide dot and smart guidelines described.
+- **Button and buttonhole editing actions** | scope: IN | pages: 243
+  - Does: Copy and paste (single or multiple with interval and count, optional numeric position in 2D), mirror paste (position only), delete, reset to pre-simulation position, duplicate to symmetric pattern (also as the opposite type), convert button to buttonhole and back (ver 5.0), deactivate, freeze, set number of sewing layers, flip side of the fabric sewn.
+  - Inputs and settings: Interval, number of items, position, layer count.
+  - Works on: button, buttonhole
+  - Notes: Not applicable to already fastened items. Sewing layer connections are automatic and can be redefined.
+- **Button thread type and material** | scope: IN | pages: 245
+  - Does: Picks thread type, and gives the thread its own material and colour separate from the button.
+  - Inputs and settings: Thread type; "use same material as button" toggle.
+  - Works on: button
+  - Notes: Thread types not listed.
+- **Binding (create and edit)** | scope: IN | pages: 262, 286, 287
+  - Does: Creates a binding strip along chosen pattern outline edges, then edits it. Selectable segments are shown dashed when creating.
+  - Inputs and settings: name; type (under the pattern, or over it); width (page 287: 1–30 mm; page 286: 1–50 mm, pages disagree); length as percent (50–200%) or as an absolute value in the program unit; particle distance (1–20 mm); additional collision thickness (mm); fabric (from the fabric list); topstitch (from the topstitch list); sewing line type. Line length is shown but read-only.
+  - Works on: pattern outline edge, binding object
+  - Notes: Length percent, collision thickness added in later versions (v5.0). Pages 286 and 287 are two versions of the same article.
+- **Button style properties** | scope: IN | pages: 288
+  - Does: Defines a button style and saves or loads it as a file.
+  - Inputs and settings: name; shape from a default list; width (program unit, or ligne via a setting); thickness; weight in grams.
+  - Works on: button style
+  - Notes: Save format not named.
+- **Piping edit** | scope: IN | pages: 298
+  - Does: Selects, lengthens or shortens, and edits piping on the 3D garment. Properties: name, line length, width (read only), particle distance, hide, fabric. Menu actions: delete, re-drape all piping, deactivate, freeze, quadrangulate or triangulate mesh, hide, show all.
+  - Inputs and settings: particle distance default 1.5 mm; narrower piping needs smaller distance.
+  - Works on: piping object
+  - Notes: none.
+- **Topstitch edit** | scope: IN | pages: 304
+  - Does: Selects (choice list when several share a segment), moves, resizes the ends, deletes topstitch.
+  - Inputs and settings: none.
+  - Works on: topstitch
+  - Notes: none.
+- **Fasten buttons to buttonholes** | scope: IN | pages: 316
+  - Does: Pairs buttons with buttonholes (single or many) so they stay fastened in simulation, and unfastens them again.
+  - Inputs and settings: none.
+  - Works on: button, buttonhole
+  - Notes: none.
+- **Free topstitch** | scope: IN | pages: 326
+  - Does: Draws a topstitch freehand along a pattern outline or internal line/shape by hovering, dragging and clicking.
+  - Inputs and settings: none stated here (topstitch properties documented elsewhere).
+  - Works on: pattern outline, internal line/shape.
+  - Notes: applied stitch shown highlighted.
+- **Trim file save/open** | scope: IN | pages: 373
+  - Does: Saves a loaded OBJ as a trim file and reopens it, choosing where it lands: original saved position or world centre (0,0). Trims can attach to garments. Can also be opened from the library panel (previewed there).
+  - Inputs and settings: position option original or reset.
+  - Works on: OBJ mesh, trim file.
+  - Notes: library browsing; whether the library is local is unclear, so only local file handling is counted here.
+- **Move fastened button/buttonhole** | scope: IN | pages: 366
+  - Does: Drags a fastened button, or button plus buttonhole together (multi-select), in 2D or 3D while keeping them fastened.
+  - Inputs and settings: none.
+  - Works on: buttons, buttonholes.
+  - Notes: none.
+- **Piping** | scope: IN | pages: 382
+  - Does: Adds piping along outlines or internal lines, which show dashed when the tool is active; drag then double-click.
+  - Inputs and settings: none here.
+  - Works on: outline, internal line.
+  - Notes: properties not covered.
+- **Register custom buttonhole images and custom OBJ buttons** | scope: IN | pages: 397, 398
+  - Does: Lets the user add their own buttonhole (from an image) and their own button (from an OBJ mesh plus a thumbnail) to the trim library.
+  - Inputs and settings: name, image (buttonhole), OBJ file and thumbnail image (button).
+  - Works on: button and buttonhole library items.
+  - Notes: Button/buttonhole saved as .btn / .bth per page 532.
+- **OBJ trim scaling** | scope: IN | pages: 407
+  - Does: Scales an imported OBJ trim by gizmo (per axis or uniform) or by typed values.
+  - Inputs and settings: local scale X, Y, Z; lock aspect ratio.
+  - Works on: OBJ trim in 3D.
+  - Notes: none.
+- **Topstitch creation along seamlines and segments** | scope: IN | pages: 410, 414, 428
+  - Does: Draws topstitching along both sides of a paired seamline or on pattern/internal-line segments, partial or full length; a toggle hides/shows topstitches in 2D.
+  - Inputs and settings: start and end by click-drag.
+  - Works on: seamline, outline segment, internal line.
+  - Notes: Style comes from topstitch items below.
+- **Topstitch style items and editing** | scope: IN | pages: 454, 455
+  - Does: Library of topstitch styles: add, duplicate (copy appended at end of list), delete only if unused, save/open as files and assign to existing stitches (via an assign command or "assign to new topstitch" on right-click). A built-in default style cannot be deleted. Multiple stitch layers allow looks such as coloured overlock.
+  - Inputs and settings: name; type (OBJ-based or texture-based); shape preset (custom, bartack, buttonhole, overlock, pickstitch, single, single offset, zigzag), with an extra stitch-width value for buttonhole and overlock; colour with ambient and diffuse intensity; offset (presets or typed, in the program's current unit); stitch length expressed as stitches per inch (higher means shorter stitches); thread thickness in Tex, Ticket, Nm, Denier or mm (default unit chosen in user settings, 4.2.0); pickstitch adds a spacing between stitches; space between stitches may be negative or positive (4.2.0); face (front, back, both); number of lines, with a line-distance value appearing when more than two lines; up to five stitch layers, each with its own on/off, and from 4.1.0 a stitch count dropdown plus two toggles that apply shared "specification" settings (shape, length, space) or shared "material" settings (texture, colour, type) to all lines at once.
+  - Works on: topstitch items and the topstitch lines on patterns.
+  - Notes: Saved as `.sst`. New detail over part-3: the two shared-setting toggles and the stitch-count dropdown.
+- **Button and buttonhole editing** | scope: IN | pages: 421
+  - Does: Moves, rotates and restyles buttons/buttonholes in 2D and 3D (gizmo in 3D, typed distance/position in 2D), sets thread length, buttonhole bind position, and toggles button collision.
+  - Inputs and settings: angle, thread length (offset from garment), bind position, style, collision on/off.
+  - Works on: buttons and buttonholes.
+  - Notes: With collision off the button stays where it was created.
+- **Zipper (tape, slider, puller)** | scope: IN | pages: 467, 468
+  - Does: Draw one zipper half along an outline or internal line with a double-click to finish, then the other half (a guide dot shows the first half's length); the slider starts at the start position and the zipper closes when simulation runs. With simulation off the slider can be dragged partway (a grey preview follows) to partly open the zipper. Slider and puller can be edited and moved with a gizmo.
+  - Inputs and settings: Tape: width (mm), thickness (mm, seen in thick-textured display), fasten on/off, texture with optional normal map and desaturation, colour with ambient and diffuse intensity, specular colour with shininess and specular map, emission colour, fold strength and fold angle on the sewing line, particle distance (mm, 4.1.0). Slider: shape, size (preset or percent), fasten, reverse direction (puller at either end), move to opposite side (puller on either tape when open), material and opacity. Right-click on tape: delete (also deletes slider; Delete key works), reverse (needed if the two halves were drawn in opposite directions and the tape twists), flip normal, deactivate/freeze and reactivate/unfreeze. On slider: delete and deactivate/freeze.
+  - Works on: sewing line between pattern outline or internal line and zipper tape.
+  - Notes: Both halves must be drawn in the same direction.
+- **Lacing (automatic cord routing through holes)** | scope: IN | pages: 580
+  - Does: User clicks a sequence of holes and a lace/cord is generated automatically as an editable pattern piece; direction can be reversed at a given hole and curvature adjusted (more curvature reduces collision with nearby patterns).
+  - Inputs and settings: hole sequence, per-hole direction reverse, curvature slider. Resulting piece has ordinary thickness, material and physical properties.
+  - Works on: pattern holes/eyelets, pattern piece.
+  - Notes: Marked new in 2026.0.
+- **Button creation and placement** | scope: IN | pages: 582, 583, 584, 585
+  - Does: Places buttons by clicking on the 2D pattern or 3D garment, by typed distance from the outline, or as an array along an outline/internal line (start-based replicate or evenly distributed between start and end). Selected buttons can be dragged or moved by typed distance/position. A fastened button can be moved alone or together with its buttonhole.
+  - Inputs and settings: distance from selected segment, interval, reverse direction, replicate interval, count, start/end interval; moved distance and position from left/right/top/bottom of outline.
+  - Works on: pattern outline, internal line, 3D garment.
+  - Notes: Same array dialog is shared with buttonholes (606). Multiple segments can be selected together.
+- **Fasten and unfasten buttons** | scope: IN | pages: 586
+  - Does: Pairs each button with its buttonhole so the button moves onto the hole and stays locked; unfasten returns it.
+  - Inputs and settings: click-pairs.
+  - Works on: buttons, buttonholes.
+  - Notes: Lock icon shown on fastened items.
+- **Button instance properties and 2D measurement display** | scope: IN | pages: 587, 591
+  - Does: Per-button settings for rotation angle, thread length offset, style, collision on/off (off pins the button), and optional 2D measurement lines from the button centre to outline (left/right/up/down).
+  - Inputs and settings: angle, thread length -1.00 to 1.00 cm, collision toggle, measurement toggles.
+  - Works on: button.
+  - Notes: none.
+- **Button editing operations (context actions)** | scope: IN | pages: 592, 593, 594, 595, 607, 608, 609, 610
+  - Does: Copy/paste, paste with fixed interval and count, mirror paste (position only), duplicate to the symmetric pattern (button becomes buttonhole or vice versa), convert button to buttonhole and back, reset 3D position, activate/deactivate, freeze, set number of sewing layers, flip to opposite side, align and distribute selected items. Same menu exists for buttonholes.
+  - Inputs and settings: interval, count, position from outline edges.
+  - Works on: buttons and buttonholes.
+  - Notes: none.
+- **Button style library and style properties** | scope: IN | pages: 597, 598, 599, 600, 601, 602, 603
+  - Does: Named button styles in a list: add, copy, apply to selected buttons (by property editor, assigned-to-selected, or drag and drop), reset to defaults, delete. A style holds name, item number, tech-pack inclusion flag, thread type (cross, parallel, square), width, thickness, weight, material (with metal presets), separate thread material, and optional link so width changes also apply to fastened buttonholes.
+  - Inputs and settings: width (unit user-selectable), thickness, weight, material.
+  - Works on: button style.
+  - Notes: The default style cannot be deleted; edits to it last only for the session. Thread tab details not on the page.
+- **Custom button from OBJ** | scope: IN | pages: 589
+  - Does: Registers an OBJ mesh as a button style with several sizes, mesh assignment for button and thread, axis conversion, preview, and default size.
+  - Inputs and settings: OBJ unit mm, contact point at origin, face toward Y axis (later versions let these be set at registration), under 1000 vertices recommended; width/thickness/weight per size. Separate OBJs per thread type (cross/parallel/square).
+  - Works on: file; button.
+  - Notes: Saved as a .btn style file.
+- **Buttonhole creation and placement** | scope: IN | pages: 604, 605, 606
+  - Does: Places buttonholes by click with a layer count, by typed measurement, or as an array along outline (same options as buttons); move by drag or typed distance/position, including multi-select in 2D.
+  - Inputs and settings: number of garment layers, distance, interval, count, reverse.
+  - Works on: pattern, 3D garment.
+  - Notes: none.
+- **Buttonhole style library and properties** | scope: IN | pages: 611, 612, 613, 614, 615, 616, 617, 618, 619, 620, 621, 622
+  - Does: Buttonhole styles can be added, copied, applied (also a fabric material), reset, deleted and renamed; each has a preset shape (swap changes all users), size, and material (colour, type, opacity). Instances have style, rotation angle, Z-offset (to show the hole through thick fabrics) and optional 2D measurement lines.
+  - Inputs and settings: size, angle, Z-offset, measurement toggles.
+  - Works on: buttonhole.
+  - Notes: Default style cannot be deleted.
+- **Custom buttonhole from image** | scope: IN | pages: 590
+  - Does: Registers a user image as a new buttonhole shape; the shape then appears in the buttonhole style's shape list and is stored as a preset in the program's preferences asset area.
+  - Inputs and settings: name, image file; all required fields must be filled. Reachable from the materials menu or from the shape field of a buttonhole style.
+  - Works on: file; buttonhole style.
+  - Notes: Page is short and was read to the end; no image size or colour requirements are stated.
+- **Zipper style management** | scope: IN | pages: 624
+  - Does: Zipper styles with one-way or two-way function (head-to-head or bottom-to-bottom lock), type (plastic, nylon, metal), gauge, individually sized/weighted/materialled chain, slider, puller and stopper, tape particle distance, fold strength and angle for tape-to-pattern sewing, physical properties, side where slider rests when open. Add, copy, assign, rename, delete unused, reset; saved as .ZPS.
+  - Inputs and settings: gauge, lengths, extension, particle distance, fold, size and weight per component.
+  - Works on: zipper style.
+  - Notes: Styles in use cannot be deleted.
+- **Custom zipper slider, puller, stopper and teeth from OBJ** | scope: IN | pages: 625
+  - Does: Registers user meshes as zipper hardware: slider, puller, stopper (separate top and bottom-open meshes), a combined slider-and-puller mesh (parts chosen by mesh name), and a tooth mesh. Registered items become presets selectable in the zipper style.
+  - Inputs and settings: type (slider, puller, stopper, slider and puller), name, scale, axis conversion, preview, tooth spacing (default 0 mm, adjustable with preview), puller attachment offset on X, Y and Z. Authoring rules: slider shoulder at X 0 where teeth insert, slide direction along Y with slider centre at the tooth centre at Y 0, Z 0 at the tooth side. Stoppers: same scale on both meshes; top stopper has the tip of the zipper blade at Y 0, bottom stopper touches the slider's lowest point at Y 0; the first loaded stopper follows the first zipper created. Puller: attachment point at the origin. Combined mesh: meshes must be named Slider and Puller, built around the slider axes.
+  - Works on: file; zipper style.
+  - Notes: Puller position can also be adjusted later in the program. Wrong axis placement can load the object in a wrong position.
+- **Zipper creation, editing and slider control** | scope: IN | pages: 626, 627
+  - Does: Builds a zipper on garment or 2D patterns by marking one side then the matching length on the other, auto-adding tape, slider, puller and stopper; edit end points; drag the slider (or move/rotate with gizmo) to zip/unzip under simulation. Right-click: delete, reverse sewing direction, flip normal, duplicate to symmetric pattern, deactivate/freeze, reset slider arrangement, show/hide hardware.
+  - Inputs and settings: slider position and angle, gizmo.
+  - Works on: pattern outline, 3D garment, zipper tape pattern.
+  - Notes: Tape appears in 2D with editable sewing and internal lines. Slider Gizmo page was read only to line 50.
+- **Topstitch creation tools** | scope: IN | pages: 630, 633, 637
+  - Does: Adds topstitch on a pattern/internal-line segment, freely between two clicked points, or along sewing lines; marquee and lasso selection add stitches to many segments at once.
+  - Inputs and settings: segment selection.
+  - Works on: pattern outline, internal line, seamline.
+  - Notes: OBJ-type stitches hide while simulation is running.
+- **Topstitch editing and per-stitch options** | scope: IN | pages: 629, 631, 635, 636, 640, 643
+  - Does: Drag points or whole stitch; extend start/end to the outline; flip inside/outside on internal lines (cutting-line stitches always inside); corner type curved or right angle (curved advised for overlock) and smooth continuation; Z offset; add internal line on stitch; select all with same property; assign new style; remove linked symmetric editing; change order of overlapping stitches; show/hide in 2D.
+  - Inputs and settings: extend start/end lengths, corner type, offset.
+  - Works on: topstitch.
+  - Notes: 3D mode and polygon optimisation for OBJ stitches exist.
+- **Topstitch style library and properties** | scope: IN | pages: 634, 638, 639, 641, 642, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 654
+  - Does: Add, copy, apply, reset, delete, open and save (.sst) styles. Style sets type (texture or OBJ), preset stitch types or custom, offset from line, stitch length in SPI (e.g. SPI 11 typical), thread thickness in length units or Tex, Ticket, Nm and Den, texture, face (front, back, or both), number of lines with distance between them, and up to five stitch layers with shared-specification and shared-material toggles.
+  - Inputs and settings: offset (inch default, mm/cm selectable), SPI, thickness, line count, distances.
+  - Works on: topstitch style.
+  - Notes: Back-face stitches are not shown in 2D. Preset chart was a picture.
+- **Binding along pattern edges** | scope: IN | pages: 669, 671
+  - Does: Creates fabric binding along outlines; properties: name, placement under, over or both, width 1-50 mm, length 50-200% or value, particle distance 4-20 mm, collision extra thickness, fabric, grain (bias/warp/custom with angle), topstitch, sewing line type, extend; reset arrangement to fix instability; its pattern appears in print layout.
+  - Inputs and settings: as listed.
+  - Works on: outline, internal line.
+  - Notes: Extension not possible when adjacent segment angles exceed 180 degrees.
+- **Piping** | scope: IN | pages: 670, 672, 673, 674, 675
+  - Does: Creates piping along seamlines, including full circumference; edit length by end handles; properties: name, item number, width, particle distance, finishing (closed ends); pop-up: delete, re-drape, deactivate, freeze, quad or triangle mesh, hide, show all.
+  - Inputs and settings: width, particle distance.
+  - Works on: seamline, outline.
+  - Notes: none.
+- **OBJ trim handling** | scope: IN | pages: 676, 677, 678
+  - Does: Loads OBJ or TRM trims as styles; place by direct positioning, single-point glue, or multi-point tack; scale by XYZ with aspect lock via gizmo or properties; weight, material, per-part names, collision toggle and collision thickness; simulation for unglued trims (freeze = collision only, deactivate = none); select, copy, duplicate to symmetric pattern, unglue, hide, status colours; convert pattern pieces into OBJ trims.
+  - Inputs and settings: scale XYZ, weight, collision thickness.
+  - Works on: trim mesh, pattern.
+  - Notes: Tack unavailable on deactivated trims.
+- **Zipper slider and puller gizmo adjustment** | scope: IN | pages: 627
+  - Does: With simulation off, the slider can be moved back and forth along the zipper with a gizmo and rotated about all three axes (separate rings per axis); the puller can be selected while the slider is selected and rotated on its own. A right-click action resets slider position and angle.
+  - Inputs and settings: gizmo drags only (move along the zipper axis only; Y and Z translation not allowed), rotation per axis.
+  - Works on: zipper slider, puller.
+  - Notes: Purpose given is adjusting the slider's distance from the tape.
+- **Trim guide (reference PDF)** | scope: IN | pages: 790
+  - Does: Lists trim types covered: neck tape, reflective and thermal tape, lace, glitter tape, embroidered patches, sequins as topstitch or buttons, beads, rivets, buttons, rhinestones, eyelets.
+  - Inputs and settings: not stated.
+  - Works on: trims.
+  - Notes: Topics only.
+
+## Area: uv-texture
+
+- **Texture generator (seamless repeat from scanned image)** | scope: IN | pages: 186
+  - Does: Takes a scanned or photographed fabric image, lets the user mark the smallest repeating area, analyzes it and produces a seamless tile with live preview in the 3D window; saves maps as PNG and applies to the fabric.
+  - Inputs and settings: Auto vs manual area; fabric type (plain, repeat pattern, random colour pattern; needs a normal map); equalize (brightness differences from creases); smooth; grid show/hide in preview. XTEX files load their companion maps automatically.
+  - Works on: texture image, fabric
+  - Notes: Version 7.1 page.
+- **Texture editor (layered texture composer)** | scope: IN | pages: 198
+  - Does: Overlays several images as layers to build a fabric texture or print, with seamless preview of repeats; saves result images or applies them to the fabric.
+  - Inputs and settings: Layers (add, import artboards/layers from vector AI/PDF, copy, lock, reorder, show, delete, rename); canvas width, height, unit, PPI, transparent background; per layer: blend, colour, colour switch (count, sub colours), opacity, desaturate, repeat with space and shift, extend-to-other-side, pivot, position, size, angle, flip, reset; preview grid and repeat opacity; output PNG, JPEG or TIFF, with optional merged-layer image.
+  - Works on: texture layers, fabric map
+  - Notes: Image import of AI/PDF is also covered in the file-format section.
+- **External image editor round trip and texture refresh** | scope: IN | pages: 187, 206
+  - Does: Opens a fabric or trim texture in an external image editor, with a user-managed list of applications; after saving, a refresh command reloads edited textures.
+  - Inputs and settings: Registered applications list (executables).
+  - Works on: texture file
+  - Notes: Refresh works on any externally edited file saved over the original name and path.
+- **Custom texture image workflow (scan, repeat, DPI match, colour match)** | scope: IN | pages: 220, 221
+  - Does: Documents how to make tiling fabric images outside the program: scan or photograph flat with grain aligned, make a repeat, match DPI to real size, correct colour; for curved pieces (neckbands, lace), warp the repeat to a screenshot of the piece in an image editor and save as PNG with extra canvas.
+  - Inputs and settings: Image resolution (DPI) must match real scale; PNG with transparent background for transparent fabrics.
+  - Works on: texture image, curved pattern piece
+  - Notes: Procedure relies on third-party image editors; shows the need for per-piece texture fitting.
+- **Texture placement edit (2D and 3D)** | scope: IN | pages: 302, 303
+  - Does: Moves a pattern's texture, scales it per pattern (uniform or one axis) or per fabric (width/height, lock aspect ratio, percent in v5.0), rotates it (shift snaps 45 or 90 degrees), and rotates the grainline, which also changes drape.
+  - Inputs and settings: width and height; lock aspect; grainline direction angle.
+  - Works on: pattern texture, fabric, grainline
+  - Notes: none.
+- **UV layout edit** | scope: IN | pages: 305
+  - Does: Controls the UV area covering all patterns: automatic fit, or manual resize and rearranging of patterns inside it.
+  - Inputs and settings: auto/manual mode.
+  - Works on: UV layout
+  - Notes: none.
+- **Texture refresh from edited image files** | scope: IN | pages: 396
+  - Does: Reloads texture images from disk after they were edited in an external image editor, updating patterns immediately.
+  - Inputs and settings: none; image must be saved under its original file name.
+  - Works on: texture images applied to patterns.
+  - Notes: none.
+- **Save surface textures** | scope: IN | pages: 542
+  - Does: Exports all textures used, original size or cropped.
+  - Inputs and settings: crop values.
+  - Works on: textures.
+  - Notes: none.
+- **Button texture via UV map** | scope: IN | pages: 588
+  - Does: Provides per-button UV templates (layered PSD) to paint logos/textures; the image scales with button width, ligne size and thickness.
+  - Inputs and settings: external image edited in a third-party painting program, saved as JPEG recommended.
+  - Works on: button texture.
+  - Notes: Uses Photoshop-format templates.
+- **Custom topstitch image set** | scope: IN | pages: 628, 632
+  - Does: User supplies five PNG images, one per thread-thickness band, so thickness changes swap images; the set is then applied and saved as a style.
+  - Inputs and settings: required names/bands: very thin 0.2-0.4 mm, thin 0.5-0.6, normal 0.7-1.0, thick 1.0-1.5, very thick above 1.5.
+  - Works on: image files; topstitch style.
+  - Notes: Without all five, thickness cannot be changed.
+- **Unified texture map** | scope: IN | pages: 700
+  - Does: Applies a texture across the whole piece over a 0-1 UV range when construction prevents a normal layout; repeat U and V controls.
+  - Inputs and settings: repeat U, repeat V.
+  - Works on: fabric texture.
+  - Notes: Edit texture then rotates only grainline.
+- **UV editor and texture baking** | scope: IN | pages: 701
+  - Does: Edits and views UV layouts of patterns, buttons, zippers and avatars and bakes normal, roughness, metalness and alpha maps. Move UV by typed step (1 equals one tile edge) with arrows or direct drag. Auto UV packing. Bake textures to PNG, JPEG or PDF. UV snapshot saves the wire layout as a square image. Display filters choose all or selected objects, and garment or avatar elements.
+  - Inputs and settings: Packing: padding 0.001-0.999 (fraction of tile), fidelity 1-5 (higher is more accurate and slower), fix scale ratio, advanced placement (tighter packing, slower with many pieces), UV area 0-1 default or a selected tile entered by coordinates. Bake: path and format, square size in pixels, UV area (0-1, one selected tile, all tiles), fill texture seams by a pixel count, infinite seams (fill the whole area outside the piece), texture type to bake. Snapshot: path, size in pixels, anti-alias lines, edge colour, UV area (0-1, selected tile, all tiles). Right-click on a piece: select all with same particle distance, layer and fabric; select all sewn to it. Right-click on background: arrange all UVs into 0-1, offset from outline by absolute length or relative 0-1 value, reset UVs to the 2D arrangement. Switch between PBR maps.
+  - Works on: patterns, buttons, zippers, avatars; file output.
+  - Notes: With "show selected objects" the garment/avatar element filter is disabled. UV is horizontal axis U, vertical V.
+- **Layered texture editor for fabric maps** | scope: IN | pages: 198
+  - Does: Builds a fabric texture image from several stacked image layers inside the program, with a live tiling preview so the result repeats without visible joins. The finished image is applied to the material map it was opened from, or saved to disk.
+  - Inputs and settings: Layer list (add from image or from chosen artboards and layers of a vector file, duplicate, lock, reorder, show or hide, rename, delete). Canvas width, height, unit, resolution in pixels per inch, transparent background. Per layer: blend mode, colour tint, colour reduction to a chosen number of colours with each extracted colour replaceable, opacity, desaturate-and-recolour, repeat on or off with spacing and offset, wrap-around at the canvas edge, pivot, position, size, angle, flip horizontal or vertical, reset transform. Preview: grid on or off, opacity of the repeated copies. Save as PNG, JPEG or TIFF, merged or per layer.
+  - Works on: a texture map slot of a fabric or other material.
+  - Notes: Opened from a map slot in the property panel. Seventeen pictures on the page are not saved, so the exact blend mode list is unknown.
+
+## File formats mentioned
+
+- `.aam` | both | AAMA pattern data (alongside .dxf) | pages: 564
+- `.abc` (Alembic, Ogawa/HDF5) | both | mesh cache, normals | pages: 575
+- `.abc` | both | Alembic vertex and animation data | pages: 564
+- `.aco` | both | colour palette | pages: 375
+- `.aco` | import | colour palette | pages: 747
+- `.aco`, `.ase`, `.cco`, `.qtx` | import (ACO and CCO also export) | colour palettes | pages: 203
+- `.ai` (Adobe Illustrator) | import | vector graphic with artboards | pages: 391
+- `.ai` / `.pdf` | import | vector pattern outlines | pages: 801
+- `.ai` | both | vector patterns with graphics | pages: 198, 228, 229
+- `.ai`, `.pdf` | AI import; PDF both | 2D patterns | pages: 543, 566
+- `.arr` | both | arrangement points | pages: 161
+- `.avac`, `.avacp` | import | certified avatar and pose | pages: 532, 538
+- `.avi` | export | turntable video | page: 545
+- `.avs` | both | avatar size data | pages: 141
+- `.avt` / `.avs` | both | avatar formats | pages: 789
+- `.avt` | both | avatar bundle | pages: 532, 537
+- `.avt` | both | avatars | pages: 141, 150, 158
+- `.avte`, `.avtp` | both | encrypted avatar and key | pages: 532, 537
+- `.avtp` / `.apf` | import | avatar permission files | pages: 747
+- `.axf` | import | scanned material (X-Rite) | pages: 190, 191
+- `.btn` | both | button style | pages: 589
+- `.btn`, `.bth` | both | button, buttonhole | pages: 397, 398, 532
+- `.cak` | both | camera motion | pages: 692
+- `.cfg` | both | user settings | pages: 532, 541
+- `.dae` | import | COLLADA with rig | pages: 564, 571
+- `.dll`, `.dylib` | import | plug-ins | pages: 719
+- `.dna` | import | MetaHuman body and head data | pages: 556, 558
+- `.dna` | import | MetaHuman data | page: 558
+- `.dxf` (AAMA/ASTM) | import | 2D pattern pieces | pages: 348
+- `.dxf` | both | 2D pattern (Standard, AAMA, ASTM) | pages: 543, 564, 565
+- `.dxf` | both | pattern geometry (Bezier curves become curve points on export) | pages: 009, 022, 055, 079
+- `.fbx` | both | mesh, joints, animation | pages: 557, 564
+- `.fbx` | both | meshes, rig, cameras, animation, cache | pages: 572, 733
+- `.fbx` | import | avatars, motions, accessories, blend-shape animation | pages: 135, 138, 140, 143, 144, 147
+- `.fbx` | import | cameras and objects | pages: 764, 810
+- `.fbx` | import | imported scene components named in colour page | pages: 203
+- `.gltf` / `.glb` | both | meshes, lights, cameras, animation | pages: 573, 733
+- `.gltf` / `.glb` | both | PBR fabric plus physical properties | pages: 188
+- `.gltf`/`.glb`, `.vrm` | both | glTF 2.0, avatar | pages: 555, 559
+- `.hw`, `.lcn`, `.c2v`, `.v2c` | both | licence exchange files (OUT) | pages: 800, 820
+- `.ies`, HDR image | import | lights | pages: 706
+- `.iks` | both | joint mapping | pages: 138
+- `.jean` | both | washing file | page: 563
+- `.jpeg` / `.tiff` | export | texture editor output | pages: 198
+- `.json` | both | import/export preset | page: 559
+- `.json` | both | toolbar group layout | pages: 784
+- `.lxo` | export | geometry and materials for Modo | pages: 574
+- `.lxo` | export | Modo | page: 564
+- `.mc`, `.mcx`, `.pc2`, `.mdd` | both | vertex cache | pages: 576, 578
+- `.mc`, `.pc2`, `.mdd` | both | point cache | pages: 559, 564
+- `.mea` | both | avatar measurement set | pages: 293
+- `.mea` | both | avatar tape measures | pages: 168
+- `.mstp` | import | simulation properties | pages: 747
+- `.mtn` | both | avatar motion | pages: 532, 540
+- `.mtn` | both | avatar motions | pages: 140, 144, 160
+- `.mvs` | import | multi-view snapshot used for thumbnails | pages: 747
+- `.myu` | import | Alpha Myu pattern | page: 567
+- `.obj` (+ `.mtl`) | both | mesh | pages: 570, 564
+- `.obj` (+ `.mtl`) | import; garment export | 3D mesh, textures via MTL | pages: 349, 373
+- `.obj` | both | avatars, morph targets | pages: 152, 157
+- `.obj` | both | meshes, trims, buttons, sequences | pages: 577, 589, 625, 676
+- `.obj` | import | avatar or trim object; displacement option for welded OBJs | pages: 200, 227, 237
+- `.obj` | import | trims, avatars, topstitch meshes | pages: 761, 810
+- `.pacx` | both | 2D patterns only | pages: 532, 535
+- `.pan` | both | bounding volumes | pages: 164
+- `.pdf` | both | pattern snapshot, pattern export, vector import of artboards | pages: 198, 223, 229
+- `.pdf` | export | 2D pattern output | pages: 810
+- `.plt` | export | HP-GL plot | page: 548
+- `.png` | both | textures, snapshots, texture generator output | pages: 186, 198, 220, 221, 223
+- `.png` | export | optional project thumbnail | pages: 747
+- `.pos` | both | avatar poses | pages: 137, 140, 159, 160
+- `.pos`, `.hpos` | both | pose, hand pose | pages: 532, 539
+- `.prt` | both | print properties | pages: 192
+- `.psd`, `.png`, `.jpg` | import/export | UV templates, images | pages: 588, 628, 717
+- `.psp` | import | fabric physical properties | pages: 747
+- `.ptp` | both | puckering style | pages: 660, 668
+- `.rul` | import | grade rules | pages: 078
+- `.sbsar` | import | procedural material (Substance) | pages: 183, 188
+- `.sst` | both | topstitch style | pages: 454, 532
+- `.sst` | both | topstitch style | pages: 632, 645
+- `.trm` | both | trim | pages: 532, 536
+- `.trm` | import | trim | pages: 676
+- `.u3m` | import | knit material data from the third-party knit tool | page: 554
+- `.u3m` | import | scanned fabric | pages: 175
+- `.usd` | both | scene | pages: 561, 562
+- `.usdz` | export (read only) | packed USD | page: 561
+- `.vmp`, `.vlp`, `.vrp`, `.zvrp` | both | render settings | pages: 463, 464, 465, 532
+- `.xml` | export | OBJ metadata (pattern mesh, physical properties, sewing) | page: 570
+- `.xml` with `.zprj` and PNG | export | BOM and project package | pages: 579
+- `.xtex` | import | scanned material maps (Vizoo) | pages: 186, 218
+- `.zacs` | export | avatar accessories | pages: 147
+- `.zblc`, `.zmdr` | both | block and modular structure | pages: 728, 729
+- `.zcmr` | both | saved custom camera views | pages: 738
+- `.zfab` | both (saved and previewed) | fabric file | pages: 313
+- `.zfab` | both | fabric file including print settings | pages: 192, 195
+- `.zfab` | export/import | fabric | pages: 613, 711
+- `.zfab`, `.psp`, `.smp`, `.prt`, `.ptp`, `.zmod`, `.zacs`, `.arr`, `.pan`, `.avs`, `.mea`, `.cak`, `.zcmr` | both | fabric, physical property, simulation, print, puckering preset, modular block, accessories, arrangement points, bounding volumes, avatar size, measurements, camera data | page: 532
+- `.zfray` | both | fray preset | page: 476
+- `.zfray` | both | fray preset, stored in a synchronised folder | page: 476
+- `.zip` | export | OBJ with textures | page: 570
+- `.zpac` | both | 3D garment | pages: 532, 534
+- `.zpac` | both | garment | pages: 747, 805
+- `.zpac` | both | garment bundle: 3D garment, 2D patterns, colorways, print layout, comments | pages: 328
+- `.zprj` | both | project (garment, avatar, animation, environment) | pages: 532, 533
+- `.zprj` | both | project | pages: 747, 805
+- `.zps` | both | zipper style | pages: 624
+- `.zse` | both | scene, props, render properties | pages: 529, 532
+- `OBJ`, `FBX`, `LXO` | export | 3D scene with normal map | pages: 315
+- 3D body file | import | body scan or dummy for conversion, format not stated | pages: 257
+- COLLADA | import | poses with joints | pages: 159
+- glTF/GLB, Alembic, USD | both | blend-shape animation; USD fur strands | pages: 135, 180
+- image files (type not specified) | import | graphics on patterns | pages: 335, 336
+- image files | import (normal maps, textures) and export (render, snapshot) | maps and pictures, formats not stated | pages: 255, 261, 315
+- MP4, AVI, MOV, GIF | export | video, turntable | pages: 696, 708
+- project file (extension not given) | both | garment plus environment, lighting, wind, camera, simulation and animation | pages: 392
+- trim file (extension not given) | both | saved OBJ mesh as a trim | pages: 373
+
+## Pages with no usable content
+
+- 175: stub; only a pointer to a partner plugin and download link.
+- 178: hardware kit mentioned only in a promo line.
+- 193: near-stub (three sentences on the default fabric); captured under fabric list entry.
+- 206: stub (one objective sentence); captured under external editor entry.
+- 207: stub (delete texture); captured under edit texture entries.
+- 246: very short and its wording is unclear.
+- 308: Emulator. Only the one line "How to use CLO Fabric Kit 2.0" (a fabric kit tied to a vendor product), plus pictures/video.
+- 693: stub, only says the Animation Editor opens.
+- 712: warranty legal terms for vendor hardware, no capability.
+- 597, 612: one-line notes on default styles, folded into style library entries.
+- 791: download stub for a comparison checklist PDF.
+- 792: download stub for a quality standard PDF.
+- 793: download stub for a feature overview PDF.
+- 799: driver troubleshooting for one graphics vendor only.
+- 805: file-corruption troubleshooting (disk space, permissions, sync); no feature.
+- 806: disk permission support text.
+- 808: graphics-driver and cabling troubleshooting.

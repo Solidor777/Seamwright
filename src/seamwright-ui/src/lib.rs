@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The front end: the application shell, docking, panels and the hosts of the canvas and the view.
+//!
+//! This is the only library crate allowed to depend on the interface toolkit; the engine crates
+//! run headless. It may depend on every other library crate of the workspace.
+
+mod app;
+mod dirs;
+mod dock;
+mod document_area;
+#[cfg(test)]
+mod fixtures;
+mod generic_panel;
+mod labels;
+mod menu;
+mod navigation;
+mod panel_context;
+mod prefs;
+mod settings_file;
+mod shell_mod;
+mod shell_ui_mod;
+mod status;
+mod strings;
+mod ui_registry;
+mod units;
+
+pub use app::{ShellApp, ShellConfig, ShellError, run};
+pub use dirs::{AppDirs, DirsError};
+pub use navigation::{DragGesture, NavAction, NavigationMap, PointerButton, WheelAction};
+pub use panel_context::PanelContext;
+pub use prefs::{KeymapOverrides, Preferences, ThemeChoice};
+pub use strings::{SchemaOwner, StringTable, Strings, StringsError, Text, builtin_tables};
+pub use ui_registry::{
+    Menu, PanelView, PanelViewFactory, UiMod, UiRegistrar, UiRegistry, UiRegistryError,
+};
+pub use units::{AngleUnit, DisplayUnits, LengthUnit};

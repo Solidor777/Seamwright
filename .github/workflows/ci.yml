@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      # Full history: `pnpm lint:identity` inspects every commit's metadata and added lines.
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint:gate-manifest
+      - run: pnpm lint:allowances
+      - run: pnpm lint:file-size
+      - run: pnpm lint:comments
+      - run: pnpm lint:module-docs
+      - run: pnpm lint:inline-tests
+      - run: pnpm lint:settings-privacy
+      - run: pnpm lint:doc-sync
+      - run: pnpm lint:debug-code
+      - run: pnpm lint:test-seams
+      - run: pnpm lint:license-headers
+      - run: pnpm lint:identity
+      - run: pnpm run test:scripts
+
+  rust:
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: dtolnay/rust-toolchain@nightly
+      - run: pnpm lint:crate-deps
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --all-targets -- -D missing-docs -D clippy::missing-docs-in-private-items
+      - run: cargo test --all
+      - run: pnpm docs:api:rust
+      - run: pnpm docs:check-rust-examples
+      - run: cargo build --release
+      - run: pnpm lint:binary-size

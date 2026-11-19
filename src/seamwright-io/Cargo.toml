@@ -1,0 +1,12 @@
+[package]
+name = "seamwright-io"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-only"
+publish.workspace = true
+description = "Seamwright exchange formats for patterns, drawings and meshes"
+
+[dependencies]
+seamwright-geom = { path = "../seamwright-geom" }
+seamwright-doc = { path = "../seamwright-doc" }
+seamwright-cmd = { path = "../seamwright-cmd" }

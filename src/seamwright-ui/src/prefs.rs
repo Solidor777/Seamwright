@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Preferences: the user's choices that hold across documents and runs.
+
+use seamwright_cmd::{Action, KeyChord, Keymap, Registry};
+
+use crate::{DisplayUnits, NavigationMap};
+
+mod json;
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+pub(crate) use json::to_json;
+pub(crate) use json::{PREFERENCES_FILE, PREFERENCES_TAG, from_json};
+
+/// Which colours the interface uses.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_ui::ThemeChoice;
+///
+/// assert_eq!(ThemeChoice::default(), ThemeChoice::System);
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ThemeChoice {
+    /// Light or dark, as the operating system is set.
+    #[default]
+    System,
+    /// Dark text on light surfaces.
+    Light,
+    /// Light text on dark surfaces.
+    Dark,
+}
+
+/// The user's changes to the default keymap.
+///
+/// The chords are as a keymap stores them: normalized for the keymap's platform.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::builtin::builtin_registry;
+/// use seamwright_cmd::{Keymap, Platform};
+/// use seamwright_ui::KeymapOverrides;
+///
+/// let registry = builtin_registry().unwrap();
+/// let defaults = Keymap::from_registry(&registry, Platform::Linux).0;
+/// assert_eq!(KeymapOverrides::diff(&defaults, &defaults), KeymapOverrides::default());
+/// ```
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KeymapOverrides {
+    /// Each chord the user bound, with its action, in chord order.
+    pub bound: Vec<(KeyChord, Action)>,
+    /// Each default chord the user removed, in chord order.
+    pub unbound: Vec<KeyChord>,
+}
+
+impl KeymapOverrides {
+    /// The changes that turn the keymap `defaults` into `current`.
+    ///
+    /// `bound` lists each chord of `current` whose action differs from the one `defaults`
+    /// gives it, or that `defaults` lacks. `unbound` lists each chord of `defaults` that
+    /// `current` lacks.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{Action, CommandId, KeyChord, Keymap, Platform};
+    /// use seamwright_ui::KeymapOverrides;
+    ///
+    /// let defaults = Keymap::new(Platform::Linux);
+    /// let mut current = defaults.clone();
+    /// let save = Action::Command(CommandId::parse("seamwright.save").unwrap());
+    /// let chord = KeyChord::parse("Mod+K").unwrap();
+    /// current.bind(chord, save.clone());
+    /// let overrides = KeymapOverrides::diff(&defaults, &current);
+    /// assert_eq!(overrides.bound, [(chord, save)]);
+    /// assert!(overrides.unbound.is_empty());
+    /// ```
+    pub fn diff(defaults: &Keymap, current: &Keymap) -> KeymapOverrides {
+        let changed = current
+            .bindings()
+            .filter(|(chord, action)| defaults.lookup(chord) != Some(*action));
+        let removed = defaults
+            .bindings()
+            .filter(|(chord, _)| current.lookup(chord).is_none());
+        KeymapOverrides {
+            bound: changed
+                .map(|(chord, action)| (*chord, action.clone()))
+                .collect(),
+            unbound: removed.map(|(chord, _)| *chord).collect(),
+        }
+    }
+
+    /// Applies the changes to `keymap`: removes every `unbound` chord, then binds every `bound`
+    /// chord whose command or tool `registry` holds.
+    ///
+    /// A chord bound to an action no mod registered is skipped and logged, so the preferences
+    /// of a mod that is not loaded do no harm.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::builtin::builtin_registry;
+    /// use seamwright_cmd::{Action, CommandId, KeyChord, Keymap, Platform};
+    /// use seamwright_ui::KeymapOverrides;
+    ///
+    /// let registry = builtin_registry().unwrap();
+    /// let mut keymap = Keymap::from_registry(&registry, Platform::Linux).0;
+    /// let chord = KeyChord::parse("Mod+K").unwrap();
+    /// let save = Action::Command(CommandId::parse("seamwright.save").unwrap());
+    /// let overrides = KeymapOverrides { bound: vec![(chord, save.clone())], unbound: Vec::new() };
+    /// overrides.apply(&mut keymap, &registry);
+    /// assert_eq!(keymap.lookup(&chord), Some(&save));
+    /// ```
+    pub fn apply(&self, keymap: &mut Keymap, registry: &Registry) {
+        for chord in &self.unbound {
+            keymap.unbind(chord);
+        }
+        for (chord, action) in &self.bound {
+            let registered = match action {
+                Action::Command(id) => registry.command(id).is_some(),
+                Action::Tool(id) => registry.tool(id).is_some(),
+            };
+            if registered {
+                keymap.bind(*chord, action.clone());
+            } else {
+                tracing::warn!(%chord, ?action, "a key binding names an action no mod registered");
+            }
+        }
+    }
+
+    /// Whether there are no changes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::KeymapOverrides;
+    ///
+    /// assert!(KeymapOverrides::default().is_empty());
+    /// ```
+    pub fn is_empty(&self) -> bool {
+        self.bound.is_empty() && self.unbound.is_empty()
+    }
+}
+
+/// The user's preferences.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_ui::{Preferences, ThemeChoice};
+///
+/// let preferences = Preferences::default();
+/// assert_eq!(preferences.theme, ThemeChoice::System);
+/// assert_eq!(preferences.language, "en");
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct Preferences {
+    /// Which colours the interface uses.
+    pub theme: ThemeChoice,
+    /// The code of the interface language, such as `en`.
+    pub language: String,
+    /// The units values are shown in.
+    pub units: DisplayUnits,
+    /// The changes to the default keymap.
+    pub keymap: KeymapOverrides,
+    /// The gestures that move a view.
+    pub navigation: NavigationMap,
+}
+
+impl Default for Preferences {
+    /// The system theme, English, millimetres and degrees, the default keymap and the default
+    /// navigation.
+    fn default() -> Preferences {
+        Preferences {
+            theme: ThemeChoice::default(),
+            language: "en".to_owned(),
+            units: DisplayUnits::default(),
+            keymap: KeymapOverrides::default(),
+            navigation: NavigationMap::default(),
+        }
+    }
+}

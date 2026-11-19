@@ -1,0 +1,32 @@
+{
+  "PLAN.md": {
+    "role": "roadmap",
+    "title": "Plan",
+    "purpose": "Forward roadmap: unbuilt work only. This is not work history (completed work is appended to `HISTORY.md`), not narration, and not decision justification (design rationale lives in `docs/design/`). Write each item as a goal or task still to do."
+  },
+  "HISTORY.md": {
+    "role": "history",
+    "title": "History",
+    "purpose": "Completed milestones and work log. Append-only: add new dated sections at the end and never edit an earlier one."
+  },
+  "TODO.md": {
+    "role": "deferrals",
+    "title": "TODO",
+    "purpose": "Deferred-work backlog. Deferrals only: bugs belong in `OPEN_BUGS.md` and review anomalies in `POST_WORK_FINDINGS.md`. Every `TODO:` comment in source is logged here."
+  },
+  "OPEN_BUGS.md": {
+    "role": "open-bugs",
+    "title": "Open Bugs",
+    "purpose": "Currently open bugs, one per line as `- [Kind] summary`. On resolution the entry moves to `CLOSED_BUGS.md`."
+  },
+  "CLOSED_BUGS.md": {
+    "role": "closed-bugs",
+    "title": "Closed Bugs",
+    "purpose": "Resolved bugs, one per line as `- [Kind] summary`, moved here from `OPEN_BUGS.md` on verified resolution."
+  },
+  "POST_WORK_FINDINGS.md": {
+    "role": "findings",
+    "title": "Post-Work Findings",
+    "purpose": "Living record of anomalies found during post-work review, one per line as `- Title: … Summary: … Status: Needs Review|Confirmed|Dismissed`. This is not a to-do list."
+  }
+}

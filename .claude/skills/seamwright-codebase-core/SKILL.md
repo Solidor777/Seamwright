@@ -1,0 +1,94 @@
+---
+name: seamwright-codebase-core
+description: Use before any substantive work in the Seamwright repository (reading, planning, implementing or reviewing code under src/, scripts/ or docs/design/). Entry point to Seamwright's codebase knowledge - the crate map, the engine invariants every change must keep, the gate pitfalls that cost time, the map from directories to domain skills and agents, and the procedure for creating or updating a domain skill when a crate appears or its seams change.
+---
+
+# Seamwright codebase: core
+
+Seamwright is desktop software for drafting sewing patterns, sewing them virtually and draping them with cloth simulation. Rust, wgpu, egui. GPL-3.0.
+
+This skill holds what a session would otherwise re-learn. It does not repeat the documents it points to. Read the document when you need the detail.
+
+## Where the truth lives
+
+| Need | Read |
+|---|---|
+| Invariants, crate layout, technology choices, testing rules | `docs/design/ARCHITECTURE.md` |
+| What is planned, in order | `docs/PLAN.md` |
+| What the product must be able to do | `docs/research/commercial-capabilities/manual-inventory.md` |
+| Rules for agents, the gate list | `.claude/CLAUDE.md` |
+| Studies of reference software and formats | `docs/research/` |
+
+## Invariants every change keeps
+
+1. Every built-in feature registers through the same registries a mod uses. No built-in reaches around a registry.
+2. Only the interface crates depend on egui, eframe or a windowing crate. Engine crates run headless.
+3. All document edits go through commands that the undo log records.
+4. The flat 2D pattern is the rest state of the cloth. A draped shape is never used as a rest shape.
+5. Objects refer to each other by stable id, never by array position.
+6. Lengths are millimetres (64-bit) in the document; the solver uses SI and converts at its boundary. Every physical value states its unit.
+7. Ported files keep their original licence header and get a README attribution line and a provenance entry in the same commit.
+8. Source files never name proprietary software.
+
+## Crate map
+
+The architecture document's crate table is the plan. This table records what exists; update it when a crate is created.
+
+| Directory | Crate | State | Owning skill |
+|---|---|---|---|
+| `src/seamwright-geom/` | `seamwright-geom` | skeleton | this skill |
+| `src/seamwright-doc/` | `seamwright-doc` | document model, undo history, schema, messages, native format | `seamwright-codebase-doc` |
+| `src/seamwright-cmd/` | `seamwright-cmd` | registries, mod interface, session, built-in document mod | `seamwright-codebase-cmd` |
+| `src/seamwright-io/` | `seamwright-io` | skeleton | this skill |
+| `src/seamwright-sim/` | `seamwright-sim` | skeleton | this skill |
+| `src/seamwright-render/` | `seamwright-render` | skeleton | this skill |
+| `src/seamwright-ui/` | `seamwright-ui` | string catalogue | `seamwright-codebase-ui` |
+| `src/seamwright/` | `seamwright` | skeleton | `seamwright-codebase-ui` |
+
+`skill-map.json` beside this file is the machine-readable form of the last column. The path hook reads it.
+
+## Agents
+
+| Agent | Use for |
+|---|---|
+| `seamwright-coder` | Implementing one task from an approved plan |
+| `seamwright-spec-reviewer` | Checking a diff against its brief, fully |
+| `seamwright-code-reviewer` | Bugs, security, conventions, simplification |
+
+Each has an `-opus` twin for escalation. Each invokes this skill, then the domain skill for the directories it touches. Work outside their scope uses the global `sdd-*` agents.
+
+## Gate pitfalls
+
+- `pnpm gate:commit` runs on every commit through the git hook. Run it before committing to see failures early.
+- `docs/PLAN.md` body lines are headings or list items only, and common words fail the gate: "done", "complete", "merged", "resolved", "already", "was", "were", "because", "decision", "chosen", "why", "instead of". Phrase items as work still to do.
+- A backticked token containing a slash in `docs/PLAN.md`, `docs/TODO.md`, the bug files or anything under `docs/design/` must be a path that exists. Name a planned crate without a path.
+- The settings-privacy gate scans every tracked file under `.claude/`. Example emails and user paths pass only inside a fenced block.
+- Rust test bodies go in sibling files. `#[cfg(test)] mod tests;` in the production file, body in `<stem>/tests.rs`.
+- Every item, public or private, needs a doc comment, and every documented function needs a usage example (push tier).
+- Commit trailers carry no session link. The identity gate rejects them.
+- Files that must not be committed (sample projects, saved manual pages) go in `reference-samples/`; scratch output goes in `debug/dumps/`.
+- `.claude/comment-scan-patterns.txt` is the single source of comment bans for the repository scan and the write-time hook. A label suffix ` (identifier)` or ` (case-sensitive)` selects what the entry applies to.
+- The comment scan reads every string literal, declared identifier and file base name. Code never spells a tracking-document name as a literal; use the roles in `scripts/lib/tracking-docs.json`.
+- The only exemption from the comment scan is an entry in `.claude/comment-scan-allowlist.toml` (a text, fixture or whole-test-file form, each needing the owner's approval). Splitting, joining or encoding a string to hide it from the scan is a defect.
+- Every checker uses `scripts/lib/checker-harness.mjs`: a self-test, a ruleset ID beside the result, exit 2 on zero files.
+- Temporary and scratch files go under `temp/` through `makeTempDir` in `scripts/lib/temp-dir.mjs` and are recycled with `trash`.
+- A public Rust item named `test_*` or `*_for_test` fails `pnpm lint:test-seams` unless it sits under `#[cfg(test)]`.
+- Scripts never call a permanent-delete API. A test in the script suite enforces it.
+- Line 1 of every authored source file is the SPDX line (the block-comment form for `.css`, the HTML-comment form for `.svelte`). A shebang line is not allowed on a covered file.
+- Ported files and bundled third-party assets are listed in `docs/PROVENANCE.md`. `package.json` and the Cargo package manifests declare `GPL-3.0-only`.
+- Documentation claims follow `.claude/doc-truthfulness-rules.md`.
+
+## Creating a domain skill
+
+Create one when a crate is created, or when a directory gains enough structure that sessions keep re-reading it.
+
+1. Name it `seamwright-codebase-<crate>` and create it under `.claude/skills/`.
+2. Its description says when to load it: the directories it owns and the kinds of work.
+3. Its body holds only what the code does not make obvious: the crate's seams (what other crates call, what it calls), its invariants, its gotchas, and where its tests and fixtures are. Point to files for structure; do not copy code.
+4. Add the directory and skill name to `skill-map.json` and to the crate map above.
+5. If the crate is large enough that the three agents need narrower context, create domain variants of the agents and list them in the Agents table.
+6. Keep every `SKILL.md` under 20,000 characters. Move detail into reference files beside it.
+
+## Keeping skills current
+
+When a plan finishes, or an inline change alters a seam, invariant or gotcha, update the affected skill before the work is called complete. The spec reviewer confirms that the skill diff captures the change. A change that touches no subsystem knowledge needs no edit; say so in the report.

@@ -1,0 +1,331 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Interactive tools: a tool asks for picks one at a time and ends by issuing one command.
+//!
+//! A tool never edits the document itself. It gathers input, shows a preview, and hands the
+//! parameters it gathered to its command, so what a tool does is one undo step.
+
+use std::fmt;
+use std::sync::Arc;
+
+use glam::DVec2;
+use seamwright_doc::{
+    Document, KindId, Message, ObjectId, ParamName, ParamSchema, ParamValues, SchemaError, Value,
+};
+
+use crate::{CommandError, CommandId, KeyChord, ToolId};
+
+#[cfg(test)]
+mod tests;
+
+/// One kind of input a tool can ask for.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::PickKind;
+///
+/// let any_object = PickKind::Object { kinds: Vec::new() };
+/// assert_ne!(any_object, PickKind::Point);
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub enum PickKind {
+    /// A position on the canvas.
+    Point,
+    /// An object of the document.
+    Object {
+        /// The kinds the object may have. Empty means any kind.
+        kinds: Vec<KindId>,
+    },
+    /// A typed value.
+    Value {
+        /// The name the value is given under.
+        name: ParamName,
+    },
+    /// A confirmation that the input so far is complete.
+    Confirm,
+}
+
+/// What a tool asks the user for now.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::{PickKind, Prompt};
+/// use seamwright_doc::Message;
+///
+/// let prompt = Prompt {
+///     message: Message::parse("lines.pick_start").unwrap(),
+///     accepts: vec![PickKind::Point],
+/// };
+/// assert_eq!(prompt.accepts, [PickKind::Point]);
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub struct Prompt {
+    /// What to tell the user.
+    pub message: Message,
+    /// The kinds of input the tool takes now.
+    pub accepts: Vec<PickKind>,
+}
+
+impl Prompt {
+    /// Whether `input` is of a kind this prompt takes. An object pick needs an object of
+    /// `document` whose kind the prompt names.
+    pub(crate) fn accepts(&self, input: &ToolInput, document: &Document) -> bool {
+        self.accepts.iter().any(|pick| match (pick, input) {
+            (PickKind::Point, ToolInput::Point(_)) | (PickKind::Confirm, ToolInput::Confirm) => {
+                true
+            }
+            (PickKind::Object { kinds }, ToolInput::Object(id)) => document
+                .object(*id)
+                .is_some_and(|object| kinds.is_empty() || kinds.contains(object.kind())),
+            (PickKind::Value { name: asked }, ToolInput::Value { name, .. }) => asked == name,
+            _ => false,
+        })
+    }
+}
+
+/// One piece of input given to a tool.
+///
+/// # Examples
+///
+/// ```
+/// use glam::DVec2;
+/// use seamwright_cmd::ToolInput;
+///
+/// let pick = ToolInput::Point(DVec2::new(10.0, 25.0));
+/// assert_ne!(pick, ToolInput::Confirm);
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub enum ToolInput {
+    /// A position on the canvas, in millimetres.
+    Point(DVec2),
+    /// An object of the document.
+    Object(ObjectId),
+    /// A typed value.
+    Value {
+        /// The name the value is given under.
+        name: ParamName,
+        /// The value.
+        value: Value,
+    },
+    /// A confirmation that the input so far is complete.
+    Confirm,
+}
+
+/// What a tool does after one piece of input.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::ToolStep;
+/// use seamwright_doc::ParamValues;
+///
+/// assert_ne!(ToolStep::Finish(ParamValues::new()), ToolStep::Continue);
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub enum ToolStep {
+    /// The tool needs more input.
+    Continue,
+    /// The tool is done. The values are the parameters of its command.
+    Finish(ParamValues),
+}
+
+/// One shape of a tool's preview. Positions are in millimetres.
+///
+/// # Examples
+///
+/// ```
+/// use glam::DVec2;
+/// use seamwright_cmd::PreviewShape;
+///
+/// let line = PreviewShape::Polyline {
+///     points: vec![DVec2::ZERO, DVec2::new(50.0, 0.0)],
+///     closed: false,
+/// };
+/// assert_ne!(line, PreviewShape::Point(DVec2::ZERO));
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub enum PreviewShape {
+    /// A marked position.
+    Point(DVec2),
+    /// Straight lines through the points in order.
+    Polyline {
+        /// The points.
+        points: Vec<DVec2>,
+        /// Whether a line joins the last point to the first.
+        closed: bool,
+    },
+}
+
+/// What a tool would draw if the user picked at the cursor now.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::Preview;
+///
+/// assert!(Preview::default().shapes.is_empty());
+/// ```
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Preview {
+    /// The shapes, in drawing order.
+    pub shapes: Vec<PreviewShape>,
+}
+
+/// A running interactive tool.
+///
+/// The session checks every input against `prompt` before it reaches `input`.
+pub trait Tool: Send {
+    /// What the tool asks for now.
+    fn prompt(&self) -> Prompt;
+
+    /// What the tool would draw with the cursor at `cursor_mm`, in millimetres.
+    fn preview(&self, document: &Document, cursor_mm: DVec2) -> Preview;
+
+    /// Takes one piece of input. An error leaves the tool running.
+    fn input(&mut self, document: &Document, input: ToolInput) -> Result<ToolStep, ToolError>;
+}
+
+/// Makes a running tool from its resolved options.
+pub type ToolFactory = Arc<dyn Fn(&ParamValues) -> Box<dyn Tool> + Send + Sync>;
+
+/// The definition of one tool.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+///
+/// use glam::DVec2;
+/// use seamwright_cmd::{
+///     CommandId, PickKind, Preview, Prompt, Tool, ToolDef, ToolError, ToolId, ToolInput, ToolStep,
+/// };
+/// use seamwright_doc::{Document, Message, ParamSchema, ParamValues};
+///
+/// struct Stamp;
+///
+/// impl Tool for Stamp {
+///     fn prompt(&self) -> Prompt {
+///         Prompt { message: Message::parse("marks.pick").unwrap(), accepts: vec![PickKind::Point] }
+///     }
+///
+///     fn preview(&self, _document: &Document, _cursor_mm: DVec2) -> Preview {
+///         Preview::default()
+///     }
+///
+///     fn input(&mut self, _document: &Document, _input: ToolInput) -> Result<ToolStep, ToolError> {
+///         Ok(ToolStep::Finish(ParamValues::new()))
+///     }
+/// }
+///
+/// let stamp = ToolDef {
+///     id: ToolId::parse("marks.stamp").unwrap(),
+///     label: "Stamp".into(),
+///     default_shortcut: None,
+///     options: ParamSchema::empty(),
+///     command: CommandId::parse("marks.add").unwrap(),
+///     create: Arc::new(|_options| Box::new(Stamp)),
+/// };
+/// let running = (stamp.create)(&ParamValues::new());
+/// assert_eq!(running.prompt().accepts, [PickKind::Point]);
+/// ```
+#[derive(Clone)]
+pub struct ToolDef {
+    /// The tool's id.
+    pub id: ToolId,
+    /// The tool's English text.
+    pub label: String,
+    /// The shortcut the tool has until the user changes it.
+    pub default_shortcut: Option<KeyChord>,
+    /// The options a tool is started with.
+    pub options: ParamSchema,
+    /// The command the tool issues when it finishes. Any mod may have registered it.
+    pub command: CommandId,
+    /// Makes a running tool.
+    pub create: ToolFactory,
+}
+
+impl fmt::Debug for ToolDef {
+    /// Prints the id, the label and the command; the factory has no text form.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ToolDef")
+            .field("id", &self.id)
+            .field("label", &self.label)
+            .field("command", &self.command)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Where a tool stands after one piece of input.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::ToolProgress;
+///
+/// assert_ne!(ToolProgress::Continue, ToolProgress::Finished);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolProgress {
+    /// The tool is still running.
+    Continue,
+    /// The tool ended and its command ran.
+    Finished,
+}
+
+/// Why a tool did not start, or refused input.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+///
+/// use seamwright_cmd::{RegistryBuilder, Session, ToolError, ToolInput};
+///
+/// let mut session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
+/// assert_eq!(session.tool_input(ToolInput::Confirm), Err(ToolError::NoActiveTool));
+/// ```
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum ToolError {
+    /// No tool has the id.
+    #[error("tool `{0}` is not registered")]
+    UnknownTool(ToolId),
+    /// Input was given with no tool running.
+    #[error("no tool is running")]
+    NoActiveTool,
+    /// A tool needs an active document and there is none.
+    #[error("no document is active")]
+    NoActiveDocument,
+    /// The options do not fit the tool's schema.
+    #[error("{0}")]
+    Options(SchemaError),
+    /// The input is of a kind the tool does not take now.
+    #[error("the tool does not take this input now")]
+    UnexpectedInput,
+    /// The tool itself refused the input. The message is in the namespace of the tool's mod.
+    #[error("the tool refused the input: {}", .0.key())]
+    Rejected(Message),
+    /// The command the tool issued failed.
+    #[error("{0}")]
+    Command(CommandError),
+}
+
+/// The tool a session is running.
+pub(crate) struct ActiveTool {
+    /// The tool's id.
+    pub(crate) id: ToolId,
+    /// The command the tool issues when it finishes.
+    pub(crate) command: CommandId,
+    /// The running tool.
+    pub(crate) tool: Box<dyn Tool>,
+}
+
+impl fmt::Debug for ActiveTool {
+    /// Prints the id and the command; the running tool has no text form.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ActiveTool")
+            .field("id", &self.id)
+            .field("command", &self.command)
+            .finish_non_exhaustive()
+    }
+}

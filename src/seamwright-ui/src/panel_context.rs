@@ -1,0 +1,393 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The panel context: what a panel view may read, and how it asks the shell to act.
+//!
+//! A view draws while the session is borrowed read-only, so it cannot change a document
+//! itself. Each thing it asks for is queued as an effect, and the shell applies the queue in
+//! order after the frame.
+
+use std::collections::BTreeMap;
+
+use seamwright_cmd::{Action, CommandId, PanelId, Platform, Selection, Session, ToolInput};
+use seamwright_doc::{GestureId, ParamValues};
+
+use crate::{DisplayUnits, NavigationMap, Strings, labels, menu};
+
+#[cfg(test)]
+mod tests;
+
+/// One thing a panel view asked the shell to do.
+#[derive(Debug, PartialEq)]
+pub(crate) enum PanelEffect {
+    /// Run a command exactly as given.
+    Run {
+        /// The command.
+        command: CommandId,
+        /// The parameters of the run.
+        params: ParamValues,
+        /// The gesture the run belongs to, so that the steps of one drag are one undo step.
+        gesture: Option<GestureId>,
+    },
+    /// Run a command the way a menu does: check that it is enabled, ask for the parameters it
+    /// lacks, and show a failure in the status line.
+    Invoke(CommandId),
+    /// Make this the selection of the active document.
+    SetSelection(Selection),
+    /// Give this input to the running tool.
+    ToolInput(ToolInput),
+    /// Cancel the running tool.
+    CancelTool,
+}
+
+/// What every pane of one frame reads: the session and the user's settings.
+#[derive(Clone, Copy)]
+pub(crate) struct PanelEnv<'a> {
+    /// The session, read-only.
+    pub(crate) session: &'a Session,
+    /// The string catalogue.
+    pub(crate) strings: &'a Strings,
+    /// The units values are shown in.
+    pub(crate) units: &'a DisplayUnits,
+    /// The gestures that move a view.
+    pub(crate) navigation: &'a NavigationMap,
+    /// The panel each show-or-hide command belongs to.
+    pub(crate) toggles: &'a BTreeMap<CommandId, PanelId>,
+    /// The platform the program runs on.
+    pub(crate) platform: Platform,
+}
+
+/// The focus state of one pane in one frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct PaneFocus {
+    /// Whether the pane is the one the keyboard chose or the pointer last clicked.
+    pub(crate) focused: bool,
+    /// Whether the pane received the focus by keyboard since the frame before.
+    pub(crate) requested: bool,
+}
+
+/// What a panel view can read and do while it draws.
+///
+/// The shell lends one to `PanelView::ui`. Reading goes through the session and the settings
+/// it holds. Everything the view asks for is applied after the frame, in the order asked.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_ui::{PanelContext, PanelView};
+///
+/// struct Count;
+///
+/// impl PanelView for Count {
+///     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut PanelContext<'_>) {
+///         let selected = cx.session().active_document().map_or(0, |d| d.selection().len());
+///         ui.label(selected.to_string());
+///     }
+/// }
+/// ```
+pub struct PanelContext<'a> {
+    /// The panel the pane shows.
+    panel: &'a PanelId,
+    /// The session, read-only.
+    session: &'a Session,
+    /// The string catalogue.
+    strings: &'a Strings,
+    /// The units values are shown in.
+    units: &'a DisplayUnits,
+    /// The gestures that move a view.
+    navigation: &'a NavigationMap,
+    /// The panel each show-or-hide command belongs to.
+    toggles: &'a BTreeMap<CommandId, PanelId>,
+    /// The platform the program runs on.
+    platform: Platform,
+    /// Whether the pane is the one the keyboard chose or the pointer last clicked.
+    focused: bool,
+    /// Whether the pane received the focus by keyboard and the view has not yet been told.
+    focus_requested: bool,
+    /// Where the view's requests are queued.
+    effects: &'a mut Vec<PanelEffect>,
+}
+
+impl<'a> PanelContext<'a> {
+    /// The context of the pane that shows `panel`, queueing into `effects`.
+    pub(crate) fn new(
+        env: PanelEnv<'a>,
+        panel: &'a PanelId,
+        focus: PaneFocus,
+        effects: &'a mut Vec<PanelEffect>,
+    ) -> PanelContext<'a> {
+        PanelContext {
+            panel,
+            session: env.session,
+            strings: env.strings,
+            units: env.units,
+            navigation: env.navigation,
+            toggles: env.toggles,
+            platform: env.platform,
+            focused: focus.focused,
+            focus_requested: focus.requested,
+            effects,
+        }
+    }
+
+    /// The panel this pane shows.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::PanelContext;
+    ///
+    /// fn title(cx: &PanelContext<'_>) -> String {
+    ///     cx.panel().to_string()
+    /// }
+    /// ```
+    pub fn panel(&self) -> &PanelId {
+        self.panel
+    }
+
+    /// The session, read-only: the open documents, the selection, the running tool.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::PanelContext;
+    ///
+    /// fn has_document(cx: &PanelContext<'_>) -> bool {
+    ///     cx.session().active_document().is_some()
+    /// }
+    /// ```
+    pub fn session(&self) -> &Session {
+        self.session
+    }
+
+    /// The string catalogue, in the active language.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::{PanelContext, Text};
+    ///
+    /// fn untitled(cx: &PanelContext<'_>) -> String {
+    ///     cx.strings().text(Text::DocumentUntitled).to_owned()
+    /// }
+    /// ```
+    pub fn strings(&self) -> &Strings {
+        self.strings
+    }
+
+    /// The units values are shown in.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_doc::Unit;
+    /// use seamwright_ui::PanelContext;
+    ///
+    /// fn shown(cx: &PanelContext<'_>, length_mm: f64) -> f64 {
+    ///     cx.units().to_display(Unit::Millimetre, length_mm)
+    /// }
+    /// ```
+    pub fn units(&self) -> &DisplayUnits {
+        self.units
+    }
+
+    /// The gestures that pan, zoom and orbit a view.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::{NavAction, PanelContext};
+    ///
+    /// fn can_drag_to_pan(cx: &PanelContext<'_>) -> bool {
+    ///     cx.navigation().gesture(NavAction::Pan).is_some()
+    /// }
+    /// ```
+    pub fn navigation(&self) -> &NavigationMap {
+        self.navigation
+    }
+
+    /// The platform the program runs on, for showing a shortcut the way that platform does.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::KeyChord;
+    /// use seamwright_ui::PanelContext;
+    ///
+    /// fn shown(cx: &PanelContext<'_>, chord: &KeyChord) -> String {
+    ///     chord.label(cx.platform())
+    /// }
+    /// ```
+    pub fn platform(&self) -> Platform {
+        self.platform
+    }
+
+    /// Asks the shell to make `selection` the selection of the active document, after the
+    /// frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::Selection;
+    /// use seamwright_ui::PanelContext;
+    ///
+    /// fn clear(cx: &mut PanelContext<'_>) {
+    ///     cx.set_selection(Selection::new());
+    /// }
+    /// ```
+    pub fn set_selection(&mut self, selection: Selection) {
+        self.effects.push(PanelEffect::SetSelection(selection));
+    }
+
+    /// Asks the shell to run `command` with exactly `params`, after the frame. Runs that share
+    /// a `gesture`, such as the steps of one drag, are one undo step.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::CommandId;
+    /// use seamwright_cmd::builtin::CMD_UNDO;
+    /// use seamwright_doc::ParamValues;
+    /// use seamwright_ui::PanelContext;
+    ///
+    /// fn undo(cx: &mut PanelContext<'_>) {
+    ///     cx.run_command(CommandId::parse(CMD_UNDO).unwrap(), ParamValues::new(), None);
+    /// }
+    /// ```
+    pub fn run_command(
+        &mut self,
+        command: CommandId,
+        params: ParamValues,
+        gesture: Option<GestureId>,
+    ) {
+        self.effects.push(PanelEffect::Run {
+            command,
+            params,
+            gesture,
+        });
+    }
+
+    /// Asks the shell to run `command` the way a menu does, after the frame: it checks that
+    /// the command is enabled, asks the user for the parameters it lacks, and shows a failure
+    /// in the status line.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::CommandId;
+    /// use seamwright_cmd::builtin::CMD_OPEN;
+    /// use seamwright_ui::PanelContext;
+    ///
+    /// fn open(cx: &mut PanelContext<'_>) {
+    ///     cx.invoke(CommandId::parse(CMD_OPEN).unwrap());
+    /// }
+    /// ```
+    pub fn invoke(&mut self, command: CommandId) {
+        self.effects.push(PanelEffect::Invoke(command));
+    }
+
+    /// Asks the shell to give `input` to the running tool, after the frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glam::DVec2;
+    /// use seamwright_cmd::ToolInput;
+    /// use seamwright_ui::PanelContext;
+    ///
+    /// fn click(cx: &mut PanelContext<'_>, at_mm: DVec2) {
+    ///     cx.tool_input(ToolInput::Point(at_mm));
+    /// }
+    /// ```
+    pub fn tool_input(&mut self, input: ToolInput) {
+        self.effects.push(PanelEffect::ToolInput(input));
+    }
+
+    /// Asks the shell to cancel the running tool, after the frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::PanelContext;
+    ///
+    /// fn escape(cx: &mut PanelContext<'_>) {
+    ///     cx.cancel_tool();
+    /// }
+    /// ```
+    pub fn cancel_tool(&mut self) {
+        self.effects.push(PanelEffect::CancelTool);
+    }
+
+    /// Draws the menu entry of `command`: its name, with its first shortcut at the right edge.
+    ///
+    /// The entry is greyed out while the command is disabled. A click asks the shell to run the
+    /// command the way a menu does, after the frame. A command no mod registered draws nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::CommandId;
+    /// use seamwright_cmd::builtin::CMD_UNDO;
+    /// use seamwright_ui::PanelContext;
+    ///
+    /// fn undo_entry(ui: &mut egui::Ui, cx: &mut PanelContext<'_>) {
+    ///     cx.command_menu_item(ui, &CommandId::parse(CMD_UNDO).unwrap());
+    /// }
+    /// ```
+    pub fn command_menu_item(&mut self, ui: &mut egui::Ui, command: &CommandId) {
+        let Some(text) = self.command_name(command) else {
+            return;
+        };
+        let action = Action::Command(command.clone());
+        let shortcut = labels::shortcut_text(self.session, &action, self.platform);
+        let enabled = self.session.is_enabled(command);
+        if menu::entry(ui, &text, shortcut.as_deref(), enabled) {
+            self.invoke(command.clone());
+        }
+    }
+
+    /// The name of `command` as menus show it, or `None` for a command no mod registered.
+    pub(crate) fn command_name(&self, command: &CommandId) -> Option<String> {
+        let registry = self.session.registry();
+        let def = registry.command(command)?;
+        Some(labels::command_text(
+            self.strings,
+            registry,
+            self.toggles,
+            def,
+        ))
+    }
+
+    /// Whether this pane has the panel focus: it is the pane the keyboard chose or the pointer
+    /// last clicked.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::PanelContext;
+    ///
+    /// fn takes_keys(cx: &PanelContext<'_>) -> bool {
+    ///     cx.has_panel_focus()
+    /// }
+    /// ```
+    pub fn has_panel_focus(&self) -> bool {
+        self.focused
+    }
+
+    /// Whether the pane received the focus by keyboard since the frame before. It is true
+    /// once: the view that reads it moves the keyboard focus to its first control.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::PanelContext;
+    ///
+    /// fn first_field(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, text: &mut String) {
+    ///     let field = ui.text_edit_singleline(text);
+    ///     if cx.take_focus_request() {
+    ///         field.request_focus();
+    ///     }
+    /// }
+    /// ```
+    pub fn take_focus_request(&mut self) -> bool {
+        std::mem::take(&mut self.focus_requested)
+    }
+}
