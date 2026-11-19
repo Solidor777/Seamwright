@@ -405,6 +405,12 @@ impl ShellApp {
         &mut self.session
     }
 
+    /// The user's preferences, for changes a test makes directly.
+    #[cfg(test)]
+    pub(crate) fn preferences_mut(&mut self) -> &mut Preferences {
+        &mut self.preferences
+    }
+
     /// The last thing the shell reported, or `None` when it has reported nothing.
     #[cfg(test)]
     pub(crate) fn status_message(&self) -> Option<&str> {

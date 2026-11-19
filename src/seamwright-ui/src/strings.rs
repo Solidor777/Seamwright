@@ -119,8 +119,18 @@ define_texts! {
     StatusLayoutUnknown => "status.layout_unknown",
     /// The status line after a layout for other panels was asked for. Placeholder: `name`.
     StatusLayoutMismatch => "status.layout_mismatch",
-    /// One object in a panel, by its kind and id. Placeholders: `kind`, `id`.
-    PanelObject => "panel.object",
+    /// A field whose value differs between the selected objects.
+    FieldMixed => "field.mixed",
+    /// The name of the x field of a point. Placeholder: `param`.
+    FieldPointX => "field.point_x",
+    /// The name of the y field of a point. Placeholder: `param`.
+    FieldPointY => "field.point_y",
+    /// The property panel when no object is selected.
+    PropertiesNothingSelected => "properties.nothing_selected",
+    /// The heading of the property panel for several objects. Placeholder: `count`.
+    PropertiesObjects => "properties.objects",
+    /// The entry that sets a property back to its default value.
+    PropertiesResetToDefault => "properties.reset_to_default",
 }
 
 /// Why a string table or a set of tables was refused.

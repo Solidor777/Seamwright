@@ -8,6 +8,7 @@ mod app;
 mod dirs;
 mod dock;
 mod document_area;
+mod editors;
 #[cfg(test)]
 mod fixtures;
 mod generic_panel;
@@ -16,6 +17,7 @@ mod menu;
 mod navigation;
 mod panel_context;
 mod prefs;
+mod properties;
 mod settings_file;
 mod shell_mod;
 mod shell_ui_mod;
@@ -26,6 +28,7 @@ mod units;
 
 pub use app::{ShellApp, ShellConfig, ShellError, run};
 pub use dirs::{AppDirs, DirsError};
+pub use editors::{EditorEnv, FieldValue, ParamChange, ParamEdit, param_field};
 pub use navigation::{DragGesture, NavAction, NavigationMap, PointerButton, WheelAction};
 pub use panel_context::PanelContext;
 pub use prefs::{KeymapOverrides, Preferences, ThemeChoice};

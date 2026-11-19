@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The property panel: the parameters of the selected objects, one row each, drawn from the
+//! kind's parameter schema.
+//!
+//! Every edit is queued as a run of `seamwright.set_param`, so it is one undo step, and the
+//! steps of a drag share a gesture and are one step together.
+
+use seamwright_cmd::CommandId;
+use seamwright_cmd::builtin::CMD_SET_PARAM;
+use seamwright_doc::{GestureId, Object, ObjectId, ParamName, ParamType, Value};
+
+use crate::editors::{
+    EditorEnv, FieldValue, ParamEdit, common_params, is_editable, set_param_args, show_field,
+};
+use crate::{PanelContext, PanelView, SchemaOwner, Text};
+
+#[cfg(test)]
+mod tests;
+
+/// The view of the property panel: the parameters of the active document's selection.
+pub(crate) struct PropertiesView;
+
+impl PanelView for PropertiesView {
+    fn ui(&mut self, ui: &mut egui::Ui, cx: &mut PanelContext<'_>) {
+        let selected = cx
+            .session()
+            .active_document()
+            .map(|open| open.selection().ids().to_vec())
+            .unwrap_or_default();
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| object_fields(ui, cx, &selected));
+    }
+}
+
+/// One edit the user asked for this frame.
+struct PendingEdit {
+    /// The parameter to change.
+    param: ParamName,
+    /// The new value.
+    edit: ParamEdit,
+    /// The drag the edit belongs to.
+    gesture: Option<GestureId>,
+}
+
+/// Draws the heading and the parameter rows of the objects `ids` of the active document, and
+/// queues the edits the user makes.
+///
+/// Ids that name no object are skipped. With no object left it says so. The rows are the
+/// parameters that every object's kind has under the same name and type.
+pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &[ObjectId]) {
+    let mut focus_wanted = cx.take_focus_request();
+    let set_param = CommandId::parse(CMD_SET_PARAM).expect("the built-in command id is valid");
+    let enabled = cx.session().is_enabled(&set_param);
+    let (pending, existing) = {
+        let session = cx.session();
+        let strings = cx.strings();
+        let document = session
+            .active_document()
+            .map(|open| open.editor().document());
+        let objects: Vec<&Object> = ids
+            .iter()
+            .filter_map(|id| document.and_then(|document| document.object(*id)))
+            .collect();
+        let existing: Vec<ObjectId> = objects.iter().map(|object| object.id()).collect();
+        let mut pending = Vec::new();
+        let Some(first) = objects.first() else {
+            ui.label(strings.text(Text::PropertiesNothingSelected));
+            return;
+        };
+        let catalog = session.registry().catalog();
+        if objects.len() == 1 {
+            let kind = match catalog.kind(first.kind()) {
+                Some(schema) => strings.kind_label(schema),
+                None => first.kind().to_string(),
+            };
+            ui.heading(kind);
+        } else {
+            let count = objects.len().to_string();
+            ui.heading(strings.format(Text::PropertiesObjects, &[("count", &count)]));
+        }
+        let owner = SchemaOwner::Kind(first.kind());
+        let env = EditorEnv {
+            strings,
+            units: cx.units(),
+            owner,
+            enabled,
+        };
+        egui::Grid::new(("object_fields", first.id()))
+            .num_columns(2)
+            .show(ui, |ui| {
+                for def in common_params(&objects, catalog) {
+                    let values: Vec<&Value> = objects
+                        .iter()
+                        .filter_map(|object| object.value(&def.name))
+                        .collect();
+                    let value = FieldValue::from_values(&values);
+                    let name = strings.param_label(owner, def);
+                    let label = ui.label(&name);
+                    let (change, response) = show_field(ui, def, &value, &env);
+                    // A point's two fields are named by their axis, which the row label cannot
+                    // replace.
+                    if !matches!(def.ty, ParamType::Point) {
+                        response
+                            .clone()
+                            .labelled_by(label.id)
+                            .accessible_name(&name);
+                    }
+                    if focus_wanted && enabled && is_editable(&def.ty) {
+                        response.request_focus();
+                        focus_wanted = false;
+                    }
+                    // A popup id of its own: a combo box opens its popup under the id that
+                    // `Response::context_menu` would also use.
+                    let menu_id = response.id.with("reset_to_default");
+                    egui::Popup::context_menu(&response).id(menu_id).show(|ui| {
+                        let reset = egui::Button::new(strings.text(Text::PropertiesResetToDefault));
+                        let default = def.default.as_ref();
+                        if ui.add_enabled(default.is_some(), reset).clicked()
+                            && let Some(default) = default
+                        {
+                            pending.push(PendingEdit {
+                                param: def.name.clone(),
+                                edit: ParamEdit::Set(default.clone()),
+                                gesture: None,
+                            });
+                            ui.close();
+                        }
+                    });
+                    if let Some(change) = change {
+                        pending.push(PendingEdit {
+                            param: def.name.clone(),
+                            edit: change.edit,
+                            gesture: change.gesture,
+                        });
+                    }
+                    ui.end_row();
+                }
+            });
+        (pending, existing)
+    };
+    for edit in pending {
+        let args = set_param_args(&existing, &edit.param, &edit.edit);
+        cx.run_command(set_param.clone(), args, edit.gesture);
+    }
+}

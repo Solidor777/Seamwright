@@ -10,9 +10,10 @@ use seamwright_cmd::builtin::{
 use seamwright_cmd::{CommandId, PanelId};
 
 use crate::document_area::DocumentAreaView;
+use crate::properties::PropertiesView;
 use crate::shell_mod::{
     CMD_FOCUS_NEXT_PANEL, CMD_NEXT_DOCUMENT, CMD_PREVIOUS_DOCUMENT, CMD_QUIT, CMD_RESET_LAYOUT,
-    CMD_SAVE_LAYOUT, CMD_USE_LAYOUT, PANEL_DOCUMENT,
+    CMD_SAVE_LAYOUT, CMD_USE_LAYOUT, PANEL_DOCUMENT, PANEL_PROPERTIES,
 };
 use crate::{Menu, UiMod, UiRegistrar, UiRegistryError};
 
@@ -60,6 +61,9 @@ impl UiMod for ShellUiMod {
         }
         let document = PanelId::parse(PANEL_DOCUMENT)
             .expect("the id constants of the shell are qualified names");
-        registrar.panel_view(&document, Arc::new(|| Box::new(DocumentAreaView)))
+        registrar.panel_view(&document, Arc::new(|| Box::new(DocumentAreaView)))?;
+        let properties = PanelId::parse(PANEL_PROPERTIES)
+            .expect("the id constants of the shell are qualified names");
+        registrar.panel_view(&properties, Arc::new(|| Box::new(PropertiesView)))
     }
 }

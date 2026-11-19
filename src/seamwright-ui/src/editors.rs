@@ -1,0 +1,626 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Schema field editors: one egui editor for each parameter type, with the display-unit
+//! conversion, the mixed-value display and the drag gestures the property panel needs.
+//!
+//! An editor reads a [`FieldValue`] and returns a [`ParamChange`] only when the user changed the
+//! value. It never writes to a document: the caller turns a change into a command.
+
+use std::ops::RangeInclusive;
+use std::path::PathBuf;
+
+use egui::emath::round_to_decimals;
+use egui::{Checkbox, ComboBox, DragValue, Response, TextEdit, Ui};
+use glam::DVec2;
+use seamwright_doc::{
+    Catalog, ChoiceOption, GestureId, Object, ObjectId, ParamDef, ParamName, ParamType,
+    ParamValues, Unit, Value,
+};
+
+use crate::units::display_number;
+use crate::{DisplayUnits, SchemaOwner, Strings, Text};
+
+#[cfg(test)]
+mod tests;
+
+/// The value of one parameter across a selection of objects.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_doc::Value;
+/// use seamwright_ui::FieldValue;
+///
+/// let (a, b) = (Value::mm(1.0), Value::mm(2.0));
+/// assert_eq!(FieldValue::from_values(&[&a, &a]), FieldValue::Single(a.clone()));
+/// assert_eq!(FieldValue::from_values(&[&a, &b]), FieldValue::Mixed);
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub enum FieldValue {
+    /// Every object has this value.
+    Single(Value),
+    /// The objects differ.
+    Mixed,
+    /// The objects hold points that differ.
+    MixedPoint {
+        /// The x coordinate in millimetres when every object has the same one.
+        x: Option<f64>,
+        /// The y coordinate in millimetres when every object has the same one.
+        y: Option<f64>,
+    },
+    /// There are no objects.
+    Missing,
+}
+
+impl FieldValue {
+    /// The value of a parameter across `values`, one per object.
+    ///
+    /// An empty slice gives `Missing` and equal values give `Single`. Points that differ give
+    /// `MixedPoint`, which keeps the coordinate that every object shares. Any other difference
+    /// gives `Mixed`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glam::DVec2;
+    /// use seamwright_doc::Value;
+    /// use seamwright_ui::FieldValue;
+    ///
+    /// let p = Value::Point(DVec2::new(1.0, 2.0));
+    /// let q = Value::Point(DVec2::new(1.0, 3.0));
+    /// assert_eq!(
+    ///     FieldValue::from_values(&[&p, &q]),
+    ///     FieldValue::MixedPoint { x: Some(1.0), y: None }
+    /// );
+    /// assert_eq!(FieldValue::from_values(&[]), FieldValue::Missing);
+    /// ```
+    pub fn from_values(values: &[&Value]) -> FieldValue {
+        let Some(first) = values.first() else {
+            return FieldValue::Missing;
+        };
+        if values.iter().all(|value| value == first) {
+            return FieldValue::Single((*first).clone());
+        }
+        let points: Option<Vec<DVec2>> = values
+            .iter()
+            .map(|value| match value {
+                Value::Point(point) => Some(*point),
+                _ => None,
+            })
+            .collect();
+        let Some(points) = points else {
+            return FieldValue::Mixed;
+        };
+        let (x, y) = (points[0].x, points[0].y);
+        FieldValue::MixedPoint {
+            x: points.iter().all(|point| point.x == x).then_some(x),
+            y: points.iter().all(|point| point.y == y).then_some(y),
+        }
+    }
+}
+
+/// What an editor reads besides the value.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_doc::KindId;
+/// use seamwright_ui::{DisplayUnits, EditorEnv, SchemaOwner, Strings, builtin_tables};
+///
+/// let strings = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+/// let kind = KindId::parse("notes.note").unwrap();
+/// let env = EditorEnv {
+///     strings: &strings,
+///     units: &DisplayUnits::default(),
+///     owner: SchemaOwner::Kind(&kind),
+///     enabled: true,
+/// };
+/// assert!(env.enabled);
+/// ```
+#[derive(Clone, Copy, Debug)]
+pub struct EditorEnv<'a> {
+    /// The string catalogue that names the parameter and its choices.
+    pub strings: &'a Strings,
+    /// The units numbers and points are shown in.
+    pub units: &'a DisplayUnits,
+    /// The owner of the schema the parameter belongs to.
+    pub owner: SchemaOwner<'a>,
+    /// Whether the user may edit. A disabled editor still shows the value.
+    pub enabled: bool,
+}
+
+/// A new value for a parameter, or for one coordinate of a point parameter.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_doc::Value;
+/// use seamwright_ui::ParamEdit;
+///
+/// assert_ne!(ParamEdit::Set(Value::Bool(true)), ParamEdit::PointX(1.0));
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub enum ParamEdit {
+    /// Replace the whole value.
+    Set(Value),
+    /// Replace the x coordinate of a point, in millimetres.
+    PointX(f64),
+    /// Replace the y coordinate of a point, in millimetres.
+    PointY(f64),
+}
+
+/// A change the user made in an editor.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_doc::Value;
+/// use seamwright_ui::{ParamChange, ParamEdit};
+///
+/// let change = ParamChange { edit: ParamEdit::Set(Value::Int(3)), gesture: None };
+/// assert!(change.gesture.is_none());
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParamChange {
+    /// The new value.
+    pub edit: ParamEdit,
+    /// The drag the change belongs to, so that the steps of one drag are one undo step. `None`
+    /// for a change that is not part of a drag.
+    pub gesture: Option<GestureId>,
+}
+
+/// Draws the editor for the parameter `def` and returns the change the user made this frame.
+///
+/// The editor is chosen by the parameter's type. It shows `value` in the display units of
+/// `env`, shows a dash where objects differ, carries the parameter's translated name as its
+/// accessible name, and is disabled when `env.enabled` is false.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_doc::{ParamDef, ParamName, ParamType, Value};
+/// use seamwright_ui::{DisplayUnits, EditorEnv, FieldValue, SchemaOwner, Strings, param_field};
+///
+/// fn pinned(ui: &mut egui::Ui, strings: &Strings, kind: &seamwright_doc::KindId) {
+///     let def = ParamDef {
+///         name: ParamName::new("pinned").unwrap(),
+///         label: "Pinned".into(),
+///         ty: ParamType::Bool,
+///         default: Some(Value::Bool(false)),
+///     };
+///     let env = EditorEnv {
+///         strings,
+///         units: &DisplayUnits::default(),
+///         owner: SchemaOwner::Kind(kind),
+///         enabled: true,
+///     };
+///     let change = param_field(ui, &def, &FieldValue::Single(Value::Bool(false)), &env);
+///     drop(change);
+/// }
+/// ```
+pub fn param_field(
+    ui: &mut Ui,
+    def: &ParamDef,
+    value: &FieldValue,
+    env: &EditorEnv<'_>,
+) -> Option<ParamChange> {
+    show_field(ui, def, value, env).0
+}
+
+/// Whether the user can edit a parameter of type `ty`. The other types are shown read-only.
+pub(crate) fn is_editable(ty: &ParamType) -> bool {
+    !matches!(
+        ty,
+        ParamType::Ref { .. } | ParamType::RefList { .. } | ParamType::Blob | ParamType::Any
+    )
+}
+
+/// Draws the editor as [`param_field`] does and also returns its response, so that a caller can
+/// attach a context menu or move the keyboard focus. A point parameter's response covers both
+/// coordinate fields and has the id of the x field.
+pub(crate) fn show_field(
+    ui: &mut Ui,
+    def: &ParamDef,
+    value: &FieldValue,
+    env: &EditorEnv<'_>,
+) -> (Option<ParamChange>, Response) {
+    let name = env.strings.param_label(env.owner, def);
+    let inner = ui.add_enabled_ui(env.enabled, |ui| match &def.ty {
+        ParamType::Number { unit, min, max } => {
+            number_editor(ui, &name, *unit, *min..=*max, value, env)
+        }
+        ParamType::Int { min, max } => int_editor(ui, &name, *min..=*max, value, env),
+        ParamType::Point => point_editor(ui, &name, value, env),
+        ParamType::Bool => bool_editor(ui, &name, value),
+        ParamType::Text {
+            multiline,
+            max_chars,
+        } => {
+            let original = match value {
+                FieldValue::Single(Value::Text(text)) => text.as_str(),
+                _ => "",
+            };
+            let mixed = !matches!(value, FieldValue::Single(Value::Text(_)));
+            let (text, response) =
+                text_editor(ui, original, mixed, *multiline, Some(*max_chars), env);
+            let change = text.map(|text| set(Value::Text(text)));
+            (change, response.accessible_name(&name))
+        }
+        ParamType::Choice { options } => choice_editor(ui, def, options, &name, value, env),
+        ParamType::FilePath { .. } => {
+            let path = match value {
+                FieldValue::Single(Value::Path(path)) => Some(path.display().to_string()),
+                _ => None,
+            };
+            let (text, response) = text_editor(
+                ui,
+                path.as_deref().unwrap_or(""),
+                path.is_none(),
+                false,
+                None,
+                env,
+            );
+            let change = text.map(|text| set(Value::Path(PathBuf::from(text))));
+            (change, response.accessible_name(&name))
+        }
+        ParamType::Ref { .. } | ParamType::RefList { .. } | ParamType::Blob | ParamType::Any => {
+            (None, read_only(ui, &def.ty, value, env))
+        }
+    });
+    inner.inner
+}
+
+/// A change that replaces the whole value, outside any drag.
+fn set(value: Value) -> ParamChange {
+    ParamChange {
+        edit: ParamEdit::Set(value),
+        gesture: None,
+    }
+}
+
+/// The text of a number in the display units, or the mixed-value dash for `None`.
+///
+/// `value` is in the stored unit `unit`.
+pub(crate) fn number_text(
+    value: Option<f64>,
+    unit: Unit,
+    units: &DisplayUnits,
+    strings: &Strings,
+) -> String {
+    match value {
+        Some(value) => display_number(units, unit, value),
+        None => strings.text(Text::FieldMixed).to_owned(),
+    }
+}
+
+/// The parameters every object has: the first object's kind parameters, in schema order, that
+/// the kind of every other object also has under the same name with an equal type.
+pub(crate) fn common_params<'a>(objects: &[&Object], catalog: &'a Catalog) -> Vec<&'a ParamDef> {
+    let Some(first) = objects.first() else {
+        return Vec::new();
+    };
+    let Some(schema) = catalog.kind(first.kind()) else {
+        return Vec::new();
+    };
+    let shared = |def: &&ParamDef| {
+        objects[1..].iter().all(|object| {
+            let other = catalog
+                .kind(object.kind())
+                .and_then(|kind| kind.params.get(&def.name));
+            other.is_some_and(|other| other.ty == def.ty)
+        })
+    };
+    schema.params.defs().iter().filter(shared).collect()
+}
+
+/// The parameters of a `seamwright.set_param` run that applies `edit` to `param` of `objects`.
+pub(crate) fn set_param_args(
+    objects: &[ObjectId],
+    param: &ParamName,
+    edit: &ParamEdit,
+) -> ParamValues {
+    let (component, value) = match edit {
+        ParamEdit::Set(value) => ("whole", value.clone()),
+        ParamEdit::PointX(x) => ("x", Value::mm(*x)),
+        ParamEdit::PointY(y) => ("y", Value::mm(*y)),
+    };
+    let name = |text: &str| ParamName::new(text).expect("the command's parameter names are valid");
+    ParamValues::from([
+        (name("objects"), Value::RefList(objects.to_vec())),
+        (name("param"), Value::Text(param.as_str().to_owned())),
+        (name("value"), value),
+        (name("component"), Value::Choice(component.to_owned())),
+    ])
+}
+
+/// What a drag field reports after a frame: the new value in the stored unit and the drag it
+/// belongs to.
+struct NumberChange {
+    /// The new value, in the stored unit.
+    value: f64,
+    /// The drag the change belongs to, if any.
+    gesture: Option<GestureId>,
+}
+
+/// The gesture of the drag that `response` is part of, for this frame.
+///
+/// A fresh id is stored in temporary memory under the field's id when a drag starts and removed
+/// when it stops, so every change of one drag carries the same id and a typed change carries
+/// none.
+fn track_gesture(ui: &Ui, response: &Response) -> Option<GestureId> {
+    if response.drag_started() {
+        ui.data_mut(|data| data.insert_temp(response.id, GestureId::fresh()));
+    }
+    let gesture = ui.data(|data| data.get_temp::<GestureId>(response.id));
+    if response.drag_stopped() {
+        ui.data_mut(|data| data.remove::<GestureId>(response.id));
+    }
+    gesture
+}
+
+/// The number a typed text means: the text without the unit suffix, read as a decimal number.
+fn parse_display(text: &str, suffix: &str) -> Option<f64> {
+    let text = text.trim();
+    text.strip_suffix(suffix)
+        .unwrap_or(text)
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// A drag field over a number of the stored unit `unit`.
+///
+/// `shown` is the stored value, `None` for a mixed one. `bounds` and `speed` are in the stored
+/// unit; the field converts them to the display unit. The field never rewrites a value outside
+/// its bounds, and commits typed text only on Enter or when it loses focus.
+fn drag_number(
+    ui: &mut Ui,
+    unit: Unit,
+    shown: Option<f64>,
+    bounds: RangeInclusive<f64>,
+    speed: f64,
+    env: &EditorEnv<'_>,
+) -> (Option<NumberChange>, Response) {
+    let units = env.units;
+    let range = units.to_display(unit, *bounds.start())..=units.to_display(unit, *bounds.end());
+    // A mixed value starts the field at zero, or at the nearest bound when zero is outside.
+    let start = shown.unwrap_or_else(|| 0.0_f64.clamp(*bounds.start(), *bounds.end()));
+    let old = units.to_display(unit, start);
+    let mut display = old;
+    let mixed = shown.is_none();
+    let suffix = units.suffix(unit);
+    let field = DragValue::new(&mut display)
+        .range(range)
+        .speed(units.to_display(unit, speed))
+        .clamp_existing_to_range(false)
+        .update_while_editing(false)
+        .custom_formatter(|number, _| {
+            let stored = (!mixed).then(|| units.from_display(unit, number));
+            number_text(stored, unit, units, env.strings)
+        })
+        .custom_parser(|text| parse_display(text, suffix));
+    let response = ui.add(field);
+    let differs = display != round_to_decimals(old, units.decimals(unit));
+    let gesture = track_gesture(ui, &response);
+    let change = (response.changed() && (mixed || differs)).then(|| NumberChange {
+        value: units.from_display(unit, display),
+        gesture,
+    });
+    (change, response)
+}
+
+/// The drag speed of a number of `unit` in that unit: 0.1 mm, 0.5 degree, or 0.01 for a plain
+/// number, per pixel.
+fn number_speed(unit: Unit) -> f64 {
+    match unit {
+        Unit::Millimetre => 0.1,
+        Unit::Radian => 0.5_f64.to_radians(),
+        Unit::Dimensionless => 0.01,
+    }
+}
+
+/// The editor of a number parameter.
+fn number_editor(
+    ui: &mut Ui,
+    name: &str,
+    unit: Unit,
+    bounds: RangeInclusive<f64>,
+    value: &FieldValue,
+    env: &EditorEnv<'_>,
+) -> (Option<ParamChange>, Response) {
+    let shown = match value {
+        FieldValue::Single(Value::Number { value, .. }) => Some(*value),
+        _ => None,
+    };
+    let (change, response) = drag_number(ui, unit, shown, bounds, number_speed(unit), env);
+    let change = change.map(|change| ParamChange {
+        edit: ParamEdit::Set(Value::Number {
+            value: change.value,
+            unit,
+        }),
+        gesture: change.gesture,
+    });
+    (change, response.accessible_name(name))
+}
+
+/// The editor of a whole-number parameter: a drag field of 0.25 per pixel with no suffix.
+fn int_editor(
+    ui: &mut Ui,
+    name: &str,
+    bounds: RangeInclusive<i64>,
+    value: &FieldValue,
+    env: &EditorEnv<'_>,
+) -> (Option<ParamChange>, Response) {
+    let shown = match value {
+        FieldValue::Single(Value::Int(int)) => Some(*int),
+        _ => None,
+    };
+    // A mixed value starts the field at zero, or at the nearest bound when zero is outside.
+    let old = shown.unwrap_or_else(|| 0.clamp(*bounds.start(), *bounds.end()));
+    let mut number = old;
+    let mixed = shown.is_none();
+    let mixed_text = env.strings.text(Text::FieldMixed);
+    let mut field = DragValue::new(&mut number)
+        .range(bounds)
+        .speed(0.25)
+        .clamp_existing_to_range(false)
+        .update_while_editing(false);
+    if mixed {
+        field = field
+            .custom_formatter(|_, _| mixed_text.to_owned())
+            .custom_parser(|text| text.trim().parse().ok());
+    }
+    let response = ui.add(field);
+    let gesture = track_gesture(ui, &response);
+    let change = (response.changed() && (mixed || number != old)).then_some(ParamChange {
+        edit: ParamEdit::Set(Value::Int(number)),
+        gesture,
+    });
+    (change, response.accessible_name(name))
+}
+
+/// The editor of a point parameter: one drag field for x and one for y, in display length
+/// units. The returned response covers both fields.
+fn point_editor(
+    ui: &mut Ui,
+    name: &str,
+    value: &FieldValue,
+    env: &EditorEnv<'_>,
+) -> (Option<ParamChange>, Response) {
+    let (x, y) = match value {
+        FieldValue::Single(Value::Point(point)) => (Some(point.x), Some(point.y)),
+        FieldValue::MixedPoint { x, y } => (*x, *y),
+        _ => (None, None),
+    };
+    let unbounded = f64::NEG_INFINITY..=f64::INFINITY;
+    let speed = number_speed(Unit::Millimetre);
+    let axis_name = |text: Text| env.strings.format(text, &[("param", name)]);
+    ui.horizontal(|ui| {
+        let (x_change, x_response) =
+            drag_number(ui, Unit::Millimetre, x, unbounded.clone(), speed, env);
+        let x_response = x_response.accessible_name(axis_name(Text::FieldPointX));
+        let (y_change, y_response) = drag_number(ui, Unit::Millimetre, y, unbounded, speed, env);
+        let y_response = y_response.accessible_name(axis_name(Text::FieldPointY));
+        let change = x_change
+            .map(|change| ParamChange {
+                edit: ParamEdit::PointX(change.value),
+                gesture: change.gesture,
+            })
+            .or_else(|| {
+                y_change.map(|change| ParamChange {
+                    edit: ParamEdit::PointY(change.value),
+                    gesture: change.gesture,
+                })
+            });
+        (change, x_response.union(y_response))
+    })
+    .inner
+}
+
+/// The editor of a boolean parameter: a checkbox with no text of its own, indeterminate when
+/// the objects differ.
+fn bool_editor(ui: &mut Ui, name: &str, value: &FieldValue) -> (Option<ParamChange>, Response) {
+    let (mut checked, mixed) = match value {
+        FieldValue::Single(Value::Bool(checked)) => (*checked, false),
+        _ => (false, true),
+    };
+    let response = ui.add(Checkbox::without_text(&mut checked).indeterminate(mixed));
+    let change = response
+        .changed()
+        .then(|| set(Value::Bool(mixed || checked)));
+    (change, response.accessible_name(name))
+}
+
+/// A text field over `original`, limited to `limit` characters.
+///
+/// While the field has the keyboard focus its text lives in temporary memory. The field returns
+/// the text when Enter ends a single-line edit or the focus moves away, and only when it differs
+/// from `original`. A `mixed` field shows the mixed-value dash as hint text over empty text.
+fn text_editor(
+    ui: &mut Ui,
+    original: &str,
+    mixed: bool,
+    multiline: bool,
+    limit: Option<usize>,
+    env: &EditorEnv<'_>,
+) -> (Option<String>, Response) {
+    let id = ui.next_auto_id();
+    let mut text = ui
+        .data(|data| data.get_temp::<String>(id))
+        .unwrap_or_else(|| original.to_owned());
+    let mut edit = if multiline {
+        TextEdit::multiline(&mut text)
+    } else {
+        TextEdit::singleline(&mut text)
+    };
+    edit = edit.id(id);
+    if let Some(limit) = limit {
+        edit = edit.char_limit(limit);
+    }
+    if mixed {
+        edit = edit.hint_text(env.strings.text(Text::FieldMixed));
+    }
+    let response = ui.add(edit);
+    if response.has_focus() {
+        ui.data_mut(|data| data.insert_temp(id, text));
+        return (None, response);
+    }
+    ui.data_mut(|data| data.remove_temp::<String>(id));
+    let committed = (response.lost_focus() && text != original).then_some(text);
+    (committed, response)
+}
+
+/// The editor of a choice parameter: a combo box of the option labels.
+fn choice_editor(
+    ui: &mut Ui,
+    def: &ParamDef,
+    options: &[ChoiceOption],
+    name: &str,
+    value: &FieldValue,
+    env: &EditorEnv<'_>,
+) -> (Option<ParamChange>, Response) {
+    let current = match value {
+        FieldValue::Single(Value::Choice(id)) => Some(id.as_str()),
+        _ => None,
+    };
+    let shown = options
+        .iter()
+        .find(|option| Some(option.id.as_str()) == current)
+        .map_or_else(
+            || env.strings.text(Text::FieldMixed).to_owned(),
+            |option| env.strings.choice_label(env.owner, def, option),
+        );
+    let mut chosen = None;
+    let combo = ComboBox::from_id_salt(ui.next_auto_id())
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            for option in options {
+                let label = env.strings.choice_label(env.owner, def, option);
+                let selected = Some(option.id.as_str()) == current;
+                if ui.selectable_label(selected, label).clicked() && !selected {
+                    chosen = Some(option.id.clone());
+                }
+            }
+        });
+    let change = chosen.map(|id| set(Value::Choice(id)));
+    (change, combo.response.accessible_name(name))
+}
+
+/// Draws a value of the type `ty` that the user cannot edit, greyed out, and returns its
+/// response.
+fn read_only(ui: &mut Ui, ty: &ParamType, value: &FieldValue, env: &EditorEnv<'_>) -> Response {
+    let strings = env.strings;
+    let text = match (ty, value) {
+        (ParamType::Ref { .. }, FieldValue::Single(Value::Ref(Some(id)))) => format!("#{id}"),
+        (ParamType::Ref { .. }, FieldValue::Single(Value::Ref(None))) => {
+            strings.text(Text::FieldNone).to_owned()
+        }
+        (ParamType::RefList { .. }, FieldValue::Single(Value::RefList(ids))) => {
+            strings.format(Text::FieldItems, &[("count", &ids.len().to_string())])
+        }
+        (ParamType::Blob, FieldValue::Single(Value::Blob(blob))) => {
+            strings.format(Text::FieldBytes, &[("count", &blob.len().to_string())])
+        }
+        _ => strings.text(Text::FieldMixed).to_owned(),
+    };
+    ui.add_enabled(false, egui::Label::new(text))
+}

@@ -7,18 +7,19 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use egui::accesskit::Role;
+use egui::accesskit::{Role, Toggled};
+use egui::{Event, Key, Modifiers};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use glam::DVec2;
 use seamwright_cmd::{
     CommandDef, CommandError, CommandId, DockSide, MessageDef, Mod, PanelContent, PanelDef,
-    PanelId, PanelItem, PickKind, Preview, Prompt, Registrar, RegistryError, Session, Tool,
-    ToolDef, ToolError, ToolId, ToolInput, ToolStep,
+    PanelId, PanelItem, PickKind, Preview, Prompt, Registrar, RegistryError, Selection, Session,
+    Tool, ToolDef, ToolError, ToolId, ToolInput, ToolStep,
 };
 use seamwright_doc::{
-    ChoiceOption, Document, KindId, KindSchema, Message, ParamDef, ParamName, ParamSchema,
-    ParamType, ParamValues, QualifiedName, Unit, Value,
+    ChoiceOption, Document, KindId, KindSchema, Message, Object, ObjectId, ParamDef, ParamName,
+    ParamSchema, ParamType, ParamValues, QualifiedName, Unit, Value,
 };
 
 use crate::{AppDirs, ShellApp, ShellConfig};
@@ -373,4 +374,87 @@ impl Shell {
     pub(crate) fn status(&self) -> String {
         self.app().status_message().unwrap_or_default().to_owned()
     }
+
+    /// Selects every object of the active document in id order, then runs frames until idle.
+    /// Returns the ids. Fails the test when no document is active.
+    pub(crate) fn select_all(&mut self) -> Vec<ObjectId> {
+        let session = self.app_mut().session_mut();
+        let handle = session.active().expect("a document is active");
+        let open = session.active_document().expect("a document is active");
+        let ids: Vec<ObjectId> = open.editor().document().objects().map(Object::id).collect();
+        session.set_selection(handle, Selection::from_ids(ids.clone()));
+        self.step();
+        ids
+    }
+
+    /// Clicks the field with the label `label`, selects its whole text, types `text` and
+    /// presses Enter, then runs frames until idle.
+    pub(crate) fn enter_value(&mut self, label: &str, text: &str) {
+        self.click(label);
+        self.harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        self.harness.event(Event::Text(text.to_owned()));
+        self.harness.key_press(Key::Enter);
+        self.step();
+    }
+
+    /// Clicks the field with the label `label` and presses Tab, then runs frames until idle.
+    pub(crate) fn blur_after_focus(&mut self, label: &str) {
+        self.click(label);
+        self.harness.key_press(Key::Tab);
+        self.step();
+    }
+
+    /// Presses the primary button on the field with the label `label`, moves right by `dx`
+    /// logical pixels in `steps` equal moves with one frame each, and releases.
+    pub(crate) fn drag(&mut self, label: &str, dx: f32, steps: usize) {
+        let start = self.interactive(label).rect().center();
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::default(),
+        };
+        self.harness.hover_at(start);
+        self.harness.step();
+        self.harness.event(button(start, true));
+        self.harness.step();
+        let mut at = start;
+        for _ in 0..steps {
+            at.x += dx / steps as f32;
+            self.harness.hover_at(at);
+            self.harness.step();
+        }
+        self.harness.event(button(at, false));
+        self.step();
+    }
+
+    /// Whether the checkbox with the label `label` is checked, or `None` while it is
+    /// indeterminate.
+    pub(crate) fn is_checked(&self, label: &str) -> Option<bool> {
+        match self.interactive(label).accesskit_node().toggled() {
+            Some(Toggled::True) => Some(true),
+            Some(Toggled::False) => Some(false),
+            Some(Toggled::Mixed) | None => None,
+        }
+    }
+
+    /// Opens the combo box with the label `combo` and chooses the option labelled `option`.
+    pub(crate) fn choose(&mut self, combo: &str, option: &str) {
+        self.click(combo);
+        self.click(option);
+    }
+}
+
+/// The value of the parameter `param` of the object `id` in the active document. Fails the test
+/// when there is no such object or parameter.
+pub(crate) fn value_of(shell: &Shell, id: ObjectId, param: &str) -> Value {
+    let open = shell.app().session().active_document().unwrap();
+    let object = open.editor().document().object(id).unwrap();
+    object.value(&pn(param)).unwrap().clone()
+}
+
+/// The number of steps the active document's undo history holds.
+pub(crate) fn undo_len(shell: &Shell) -> usize {
+    let open = shell.app().session().active_document().unwrap();
+    open.editor().history().undo_len()
 }
