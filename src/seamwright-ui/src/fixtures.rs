@@ -244,6 +244,35 @@ impl Mod for PadMod {
             .with_params(ParamSchema::new(vec![path, label]).unwrap())
             .with_enabled(|session| session.active().is_some()),
         )?;
+        let styled = KindId::parse("pad.note").unwrap();
+        let flag = def("pinned", ParamType::Bool, Value::Bool(false));
+        let style = ParamDef {
+            default: None,
+            ..def(
+                "style",
+                ParamType::Choice {
+                    options: vec![ChoiceOption {
+                        id: "plain".into(),
+                        label: "Plain".into(),
+                    }],
+                },
+                Value::Choice("plain".into()),
+            )
+        };
+        registrar.command(
+            CommandDef::new(
+                cmd("pad.style_note"),
+                "Style Note…",
+                move |context, params| {
+                    let style = params.get(&pn("style")).cloned();
+                    let values = ParamValues::from_iter(style.map(|style| (pn("style"), style)));
+                    context.edit_active(|tx| Ok(tx.insert(&styled, values)?))?;
+                    Ok(())
+                },
+            )
+            .with_params(ParamSchema::new(vec![flag, style]).unwrap())
+            .with_enabled(|session| session.active().is_some()),
+        )?;
         registrar.command(CommandDef::new(
             cmd("pad.add_pin"),
             "Add Pin",
@@ -653,6 +682,11 @@ impl Shell {
     pub(crate) fn focus(&mut self, label: &str) {
         self.interactive(label).focus();
         self.step();
+    }
+
+    /// Whether the one interactive node with the label `label` has the keyboard focus.
+    pub(crate) fn is_focused(&self, label: &str) -> bool {
+        self.interactive(label).accesskit_node().is_focused()
     }
 
     /// Clicks the one interactive node with the label `label`, then runs frames until idle.

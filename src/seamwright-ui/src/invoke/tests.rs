@@ -172,6 +172,16 @@ fn enter_on_the_browse_button_browses_and_does_not_run() {
 }
 
 #[test]
+fn enter_reaches_run_when_the_first_parameter_is_a_checkbox() {
+    let mut shell = Shell::start();
+    shell.click("Tools");
+    shell.click("pad");
+    shell.click("Style Note…");
+    shell.press("Enter");
+    assert!(shell.has("Style is required"));
+}
+
+#[test]
 fn browse_fills_a_path_row_from_the_picker() {
     let (mut shell, dialogs) = Shell::start_with_dialogs();
     dialogs.answer_open(Some(shell.root().join("notes.txt")));

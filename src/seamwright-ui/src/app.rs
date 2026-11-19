@@ -672,7 +672,8 @@ impl ShellApp {
     ///
     /// Nothing starts while a text field has the focus or while the parameter prompt is open.
     /// A focused button or other non-text widget does not stop it. While a tool runs, Escape
-    /// cancels it and Enter confirms it when its prompt takes a confirmation. Every other press
+    /// cancels it and Enter confirms it when its prompt takes a confirmation, even when a
+    /// non-text widget has the focus; that widget then does not see the press. Every other press
     /// is looked up in the keymap. A press that starts something is removed from the frame's
     /// events. A held key's repeat starts nothing and stays in the events.
     fn dispatch_shortcuts(&mut self, ctx: &egui::Context) {

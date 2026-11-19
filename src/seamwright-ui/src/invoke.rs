@@ -13,7 +13,7 @@ use glam::DVec2;
 use seamwright_cmd::{CommandDef, CommandId, Session};
 use seamwright_doc::{ParamDef, ParamSchema, ParamType, ParamValues, Value};
 
-use crate::editors::{is_editable, show_field};
+use crate::editors::show_field;
 use crate::{
     DisplayUnits, EditorEnv, FieldValue, ParamChange, ParamEdit, SchemaOwner, Strings, Text,
 };
@@ -138,6 +138,20 @@ pub(crate) fn attach_label(response: &Response, label: &Response, name: &str, de
     }
 }
 
+/// Whether a parameter of type `ty` is drawn as a text-style field, the only kind that gives up
+/// the keyboard focus on Enter. A prompt gives its initial focus only to such a field, so Enter
+/// can still run it.
+fn takes_text(ty: &ParamType) -> bool {
+    matches!(
+        ty,
+        ParamType::Text { .. }
+            | ParamType::Number { .. }
+            | ParamType::Int { .. }
+            | ParamType::Point
+            | ParamType::FilePath { .. }
+    )
+}
+
 /// What a prompt reads besides the command: the string catalogue, the display units, the pickers
 /// and the session.
 #[derive(Clone, Copy)]
@@ -232,10 +246,13 @@ impl ParamPrompt {
     /// Draws the prompt as a modal window over `ctx` and returns what the user decided.
     ///
     /// One row per parameter, in schema order. A path row has a browse button when the program
-    /// has file pickers. Enter runs and Escape cancels, unless a multi-line text field has the
-    /// keyboard focus. A click outside the window does nothing. Run first takes in the edit in progress, which an editor commits when it
-    /// loses the focus, then names a required value still missing or the schema's refusal inside
-    /// the prompt, which then stays open.
+    /// has file pickers. The first text-style parameter takes the keyboard focus when the prompt
+    /// opens. Enter runs only when no widget has the focus, and a text-style field gives up its
+    /// focus on Enter, so Enter in one runs too; a focused button, checkbox or choice keeps the
+    /// Enter. Escape cancels. Neither acts while a multi-line text field has the focus. A click
+    /// outside the window does nothing. Run first takes in the edit in progress, which an editor
+    /// commits when it loses the focus, then names a required value still missing or the
+    /// schema's refusal inside the prompt, which then stays open.
     pub(crate) fn show(&mut self, ctx: &Context, env: &PromptEnv<'_>) -> PromptAnswer {
         let editor = EditorEnv {
             strings: env.strings,
@@ -274,7 +291,7 @@ impl ParamPrompt {
                     })
                     .inner;
                 attach_label(&response, &label, &name, param);
-                if focus_wanted && is_editable(&param.ty) {
+                if focus_wanted && takes_text(&param.ty) {
                     response.request_focus();
                     focus_wanted = false;
                 }

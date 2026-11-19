@@ -115,6 +115,7 @@ fn shortcuts_do_not_fire_while_a_text_field_has_focus() {
 fn shortcuts_still_fire_while_a_button_has_focus() {
     let mut shell = Shell::start();
     shell.focus("File");
+    assert!(shell.is_focused("File"));
     shell.press("Mod+N");
     assert_eq!(shell.app().session().documents().count(), 2);
 }

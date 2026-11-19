@@ -15,9 +15,10 @@ Files: `invoke` (`FileDialogs`, `ParamPrompt`, `PromptAnswer`, path helpers), `s
 ## Gotchas
 
 - **Shortcuts are skipped** while the prompt is open or `text_edit_focused()` is true; a focused button does not stop them. A consumed press is removed from `input.events`, so a widget does not also see it.
-- **While a tool runs**, Escape cancels it and Enter confirms it when its prompt accepts `PickKind::Confirm`, before the keymap is read.
+- **While a tool runs**, Escape cancels it and Enter confirms it when its prompt accepts `PickKind::Confirm`, before the keymap is read. This holds even when a non-text widget (a Tab-focused checkbox, combo or button) has the focus: that widget does not see the consumed press.
 - **`press_of`** ignores repeats, and maps Copy, Cut and Paste events to Mod+C, Mod+X and Mod+V.
 - **`chord_from_key`** reads function keys from `Key::name()`. On macOS command is `mac_cmd`; elsewhere it is `ctrl` and the Cmd/Windows key is ignored.
+- **The prompt's initial focus goes to the first text-style parameter** (`takes_text`: Text, Number, Int, Point, FilePath), never to a checkbox or combo, so a prompt of only those starts with nothing focused and Enter runs it.
 - **The prompt is an `egui::Modal`.** Enter runs only when no widget holds the focus (a focused Browse button or combo takes the Enter itself), Escape and the Cancel button cancel (Escape not while a multi-line text field has the focus). A click outside the window does nothing: `Modal::should_close` also reports a backdrop click, so the prompt masks it with `backdrop_response.clicked()`. Run reads the field being edited because an editor commits on `lost_focus`.
 - **Do not use `egui::Grid` in the prompt.** Its state keeps requesting repaints, so `Harness::run` exceeds its step limit. The rows are a label and a `horizontal` pair.
 - **Visible labels** are tied to their field with `attach_label` (`labelled_by` plus an accessible name, except for points).
