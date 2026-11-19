@@ -670,13 +670,13 @@ impl ShellApp {
 
     /// Starts the actions of the keys pressed this frame.
     ///
-    /// Nothing starts while the toolkit wants keyboard input, because a text field has the
-    /// focus, or while the parameter prompt is open. While a tool runs, Escape cancels it and
-    /// Enter confirms it when its prompt takes a confirmation. Every other press is looked up
-    /// in the keymap. A press that starts something is removed from the frame's events, and so
-    /// is a held key's repeat, which starts nothing.
+    /// Nothing starts while a text field has the focus or while the parameter prompt is open.
+    /// A focused button or other non-text widget does not stop it. While a tool runs, Escape
+    /// cancels it and Enter confirms it when its prompt takes a confirmation. Every other press
+    /// is looked up in the keymap. A press that starts something is removed from the frame's
+    /// events. A held key's repeat starts nothing and stays in the events.
     fn dispatch_shortcuts(&mut self, ctx: &egui::Context) {
-        if self.prompt.is_some() || ctx.egui_wants_keyboard_input() {
+        if self.prompt.is_some() || ctx.text_edit_focused() {
             return;
         }
         let platform = self.session.keymap().platform();

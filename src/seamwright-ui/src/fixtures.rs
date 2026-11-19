@@ -648,6 +648,13 @@ impl Shell {
         found.remove(0)
     }
 
+    /// Moves the keyboard focus to the one interactive node with the label `label`, as the Tab
+    /// key does, then runs frames until idle.
+    pub(crate) fn focus(&mut self, label: &str) {
+        self.interactive(label).focus();
+        self.step();
+    }
+
     /// Clicks the one interactive node with the label `label`, then runs frames until idle.
     pub(crate) fn click(&mut self, label: &str) {
         self.interactive(label).click();

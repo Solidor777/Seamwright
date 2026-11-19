@@ -112,6 +112,14 @@ fn shortcuts_do_not_fire_while_a_text_field_has_focus() {
 }
 
 #[test]
+fn shortcuts_still_fire_while_a_button_has_focus() {
+    let mut shell = Shell::start();
+    shell.focus("File");
+    shell.press("Mod+N");
+    assert_eq!(shell.app().session().documents().count(), 2);
+}
+
+#[test]
 fn a_held_key_runs_its_command_once() {
     let mut shell = Shell::start();
     shell.press_held("Mod+N", 3);

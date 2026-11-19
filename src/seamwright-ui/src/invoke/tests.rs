@@ -116,6 +116,29 @@ fn escape_closes_the_prompt_without_running() {
 }
 
 #[test]
+fn enter_on_the_browse_button_browses_and_does_not_run() {
+    let (mut shell, dialogs) = Shell::start_with_dialogs();
+    dialogs.answer_open(Some(shell.root().join("notes.txt")));
+    shell.click("Tools");
+    shell.click("pad");
+    shell.click("Label File…");
+    let label = param_text(&shell, "pad.label_file", "label");
+    shell.type_into(&label, "Hem");
+    shell.focus("Browse…");
+    shell.press("Enter");
+    assert!(matches!(&dialogs.calls()[..], [DialogCall::Open { .. }]));
+    assert!(shell.has("Run"));
+    let document = shell
+        .app()
+        .session()
+        .active_document()
+        .unwrap()
+        .editor()
+        .document();
+    assert_eq!(document.objects().count(), 0);
+}
+
+#[test]
 fn browse_fills_a_path_row_from_the_picker() {
     let (mut shell, dialogs) = Shell::start_with_dialogs();
     dialogs.answer_open(Some(shell.root().join("notes.txt")));

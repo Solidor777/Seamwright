@@ -298,7 +298,8 @@ impl ParamPrompt {
             });
         });
         let closed = modal.should_close();
-        let enter = ctx.input(|input| input.key_pressed(egui::Key::Enter));
+        let enter = ctx.input(|input| input.key_pressed(egui::Key::Enter))
+            && ctx.memory(|memory| memory.focused().is_none());
         self.focus_first = false;
         for (index, change) in edits {
             let value = edited(&self.values[index], &change.edit);
