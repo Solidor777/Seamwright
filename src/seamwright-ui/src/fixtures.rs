@@ -407,6 +407,12 @@ impl Shell {
     /// Presses the primary button on the field with the label `label`, moves right by `dx`
     /// logical pixels in `steps` equal moves with one frame each, and releases.
     pub(crate) fn drag(&mut self, label: &str, dx: f32, steps: usize) {
+        self.drag_by(label, dx, 0.0, steps);
+    }
+
+    /// Like [`Shell::drag`], and also moves down by `dy` logical pixels. A drag field changes
+    /// by `dx - dy`, so equal `dx` and `dy` start a real drag that leaves the value as it was.
+    pub(crate) fn drag_by(&mut self, label: &str, dx: f32, dy: f32, steps: usize) {
         let start = self.interactive(label).rect().center();
         let button = |pos, pressed| Event::PointerButton {
             pos,
@@ -421,6 +427,7 @@ impl Shell {
         let mut at = start;
         for _ in 0..steps {
             at.x += dx / steps as f32;
+            at.y += dy / steps as f32;
             self.harness.hover_at(at);
             self.harness.step();
         }

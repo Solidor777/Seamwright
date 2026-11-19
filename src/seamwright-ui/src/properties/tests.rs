@@ -80,7 +80,7 @@ fn untouched_fields_record_no_undo_step() {
     shell.run("seamwright.set_param", args);
     let steps = undo_len(&shell);
     shell.blur_after_focus("Width");
-    shell.drag("Width", 0.0, 2);
+    shell.drag_by("Width", 12.0, 12.0, 2);
     shell.blur_after_focus("Title");
     assert_eq!(undo_len(&shell), steps);
     for id in &ids {

@@ -11,8 +11,9 @@ use crate::properties::object_fields;
 /// A heading and a line of text show their message in the active language. A command button
 /// shows the command's name, is greyed out while the command is disabled, and asks the shell to
 /// run the command the way a menu does. When the pane received the focus by keyboard, the
-/// first command button takes the keyboard focus. A properties item shows the editable
-/// parameters of its object.
+/// first command button or properties item takes the keyboard focus, and the items after it do
+/// not. A properties item consumes the request even when it has no editable field to focus. It
+/// shows the editable parameters of its object.
 pub(crate) fn draw_content(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, content: &PanelContent) {
     for item in &content.items {
         match item {

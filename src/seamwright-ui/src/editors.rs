@@ -263,7 +263,7 @@ pub(crate) fn show_field(
             (change, response.accessible_name(&name))
         }
         ParamType::Ref { .. } | ParamType::RefList { .. } | ParamType::Blob | ParamType::Any => {
-            (None, read_only(ui, &def.ty, value, env))
+            (None, read_only(ui, &name, &def.ty, value, env))
         }
     });
     inner.inner
@@ -343,15 +343,18 @@ struct NumberChange {
 
 /// The gesture of the drag that `response` is part of, for this frame.
 ///
-/// A fresh id is stored in temporary memory under the field's id when a drag starts and removed
-/// when it stops, so every change of one drag carries the same id and a typed change carries
-/// none.
+/// A fresh id is stored in temporary memory under the field's id when a drag starts. It is
+/// returned only while the field is being dragged (including the frame the drag stops) and is
+/// removed on the first frame after that, so every change of one drag carries the same id and a
+/// typed change carries none, even when a drag ended without the field seeing its stop.
 fn track_gesture(ui: &Ui, response: &Response) -> Option<GestureId> {
     if response.drag_started() {
         ui.data_mut(|data| data.insert_temp(response.id, GestureId::fresh()));
     }
-    let gesture = ui.data(|data| data.get_temp::<GestureId>(response.id));
-    if response.drag_stopped() {
+    let gesture = (response.dragged() || response.drag_stopped())
+        .then(|| ui.data(|data| data.get_temp::<GestureId>(response.id)))
+        .flatten();
+    if !response.dragged() {
         ui.data_mut(|data| data.remove::<GestureId>(response.id));
     }
     gesture
@@ -402,7 +405,11 @@ fn drag_number(
     let differs = display != round_to_decimals(old, units.decimals(unit));
     let gesture = track_gesture(ui, &response);
     let change = (response.changed() && (mixed || differs)).then(|| NumberChange {
-        value: units.from_display(unit, display),
+        // The round trip through the display unit can land one step above a bound; the clamp
+        // keeps the stored value inside the bounds the command checks.
+        value: units
+            .from_display(unit, display)
+            .clamp(*bounds.start(), *bounds.end()),
         gesture,
     });
     (change, response)
@@ -606,8 +613,15 @@ fn choice_editor(
 }
 
 /// Draws a value of the type `ty` that the user cannot edit, greyed out, and returns its
-/// response.
-fn read_only(ui: &mut Ui, ty: &ParamType, value: &FieldValue, env: &EditorEnv<'_>) -> Response {
+/// response. The accessibility node is named `name`; a label node keeps the shown text as its
+/// value.
+fn read_only(
+    ui: &mut Ui,
+    name: &str,
+    ty: &ParamType,
+    value: &FieldValue,
+    env: &EditorEnv<'_>,
+) -> Response {
     let strings = env.strings;
     let text = match (ty, value) {
         (ParamType::Ref { .. }, FieldValue::Single(Value::Ref(Some(id)))) => format!("#{id}"),
@@ -623,4 +637,5 @@ fn read_only(ui: &mut Ui, ty: &ParamType, value: &FieldValue, env: &EditorEnv<'_
         _ => strings.text(Text::FieldMixed).to_owned(),
     };
     ui.add_enabled(false, egui::Label::new(text))
+        .accessible_name(name)
 }

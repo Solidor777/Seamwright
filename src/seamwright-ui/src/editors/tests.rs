@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the schema field editors and their helpers.
 
+use egui_kittest::kittest::{NodeT, Queryable};
 use glam::DVec2;
-use seamwright_doc::{Object, ObjectId, ParamName, Unit, Value};
+use seamwright_doc::{
+    Blob, GestureId, KindId, Object, ObjectId, ParamDef, ParamName, ParamType, Unit, Value,
+};
 
-use super::{FieldValue, ParamEdit, common_params, number_text, set_param_args};
+use super::{
+    EditorEnv, FieldValue, ParamChange, ParamEdit, common_params, number_text, param_field,
+    set_param_args, track_gesture,
+};
 use crate::fixtures::Shell;
-use crate::{AngleUnit, DisplayUnits, LengthUnit, Strings, builtin_tables};
+use crate::{AngleUnit, DisplayUnits, LengthUnit, SchemaOwner, Strings, builtin_tables};
 
 #[test]
 fn field_values_report_agreement_and_mixture() {
@@ -106,4 +112,115 @@ fn common_params_keep_shared_names_with_equal_types() {
             "width", "angle", "title", "pinned", "style", "anchor", "count"
         ]
     );
+}
+
+/// The state of a one-field harness: what the field shows and what it reported.
+struct FieldState {
+    /// The English strings.
+    strings: Strings,
+    /// The display units.
+    units: DisplayUnits,
+    /// The definition of the field.
+    def: ParamDef,
+    /// The value the field shows.
+    value: FieldValue,
+    /// Every change the field reported, in order.
+    changes: Vec<ParamChange>,
+}
+
+/// A harness that draws `def` with `value` in `units` through `param_field`.
+fn field_harness(
+    def: ParamDef,
+    value: FieldValue,
+    units: DisplayUnits,
+) -> egui_kittest::Harness<'static, FieldState> {
+    let state = FieldState {
+        strings: Strings::new(builtin_tables().unwrap(), "en").unwrap(),
+        units,
+        def,
+        value,
+        changes: Vec::new(),
+    };
+    egui_kittest::Harness::new_ui_state(
+        |ui, state| {
+            let kind = KindId::parse("geo.note").unwrap();
+            let env = EditorEnv {
+                strings: &state.strings,
+                units: &state.units,
+                owner: SchemaOwner::Kind(&kind),
+                enabled: true,
+            };
+            if let Some(change) = param_field(ui, &state.def, &state.value, &env) {
+                state.changes.push(change);
+            }
+        },
+        state,
+    )
+}
+
+#[test]
+fn a_value_beyond_a_bound_shown_in_inches_stays_within_the_bound() {
+    let max = 1_000_000.0;
+    let def = ParamDef {
+        name: ParamName::new("width").unwrap(),
+        label: "Width".into(),
+        ty: ParamType::Number {
+            unit: Unit::Millimetre,
+            min: 0.0,
+            max,
+        },
+        default: Some(Value::mm(1.0)),
+    };
+    let units = DisplayUnits {
+        length: LengthUnit::Inch,
+        angle: AngleUnit::Degree,
+    };
+    assert!(
+        units.from_display(Unit::Millimetre, units.to_display(Unit::Millimetre, max)) > max,
+        "the round trip must overshoot for this test to mean anything"
+    );
+    let mut harness = field_harness(def, FieldValue::Single(Value::mm(5.0)), units);
+    harness.run();
+    harness.get_by_label("Width").click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.event(egui::Event::Text("99999999".to_owned()));
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    let changes = &harness.state().changes;
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].edit, ParamEdit::Set(Value::mm(max)));
+}
+
+#[test]
+fn a_typed_change_carries_no_gesture_even_when_one_was_left_behind() {
+    let ctx = egui::Context::default();
+    let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let response = ui.allocate_response(egui::vec2(10.0, 10.0), egui::Sense::drag());
+        ui.data_mut(|data| data.insert_temp(response.id, GestureId::fresh()));
+        assert_eq!(track_gesture(ui, &response), None);
+        assert_eq!(
+            ui.data(|data| data.get_temp::<GestureId>(response.id)),
+            None
+        );
+    });
+    output.drop_without_applying_deltas();
+}
+
+#[test]
+fn a_read_only_row_keeps_its_value_text_and_has_the_parameter_name() {
+    let def = ParamDef {
+        name: ParamName::new("data").unwrap(),
+        label: "Data".into(),
+        ty: ParamType::Blob,
+        default: None,
+    };
+    let value = FieldValue::Single(Value::Blob(Blob::new(vec![1, 2, 3])));
+    let mut harness = field_harness(def, value, DisplayUnits::default());
+    harness.run();
+    let node = harness
+        .query_all_by_value("3 bytes")
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Label)
+        .expect("the label node keeps the value text");
+    assert_eq!(node.accesskit_node().label().as_deref(), Some("Data"));
 }

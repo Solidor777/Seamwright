@@ -38,8 +38,7 @@ Files by subject: `strings` (`Text`, `StringTable`, `Strings`, `SchemaOwner`, `S
 - **Toggle commands** (`shell.toggle_panel_<hash>`) exist only because `assemble_registry` builds the registry twice: the first pass finds the non-centre panels. Every registry the shell runs on comes from it.
 - **Layout names in the View menu** are `MenuEntry::Layout`; a click queues a `PanelEffect::Run` of `shell.use_layout`, so `MenuBar::show` takes the effect queue.
 
-- **Schema editors and the property panel** (`editors`, `properties`). `param_field` draws one editor per `ParamType` and returns a `ParamChange` only on a real change; the panel turns it into `seamwright.set_param` through `PanelContext::run_command`, so every edit is undoable and the steps of one drag share a `GestureId`. `generic_panel` draws a `PanelItem::Properties` item with the same `object_fields`. `show_field` is the crate-private form that also returns the response.
-- **Editor gotchas.** `Response::labelled_by` clears the explicit accessible name, so `object_fields` sets the name again after it. `Response::context_menu` opens its popup under the id a combo box uses for its own popup, so the reset menu is `Popup::context_menu(..).id(..)` with an id of its own. `Ui::data_mut(..).remove_temp` needs `Default`; a `GestureId` is removed with `remove`. A mixed number starts its field at zero (or the nearest bound), because `FieldValue::Mixed` carries no value.
+- **Schema editors and the property panel** (`editors`, `properties`): the seam, gotchas and fixtures are in `references/schema-editors.md`. Read it before changing either file.
 
 ## Tests and fixtures
 
