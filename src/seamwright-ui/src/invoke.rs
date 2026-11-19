@@ -233,7 +233,7 @@ impl ParamPrompt {
     ///
     /// One row per parameter, in schema order. A path row has a browse button when the program
     /// has file pickers. Enter runs and Escape cancels, unless a multi-line text field has the
-    /// keyboard focus. Run first takes in the edit in progress, which an editor commits when it
+    /// keyboard focus. A click outside the window does nothing. Run first takes in the edit in progress, which an editor commits when it
     /// loses the focus, then names a required value still missing or the schema's refusal inside
     /// the prompt, which then stays open.
     pub(crate) fn show(&mut self, ctx: &Context, env: &PromptEnv<'_>) -> PromptAnswer {
@@ -297,7 +297,7 @@ impl ParamPrompt {
                 cancel = ui.button(env.strings.text(Text::PromptCancel)).clicked();
             });
         });
-        let closed = modal.should_close();
+        let closed = modal.should_close() && !modal.backdrop_response.clicked();
         let enter = ctx.input(|input| input.key_pressed(egui::Key::Enter))
             && ctx.memory(|memory| memory.focused().is_none());
         self.focus_first = false;

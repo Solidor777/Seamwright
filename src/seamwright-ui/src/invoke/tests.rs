@@ -116,6 +116,39 @@ fn escape_closes_the_prompt_without_running() {
 }
 
 #[test]
+fn a_click_outside_the_prompt_leaves_it_open_with_its_text() {
+    let mut shell = Shell::start();
+    shell.click("View");
+    shell.click("Save Layout…");
+    shell.type_into("Name", "Cutting");
+    let outside = egui::pos2(2.0, 2.0);
+    shell.send(egui::Event::PointerMoved(outside));
+    for pressed in [true, false] {
+        shell.send(egui::Event::PointerButton {
+            pos: outside,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    assert!(shell.has("Run"));
+    assert_eq!(shell.status(), "");
+    shell.click("Run");
+    assert!(shell.status().contains("Cutting"));
+}
+
+#[test]
+fn cancel_closes_the_prompt_without_running() {
+    let mut shell = Shell::start();
+    shell.click("View");
+    shell.click("Save Layout…");
+    shell.type_into("Name", "Cutting");
+    shell.click("Cancel");
+    assert!(!shell.has("Run"));
+    assert_eq!(shell.status(), "");
+}
+
+#[test]
 fn enter_on_the_browse_button_browses_and_does_not_run() {
     let (mut shell, dialogs) = Shell::start_with_dialogs();
     dialogs.answer_open(Some(shell.root().join("notes.txt")));
