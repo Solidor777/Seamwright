@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests for the dock: the default layout, hiding panels, named layouts, the layouts file and
+//! the panel focus.
+
+use std::sync::Arc;
+
+use seamwright_cmd::{DockSide, Mod, PanelContent, PanelDef, Registrar, RegistryError};
+
+use super::*;
+use crate::fixtures::{PadMod, scratch_dir};
+use crate::shell_mod::{ShellBus, assemble_registry};
+
+/// A panel `id` labelled `label` on the side `default_dock`, with no content.
+fn empty_panel(id: &str, label: &str, default_dock: DockSide) -> PanelDef {
+    PanelDef {
+        id: p(id),
+        label: label.to_owned(),
+        default_dock,
+        build: Arc::new(|_session| PanelContent { items: Vec::new() }),
+    }
+}
+
+/// A mod with a panel on the left and a panel at the bottom.
+struct ExtraMod;
+
+impl Mod for ExtraMod {
+    fn namespace(&self) -> &str {
+        "extra"
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        registrar.section(1, None)?;
+        registrar.panel(empty_panel("extra.tree", "Tree", DockSide::Left))?;
+        registrar.panel(empty_panel("extra.log", "Log", DockSide::Bottom))
+    }
+}
+
+/// A mod with a panel in the middle of the window.
+struct CanvasMod;
+
+impl Mod for CanvasMod {
+    fn namespace(&self) -> &str {
+        "canvas"
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        registrar.section(1, None)?;
+        registrar.panel(empty_panel("canvas.view", "Canvas", DockSide::Center))
+    }
+}
+
+/// The registry of the built-in mods, the shell mod, `PadMod` and then `extra`.
+fn registry_with(extra: &[&dyn Mod]) -> Registry {
+    let mut mods: Vec<&dyn Mod> = vec![&PadMod];
+    mods.extend(extra);
+    assemble_registry(&mods, &ShellBus::default()).unwrap().0
+}
+
+/// The panel id `id`.
+fn p(id: &str) -> PanelId {
+    PanelId::parse(id).unwrap()
+}
+
+/// A dock over `registry` whose layouts file, in a new scratch folder, does not exist.
+fn fresh_dock(registry: &Registry) -> Dock {
+    Dock::load(scratch_dir().join(LAYOUTS_FILE), registry).0
+}
+
+/// The layouts file `path` with `current` as its current layout and no named layouts.
+fn write_layouts(path: &std::path::Path, current: &Json) {
+    let file = serde_json::json!({
+        "format": LAYOUTS_TAG,
+        "version": 1,
+        "current": current,
+        "named": {},
+    });
+    std::fs::write(path, serde_json::to_vec(&file).unwrap()).unwrap();
+}
+
+/// The current layout of the file a fresh dock over `registry` saves, and the file's path.
+fn saved_default(registry: &Registry) -> (std::path::PathBuf, Json) {
+    let path = scratch_dir().join(LAYOUTS_FILE);
+    let (dock, _) = Dock::load(path.clone(), registry);
+    assert_eq!(dock.save(), Ok(true));
+    let file: Json = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    (path, file["current"].clone())
+}
+
+/// The id of the first tile of `layout` that is a container, as the key of the tile map.
+fn a_container_key(layout: &Json) -> String {
+    let tiles = layout["tree"]["tiles"]["tiles"].as_object().unwrap();
+    let container = tiles
+        .iter()
+        .find(|(_, tile)| tile.get("Container").is_some());
+    container.unwrap().0.clone()
+}
+
+/// Left panels share one tab group, then the centre over the bottom panels, then the right
+/// panels, each in registration order.
+#[test]
+fn the_default_layout_orders_panels_left_centre_bottom_right() {
+    let registry = registry_with(&[&ExtraMod]);
+    let dock = fresh_dock(&registry);
+    assert_eq!(
+        dock.visible_panels(),
+        [
+            p("pad.notes"),
+            p("extra.tree"),
+            p("shell.document"),
+            p("extra.log"),
+            p("shell.properties")
+        ]
+    );
+    assert!(dock.same_tab_group(&p("pad.notes"), &p("extra.tree")));
+    assert!(!dock.same_tab_group(&p("pad.notes"), &p("shell.properties")));
+}
+
+/// The document host is in the layout only when no other panel asks for the centre.
+#[test]
+fn the_document_host_steps_aside_for_another_centre_panel() {
+    let dock = fresh_dock(&registry_with(&[&CanvasMod]));
+    assert!(dock.visible_panels().contains(&p("canvas.view")));
+    assert!(!dock.visible_panels().contains(&p("shell.document")));
+}
+
+/// A hidden panel comes back where it was, and a centre panel cannot be hidden.
+#[test]
+fn toggling_hides_and_shows_a_panel_in_place() {
+    let mut dock = fresh_dock(&registry_with(&[]));
+    let before = dock.visible_panels();
+    assert!(dock.toggle(&p("pad.notes")));
+    assert!(!dock.is_visible(&p("pad.notes")));
+    assert!(dock.toggle(&p("pad.notes")));
+    assert_eq!(dock.visible_panels(), before);
+    assert!(!dock.toggle(&p("shell.document")));
+    assert!(dock.is_visible(&p("shell.document")));
+    assert!(!dock.toggle(&p("ghost.panel")));
+    assert_eq!(dock.visible_panels(), before);
+}
+
+/// A layout saved under a name comes back by that name, and an unknown name is refused.
+#[test]
+fn named_layouts_save_apply_and_reset() {
+    let registry = registry_with(&[]);
+    let mut dock = fresh_dock(&registry);
+    let default = dock.visible_panels();
+    dock.toggle(&p("pad.notes"));
+    dock.save_named("Cutting");
+    dock.reset(&registry);
+    assert_eq!(dock.visible_panels(), default);
+    assert_eq!(dock.use_named("Cutting", &registry), Ok(()));
+    assert!(!dock.is_visible(&p("pad.notes")));
+    assert_eq!(dock.names(), ["Cutting"]);
+    assert_eq!(
+        dock.use_named("Ghost", &registry),
+        Err(LayoutProblem::Unknown)
+    );
+    assert!(!dock.is_visible(&p("pad.notes")));
+}
+
+/// The current layout and the named ones come back from the file.
+#[test]
+fn layouts_round_trip_through_the_file() {
+    let registry = registry_with(&[]);
+    let path = scratch_dir().join(LAYOUTS_FILE);
+    let (mut dock, messages) = Dock::load(path.clone(), &registry);
+    assert!(messages.is_empty());
+    dock.toggle(&p("shell.properties"));
+    dock.save_named("Fitting");
+    assert_eq!(dock.save(), Ok(true));
+    let (again, messages) = Dock::load(path, &registry);
+    assert!(messages.is_empty());
+    assert_eq!(again.visible_panels(), dock.visible_panels());
+    assert_eq!(again.names(), ["Fitting"]);
+}
+
+/// A file saved with other panels installed gives the default layout and one message, and its
+/// named layouts are refused when used.
+#[test]
+fn a_layout_saved_for_other_panels_is_not_used() {
+    let path = scratch_dir().join(LAYOUTS_FILE);
+    let (mut dock, _) = Dock::load(path.clone(), &registry_with(&[&ExtraMod]));
+    dock.save_named("Wide");
+    dock.save().unwrap();
+    let registry = registry_with(&[]);
+    let (mut narrow, messages) = Dock::load(path, &registry);
+    assert_eq!(messages.len(), 1);
+    assert_eq!(
+        narrow.visible_panels(),
+        fresh_dock(&registry).visible_panels()
+    );
+    assert_eq!(
+        narrow.use_named("Wide", &registry),
+        Err(LayoutProblem::Mismatch)
+    );
+    assert_eq!(narrow.save(), Ok(true));
+}
+
+/// A file whose current layout is not a layout gives the default, is named in a message, and
+/// is never written.
+#[test]
+fn unusable_saved_layout_falls_back_to_default_and_keeps_the_file() {
+    let registry = registry_with(&[]);
+    let path = scratch_dir().join(LAYOUTS_FILE);
+    let bytes = br#"{"format":"seamwright-layouts","version":1,"current":7,"named":{}}"#;
+    std::fs::write(&path, bytes).unwrap();
+    let (mut dock, messages) = Dock::load(path.clone(), &registry);
+    assert!(
+        messages.iter().any(|m| m.contains(LAYOUTS_FILE)),
+        "{messages:?}"
+    );
+    assert_eq!(
+        dock.visible_panels(),
+        fresh_dock(&registry).visible_panels()
+    );
+    dock.save_named("Lost");
+    assert_eq!(dock.save(), Ok(false));
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+}
+
+/// A saved tree in which a container holds itself, or one that names a tile that does not
+/// exist, is not used.
+#[test]
+fn a_saved_tree_that_loops_or_dangles_is_not_used() {
+    let registry = registry_with(&[]);
+    let default = fresh_dock(&registry).visible_panels();
+    let (path, good) = saved_default(&registry);
+    let key = a_container_key(&good);
+    let id: u64 = key.parse().unwrap();
+    for bad_child in [id, 9_999] {
+        let mut layout = good.clone();
+        let container = &mut layout["tree"]["tiles"]["tiles"][&key]["Container"];
+        let children = container
+            .as_object_mut()
+            .and_then(|kinds| kinds.values_mut().next())
+            .and_then(|kind| kind["children"].as_array_mut())
+            .unwrap();
+        children.push(Json::from(bad_child));
+        write_layouts(&path, &layout);
+        let (dock, messages) = Dock::load(path.clone(), &registry);
+        assert_eq!(messages.len(), 1, "{bad_child}");
+        assert_eq!(dock.visible_panels(), default);
+    }
+}
+
+/// A hidden-panel list that names a centre panel or an unknown one hides nothing for it.
+#[test]
+fn the_hidden_list_of_a_file_hides_only_side_panels() {
+    let registry = registry_with(&[]);
+    let (path, mut layout) = saved_default(&registry);
+    layout["hidden"] = serde_json::json!(["shell.document", "ghost.panel", "pad.notes"]);
+    write_layouts(&path, &layout);
+    let (dock, messages) = Dock::load(path, &registry);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(
+        dock.visible_panels(),
+        [p("shell.document"), p("shell.properties")]
+    );
+}
+
+/// The focus goes through the visible panels in layout order, wraps round, and passes over a
+/// hidden panel.
+#[test]
+fn focus_moves_through_visible_panels_in_order() {
+    let mut dock = fresh_dock(&registry_with(&[]));
+    assert_eq!(dock.focused(), None);
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        dock.focus_next();
+        seen.push(dock.focused().cloned().unwrap());
+    }
+    assert_eq!(
+        seen,
+        [
+            p("pad.notes"),
+            p("shell.document"),
+            p("shell.properties"),
+            p("pad.notes")
+        ]
+    );
+    dock.focus_next();
+    assert_eq!(dock.focused(), Some(&p("shell.document")));
+    dock.toggle(&p("shell.properties"));
+    dock.focus_next();
+    assert_eq!(dock.focused(), Some(&p("pad.notes")));
+}
+
+/// Hiding the focused panel leaves no panel focused.
+#[test]
+fn hiding_the_focused_panel_clears_the_focus() {
+    let mut dock = fresh_dock(&registry_with(&[]));
+    dock.focus_next();
+    dock.toggle(&p("pad.notes"));
+    assert_eq!(dock.focused(), None);
+}

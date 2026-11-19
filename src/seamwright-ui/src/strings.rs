@@ -105,6 +105,22 @@ define_texts! {
     StatusSettingsUnusable => "status.settings_unusable",
     /// The active document among several. Placeholders: `title`, `index`, `count`.
     StatusDocumentIndex => "status.document_index",
+    /// The submenu of the commands that show or hide a panel.
+    MenuPanels => "menu.panels",
+    /// The submenu of the saved layouts.
+    MenuLayouts => "menu.layouts",
+    /// The one entry of the layouts submenu when no layout is saved.
+    MenuNoLayouts => "menu.no_layouts",
+    /// The status line when the saved layout was for other panels and the default is used.
+    StatusLayoutDefault => "status.layout_default",
+    /// The status line after a layout was saved under a name. Placeholder: `name`.
+    StatusLayoutSaved => "status.layout_saved",
+    /// The status line after a layout that was never saved was asked for. Placeholder: `name`.
+    StatusLayoutUnknown => "status.layout_unknown",
+    /// The status line after a layout for other panels was asked for. Placeholder: `name`.
+    StatusLayoutMismatch => "status.layout_mismatch",
+    /// One object in a panel, by its kind and id. Placeholders: `kind`, `id`.
+    PanelObject => "panel.object",
 }
 
 /// Why a string table or a set of tables was refused.

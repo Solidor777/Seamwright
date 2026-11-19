@@ -6,9 +6,11 @@
 
 mod app;
 mod dirs;
+mod dock;
 mod document_area;
 #[cfg(test)]
 mod fixtures;
+mod generic_panel;
 mod labels;
 mod menu;
 mod navigation;

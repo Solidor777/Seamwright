@@ -10,11 +10,14 @@ use seamwright_cmd::builtin::{
 use seamwright_cmd::{CommandId, PanelId};
 
 use crate::document_area::DocumentAreaView;
-use crate::shell_mod::{CMD_NEXT_DOCUMENT, CMD_PREVIOUS_DOCUMENT, CMD_QUIT, PANEL_DOCUMENT};
+use crate::shell_mod::{
+    CMD_FOCUS_NEXT_PANEL, CMD_NEXT_DOCUMENT, CMD_PREVIOUS_DOCUMENT, CMD_QUIT, CMD_RESET_LAYOUT,
+    CMD_SAVE_LAYOUT, CMD_USE_LAYOUT, PANEL_DOCUMENT,
+};
 use crate::{Menu, UiMod, UiRegistrar, UiRegistryError};
 
 /// The built-in commands of each menu, top to bottom.
-const PLACEMENTS: [(Menu, &[&str]); 3] = [
+const PLACEMENTS: [(Menu, &[&str]); 4] = [
     (
         Menu::File,
         &[
@@ -27,6 +30,15 @@ const PLACEMENTS: [(Menu, &[&str]); 3] = [
         ],
     ),
     (Menu::Edit, &[CMD_UNDO, CMD_REDO]),
+    (
+        Menu::View,
+        &[
+            CMD_SAVE_LAYOUT,
+            CMD_USE_LAYOUT,
+            CMD_RESET_LAYOUT,
+            CMD_FOCUS_NEXT_PANEL,
+        ],
+    ),
     (Menu::Window, &[CMD_NEXT_DOCUMENT, CMD_PREVIOUS_DOCUMENT]),
 ];
 

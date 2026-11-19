@@ -4,11 +4,16 @@
 //! A shell command cannot reach the window from its body, which gets only the session. It posts
 //! a request to a bus instead, and the shell drains the bus after the command returns.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use seamwright_cmd::builtin::builtin_mods;
 use seamwright_cmd::{
-    CommandDef, CommandId, DockSide, KeyChord, Mod, PanelContent, PanelDef, PanelId, PanelItem,
-    Registrar, RegistryError, Session,
+    CommandDef, CommandError, CommandId, DockSide, Key, KeyChord, MessageDef, Mod, Modifiers,
+    PanelContent, PanelDef, PanelId, PanelItem, Registrar, Registry, RegistryError, Session,
+};
+use seamwright_doc::{
+    Message, ParamDef, ParamName, ParamSchema, ParamType, ParamValues, QualifiedName, Value,
 };
 
 #[cfg(test)]
@@ -22,6 +27,30 @@ pub(crate) const CMD_NEXT_DOCUMENT: &str = "shell.next_document";
 
 /// The id of the command that makes the previous open document the active one.
 pub(crate) const CMD_PREVIOUS_DOCUMENT: &str = "shell.previous_document";
+
+/// The id of the command that puts every panel back where it is by default.
+pub(crate) const CMD_RESET_LAYOUT: &str = "shell.reset_layout";
+
+/// The id of the command that keeps the current layout under a name.
+pub(crate) const CMD_SAVE_LAYOUT: &str = "shell.save_layout";
+
+/// The id of the command that makes a named layout the current one.
+pub(crate) const CMD_USE_LAYOUT: &str = "shell.use_layout";
+
+/// The id of the command that gives the panel focus to the next panel.
+pub(crate) const CMD_FOCUS_NEXT_PANEL: &str = "shell.focus_next_panel";
+
+/// What the id of every show-or-hide command starts with. Sixteen hex digits follow it.
+pub(crate) const CMD_TOGGLE_PANEL_PREFIX: &str = "shell.toggle_panel_";
+
+/// The name of the one parameter of the commands that save and use a named layout.
+pub(crate) const PARAM_LAYOUT_NAME: &str = "name";
+
+/// The key of the message a layout command fails with when its name is empty.
+const MSG_LAYOUT_NEEDS_NAME: &str = "shell.layout_needs_name";
+
+/// The most characters a layout name holds.
+const MAX_LAYOUT_NAME_CHARS: u32 = 64;
 
 /// The id of the panel that stands for the active document in the middle of the window.
 pub(crate) const PANEL_DOCUMENT: &str = "shell.document";
@@ -38,6 +67,73 @@ pub(crate) enum ShellRequest {
     NextDocument,
     /// Make the previous open document the active one.
     PreviousDocument,
+    /// Put every panel back where it is by default.
+    ResetLayout,
+    /// Keep the current layout under this name.
+    SaveLayout(String),
+    /// Make the layout of this name the current one.
+    UseLayout(String),
+    /// Hide this panel if it is shown, and show it if it is hidden.
+    TogglePanel(PanelId),
+    /// Give the panel focus to the next visible panel.
+    FocusNextPanel,
+}
+
+/// The 64-bit hash of `bytes` by the algorithm of Fowler, Noll and Vo, variant 1a.
+///
+/// Source: Fowler, Noll, Vo and Eastlake, "The FNV Non-Cryptographic Hash Algorithm". Chosen
+/// because its result depends on the bytes alone, so an id derived from it is the same in every
+/// run and on every platform, which the standard library's hasher does not promise.
+pub(crate) fn fnv1a64(bytes: &[u8]) -> u64 {
+    /// The value the hash starts from.
+    const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+    /// The multiplier of each step.
+    const PRIME: u64 = 0x0000_0100_0000_01b3;
+    bytes.iter().fold(OFFSET_BASIS, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(PRIME)
+    })
+}
+
+/// The id of the command that shows or hides `panel`: the prefix, then the hash of the panel's
+/// id text as sixteen lower-case hex digits.
+///
+/// Hex digits make a valid command name whatever the panel is called. The same panel has the
+/// same command in every run, so a shortcut the user gives it stays valid.
+pub(crate) fn toggle_panel_command(panel: &PanelId) -> CommandId {
+    let hash = fnv1a64(panel.to_string().as_bytes());
+    CommandId::parse(&format!("{CMD_TOGGLE_PANEL_PREFIX}{hash:016x}"))
+        .expect("the prefix and hex digits are a qualified name")
+}
+
+/// The registry the program runs on, and the panel each show-or-hide command belongs to.
+///
+/// The registry holds the built-in mods, the shell mod and then `extra`. The shell mod can list
+/// the panels of the mods after it only once they have registered, so the registry is built
+/// twice: once to read the panels outside the centre, and again with one show-or-hide command
+/// for each.
+pub(crate) fn assemble_registry(
+    extra: &[&dyn Mod],
+    bus: &ShellBus,
+) -> Result<(Registry, BTreeMap<CommandId, PanelId>), RegistryError> {
+    let builtin = builtin_mods();
+    let build = |shell: &ShellMod| {
+        let before = builtin.iter().map(|a_mod| a_mod.as_ref());
+        let shell: &dyn Mod = shell;
+        Registry::from_mods(before.chain([shell]).chain(extra.iter().copied()))
+    };
+    let first = build(&ShellMod::new(bus.clone(), Vec::new()))?;
+    let side_panels = first
+        .panels()
+        .filter(|panel| panel.default_dock != DockSide::Center);
+    let panels: Vec<(PanelId, String)> = side_panels
+        .map(|panel| (panel.id.clone(), panel.label.clone()))
+        .collect();
+    let toggles = panels
+        .iter()
+        .map(|(panel, _)| (toggle_panel_command(panel), panel.clone()))
+        .collect();
+    let registry = build(&ShellMod::new(bus.clone(), panels))?;
+    Ok((registry, toggles))
 }
 
 /// The queue of requests shell commands post and the shell drains. Copies share one queue.
@@ -67,25 +163,120 @@ impl ShellBus {
 pub(crate) struct ShellMod {
     /// Where the commands post their requests.
     bus: ShellBus,
+    /// The id and English label of each panel that gets a show-or-hide command, in order.
+    panels: Vec<(PanelId, String)>,
+}
+
+/// The command id `id`, one of the id constants of this module.
+fn command_id(id: &str) -> CommandId {
+    CommandId::parse(id).expect("the id constants of this module are qualified names")
+}
+
+/// The chord written as `text`, one of the shortcuts of this module.
+fn chord(text: &str) -> KeyChord {
+    KeyChord::parse(text).expect("the shortcuts of this module are chord text")
+}
+
+/// The name of the layout-name parameter.
+fn layout_name_param() -> ParamName {
+    ParamName::new(PARAM_LAYOUT_NAME).expect("the parameter name constant is a parameter name")
+}
+
+/// The parameters of a command that takes a layout name: one required single-line text.
+fn layout_name_schema() -> ParamSchema {
+    let name = ParamDef {
+        name: layout_name_param(),
+        label: "Name".to_owned(),
+        ty: ParamType::Text {
+            multiline: false,
+            max_chars: MAX_LAYOUT_NAME_CHARS,
+        },
+        default: None,
+    };
+    ParamSchema::new(vec![name]).expect("one parameter cannot repeat a name")
+}
+
+/// The layout name in `params` with the white space at its ends removed. It fails with the
+/// needs-a-name message when nothing is left.
+fn layout_name(params: &ParamValues) -> Result<String, CommandError> {
+    let text = match params.get(&layout_name_param()) {
+        Some(Value::Text(text)) => text.trim(),
+        _ => "",
+    };
+    if text.is_empty() {
+        let message = Message::parse(MSG_LAYOUT_NEEDS_NAME)
+            .expect("the message key constant is a qualified name");
+        return Err(CommandError::Failed(message));
+    }
+    Ok(text.to_owned())
 }
 
 impl ShellMod {
-    /// The shell mod whose commands post to `bus`.
-    pub(crate) fn new(bus: ShellBus) -> ShellMod {
-        ShellMod { bus }
+    /// The shell mod whose commands post to `bus`, with one show-or-hide command for each
+    /// panel of `panels`: the id and English label of every panel outside the centre.
+    pub(crate) fn new(bus: ShellBus, panels: Vec<(PanelId, String)>) -> ShellMod {
+        ShellMod { bus, panels }
     }
 
-    /// The command `id` labelled `label` with the default shortcut `chord`, which posts
-    /// `request`.
-    fn command(&self, id: &str, label: &str, chord: &str, request: ShellRequest) -> CommandDef {
+    /// The command `id` labelled `label`, which posts `request`.
+    fn command(&self, id: CommandId, label: &str, request: ShellRequest) -> CommandDef {
         let bus = self.bus.clone();
-        let id = CommandId::parse(id).expect("the id constants of this module are qualified names");
-        let chord = KeyChord::parse(chord).expect("the shortcuts of this module are chord text");
-        let def = CommandDef::new(id, label, move |_context, _params| {
+        CommandDef::new(id, label, move |_context, _params| {
             bus.push(request.clone());
             Ok(())
+        })
+    }
+
+    /// The command `id` labelled `label` that takes a layout name and posts the request
+    /// `request` makes of it.
+    fn layout_command(
+        &self,
+        id: &str,
+        label: &str,
+        request: fn(String) -> ShellRequest,
+    ) -> CommandDef {
+        let bus = self.bus.clone();
+        let def = CommandDef::new(command_id(id), label, move |_context, params| {
+            bus.push(request(layout_name(params)?));
+            Ok(())
         });
-        def.with_shortcut(chord)
+        def.with_params(layout_name_schema())
+    }
+
+    /// The layout and focus commands, then one show-or-hide command for each listed panel.
+    fn layout_commands(&self) -> Vec<CommandDef> {
+        let reset = self.command(
+            command_id(CMD_RESET_LAYOUT),
+            "Reset Layout",
+            ShellRequest::ResetLayout,
+        );
+        let focus = self.command(
+            command_id(CMD_FOCUS_NEXT_PANEL),
+            "Focus Next Panel",
+            ShellRequest::FocusNextPanel,
+        );
+        let sixth_function_key = KeyChord::new(Key::Function(6), Modifiers::default())
+            .expect("the sixth function key is a key");
+        let mut commands = vec![
+            reset.with_shortcut(chord("Mod+Alt+0")),
+            self.layout_command(CMD_SAVE_LAYOUT, "Save Layout…", ShellRequest::SaveLayout),
+            self.layout_command(CMD_USE_LAYOUT, "Use Layout…", ShellRequest::UseLayout),
+            focus.with_shortcut(sixth_function_key),
+        ];
+        for (panel, label) in &self.panels {
+            let toggle = self.command(
+                toggle_panel_command(panel),
+                &format!("Show or Hide {label}"),
+                ShellRequest::TogglePanel(panel.clone()),
+            );
+            let is_properties = panel.to_string() == PANEL_PROPERTIES;
+            commands.push(if is_properties {
+                toggle.with_shortcut(chord("Mod+Alt+1"))
+            } else {
+                toggle
+            });
+        }
+        commands
     }
 }
 
@@ -112,21 +303,28 @@ impl Mod for ShellMod {
 
     fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
         registrar.section(1, None)?;
-        registrar.command(self.command(CMD_QUIT, "Quit", "Mod+Q", ShellRequest::Quit))?;
+        let quit = self.command(command_id(CMD_QUIT), "Quit", ShellRequest::Quit);
+        registrar.command(quit.with_shortcut(chord("Mod+Q")))?;
         let next = self.command(
-            CMD_NEXT_DOCUMENT,
+            command_id(CMD_NEXT_DOCUMENT),
             "Next Document",
-            "Mod+PageDown",
             ShellRequest::NextDocument,
         );
+        let next = next.with_shortcut(chord("Mod+PageDown"));
         registrar.command(next.with_enabled(has_other_document))?;
         let previous = self.command(
-            CMD_PREVIOUS_DOCUMENT,
+            command_id(CMD_PREVIOUS_DOCUMENT),
             "Previous Document",
-            "Mod+PageUp",
             ShellRequest::PreviousDocument,
         );
+        let previous = previous.with_shortcut(chord("Mod+PageUp"));
         registrar.command(previous.with_enabled(has_other_document))?;
+        for command in self.layout_commands() {
+            registrar.command(command)?;
+        }
+        let needs_name = QualifiedName::parse(MSG_LAYOUT_NEEDS_NAME)
+            .expect("the message key constant is a qualified name");
+        registrar.message(MessageDef::new(needs_name, "A layout needs a name"))?;
         let panel_id =
             |id| PanelId::parse(id).expect("the id constants of this module are qualified names");
         registrar.panel(PanelDef {

@@ -15,7 +15,9 @@ seamwright-sim = { path = "../seamwright-sim" }
 seamwright-render = { path = "../seamwright-render" }
 eframe = { workspace = true }
 egui = { workspace = true }
+egui_tiles = { workspace = true }
 glam = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }

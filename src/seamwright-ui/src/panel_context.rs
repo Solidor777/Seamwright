@@ -333,17 +333,27 @@ impl<'a> PanelContext<'a> {
     /// }
     /// ```
     pub fn command_menu_item(&mut self, ui: &mut egui::Ui, command: &CommandId) {
-        let registry = self.session.registry();
-        let Some(def) = registry.command(command) else {
+        let Some(text) = self.command_name(command) else {
             return;
         };
-        let text = labels::command_text(self.strings, registry, self.toggles, def);
         let action = Action::Command(command.clone());
         let shortcut = labels::shortcut_text(self.session, &action, self.platform);
         let enabled = self.session.is_enabled(command);
         if menu::entry(ui, &text, shortcut.as_deref(), enabled) {
             self.invoke(command.clone());
         }
+    }
+
+    /// The name of `command` as menus show it, or `None` for a command no mod registered.
+    pub(crate) fn command_name(&self, command: &CommandId) -> Option<String> {
+        let registry = self.session.registry();
+        let def = registry.command(command)?;
+        Some(labels::command_text(
+            self.strings,
+            registry,
+            self.toggles,
+            def,
+        ))
     }
 
     /// Whether this pane has the panel focus: it is the pane the keyboard chose or the pointer

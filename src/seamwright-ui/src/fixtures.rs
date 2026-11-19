@@ -270,6 +270,8 @@ const INTERACTIVE: [Role; 7] = [
 pub(crate) struct Shell {
     /// The harness that runs the shell's frames.
     harness: Harness<'static, ShellApp>,
+    /// The folder the shell's per-user folders are under.
+    root: PathBuf,
 }
 
 impl Shell {
@@ -289,9 +291,17 @@ impl Shell {
         let harness = Harness::builder()
             .with_size(egui::vec2(1280.0, 800.0))
             .build_ui_state(|ui, app: &mut ShellApp| app.frame(ui), app);
-        let mut shell = Shell { harness };
+        let mut shell = Shell {
+            harness,
+            root: root.to_path_buf(),
+        };
         shell.step();
         shell
+    }
+
+    /// The folder the shell's per-user folders are under.
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
     }
 
     /// The shell.
@@ -336,6 +346,13 @@ impl Shell {
     /// Clicks the one interactive node with the label `label`, then runs frames until idle.
     pub(crate) fn click(&mut self, label: &str) {
         self.interactive(label).click();
+        self.step();
+    }
+
+    /// Clicks the one interactive node with the label `label` with the secondary button, then
+    /// runs frames until idle.
+    pub(crate) fn secondary_click(&mut self, label: &str) {
+        self.interactive(label).click_secondary();
         self.step();
     }
 

@@ -11,15 +11,13 @@ fn object_count(shell: &Shell) -> usize {
     open.editor().document().len()
 }
 
-/// The menus with entries are in the bar, the one without is not, and the file menu lists the
-/// document commands.
+/// Every menu is in the bar, and the file menu lists the document commands.
 #[test]
 fn the_file_menu_lists_the_document_commands() {
     let mut shell = Shell::start();
-    for menu in ["File", "Edit", "Tools", "Window"] {
+    for menu in ["File", "Edit", "View", "Tools", "Window"] {
         assert!(shell.has(menu), "{menu}");
     }
-    assert!(!shell.has("View"));
     shell.click("File");
     for item in ["New", "Open…", "Save", "Save As…", "Close", "Quit"] {
         assert!(shell.has(item), "{item}");
