@@ -52,6 +52,15 @@ impl Drop for ScratchDir {
     }
 }
 
+/// Holds the process-wide panic hook for one test. Tests run on parallel threads of one process
+/// and each replaces and restores the hook, so two of them at once would restore each other's.
+fn hold_panic_hook() -> std::sync::MutexGuard<'static, ()> {
+    /// The one lock every test that replaces the panic hook takes.
+    static HOOK: Mutex<()> = Mutex::new(());
+    HOOK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Starts a run in `data` that writes `text` to its log and ends.
 fn run_that_logs(data: &Path, text: &[u8]) {
     let (mut file, rotation) = open_log(data).unwrap();
@@ -103,6 +112,7 @@ fn a_failed_rotation_still_opens_an_empty_log_and_returns_the_error() {
 
 #[test]
 fn a_panic_reaches_the_log_through_the_hook() {
+    let _hook = hold_panic_hook();
     let scratch = scratch_dir();
     let data = scratch.join("data");
     let (file, _) = open_log(&data).unwrap();
@@ -142,6 +152,7 @@ fn installed_log_dir() -> PathBuf {
 
 #[test]
 fn init_logs_the_rotation_failure_and_toolkit_records_into_the_new_log() {
+    let _hook = hold_panic_hook();
     let data = installed_log_dir().join("data");
     run_that_logs(&data, b"first run");
     let blocker = data.join(PREVIOUS_LOG_FILE);

@@ -29,7 +29,7 @@
 - Check whether Alt-Tab closes the command palette through its focus-loss rule, and keep the palette open if it does.
 - Make `begin_save` in the shell app check the result of making the document active, and say so in the status line when a close is skipped; it ignores the result, so a skipped close is silent.
 - Name the scratch folders of the command crate tests from more than the process id.
-- Serialize the log tests that share the process-wide panic hook with a shared lock; give the file picker a parent window, so the system keeps it above the application window; make a second call of the log setup with a folder keep the live log and not rotate it.
+- Give the file picker a parent window, so the system keeps it above the application window; make a second call of the log setup with a folder keep the live log and not rotate it.
 - Run the file picker, the log file and the hidden console on Linux and macOS; none has run on those targets, and the first Linux CI run may need the packages the file picker crate links against.
 
 ## Owner rulings pending

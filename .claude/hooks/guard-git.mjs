@@ -803,6 +803,7 @@ const REBASE_OPTIONS = optionTable([
   { long: "verbose", short: "v", arg: "none" },
   { long: "no-stat", short: "n", arg: "none", noneg: true },
   { long: "signoff", arg: "none" },
+  { long: "trailer", arg: "required" },
   { long: "committer-date-is-author-date", arg: "none" },
   { long: "reset-author-date", arg: "none" },
   { short: "C", arg: "required" },
