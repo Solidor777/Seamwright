@@ -410,9 +410,10 @@ fn an_unnamed_multiline_field_and_slider_are_reported() {
     );
 }
 
-/// The roles checked for names and reach include every role egui treats as input.
+/// The roles checked for names and reach include the multiline, slider, colour, link, switch and
+/// splitter input roles.
 #[test]
-fn the_interactive_roles_include_every_input_role() {
+fn the_interactive_roles_include_the_mod_input_roles() {
     use egui::accesskit::Role;
     let input = [
         Role::MultilineTextInput,

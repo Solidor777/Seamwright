@@ -349,9 +349,9 @@ impl Mod for ClashMod {
     }
 }
 
-/// The roles of the nodes a user acts on: every role egui treats as input that a click or a key
-/// can act on. A node of another role with the same label, such as plain text, is not one a
-/// click is meant for. `Shell::click` finds its node among these roles, so a control of any of
+/// The roles of the nodes a user acts on: the input roles the built-in surfaces draw, plus the
+/// multiline, slider, colour, link, switch and splitter roles a mod may add. A node of another
+/// role with the same label, such as plain text, is not one a click is meant for. `Shell::click` finds its node among these roles, so a control of any of
 /// them is both checked for a name and clickable by label.
 pub(crate) const INTERACTIVE: [Role; 14] = [
     Role::Button,
