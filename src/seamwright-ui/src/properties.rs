@@ -106,6 +106,11 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
                             .labelled_by(label.id)
                             .accessible_name(&name);
                     }
+                    // The scroll area does not follow the keyboard focus by itself: a field that
+                    // Tab reaches below the visible part stays out of sight without this.
+                    if response.gained_focus() {
+                        response.scroll_to_me(None);
+                    }
                     if focus_wanted && enabled && is_editable(&def.ty) {
                         response.request_focus();
                         focus_wanted = false;

@@ -336,12 +336,13 @@ pub struct ShellApp {
 ///
 /// A button shows the icon in the icon font family. Its accessible name is the command's text,
 /// and its tooltip is that text with the command's first shortcut, when it has one. It is greyed
-/// out while the command is disabled.
+/// out while the command is disabled. The buttons wrap onto further rows when they pass the
+/// window's width, because a mod may add any number of them.
 fn show_toolbar(ui: &mut egui::Ui, env: PanelEnv<'_>, placements: &UiRegistry) -> Vec<Action> {
     let mut chosen = Vec::new();
     let registry = env.session.registry();
     let family = egui::FontFamily::Name(ICON_FAMILY.into());
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         for (id, icon) in placements.toolbar_items() {
             let Some(def) = registry.command(id) else {
                 continue;

@@ -2,7 +2,7 @@
 //! Test fixtures shared by the interface crate's tests: a scratch folder, a small mod of
 //! notes and pins, and a wrapper that drives the shell through its accessibility tree.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::f64::consts::TAU;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -349,18 +349,85 @@ impl Mod for ClashMod {
     }
 }
 
-/// The roles of the nodes a user acts on. A node of another role with the same label, such as
-/// plain text, is not one a click is meant for.
-const INTERACTIVE: [Role; 8] = [
+/// The roles of the nodes a user acts on: every role egui treats as input that a click or a key
+/// can act on. A node of another role with the same label, such as plain text, is not one a
+/// click is meant for. `Shell::click` finds its node among these roles, so a control of any of
+/// them is both checked for a name and clickable by label.
+pub(crate) const INTERACTIVE: [Role; 14] = [
     Role::Button,
     Role::CheckBox,
     Role::RadioButton,
     Role::TextInput,
+    Role::MultilineTextInput,
     Role::SpinButton,
+    Role::Slider,
+    Role::ColorWell,
     Role::ComboBox,
     Role::MenuItem,
     Role::Tab,
+    Role::Link,
+    Role::Switch,
+    Role::Splitter,
 ];
+
+/// Whether `label` can name a control to a person using a screen reader: it holds at least one
+/// letter or digit. An empty text, blanks, a private-use icon glyph and punctuation or symbols
+/// alone are not names.
+fn is_a_name(label: &str) -> bool {
+    label.chars().any(char::is_alphanumeric)
+}
+
+/// The role and position of every interactive node under `root` whose accessible name is empty,
+/// missing or only icon glyphs, symbols or punctuation, in tree order.
+pub(crate) fn unnamed_under(root: &egui_kittest::Node<'_>) -> Vec<String> {
+    interactive_under(root)
+        .iter()
+        .filter(|node| {
+            let label = node.accesskit_node().label();
+            !label.is_some_and(|label| is_a_name(&label))
+        })
+        .map(|node| {
+            let at = node.rect().min;
+            let role = node.accesskit_node().role();
+            format!("{role:?} at ({:.0}, {:.0})", at.x, at.y)
+        })
+        .collect()
+}
+
+/// Every interactive node under `root`, in tree order.
+fn interactive_under<'a>(root: &egui_kittest::Node<'a>) -> Vec<egui_kittest::Node<'a>> {
+    root.children_recursive()
+        .filter(|node| INTERACTIVE.contains(&node.accesskit_node().role()))
+        .collect()
+}
+
+/// Whether a click at the centre of `node` could not hit the whole of it: the node is not wholly
+/// inside the window, or its centre is under a layer above the panels.
+fn out_of_reach(ctx: &egui::Context, node: &egui_kittest::Node<'_>) -> bool {
+    let rect = node.rect();
+    let top = ctx.layer_id_at(rect.center());
+    !ctx.content_rect().contains_rect(rect) || top != Some(egui::LayerId::background())
+}
+
+/// The label, role and position of a node, for a failure message.
+fn describe(node: &egui_kittest::Node<'_>) -> String {
+    let role = node.accesskit_node().role();
+    let label = node.accesskit_node().label().unwrap_or_default();
+    format!("{role:?} `{label}` at {:?}", node.rect())
+}
+
+/// The label, role and position of every interactive node under `root` that a click of the
+/// primary button could not reach, as `Shell::controls_out_of_reach` reports for the shell.
+pub(crate) fn out_of_reach_under(
+    ctx: &egui::Context,
+    root: &egui_kittest::Node<'_>,
+) -> Vec<String> {
+    interactive_under(root)
+        .iter()
+        .filter(|node| out_of_reach(ctx, node))
+        .map(describe)
+        .collect()
+}
 
 /// The roles of the nodes the user types into.
 const FIELDS: [Role; 2] = [Role::TextInput, Role::SpinButton];
@@ -739,46 +806,48 @@ impl Shell {
 
     /// Every interactive node of the current accessibility tree, in tree order.
     fn interactive_nodes(&self) -> Vec<egui_kittest::Node<'_>> {
-        self.harness
-            .root()
-            .children_recursive()
-            .filter(|node| INTERACTIVE.contains(&node.accesskit_node().role()))
-            .collect()
+        interactive_under(&self.harness.root())
     }
 
-    /// The role and position of every interactive node whose label is empty or missing.
+    /// The role and position of every interactive node whose accessible name is empty, missing
+    /// or only icon glyphs or symbols.
     pub(crate) fn unnamed_controls(&self) -> Vec<String> {
-        let unnamed = |node: &egui_kittest::Node<'_>| {
-            node.accesskit_node()
-                .label()
-                .is_none_or(|label| label.trim().is_empty())
-        };
-        self.interactive_nodes()
-            .iter()
-            .filter(|node| unnamed(node))
-            .map(|node| {
-                let at = node.rect().min;
-                let role = node.accesskit_node().role();
-                format!("{role:?} at ({:.0}, {:.0})", at.x, at.y)
-            })
-            .collect()
+        unnamed_under(&self.harness.root())
     }
 
     /// The label of the node that has the keyboard focus, or `None` when no node has it or the
     /// node has no label.
     pub(crate) fn focused_label(&self) -> Option<String> {
+        self.focused_control().map(|(_, label)| label)
+    }
+
+    /// The identity and label of the node that has the keyboard focus, or `None` when no node
+    /// has it or the node has no label. Two controls with the same label have different
+    /// identities.
+    pub(crate) fn focused_control(&self) -> Option<(u128, String)> {
         let mut nodes = self.harness.root().children_recursive();
         let focused = nodes.find(|node| node.accesskit_node().is_focused())?;
-        focused.accesskit_node().label()
+        let label = focused.accesskit_node().label()?;
+        Some((focused.accesskit_node().id().into(), label))
     }
 
     /// The labels of every interactive node of the current accessibility tree that can be acted
     /// on. A greyed-out control takes no keyboard focus, so it is left out.
     pub(crate) fn interactive_labels(&self) -> BTreeSet<String> {
+        self.interactive_controls().into_values().collect()
+    }
+
+    /// The identity and label of every interactive node of the current accessibility tree that
+    /// can be acted on, so that two controls with one label stay two entries. A greyed-out
+    /// control takes no keyboard focus, so it is left out.
+    pub(crate) fn interactive_controls(&self) -> BTreeMap<u128, String> {
         self.interactive_nodes()
             .iter()
             .filter(|node| !node.accesskit_node().is_disabled())
-            .filter_map(|node| node.accesskit_node().label())
+            .filter_map(|node| {
+                let label = node.accesskit_node().label()?;
+                Some((node.accesskit_node().id().into(), label))
+            })
             .collect()
     }
 
@@ -787,21 +856,24 @@ impl Shell {
     /// under a layer above the panels. Meant for the main window with no menu, dialog or
     /// window open.
     pub(crate) fn controls_out_of_reach(&self) -> Vec<String> {
-        let window = self.harness.ctx.content_rect();
-        let background = egui::LayerId::background();
-        self.interactive_nodes()
-            .iter()
-            .filter(|node| {
-                let rect = node.rect();
-                let top = self.harness.ctx.layer_id_at(rect.center());
-                !window.contains_rect(rect) || top != Some(background)
-            })
-            .map(|node| {
-                let role = node.accesskit_node().role();
-                let label = node.accesskit_node().label().unwrap_or_default();
-                format!("{role:?} `{label}` at {:?}", node.rect())
-            })
-            .collect()
+        out_of_reach_under(&self.harness.ctx, &self.harness.root())
+    }
+
+    /// The label, role and position of the node that has the keyboard focus when a click could
+    /// not hit all of it (not wholly inside the window, or under a layer above the panels), or
+    /// `None` when no node has the focus or the focused node can be hit.
+    pub(crate) fn focused_out_of_reach(&self) -> Option<String> {
+        let mut nodes = self.harness.root().children_recursive();
+        let focused = nodes.find(|node| node.accesskit_node().is_focused())?;
+        out_of_reach(&self.harness.ctx, &focused).then(|| describe(&focused))
+    }
+
+    /// Whether any node with the label `label` lies inside an open menu. A toolbar button and a
+    /// menu entry can share a label; this is true only for the entry.
+    pub(crate) fn has_in_menu(&self, label: &str) -> bool {
+        self.harness
+            .query_all_by_label(label)
+            .any(|node| in_menu(&node))
     }
 
     /// Whether any node has the label `label`.
