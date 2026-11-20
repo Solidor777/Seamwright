@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { TEMP_ROOT, makeTempDir } from "./temp-dir.mjs";
+import { scrubGitEnv } from "./run-git.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -25,5 +26,6 @@ test("makeTempDir refuses an empty label and a label holding a path separator", 
   expect(() => makeTempDir("a\\b")).toThrow(/label/);
 });
 test("git ignores the temp folder", () => {
-  expect(spawnSync("git", ["check-ignore", "-q", "temp/probe"], { cwd: REPO_ROOT }).status).toBe(0);
+  const probe = spawnSync("git", ["check-ignore", "-q", "temp/probe"], { cwd: REPO_ROOT, env: scrubGitEnv() });
+  expect(probe.status).toBe(0);
 });

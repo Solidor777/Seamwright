@@ -16,7 +16,10 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 // as its `env`. This file runs from `gate:commit`'s pre-commit hook, so during a partial
 // `git commit -- <paths>` the test process itself carries the enclosing commit's `GIT_INDEX_FILE`;
 // a fixture call inheriting it contends for the lock on that commit's in-flight index instead of
-// touching its own scratch repository. The `directGitCalls` scan at the bottom of this file holds
+// touching its own scratch repository. A hook run from a linked worktree also carries `GIT_DIR`,
+// and a fixture `git init` inheriting it re-initialises the shared repository as bare
+// (`core.bare = true`), which breaks every later git command that needs a work tree. The
+// `directGitCalls` scan at the bottom of this file holds
 // every test file in the tree to the same rule.
 
 test("runGit returns the trimmed stdout on success", () => {
@@ -157,12 +160,16 @@ const EXCLUDED_FILES = new Set([]);
 // is named here with its reason, the same shape as `EXCLUDED_FILES`.
 const EXCLUDED_TEST_FILES = new Set([]);
 
-/** Whether `node` is a call to `execFileSync`, bare or as a property access (`cp.execFileSync`). */
+// The child_process calls that take the program as a first argument and the options as a third:
+// every one inherits the hook environment unless its options carry an `env`.
+const PROGRAM_SPAWNING_CALLS = new Set(["execFileSync", "spawnSync", "spawn"]);
+
+/** Whether `node` is a call to one of `PROGRAM_SPAWNING_CALLS`, bare or as a property access (`cp.spawnSync`). */
 function isExecFileSyncCall(node) {
   if (!ts.isCallExpression(node)) return false;
   const callee = node.expression;
-  if (ts.isIdentifier(callee)) return callee.text === "execFileSync";
-  if (ts.isPropertyAccessExpression(callee)) return callee.name.text === "execFileSync";
+  if (ts.isIdentifier(callee)) return PROGRAM_SPAWNING_CALLS.has(callee.text);
+  if (ts.isPropertyAccessExpression(callee)) return PROGRAM_SPAWNING_CALLS.has(callee.name.text);
   return false;
 }
 
@@ -275,6 +282,19 @@ test("callsGitUnguarded matches a direct execFileSync git call in either quote s
   expect(callsGitUnguarded("execFileSync('git', ['status'], {})")).toBe(true);
   expect(callsGitUnguarded('cp.execFileSync("git", ["status"], {})')).toBe(true);
   expect(callsGitUnguarded('execFileSync("npm", ["install"], {})')).toBe(false);
+});
+
+test("a spawn-family git call is a direct git call, with or without an explicit env", () => {
+  const text = [
+    'spawnSync("git", ["init"], { cwd, env: scrubGitEnv() });',
+    'spawnSync("git", ["init"], { cwd });',
+    'cp.spawn("git", ["init"], { cwd });',
+  ].join("\n");
+  expect(directGitCalls(text)).toEqual([
+    { line: 1, explicitEnv: true },
+    { line: 2, explicitEnv: false },
+    { line: 3, explicitEnv: false },
+  ]);
 });
 
 test("a git call spelled inside a string literal or a comment is not a call", () => {

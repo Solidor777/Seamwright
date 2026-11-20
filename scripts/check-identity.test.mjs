@@ -15,6 +15,7 @@ import {
 } from "./check-identity.mjs";
 import { selfTestFailures } from "./lib/checker-harness.mjs";
 import { makeTempDir } from "./lib/temp-dir.mjs";
+import { scrubGitEnv } from "./lib/run-git.mjs";
 
 const SCRIPT_PATH = fileURLToPath(new URL("./check-identity.mjs", import.meta.url));
 
@@ -104,7 +105,7 @@ test("--message mode keeps its exit codes and output", () => {
 
 test("--all mode passes in a repository with no commits", () => {
   const dir = makeTempDir("identity-unborn");
-  expect(spawnSync("git", ["init", "-q"], { cwd: dir, encoding: "utf8" }).status).toBe(0);
+  expect(spawnSync("git", ["init", "-q"], { cwd: dir, encoding: "utf8", env: scrubGitEnv() }).status).toBe(0);
   const r = spawnSync(process.execPath, [SCRIPT_PATH, "--all"], {
     cwd: dir,
     encoding: "utf8",
