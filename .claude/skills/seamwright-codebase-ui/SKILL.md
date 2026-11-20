@@ -42,6 +42,7 @@ Files by subject: `strings` (`Text`, `StringTable`, `Strings`, `SchemaOwner`, `S
 - **The command palette and the document area context menu** (`palette`, `document_area`): see `references/palette-and-document-area.md`.
 - **The preferences window, themes and the keymap editor** (`prefs_window`, `theme`, `prefs`): see `references/preferences-and-themes.md`.
 - **Autosave, crash recovery, recent files, session restore, closing and quitting** (`recovery_ui`, and the lifecycle methods of `app`): see `references/lifecycle.md`.
+- **The exit tests** (`app/tests/exit.rs`): see `references/exit-tests.md`.
 - **Schema editors and the property panel** (`editors`, `properties`): the seam, gotchas and fixtures are in `references/schema-editors.md`, including that a mixed number, int or point field starts a drag from the first object's value (`FieldValue::Mixed(Value)`). Read it before changing either file.
 
 ## Tests and fixtures

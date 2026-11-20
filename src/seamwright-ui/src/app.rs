@@ -853,7 +853,7 @@ impl ShellApp {
 
     /// The name of the command `command` as menus show it, or the id's text for a command no
     /// mod registered.
-    fn command_name(&self, command: &CommandId) -> String {
+    pub(crate) fn command_name(&self, command: &CommandId) -> String {
         let registry = self.session.registry();
         labels::command_name(&self.strings, registry, &self.toggles, command)
     }
@@ -1543,6 +1543,40 @@ impl ShellApp {
     #[cfg(test)]
     pub(crate) fn palette_choice(&self) -> Option<usize> {
         self.palette.as_ref().map(Palette::choice)
+    }
+
+    /// Whether the parameter prompt is open.
+    #[cfg(test)]
+    pub(crate) fn prompt_open(&self) -> bool {
+        self.prompt.is_some()
+    }
+
+    /// The names of the saved layouts, sorted.
+    #[cfg(test)]
+    pub(crate) fn layout_names(&self) -> Vec<String> {
+        self.dock.names()
+    }
+
+    /// The labels to click, from the menu bar down, to reach the entry of `command` as the menu
+    /// bar draws it. Fails the test when no menu holds the command.
+    #[cfg(test)]
+    pub(crate) fn menu_path(&self, command: &CommandId) -> Vec<String> {
+        let env = Self::env_of(
+            &self.session,
+            &self.strings,
+            &self.preferences,
+            &self.toggles,
+        );
+        let layouts = self.dock.names();
+        let bar = MenuBar {
+            env,
+            placements: &self.ui_registry,
+            layouts: &layouts,
+            recent: self.recent.paths(),
+        };
+        let action = Action::Command(command.clone());
+        bar.path_to(&action)
+            .unwrap_or_else(|| panic!("no menu holds {command}"))
     }
 
     /// The panels that are not hidden, in layout order.

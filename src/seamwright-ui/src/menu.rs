@@ -148,6 +148,35 @@ impl MenuBar<'_> {
         entries
     }
 
+    /// The labels to click to reach the entry that starts `action`: the menu title, the titles of
+    /// the submenus, then the entry. `None` when no menu holds it.
+    #[cfg(test)]
+    pub(crate) fn path_to(&self, action: &Action) -> Option<Vec<String>> {
+        MENUS.iter().find_map(|(menu, title)| {
+            let mut path = vec![self.env.strings.text(*title).to_owned()];
+            path.extend(Self::find(&self.entries(*menu), action)?);
+            Some(path)
+        })
+    }
+
+    /// The labels to click within `entries` to reach the entry that starts `action`.
+    #[cfg(test)]
+    fn find(entries: &[MenuEntry], action: &Action) -> Option<Vec<String>> {
+        entries.iter().find_map(|entry| match entry {
+            MenuEntry::Item {
+                action: found,
+                text,
+                ..
+            } if found == action => Some(vec![text.clone()]),
+            MenuEntry::Group { label, entries } => {
+                let mut path = vec![label.clone()];
+                path.extend(Self::find(entries, action)?);
+                Some(path)
+            }
+            _ => None,
+        })
+    }
+
     /// The submenu of the show-or-hide command of every panel that can be hidden, in the order
     /// the commands registered.
     fn panels_group(&self) -> MenuEntry {

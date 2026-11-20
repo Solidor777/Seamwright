@@ -1093,6 +1093,43 @@ impl Shell {
         self.step();
     }
 
+    /// The labels to click, from the menu bar down, to reach the entry of the command `command`
+    /// as the menu bar draws them: the menu, its submenus, then the entry.
+    pub(crate) fn menu_path(&self, command: &str) -> Vec<String> {
+        self.app().menu_path(&cmd(command))
+    }
+
+    /// The name of the command `command` as the command palette shows it.
+    pub(crate) fn palette_label(&self, command: &str) -> String {
+        self.app().command_name(&cmd(command))
+    }
+
+    /// Whether the parameter prompt is open.
+    pub(crate) fn prompt_open(&self) -> bool {
+        self.app().prompt_open()
+    }
+
+    /// Whether a combo box has the label `label`.
+    fn is_combo(&self, label: &str) -> bool {
+        let mut labelled = self.harness.query_all_by_label(label);
+        labelled.any(|node| node.accesskit_node().role() == Role::ComboBox)
+    }
+
+    /// Answers the open parameter prompt: for each pair of a parameter's label and a value,
+    /// chooses the option with that label in the parameter's combo box, or clicks the parameter's
+    /// field and types the value over its text. Then clicks Run. Every action is a pointer click
+    /// or a key event.
+    pub(crate) fn answer_prompt(&mut self, values: &[(&str, &str)]) {
+        for (label, value) in values {
+            if self.is_combo(label) {
+                self.choose(label, value);
+            } else {
+                self.type_into(label, value);
+            }
+        }
+        self.click("Run");
+    }
+
     /// Whether the checkbox with the label `label` is checked, or `None` while it is
     /// indeterminate.
     pub(crate) fn is_checked(&self, label: &str) -> Option<bool> {
