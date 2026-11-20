@@ -2,7 +2,7 @@
 //! Test fixtures shared by the interface crate's tests: a scratch folder, a small mod of
 //! notes and pins, and a wrapper that drives the shell through its accessibility tree.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::f64::consts::TAU;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -729,6 +729,79 @@ impl Shell {
         let window = viewports.entry(egui::ViewportId::ROOT).or_default();
         window.events.push(egui::ViewportEvent::Close);
         self.step();
+    }
+
+    /// Resizes the window to `width` by `height` logical pixels, then runs frames until idle.
+    pub(crate) fn resize(&mut self, width: f32, height: f32) {
+        self.harness.set_size(egui::vec2(width, height));
+        self.step();
+    }
+
+    /// Every interactive node of the current accessibility tree, in tree order.
+    fn interactive_nodes(&self) -> Vec<egui_kittest::Node<'_>> {
+        self.harness
+            .root()
+            .children_recursive()
+            .filter(|node| INTERACTIVE.contains(&node.accesskit_node().role()))
+            .collect()
+    }
+
+    /// The role and position of every interactive node whose label is empty or missing.
+    pub(crate) fn unnamed_controls(&self) -> Vec<String> {
+        let unnamed = |node: &egui_kittest::Node<'_>| {
+            node.accesskit_node()
+                .label()
+                .is_none_or(|label| label.trim().is_empty())
+        };
+        self.interactive_nodes()
+            .iter()
+            .filter(|node| unnamed(node))
+            .map(|node| {
+                let at = node.rect().min;
+                let role = node.accesskit_node().role();
+                format!("{role:?} at ({:.0}, {:.0})", at.x, at.y)
+            })
+            .collect()
+    }
+
+    /// The label of the node that has the keyboard focus, or `None` when no node has it or the
+    /// node has no label.
+    pub(crate) fn focused_label(&self) -> Option<String> {
+        let mut nodes = self.harness.root().children_recursive();
+        let focused = nodes.find(|node| node.accesskit_node().is_focused())?;
+        focused.accesskit_node().label()
+    }
+
+    /// The labels of every interactive node of the current accessibility tree that can be acted
+    /// on. A greyed-out control takes no keyboard focus, so it is left out.
+    pub(crate) fn interactive_labels(&self) -> BTreeSet<String> {
+        self.interactive_nodes()
+            .iter()
+            .filter(|node| !node.accesskit_node().is_disabled())
+            .filter_map(|node| node.accesskit_node().label())
+            .collect()
+    }
+
+    /// The label, role and position of every interactive node that a click of the primary
+    /// button could not reach: one that is not wholly inside the window, or whose centre is
+    /// under a layer above the panels. Meant for the main window with no menu, dialog or
+    /// window open.
+    pub(crate) fn controls_out_of_reach(&self) -> Vec<String> {
+        let window = self.harness.ctx.content_rect();
+        let background = egui::LayerId::background();
+        self.interactive_nodes()
+            .iter()
+            .filter(|node| {
+                let rect = node.rect();
+                let top = self.harness.ctx.layer_id_at(rect.center());
+                !window.contains_rect(rect) || top != Some(background)
+            })
+            .map(|node| {
+                let role = node.accesskit_node().role();
+                let label = node.accesskit_node().label().unwrap_or_default();
+                format!("{role:?} `{label}` at {:?}", node.rect())
+            })
+            .collect()
     }
 
     /// Whether any node has the label `label`.

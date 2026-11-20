@@ -519,7 +519,7 @@ fn point_editor(
     let unbounded = f64::NEG_INFINITY..=f64::INFINITY;
     let speed = number_speed(Unit::Millimetre);
     let axis_name = |text: Text| env.strings.format(text, &[("param", name)]);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let (x_change, x_response) = drag_number(
             ui,
             Unit::Millimetre,

@@ -33,3 +33,9 @@ Files: `invoke` (`FileDialogs`, `ParamPrompt`, `PromptAnswer`, path helpers), `s
 ## Fixtures
 
 `fixtures`: `FakeDialogs` (queued answers, `calls()`), `DialogCall`, `Shell::start_with_dialogs`, `press`, `press_held`, `send`, `type_text`, `type_into`, `egui_key`, `all_keys`. `PadMod` has `pad.label_file` (a required `FilePath` and a required `Text`). `Shell::press` sets egui's `command` flag for Mod on every platform. `type_into` finds a text or number field by role, so a menu button of the same name does not clash.
+
+## Accessibility fixtures
+
+- `Shell::unnamed_controls`, `focused_label`, `interactive_labels` (enabled controls only: a greyed control takes no Tab focus), `controls_out_of_reach` (not wholly inside the window, or its centre under a layer above the panels; meaningful only with no menu, dialog or window open) and `resize` (small-window runs). The tests are `app/tests/accessibility.rs`; `surfaces()` lists every surface that must have named controls.
+- End-to-end reach tests press real Tab and Shift+Tab, never `Shell::focus`, which uses an accessibility action.
+- A point editor uses `horizontal_wrapped`, so its two fields wrap inside a narrow properties panel instead of clipping. The toolbar row (`show_toolbar`) and the tool options row do not wrap; they fit at 800 logical pixels with the built-in buttons.
