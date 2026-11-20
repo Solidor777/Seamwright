@@ -5,12 +5,16 @@
 //!
 //! The tests act only as a person does: positional pointer clicks on controls found in the
 //! accessibility tree, typed text, and key presses. Each route runs in the default window and in
-//! a small window, so a control that a small window clips or covers fails.
+//! a small window. The routes touch menu entries, palette text, prompt fields and keys; they do
+//! not check that a toolbar or panel control stays reachable in a small window. The one test of a
+//! covered control is the probe at the end, which shows that a click on a toolbar button under a
+//! dialog runs nothing, in both window sizes.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use seamwright_cmd::{Action, CommandId, DocumentHandle, KeyChord, PanelId};
+use seamwright_doc::{Object, ParamName, Value};
 
 use crate::fixtures::{FakeDialogs, Shell};
 use crate::shell_mod::toggle_panel_command;
@@ -28,8 +32,6 @@ type Check = fn(&Shell, &Before) -> bool;
 struct Before {
     /// The number of open documents.
     documents: usize,
-    /// The active document, or `None` with none open.
-    active: Option<DocumentHandle>,
     /// The file of the active document, or `None` with no document or no file.
     path: Option<PathBuf>,
     /// The number of objects in the active document, or `None` with no document open.
@@ -64,7 +66,6 @@ impl Before {
         let open = session.active_document();
         Before {
             documents: session.documents().count(),
-            active: session.active(),
             path: open.and_then(|open| open.path()).map(PathBuf::from),
             objects: objects(shell),
             undo_len: open.map(|open| open.editor().history().undo_len()),
@@ -118,10 +119,71 @@ fn objects(shell: &Shell) -> Option<usize> {
 }
 
 /// Clicks the menu entry of `command`, opening each menu and submenu by a click.
+///
+/// Every label after the menu title must be in an open menu before it is clicked, so a toolbar
+/// button that shares the entry's label is never clicked in its place.
 fn click_menu(shell: &mut Shell, command: &str) {
-    for label in shell.menu_path(command) {
-        shell.click(&label);
+    for (at, label) in shell.menu_path(command).iter().enumerate() {
+        if at > 0 {
+            assert!(
+                shell.has_in_menu(label),
+                "`{label}` is not in an open menu on the way to {command}"
+            );
+        }
+        shell.click(label);
     }
+}
+
+/// The handles of the open documents, in the order the session lists them.
+fn handles(shell: &Shell) -> Vec<DocumentHandle> {
+    let documents = shell.app().session().documents();
+    documents.map(|(handle, _)| handle).collect()
+}
+
+/// Opens two more documents, so three are open with the last active, then steps back twice so
+/// the first is active.
+fn first_of_three_active(shell: &mut Shell) {
+    new_document(shell);
+    new_document(shell);
+    click_menu(shell, "shell.previous_document");
+    click_menu(shell, "shell.previous_document");
+}
+
+/// Whether the second of the open documents is the active one.
+fn middle_document_is_active(shell: &Shell) -> bool {
+    shell.app().session().active() == handles(shell).get(1).copied()
+}
+
+/// The object the command added: the newest object, when the active document has one more
+/// object than in `before`.
+fn added_object<'a>(shell: &'a Shell, before: &Before) -> Option<&'a Object> {
+    if objects(shell) != before.objects.map(|n| n + 1) {
+        return None;
+    }
+    let open = shell.app().session().active_document()?;
+    open.editor().document().objects().last()
+}
+
+/// Whether the command added an object of the kind `kind` whose parameter `name` is `value`,
+/// when a parameter is given.
+fn added(shell: &Shell, before: &Before, kind: &str, param: Option<(&str, Value)>) -> bool {
+    let Some(object) = added_object(shell, before) else {
+        return false;
+    };
+    let named = param.map(|(name, value)| (ParamName::new(name).unwrap(), value));
+    object.kind().to_string() == kind
+        && named.is_none_or(|(name, value)| object.value(&name) == Some(&value))
+}
+
+/// Whether the panel `panel` is shown now and was hidden in `before`, or the reverse, and no
+/// other panel changed.
+fn only_panel_toggled(shell: &Shell, before: &Before, panel: &str) -> bool {
+    let panel = PanelId::parse(panel).unwrap();
+    let now = shell.app().visible_panels();
+    let others = |panels: &[PanelId]| -> Vec<PanelId> {
+        panels.iter().filter(|p| **p != panel).cloned().collect()
+    };
+    now.contains(&panel) != before.panels.contains(&panel) && others(&now) == others(&before.panels)
 }
 
 /// Opens a second, unmodified document from the File menu.
@@ -172,7 +234,11 @@ fn cases() -> Vec<Case> {
                 s.press("Mod+S");
                 d.answer_open(Some(path));
             },
-            |s, b| s.app().session().documents().count() == b.documents + 1,
+            |s, b| {
+                let opened = s.root().join("open_me.seamwright");
+                s.app().session().documents().count() == b.documents + 1
+                    && Before::of(s).path == Some(opened)
+            },
         ),
         Case::new(
             "seamwright.save",
@@ -230,13 +296,16 @@ fn cases() -> Vec<Case> {
         }),
         Case::new(
             "shell.next_document",
-            |s, _| new_document(s),
-            |s, b| s.app().session().active() != b.active,
+            |s, _| first_of_three_active(s),
+            |s, _| middle_document_is_active(s),
         ),
         Case::new(
             "shell.previous_document",
-            |s, _| new_document(s),
-            |s, b| s.app().session().active() != b.active,
+            |s, _| {
+                new_document(s);
+                new_document(s);
+            },
+            |s, _| middle_document_is_active(s),
         ),
         Case::new(
             "shell.reset_layout",
@@ -261,26 +330,26 @@ fn cases() -> Vec<Case> {
             s.app().focused_panel() != b.focused
         }),
         Case::new(&notes_toggle(), nothing, |s, b| {
-            s.app().visible_panels() != b.panels
+            only_panel_toggled(s, b, "pad.notes")
         }),
         Case::new(&properties_toggle(), nothing, |s, b| {
-            s.app().visible_panels() != b.panels
+            only_panel_toggled(s, b, "shell.properties")
         }),
         Case::new("pad.add_note", nothing, |s, b| {
-            objects(s) == b.objects.map(|n| n + 1)
+            added(s, b, "pad.note", None)
         }),
-        Case::new("pad.add_pin", nothing, |s, b| {
-            objects(s) == b.objects.map(|n| n + 1)
-        }),
+        Case::new("pad.add_pin", nothing, |s, b| added(s, b, "pad.pin", None)),
         Case::new("pad.fail", nothing, |s, _| {
             s.status().starts_with("Fail failed")
         }),
         Case::new("pad.label_file", nothing, |s, b| {
-            objects(s) == b.objects.map(|n| n + 1)
+            let title = Some(("title", Value::Text("tag".into())));
+            added(s, b, "pad.note", title)
         })
         .answering(&[("File", "note.txt"), ("Label", "tag")]),
         Case::new("pad.style_note", nothing, |s, b| {
-            objects(s) == b.objects.map(|n| n + 1)
+            let style = Some(("style", Value::Choice("plain".into())));
+            added(s, b, "pad.note", style)
         })
         .answering(&[("Style", "Plain")]),
     ]
@@ -330,7 +399,14 @@ fn commands_run_from_the_palette(size: Option<(f32, f32)>) {
         shell.type_text(&label);
         let top = shell.app().palette_labels().unwrap()[0].clone();
         assert_eq!(top, label, "{} in {size:?}", case.command);
+        let typed = shell.app().palette_labels();
         shell.press("Enter");
+        assert_ne!(
+            shell.app().palette_labels(),
+            typed,
+            "Enter changed nothing for {} in {size:?}",
+            case.command
+        );
         answer_if_prompted(&mut shell, &case);
         assert!(
             (case.check)(&shell, &before),
@@ -453,9 +529,8 @@ fn every_command_runs_from_a_shortcut_in_a_small_window() {
 
 /// The harness can fail: a click on the New toolbar button adds a document, and the same click
 /// with the quit dialog open lands on the dialog's backdrop and adds none.
-#[test]
-fn a_click_on_a_control_behind_a_dialog_runs_nothing() {
-    let (mut shell, _) = start(None);
+fn covered_click_runs_nothing(size: Option<(f32, f32)>) {
+    let (mut shell, _) = start(size);
     shell.click("New");
     assert_eq!(shell.app().session().documents().count(), 2);
     add_note(&mut shell);
@@ -464,4 +539,16 @@ fn a_click_on_a_control_behind_a_dialog_runs_nothing() {
     shell.click("New");
     assert_eq!(shell.app().session().documents().count(), 2);
     assert!(shell.app().quit_asked());
+}
+
+/// A click on a control behind a dialog runs nothing in the default window.
+#[test]
+fn a_click_on_a_control_behind_a_dialog_runs_nothing() {
+    covered_click_runs_nothing(None);
+}
+
+/// A click on a control behind a dialog runs nothing in the small window.
+#[test]
+fn a_click_on_a_control_behind_a_dialog_runs_nothing_in_a_small_window() {
+    covered_click_runs_nothing(Some(SMALL_WINDOW));
 }
