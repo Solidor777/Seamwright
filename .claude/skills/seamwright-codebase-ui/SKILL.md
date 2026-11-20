@@ -39,7 +39,7 @@ Files by subject in `src/seamwright-ui/src/`: `app` (`ShellApp`, `ShellConfig`, 
 
 ## Invariants
 
-- No action exists outside the command registry. A menu entry, toolbar button, palette entry, keymap shortcut and layout or recent-file entry is a command or tool, or a run of one. The exceptions are Escape and Enter while a tool runs (`ShellApp::dispatch_shortcuts` handles them before the keymap, as tool cancel and confirm), and the Escape and Enter presses that the palette, the parameter prompt, the preferences window and the dialogs read themselves.
+- No action exists outside the command registry. A menu entry, toolbar button, palette entry, keymap shortcut and layout or recent-file entry is a command or tool, or a run of one. The exceptions are Escape and Enter while a tool runs (`ShellApp::dispatch_shortcuts` handles them before the keymap, as tool cancel and, when the tool prompt accepts `PickKind::Confirm`, confirm), and the Escape and Enter presses that the palette, the parameter prompt and the dialogs read themselves, and the Escape press that the preferences window reads (Enter is ignored while a chord is captured).
 - Panels never mutate the session while drawing; they queue effects (`PanelEffect`).
 - Every visible string is keyed. No user-visible literal lives outside `strings/en.json`; code names a `Text` variant or a registry item. Text a mod produces at run time is a `Message` with registered English, never English composed in code.
 - Every `Text` key and every derived key of the built-in registry is in every built-in table. `strings/tests.rs` fails when a key is missing and when the English table holds a key nothing uses.
@@ -70,7 +70,7 @@ Files by subject in `src/seamwright-ui/src/`: `app` (`ShellApp`, `ShellConfig`, 
 
 ## Tests and fixtures
 
-The shell's whole-window tests are in `app/tests/` (`accessibility`, `exit`, `layouts`, `lifecycle`, `menus`, `startup`, `toolbar`); these modules have unit tests in `<stem>/tests.rs`: `app`, `dirs`, `dock`, `editors`, `icons`, `invoke`, `labels`, `navigation`, `palette`, `panel_context`, `prefs`, `prefs_window`, `properties`, `recovery_ui`, `settings_file`, `shell_mod`, `shortcuts`, `strings`, `theme`, `tool_bar`, `ui_registry` and `units` (`menu`, `status`, `generic_panel`, `document_area` and `shell_ui_mod` have no test file of their own); `strings/tests.rs` holds the key tests, with `LoneMod`, a mod that has no line in any table, for the fallback to a mod's own label; `dock/tests.rs` has its own fixtures (`references/dock.md`).
+The shell's whole-window tests are in `app/tests/` (`accessibility`, `exit`, `layouts`, `lifecycle`, `menus`, `startup`, `toolbar`); these modules have unit tests in `<stem>/tests.rs`: `dirs`, `dock`, `editors`, `icons`, `invoke`, `labels`, `navigation`, `palette`, `panel_context`, `prefs`, `prefs_window`, `properties`, `recovery_ui`, `settings_file`, `shell_mod`, `shortcuts`, `strings`, `theme`, `tool_bar`, `ui_registry` and `units` (`menu`, `status`, `generic_panel`, `document_area` and `shell_ui_mod` have no test file of their own); `strings/tests.rs` holds the key tests, with `LoneMod`, a mod that has no line in any table, for the fallback to a mod's own label; `dock/tests.rs` has its own fixtures (`references/dock.md`).
 
 `fixtures.rs` (`cfg(test)`):
 
