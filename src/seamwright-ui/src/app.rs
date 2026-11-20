@@ -643,8 +643,10 @@ impl ShellApp {
         self.status.as_deref()
     }
 
-    /// Takes a request to close the window as the quit command. The request itself is
-    /// cancelled, so the window closes only once the shell says it may.
+    /// Takes a request to close the window as the quit command, unless the close dialog is
+    /// open or a save is waiting on its prompt; that dialog or prompt stays as the only
+    /// modal. The request itself is always cancelled, so the window closes only once the
+    /// shell says it may.
     fn read_close_request(&mut self, ctx: &egui::Context) {
         let requested = ctx.input(|input| input.viewport().close_requested());
         if requested && !self.close {
