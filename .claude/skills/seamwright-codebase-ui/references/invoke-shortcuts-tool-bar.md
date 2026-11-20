@@ -26,7 +26,7 @@ Files: `invoke` (`FileDialogs`, `ParamPrompt`, `PromptAnswer`, path helpers), `s
 
 ## Icons and the toolbar
 
-- `icons`: `Icon` (a char of the bundled solid icon font, with `ALL`), `ICON_FAMILY` and `install_fonts`. The font is `assets/font-awesome/fa-solid-900.otf` (Free edition only; Pro files never enter the repository) with its `LICENSE.txt`, listed in `docs/PROVENANCE.md`. `ShellApp::sync_theme` installs it on the first frame with `Context::add_font`.
+- `icons`: `Icon` (a char of the bundled solid icon font, with `ALL`), `ICON_FAMILY` and `install_fonts`. The font is `assets/font-awesome/fa-solid-900.otf` (Free edition only; Pro files never enter the repository) with its `LICENSE.txt`, listed in `docs/PROVENANCE.md`. `ShellApp::sync_theme` installs it on the first frame with `Context::add_font`. `install_fonts` also adds the icon font and a bundled symbol font (`assets/noto-sans-symbols-2/`, OFL, in `docs/PROVENANCE.md`) as the lowest-priority fallback of the proportional and monospace families: the macOS shortcut labels (`Chord::label`) are the control, option, shift and command key symbols, which no default font holds. The kittest fixtures panic on a missing glyph, so a macOS CI run catches a label with none.
 - `UiRegistrar::toolbar_item(command, icon)` fills `UiRegistry::toolbar_items`. A command has one toolbar button and may also sit in a menu; the duplicate check for buttons is separate from `placed`.
 - `show_toolbar` (in `app.rs`) draws the buttons in a top panel under the menu bar. A button is named by `labels::command_text`, so it shares its label with the menu entry. Its tooltip is `Text::ToolbarTooltip` with the first shortcut.
 

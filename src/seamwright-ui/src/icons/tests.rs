@@ -26,6 +26,27 @@ fn every_icon_has_a_glyph_in_the_bundled_font() {
     }
 }
 
+/// The key symbols of the macOS shortcut labels have glyphs in the text families.
+#[test]
+fn the_modifier_key_symbols_have_glyphs_in_the_text_families() {
+    let ctx = egui::Context::default();
+    install_fonts(&ctx);
+    run_one_pass(&ctx);
+    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        let font = egui::FontId::new(14.0, family);
+        for ch in ['⌃', '⌥', '⇧', '⌘'] {
+            assert!(has_glyph(&ctx, &font, ch), "{:x}", ch as u32);
+        }
+    }
+}
+
+/// The symbol font's licence ships beside it.
+#[test]
+fn the_symbol_font_licence_ships_beside_the_font() {
+    let licence = include_str!("../../assets/noto-sans-symbols-2/OFL.txt");
+    assert!(licence.contains("SIL Open Font License, Version 1.1"));
+}
+
 /// The licence ships beside the font and names the licences of the font and the icons.
 #[test]
 fn the_licence_ships_beside_the_font() {
