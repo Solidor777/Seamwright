@@ -437,21 +437,20 @@ impl ShellApp {
         };
         strings.set_language(&preferences.language);
         preferences.keymap.apply(session.keymap_mut(), &registry);
-        let status = unusable.map(|detail| {
-            let file = file.path().display().to_string();
-            let args = [("file", file.as_str()), ("detail", detail.as_str())];
-            strings.format(Text::StatusSettingsUnusable, &args)
-        });
+        let status = unusable.map(|detail| Self::unusable_text(&strings, file.path(), &detail));
 
         let layouts_path = config.dirs.config.join(LAYOUTS_FILE);
         let (dock, layout_messages) = Dock::load(layouts_path, &registry, &strings);
 
         let data = &config.dirs.data;
         let mut recent_file = SettingsFile::new(data.join(RECENT_FILE), RECENT_TAG);
-        let recent = match recent_file.load(recent_from_json) {
-            SettingsLoad::Loaded(recent) => recent,
-            SettingsLoad::Missing | SettingsLoad::Unusable { .. } => RecentFiles::default(),
+        let (recent, recent_unusable) = match recent_file.load(recent_from_json) {
+            SettingsLoad::Loaded(recent) => (recent, None),
+            SettingsLoad::Missing => (RecentFiles::default(), None),
+            SettingsLoad::Unusable { message } => (RecentFiles::default(), Some(message)),
         };
+        let recent_unusable = recent_unusable
+            .map(|detail| Self::unusable_text(&strings, recent_file.path(), &detail));
         let session_file = SettingsFile::new(data.join(SESSION_FILE), SESSION_TAG);
         let (recovery, crashed, recovery_off) =
             match RecoveryStore::open(&data.join(RECOVERY_FOLDER)) {
@@ -467,6 +466,7 @@ impl ShellApp {
         let status = status
             .into_iter()
             .chain(layout_messages)
+            .chain(recent_unusable)
             .chain(recovery_off)
             .reduce(|all, next| all + " " + &next);
         let mut app = ShellApp {
@@ -649,7 +649,10 @@ impl ShellApp {
         let requested = ctx.input(|input| input.viewport().close_requested());
         if requested && !self.close {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.handle(&ShellRequest::Quit);
+            let answering = self.close_dialog.is_some() || self.pending_save.is_some();
+            if !answering {
+                self.handle(&ShellRequest::Quit);
+            }
         }
     }
 
@@ -1308,13 +1311,36 @@ impl ShellApp {
         }
     }
 
+    /// The status text that names the settings file at `path` as unusable, with the reason
+    /// `detail`.
+    fn unusable_text(strings: &Strings, path: &Path, detail: &str) -> String {
+        let file = path.display().to_string();
+        let args = [("file", file.as_str()), ("detail", detail)];
+        strings.format(Text::StatusSettingsUnusable, &args)
+    }
+
+    /// Adds `message` after the status the shell already shows, so an earlier message stays
+    /// visible.
+    fn append_status(&mut self, message: String) {
+        self.status = Some(match self.status.take() {
+            Some(shown) => shown + " " + &message,
+            None => message,
+        });
+    }
+
     /// Opens the documents of the last session in order, except those a recovered document
     /// stands in for, and makes the one that was active active. With no document open
-    /// afterwards, opens an empty one.
+    /// afterwards, opens an empty one. A session list that cannot be read, or a file that
+    /// cannot be reopened, is added to the status bar.
     fn restore_session(&mut self) {
         let saved = match self.session_file.load(session_from_json) {
             SettingsLoad::Loaded(saved) => saved,
-            SettingsLoad::Missing | SettingsLoad::Unusable { .. } => SessionList::default(),
+            SettingsLoad::Missing => SessionList::default(),
+            SettingsLoad::Unusable { message } => {
+                let text = Self::unusable_text(&self.strings, self.session_file.path(), &message);
+                self.append_status(text);
+                SessionList::default()
+            }
         };
         let open =
             CommandId::parse(CMD_OPEN).expect("the built-in command ids are qualified names");
@@ -1327,7 +1353,8 @@ impl ShellApp {
             if self.session.run(&open, &params, None).is_err() {
                 let shown = path.display().to_string();
                 let args = [("path", shown.as_str())];
-                self.status = Some(self.strings.format(Text::StatusReopenFailed, &args));
+                let text = self.strings.format(Text::StatusReopenFailed, &args);
+                self.append_status(text);
             }
         }
         let active = saved.active.and_then(|at| saved.documents.get(at));

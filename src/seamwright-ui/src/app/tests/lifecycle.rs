@@ -599,3 +599,94 @@ fn cancelling_the_picker_from_the_close_dialog_keeps_the_document() {
     assert_eq!(note_count(&shell), 1);
     assert_eq!(shell.status(), "Close cancelled");
 }
+
+/// The data-folder file `name` of the per-user folders under `root`.
+fn data_file(root: &Path, name: &str) -> PathBuf {
+    AppDirs::at(root).data.join(name)
+}
+
+/// Writes bytes that no settings parser accepts as the data-folder file `name` under `root`.
+fn break_data_file(root: &Path, name: &str) -> PathBuf {
+    let path = data_file(root, name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"{broken").unwrap();
+    path
+}
+
+/// A recent-files list that cannot be read is named in the status bar, and the file is still
+/// there, byte for byte, after the run saves a document and quits.
+#[test]
+fn an_unusable_recent_files_list_is_named_and_kept() {
+    let root = scratch_dir();
+    let path = break_data_file(&root, "recent.json");
+    let mut shell = Shell::start_quick_at(&root);
+    assert!(shell.status().contains("recent.json"), "{}", shell.status());
+    assert!(shell.has(&shell.status()));
+    save_as(&mut shell, "front.seamwright");
+    shell.quit();
+    assert_eq!(std::fs::read(&path).unwrap(), b"{broken");
+}
+
+/// A session list that cannot be read is named in the status bar, and the file is still there,
+/// byte for byte, after the run quits.
+#[test]
+fn an_unusable_session_list_is_named_and_kept() {
+    let root = scratch_dir();
+    let path = break_data_file(&root, "session.json");
+    let mut shell = Shell::start_quick_at(&root);
+    assert!(
+        shell.status().contains("session.json"),
+        "{}",
+        shell.status()
+    );
+    assert!(shell.has(&shell.status()));
+    save_as(&mut shell, "front.seamwright");
+    shell.quit();
+    assert_eq!(std::fs::read(&path).unwrap(), b"{broken");
+}
+
+/// A file that fails to reopen does not hide the start-up messages about an unusable settings
+/// file and about autosave being off.
+#[test]
+fn a_failed_reopen_keeps_the_other_start_up_messages() {
+    let root = scratch_dir();
+    let mut shell = Shell::start_quick_at(&root);
+    let path = save_as(&mut shell, "front.seamwright");
+    let root = shell.quit();
+    std::fs::rename(&path, path.with_extension("moved")).unwrap();
+    break_data_file(&root, "recent.json");
+    let recovery = data_file(&root, "recovery");
+    std::fs::rename(&recovery, data_file(&root, "recovery_old")).unwrap();
+    std::fs::write(&recovery, b"in the way").unwrap();
+    let shell = Shell::start_quick_at(&root);
+    let status = shell.status();
+    assert!(status.contains("recent.json"), "{status}");
+    assert!(status.contains("Autosave is off"), "{status}");
+    assert!(status.contains("Could not reopen"), "{status}");
+}
+
+/// The window's close button while the close dialog is open keeps that dialog and opens no
+/// second one.
+#[test]
+fn window_close_while_the_close_dialog_is_open_opens_no_second_dialog() {
+    let mut shell = Shell::start();
+    shell.run("pad.add_note", ParamValues::new());
+    shell.press("Mod+W");
+    assert!(shell.app().close_asked());
+    shell.request_close();
+    assert!(shell.app().close_asked());
+    assert!(!shell.app().quit_asked());
+}
+
+/// The window's close button while Save and Close waits for a path opens no quit dialog.
+#[test]
+fn window_close_while_save_and_close_waits_opens_no_dialog() {
+    let mut shell = Shell::start();
+    shell.run("pad.add_note", ParamValues::new());
+    shell.press("Mod+W");
+    shell.click("Save and Close");
+    assert!(!shell.app().close_asked());
+    shell.request_close();
+    assert!(!shell.app().quit_asked());
+    assert!(!shell.app().close_asked());
+}
