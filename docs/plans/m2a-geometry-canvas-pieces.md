@@ -955,7 +955,7 @@ fn a_malformed_list_writes_nothing() {
 `list_def(item) -> ParamDef` and `type_into_field(def, value, units, text) -> Option<ParamChange>` are documented helpers (the second draws `param_field` in a kittest harness, types the text, presses Enter and returns the last change).
 
 - [ ] **Step 2: Run** `cargo test -p seamwright-doc -p seamwright-ui`. Expected: FAIL to compile.
-- [ ] **Step 3: Implement** to the Interfaces block. Update every exhaustive match the compiler reports in all crates: a list shows read-only as its formatted text wherever a field cannot edit it (for example a mixed multi-selection, which shows `FieldValue::Mixed`).
+- [ ] **Step 3: Implement** to the Interfaces block. Update every exhaustive match the compiler reports in all crates: a list shows read-only as its formatted text wherever a field cannot edit it (for example a mixed multi-selection, which shows `FieldValue::Mixed(..)`).
 - [ ] **Step 4: Update the skills.** In `seamwright-codebase-doc`: list values and their item restriction (no references, so a fragment's reference closure never looks inside lists), and the revision rule. In `seamwright-codebase-ui`: list fields.
 - [ ] **Step 5: Run** `cargo test --all` and the five push-tier Rust commands. Expected: PASS.
 - [ ] **Step 6: Run** `pnpm gate:commit`. Expected: PASS.

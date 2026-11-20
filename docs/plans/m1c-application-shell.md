@@ -82,7 +82,7 @@ Tool prompts and options (drawn by the shell, nothing for a panel to do):
 - While a tool is active, the shell draws its options bar from `ToolDef::options` with the schema field editors, and its prompt (`Session::tool_prompt`) in the status bar, with a value field for a `PickKind::Value` pick and a Confirm button for `PickKind::Confirm`. Escape cancels the tool.
 
 Schema field editors (reused by the canvas plan's own forms):
-- `FieldValue`: `Single(Value)`, `Mixed`, `MixedPoint { x: Option<f64>, y: Option<f64> }` (mm; `None` where objects differ), `Missing`. `from_values(values: &[&Value]) -> FieldValue`.
+- `FieldValue`: `Single(Value)`, `Mixed(Value)` (the first object's value), `MixedPoint { x: Option<f64>, y: Option<f64>, first: DVec2 }` (mm; `None` where objects differ; `first` is the first object's point), `Missing`. `from_values(values: &[&Value]) -> FieldValue`.
 - `EditorEnv<'a> { pub strings: &'a Strings, pub units: &'a DisplayUnits, pub owner: SchemaOwner<'a>, pub enabled: bool }`.
 - `ParamEdit`: `Set(Value)`, `PointX(f64)`, `PointY(f64)` (mm). `ParamChange { pub edit: ParamEdit, pub gesture: Option<GestureId> }`.
 - `param_field(ui: &mut egui::Ui, def: &ParamDef, value: &FieldValue, env: &EditorEnv<'_>) -> Option<ParamChange>`.
@@ -1956,9 +1956,9 @@ fn field_values_report_agreement_and_mixture() {
     let (a, b) = (Value::mm(1.0), Value::mm(2.0));
     assert_eq!(FieldValue::from_values(&[]), FieldValue::Missing);
     assert_eq!(FieldValue::from_values(&[&a, &a]), FieldValue::Single(a.clone()));
-    assert_eq!(FieldValue::from_values(&[&a, &b]), FieldValue::Mixed);
+    assert_eq!(FieldValue::from_values(&[&a, &b]), FieldValue::Mixed(a.clone()));
     let (p, q) = (Value::Point(DVec2::new(1.0, 2.0)), Value::Point(DVec2::new(1.0, 3.0)));
-    assert_eq!(FieldValue::from_values(&[&p, &q]), FieldValue::MixedPoint { x: Some(1.0), y: None });
+    assert_eq!(FieldValue::from_values(&[&p, &q]), FieldValue::MixedPoint { x: Some(1.0), y: None, first: DVec2::new(1.0, 2.0) });
     assert_eq!(FieldValue::from_values(&[&p, &p]), FieldValue::Single(p.clone()));
 }
 
