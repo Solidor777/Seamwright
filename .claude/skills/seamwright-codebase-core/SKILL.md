@@ -42,8 +42,8 @@ The architecture document's crate table is the plan. This table records what exi
 | `src/seamwright-io/` | `seamwright-io` | skeleton | this skill |
 | `src/seamwright-sim/` | `seamwright-sim` | skeleton | this skill |
 | `src/seamwright-render/` | `seamwright-render` | skeleton | this skill |
-| `src/seamwright-ui/` | `seamwright-ui` | string catalogue | `seamwright-codebase-ui` |
-| `src/seamwright/` | `seamwright` | skeleton | `seamwright-codebase-ui` |
+| `src/seamwright-ui/` | `seamwright-ui` | application shell, property panel, preferences, recovery interface | `seamwright-codebase-ui` |
+| `src/seamwright/` | `seamwright` | executable | `seamwright-codebase-ui` |
 
 `skill-map.json` beside this file is the machine-readable form of the last column. The path hook reads it.
 

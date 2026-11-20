@@ -1,0 +1,22 @@
+# The dock and the layouts
+
+File: `dock` (the docking tree, the named layouts and `layouts.json`).
+
+## Seams
+
+- `ShellApp` holds one `Dock`. It changes the dock through `ShellRequest` (`ResetLayout`, `SaveLayout`, `UseLayout`, `TogglePanel`, `FocusNextPanel`) drained after the frame, and calls `Dock::ui` and `Dock::names` directly while drawing.
+- `Dock::load` takes `&Strings`, so its status messages follow the active language; the caller sets the language before loading.
+- `Dock::unusable_message` holds the message for a layouts file found unusable, which `ShellApp` shows again when a save writes nothing.
+- A layout name in the View menu is `MenuEntry::Layout`; a click queues a `PanelEffect::Run` of `shell.use_layout`, so `MenuBar::show` takes the effect queue.
+
+## Invariants and gotchas
+
+- A saved layout stores the set of hidden panels (`hidden`, the panels' id texts) beside the egui_tiles tree. On load, visibility comes from that list alone, whatever the tree's own record of it says, and only a panel outside the centre is hidden.
+- A saved tree is used only when its panes name each expected panel exactly once (and it has no loop or dangling child id). A `current` that is not a layout at all (the file fails to parse) gives the default layout and a message, and the file is never written in that run. A well-formed `current` that is unusable with these panels (wrong panes, a loop, a dangling child) also gives the default layout and a message, but the file stays writable.
+- The dock turns off egui_tiles' `cycle_tabs_with_keyboard`, so `Ctrl+Tab` does not cycle tabs under the pointer; panel focus moves through `FocusNextPanel`. Every shortcut of the program is a keymap binding.
+- Every pane keeps a tab (`all_panes_must_have_tabs`).
+- The focused pane's outline is drawn with `widgets.active.bg_stroke`, the stroke `theme::apply_theme` sets as the focus outline.
+
+## Fixtures
+
+`dock/tests.rs`: `ExtraMod` (a left and a bottom panel), `CanvasMod` (a centre panel), `registry_with` (built-ins, shell mod, `PadMod`, then the given mods), `fresh_dock`, `write_layouts`, `saved_default` and `a_container_key`. `Dock::is_visible` and `Dock::focused` exist only under `cfg(test)`.

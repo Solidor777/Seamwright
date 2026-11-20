@@ -1,142 +1,86 @@
 ---
 name: seamwright-codebase-ui
-description: Use before reading, planning, implementing or reviewing code under src/seamwright-ui/ or src/seamwright/, or any code that adds panels, menus, strings or preferences to the Seamwright interface. Holds the interface crate's seams, the invariants every change must keep, the gotchas that are not obvious from the code, and the notes on the interface toolkit.
+description: Use before reading, planning, implementing or reviewing code under src/seamwright-ui/ or src/seamwright/, or any code that adds panels, menus, toolbar buttons, strings or preferences to the Seamwright interface. Holds the interface crate's and the executable's seams, the invariants every change must keep, the gotchas that are not obvious from the code, the test fixtures, and the notes on the interface toolkit.
 ---
 
-# Seamwright codebase: the interface crate
+# Seamwright codebase: the interface crate and the executable
 
-`seamwright-ui` is the front end and `seamwright` is the executable that opens it. Load `seamwright-codebase-core` first, and `seamwright-codebase-cmd` for the registries and the session the interface draws from.
+`seamwright-ui` is the front end: the application shell, docking, panels, preferences and the recovery interface. `seamwright` is the executable that supplies the platform pieces (native file pickers, the log file) and opens the shell. Load `seamwright-codebase-core` first, and `seamwright-codebase-cmd` for the registries and the session the interface draws from.
+
+## Routing
+
+| Subject | Where |
+|---|---|
+| The executable: file pickers, log file, panic hook, release console, its dependencies | `references/executable.md` |
+| The dock, named layouts, `layouts.json` | `references/dock.md` |
+| Command invocation, the parameter prompt, shortcuts, the tool bar, icons, the toolbar, accessibility fixtures | `references/invoke-shortcuts-tool-bar.md` |
+| The command palette and the document area context menu | `references/palette-and-document-area.md` |
+| The preferences window, themes, the keymap editor | `references/preferences-and-themes.md` |
+| Autosave, crash recovery, recent files, session restore, closing, quitting | `references/lifecycle.md` |
+| Schema editors and the property panel | `references/schema-editors.md` |
+| The end-to-end exit tests | `references/exit-tests.md` |
+| egui, eframe, egui_kittest, egui_tiles signatures | `references/toolkit-notes.md`, then `references/toolkit-changes-since-0.34.md` before using an egui API from memory |
+
+Files by subject in `src/seamwright-ui/src/`: `app` (`ShellApp`, `ShellConfig`, `run`, the frame), `ui_registry` (`UiMod`, `UiRegistrar`, `UiRegistry`), `panel_context`, `shell_mod` (the shell's commands and panels, `ShellBus`), `shell_ui_mod` (their menu and toolbar placement), `strings` (and `strings/en.json` in the crate folder), `labels`, `menu`, `status`, `dirs`, `settings_file`, `units`, `navigation`, `generic_panel`, plus the files named in the references.
 
 ## Seams
 
-- **Changing a document.** The interface changes a document only by running an engine command through `Session::run`. It holds no document logic of its own.
-- **Strings.** Text the user sees comes from `Strings`. A fixed interface string is a `Text` variant. The name of a registry item (a command, tool, panel, kind, format, namespace, parameter or choice option) is looked up by a key derived from its id.
-- **What this crate calls.** Every other library crate of the workspace; `serde_json`, `thiserror` and `tracing`.
-
-Files by subject: `strings` (`Text`, `StringTable`, `Strings`, `SchemaOwner`, `StringsError`, `builtin_tables`), `dock` (the docking tree, named layouts, `layouts.json`), `generic_panel` (the content of a panel that has no custom drawing), and the English table `strings/en.json` in the crate folder.
+- **Registration.** A feature is an engine `Mod` (commands, tools, panels as data, kinds, formats, messages; see the command skill) plus, when it needs the toolkit, a `UiMod`. `UiRegistrar` places a command in a `Menu` (`menu_item`), gives it a toolbar button (`toolbar_item`, which takes an `Icon`) and gives a panel its view (`panel_view`). It refuses an unknown panel or command, a panel outside the mod's namespace, a second view, and a command placed twice in menus or twice on the toolbar. `ShellConfig::with_mod`, `with_ui_mod` and `with_file_dialogs` add a feature to the shell; the shell's own `shell` mods are built the same way (`ShellMod`, `ShellUiMod`), after the built-in mods.
+- **Panel views.** `PanelView::ui(ui, cx)` draws a pane. `PanelContext` lends a read-only `Session`, `Strings`, `DisplayUnits`, `NavigationMap`, the platform and the panel focus state, and queues effects the shell applies in order after the frame: `run_command` (exact parameters, an optional `GestureId`), `invoke`, `set_selection`, `tool_input`, `cancel_tool`, `command_menu_item`. A view cannot change a document while it draws. A panel with no registered view is drawn from its `PanelContent` by `generic_panel`.
+- **One invocation path.** Menus, shortcuts, the palette, the toolbar and `PanelContext::invoke` reach `ShellApp::invoke`. It reports an unknown or disabled command, runs one with nothing missing, opens a file picker when the only missing parameter is a path, and otherwise opens the parameter prompt (details in the invocation reference). `run_command` skips this path and runs the command as given.
+- **`ShellBus`.** A shell command's body gets only the session, so it pushes a `ShellRequest` onto the bus; `ShellApp::frame` drains the bus after applying the panel effects and `handle` matches every request variant.
+- **Strings.** Text the user sees comes from `Strings`. A fixed interface string is a `Text` variant. The name of a registry item (a command, tool, panel, kind, format, namespace, parameter or choice option) is looked up by a key derived from its id. `Strings::message` renders an engine `Message`.
+- **Schema forms.** `param_field` draws one editor for a `ParamDef` and returns a `ParamChange` only when the user changed the value; the property panel and the parameter prompt draw through the same editors (`show_field`, the crate-private form that also returns the response).
+- **File pickers.** The `FileDialogs` trait (`pick_open`, `pick_save`) is implemented by the executable; the library has none. Without one a path parameter is typed in the prompt.
+- **Folders and settings.** `AppDirs` resolves the per-user `config` folder (preferences, layouts) and `data` folder (session, recent files, recovery copies, log) per platform. `SettingsFile` is the crate-private reader and writer of the small JSON files in them.
+- **The executable's log.** `logging::open_log` and `logging::init`, and the Windows release console setting, are in `references/executable.md`.
+- **What this crate calls.** Every other library crate of the workspace, the toolkit (`eframe`, `egui`, `egui_tiles`), `glam`, `serde`, `serde_json`, `thiserror` and `tracing`. `rfd` and `tracing-subscriber` belong to the executable, not to this crate.
 
 ## Invariants
 
-- No user-visible literal lives outside `strings/en.json`. Code names a `Text` variant or a registry item, never English prose.
-- Every `Text` key and every derived key of the built-in registry is in every built-in table. The tests in `strings/tests.rs` fail when a key is missing, and when the English table holds a key nothing uses.
-- `Text::ALL` lists every variant, because the enum, the list and the keys come from one macro, `define_texts`.
+- No action exists outside the command registry. A menu entry, toolbar button, palette entry, shortcut and layout or recent-file entry is a command or tool, or a run of one.
+- Panels never mutate the session while drawing; they queue effects (`PanelEffect`).
+- Every visible string is keyed. No user-visible literal lives outside `strings/en.json`; code names a `Text` variant or a registry item. Text a mod produces at run time is a `Message` with registered English, never English composed in code.
+- Every `Text` key and every derived key of the built-in registry is in every built-in table. `strings/tests.rs` fails when a key is missing and when the English table holds a key nothing uses.
 - A lookup goes to the active table, then the English table, then a fallback: the key itself for a `Text`, the mod's own label for a registry item, the namespace text for a namespace.
+- An untouched field writes nothing: a frame with no edit queues no `seamwright.set_param` run, so it adds no undo step (`untouched_fields_record_no_undo_step`).
+- A drag is one gesture: the steps of one drag share a `GestureId` and are one undo step.
+- A settings file the program cannot use is never overwritten in that run (`SettingsFile::load` makes it not writable).
+- Recovery slots are reused, and stale copies go to the recycle bin through the engine's `retire` helpers, never to permanent deletion (see the command skill).
+- Every close goes through the engine's `seamwright.close`; `CommandError::UnsavedChanges` from it opens the close dialog. The shell has no close logic of its own.
+- Shortcuts never fire while `text_edit_focused()` is true, nor while the prompt, palette, a lifecycle dialog or a chord capture is open.
+- Every shell command arrives with its handler: `ShellMod` builds each one from a body that pushes a `ShellRequest`, and `ShellApp::handle` matches every variant without a wildcard, so a new request cannot compile unhandled.
 
 ## Gotchas
 
+- **Two-build registry, hashed toggle ids.** `assemble_registry` builds the registry twice: the first pass finds the panels outside the centre, the second adds a show-or-hide command for each, named `shell.toggle_panel_` plus the 64-bit FNV-1a hash of the panel id as sixteen hex digits (`toggle_panel_command`). The id is stable across runs, so a user's shortcut for it survives. Every registry the shell runs on comes from `assemble_registry`.
+- **The `Text` macro.** `define_texts!` generates `Text`, `Text::ALL` and the keys from one list of rows, so a new variant is one row (a doc comment, the variant and its key) plus a line in each built-in table.
 - **Derived keys.** `command.<id>`, `tool.<id>`, `panel.<id>`, `kind.<id>`, `format.<id>`, `namespace.<namespace>`, `param.<owner>.<owner id>.<param>` and `choice.<owner>.<owner id>.<param>.<option id>`, where `<owner>` is `kind`, `command` or `tool`. A registered message has the key `message.<key>`.
-- **A message keyed by a command id has no key of its own.** It is translated through that command's `command.<id>` key, so a translator sees each command label once.
+- **A message keyed by a command id is translated through `command.<id>`**; any other message through `message.<key>`, else the English the mod registered, else the key. Placeholders are `{name}`.
 - **A new built-in command, parameter, choice option or message needs its English line** in `strings/en.json`, or the key tests fail. A removed one leaves an unused key, which also fails.
 - **`Strings::format` scans the template once.** A value that itself holds `{name}` is not expanded again, and a placeholder with no argument stays as written.
+- **Only some errors are translated.** `labels::command_error_text` translates `CommandError::Failed`; `tool_error_text` translates `ToolError::Rejected` and a `ToolError::Command` through the first. Every other variant shows its English `Display` text in the status line.
 - **An unknown starting language selects English** and logs a warning. `Strings::set_language` returns false for a language with no table.
-- **Banned literal shapes.** The comment scan reads every string literal, declared identifier and file base name. A capital A, C, F, H, R or V followed by a single digit, and a capital D, I, T or W followed by digits, fail anywhere in code or comments.
-- **An honest literal that trips the scan** gets a proposed entry in `.claude/comment-scan-allowlist.toml` for that file and exact text, and the owner rules on it. Never reword, split or assemble a string to hide it from the scan.
-
-- **The dock** (`dock`) owns the egui_tiles tree, the named layouts and `layouts.json`. `ShellApp` holds one. It changes the dock through `ShellRequest` (`ResetLayout`, `SaveLayout`, `UseLayout`, `TogglePanel`, `FocusNextPanel`) drained after the frame, and calls `Dock::ui` and `Dock::names` directly while drawing. `Dock::load` takes `&Strings`, so its status messages follow the active language; the caller sets the language before loading. `Dock::unusable_message` holds the message for a layouts file found unusable, which `ShellApp` shows again when a save writes nothing.
-- **Usable-tree invariant.** A saved tree is used only when its panes name each expected panel exactly once (and it has no loop or dangling child id). A `current` that is not a layout at all (the file fails to parse) gives the default layout and a message, and the file is never written in that run. A well-formed `current` that is unusable with these panels (wrong panes, a loop, a dangling child) also gives the default layout and a message, but the file stays writable.
-- **The dock turns off egui_tiles' `cycle_tabs_with_keyboard`**, so `Ctrl+Tab` does not cycle tabs under the pointer; panel focus moves through `FocusNextPanel`.
-- **Toggle commands** (`shell.toggle_panel_<hash>`) exist only because `assemble_registry` builds the registry twice: the first pass finds the non-centre panels. Every registry the shell runs on comes from it.
-- **Layout names in the View menu** are `MenuEntry::Layout`; a click queues a `PanelEffect::Run` of `shell.use_layout`, so `MenuBar::show` takes the effect queue.
-
-- **Invocation, parameter prompts, shortcuts, the tool bar, icons and the toolbar** (`invoke`, `shortcuts`, `tool_bar`, `icons`): see `references/invoke-shortcuts-tool-bar.md`.
-- **The command palette and the document area context menu** (`palette`, `document_area`): see `references/palette-and-document-area.md`.
-- **The preferences window, themes and the keymap editor** (`prefs_window`, `theme`, `prefs`): see `references/preferences-and-themes.md`.
-- **Autosave, crash recovery, recent files, session restore, closing and quitting** (`recovery_ui`, and the lifecycle methods of `app`): see `references/lifecycle.md`.
-- **The exit tests** (`app/tests/exit.rs`): see `references/exit-tests.md`.
-- **Schema editors and the property panel** (`editors`, `properties`): the seam, gotchas and fixtures are in `references/schema-editors.md`, including that a mixed number, int or point field starts a drag from the first object's value (`FieldValue::Mixed(Value)`). Read it before changing either file.
+- **Function keys** are read from `egui::Key::name()` (`F` and a number, keys 1 to 24), so one parse covers them (`shortcuts::chord_from_key`).
+- **Ctrl and Mod.** On macOS `Ctrl` and `Mod` chords are different keys; on Windows and Linux they are one. Compare chords through the keymap.
+- **The focus outline is `widgets.active.bg_stroke`**, set for both looks by `theme::apply_theme` (2 logical pixels; `theme/tests.rs` asserts a contrast of at least 3 against the panel and window fills). The dock outlines the focused pane with the same stroke.
+- **Layout trees store `hidden` beside the egui_tiles tree**, and visibility on load comes from that list alone (`references/dock.md`).
+- **Banned literal shapes.** The comment scan reads every string literal, declared identifier and file base name; the shapes are in `.claude/comment-scan-patterns.txt`. A string that is honest but trips the scan gets a proposed entry in `.claude/comment-scan-allowlist.toml` for that file and exact text, and the owner rules on it. Never reword, split or assemble a string to hide it.
 
 ## Tests and fixtures
 
-- `dock` has its tests in `dock/tests.rs`. Fixtures there: `ExtraMod` (a left and a bottom panel), `CanvasMod` (a centre panel), `registry_with` (built-ins, shell mod, `PadMod`, then the given mods), `fresh_dock`, `write_layouts`, `saved_default` and `a_container_key`. `PadMod` and `scratch_dir` come from `crate::fixtures`. `Dock::is_visible` and `Dock::focused` exist only under `cfg(test)`.
-- `strings` has its tests in `strings/tests.rs`. `LoneMod` there is a one-off mod with no line in any table, for the fallback to a mod's own label.
+The shell's whole-window tests are in `app/tests/` (`accessibility`, `exit`, `layouts`, `lifecycle`, `menus`, `startup`, `toolbar`); each module has its unit tests in `<stem>/tests.rs`; `strings/tests.rs` holds the key tests, with `LoneMod`, a mod that has no line in any table, for the fallback to a mod's own label; `dock/tests.rs` has its own fixtures (`references/dock.md`).
 
-## Toolkit notes
+`fixtures.rs` (`cfg(test)`):
 
-For egui 0.37.0, eframe 0.37.0, egui_kittest 0.37.0 and kittest 0.5.0. Signatures are read from the crate sources in the cargo registry. Lines marked "not confirmed" are not: check the source before relying on them.
+- `Shell` drives a `ShellApp` in a headless 1280 by 800 window through its accessibility tree. `Shell::start`, `start_at` (a root folder and a config closure), `start_quick_at` (1-second autosave) and `start_with_dialogs`. The rest of its methods (clicks by label, `press`, `type_into`, `choose`, `drag_by`, `run`, `status`, the accessibility queries) are listed with their subjects in the references.
+- `PadMod` (namespace `pad`): note and pin kinds, commands that succeed and fail, one with a required `FilePath` (`pad.label_file`) and one with a choice (`pad.style_note`), a stamp tool and a left panel. It has no line in the built-in tables, so its text shows the English it registers. `ClashMod` gives a second command the chord `Mod+N` so the registry-conflict list is not empty.
+- `FakeDialogs` (queued answers, `calls()`) is the `FileDialogs` stand-in.
+- `scratch_dir()` makes a fresh folder under the workspace `temp/` named from the process id, the time of the process's first call and a counter, with `create_dir`, so a reused name fails the test. Folders are not removed by the tests; recycling them is the caller's job.
+- `INTERACTIVE` is the role set a control must have to be found, clicked and checked for a name: button, check box, radio button, text and multiline input, spin button, slider, colour well, combo box, menu item, tab, link, switch and splitter.
 
-### The app and its window
+Fixture rules:
 
-- `eframe::App`: the required hook is `fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame)`. The optional `fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame)` runs without drawing.
-- `eframe::run_native(app_name: &str, NativeOptions, AppCreator) -> eframe::Result`. `AppCreator` is `Box<dyn FnOnce(&CreationContext<'_>) -> Result<Box<dyn App>, Box<dyn Error + Send + Sync>>>`. `CreationContext::egui_ctx` is the context.
-- `NativeOptions { viewport: egui::ViewportBuilder, renderer, persist_window, clipboard_shortcuts, .. }`. `ViewportBuilder::with_inner_size([w, h])`.
-- Close: `ctx.input(|i| i.viewport().close_requested())`; `ctx.send_viewport_cmd(ViewportCommand::CancelClose)`, `Close`, `Title(String)`.
-- `ctx.request_repaint()`, `ctx.request_repaint_after(Duration)`.
-
-### Layout
-
-- Panels are shown inside a `Ui`: `egui::Panel::top(id_salt)`, `bottom`, `left`, `right`, with `.resizable(..)`, `.default_size(..)`, `.show(ui, |ui| ..)`. `egui::CentralPanel::default().show(ui, |ui| ..)` goes last.
-- `ui.horizontal`, `ui.add`, `ui.add_enabled(bool, widget)`, `ui.add_enabled_ui`, `ui.label`, `ui.button`, `ui.separator`, `ui.heading`, `ui.max_rect`, `ui.available_size`, `ui.painter`, `ui.ctx`. `Ui` derefs to `Context`.
-- `ScrollArea::vertical().id_salt(..).show(ui, ..)`, `CollapsingHeader::new(text).default_open(..).show(ui, ..)`, `Grid::new(salt).num_columns(..).show(ui, ..)`, `Label::new(..).truncate()`.
-- `UiBuilder::new().id_salt(..).max_rect(..).layout(..).sense(..).disabled()` with `ui.scope_builder(builder, |ui| ..)`. `ui.allocate_response(size, Sense) -> Response`, `ui.interact(rect, id, sense)`.
-- Ids: `Id::unique(x)` for a global id, `id.with(salt)` for a child. `Ui::scope_id()`, `Ui::unique_id()`, `ui.make_persistent_id(salt)`, `ui.push_id(salt, |ui| ..)`.
-
-### Menus and windows
-
-- `egui::MenuBar::new().ui(ui, |ui| ..)`. `ui.menu_button(text, |ui| ..)` opens a menu, and a submenu when called inside one.
-- An entry is `egui::Button::new(text).shortcut_text(text)`. The shortcut is drawn weak at the right edge. A click closes the menu. `ui.close()` closes it by hand. A greyed entry is `ui.add_enabled(false, button)`.
-- **A button's accessible label is all its text joined by spaces, the shortcut included**: `New Ctrl+N`. `menu::entry` is the one place a menu entry is drawn: it names the node by the command alone with `response.accessible_name(text)` and reports the shortcut with `ctx.accesskit_node_builder(response.id, |node| node.set_keyboard_shortcut(..))`. A test finds an entry by its command name.
-- `MenuConfig { close_behavior: PopupCloseBehavior, .. }` changes when a menu closes.
-- Context menus: `response.context_menu(|ui| ..)`. The widget must sense clicks.
-- `egui::Modal::new(id).show(ctx, |ui| ..) -> ModalResponse<T>` with `inner`, `response`, `backdrop_response` and `should_close()` (a backdrop click, `ui.close()` or Escape).
-- `egui::Window::new(title).id(..).open(&mut bool).collapsible(..).resizable(..).anchor(Align2, offset).show(ctx, |ui| ..)`.
-
-### Widgets
-
-- `DragValue::new(&mut n)` with `.range(a..=b)`, `.speed(..)`, `.min_decimals(..)`, `.max_decimals(..)`, `.fixed_decimals(..)`, `.prefix(..)`, `.suffix(..)`, `.clamp_existing_to_range(bool)` (default true), `.update_while_editing(bool)` (default true), `.custom_formatter(|f64, RangeInclusive<usize>| -> String)`, `.custom_parser(|&str| -> Option<f64>)`.
-- `Response`: `drag_started`, `dragged`, `drag_stopped`, `changed`, `lost_focus`, `gained_focus`, `has_focus`, `clicked`, `on_hover_text`, `on_disabled_hover_text`.
-- `Checkbox::new(&mut bool, text).indeterminate(bool)`. The mixed state is drawn and reported to accessibility as mixed; the bool is unchanged.
-- `TextEdit::singleline(&mut text).id_salt(..).hint_text(..).char_limit(usize).desired_width(f32).show(ui) -> TextEditOutput`. `ui.text_edit_singleline(&mut text) -> Response`. A single-line field loses focus on Enter.
-- `ComboBox::from_id_salt(salt)` or `from_label(..)`, then `.selected_text(..).width(..).show_ui(ui, |ui| ..)`. Options are `ui.selectable_value(&mut current, value, text)`; `ui.selectable_label(checked, text)` is the bare form.
-
-### Theme and fonts
-
-- `ctx.set_theme(egui::ThemePreference::Dark)`, `Light` or `System`. `ctx.theme() -> Theme`. `ctx.set_visuals_of(Theme, Visuals)`, `ctx.style_mut_of(Theme, |style| ..)`.
-- Fonts: `FontDefinitions::default()`, `font_data.insert(name, Arc::new(FontData::from_static(bytes)))`, `families.insert(FontFamily::Name("x".into()), vec![..])`, `ctx.set_fonts(..)`. `ctx.add_font(FontInsert::new(..))` adds one font. `RichText::new(..).family(..)` uses a named family.
-
-### Focus and input
-
-- `response.request_focus()`, `surrender_focus()`, `has_focus()`. `Memory::request_focus(id)`, `has_focus(id)`, `focused()`, `set_focus_lock_filter(id, EventFilter)`.
-- `ctx.egui_wants_keyboard_input()` is true while any widget has keyboard focus. `ctx.text_edit_focused()` is true only for a text field.
-- Events, read with `ctx.input(|i| ..)` from `i.events`: `Event::Key { key, physical_key, pressed, repeat, modifiers }`, `Copy`, `Cut`, `Paste(String)`, `Text(String)`, `ModifiersChanged`, `PointerMoved(Pos2)`, `PointerButton { pos, button, pressed, modifiers }`, `MouseWheel { unit, delta, phase, source, modifiers }`.
-- `Modifiers { alt, ctrl, shift, mac_cmd, command }`. `command` is Ctrl on Windows and Linux and Cmd on macOS.
-- `egui::Key::name()`, `symbol_or_name()`, `from_name()`. `egui::PointerButton::{Primary, Secondary, Middle, Extra1, Extra2}`.
-- `i.key_pressed(Key)`, `i.modifiers`, `i.pointer.hover_pos()`, `i.pointer.interact_pos()`, `i.pointer.button_down(..)`, `i.smooth_scroll_delta`, `i.zoom_delta()`.
-- Consuming a key, inside `ctx.input_mut(|i| ..)`: `i.consume_key(Modifiers, Key) -> bool`, `i.consume_shortcut(&KeyboardShortcut::new(modifiers, key))`. Matching ignores extra Shift and Alt, so test the most specific chord first. `i.events.retain(..)` removes events by hand.
-- Temporary data: `ctx.data_mut(|d| d.insert_temp(id, value))`, `ctx.data(|d| d.get_temp::<T>(id))`, `get_temp_mut_or_default`, `remove_temp`. The value is `Any + Clone + Send + Sync`.
-
-### Accessibility
-
-- `response.labelled_by(id)`, `response.widget_info(|| WidgetInfo::labeled(Role, enabled, label))`. Other builders: `WidgetInfo::selected`, `drag_value`, `slider`, `text_edit`. Roles are `egui::Role`, the accesskit type.
-- Not confirmed: the role a bare `allocate_response` node gets.
-
-### Tests with egui_kittest
-
-- `Harness::new_ui(|ui| ..)`, `Harness::new_ui_state(|ui, state| .., state)`, or `Harness::builder()` with `.with_size(..)`, `.with_pixels_per_point(..)`, `.with_max_steps(u64)` (default 4), `.with_step_dt(..)`, `.with_os(..)`, `.with_theme(..)`, `.with_accessibility_check(bool)`, `.with_context_setup(|ctx| ..)`, then `.build_ui(..)` or `.build_ui_state(..)`. The closure always gets `&mut egui::Ui`. The field `harness.ctx` is the context.
-- **The accessibility check is on by default**: the harness panics when a visible input widget has no accessible name. Give the widget a label; do not turn the check off.
-- Frames: `step()`, `run()` (panics if still repainting after the step limit), `try_run()`, `run_ok()`, `run_steps(n)`.
-- Input: `key_press(Key)`, `key_press_modifiers(Modifiers, Key)`, `key_down`, `key_up`, `key_combination(&[Key])`, `event(Event)` for a raw event, `hover_at(Pos2)`, `drag_at`, `drop_at`, `remove_cursor()`, `set_size(..)`. App state: `state()`, `state_mut()`.
-- Queries need `use egui_kittest::kittest::Queryable;`. `get_by_label(&str)` panics on no match or several; `query_by_label` gives an `Option`. Also `get_by_label_contains`, `get_all_by_label`, `query_all_by_role`, `get_by_role(Role)`, `get_by_role_and_label`, `get_by_value`, `get_by(predicate)`.
-- A node: `click()`, `click_secondary()`, `hover()`, `focus()`, `type_text(&str)`, `rect()`, `value()`, `is_focused()`. With `use egui_kittest::kittest::NodeT;`, `node.accesskit_node()` gives `label()`, `value()`, `role()`, `is_focused()`, `is_disabled()`, `toggled()`, `numeric_value()`.
-- A click on a disabled node is sent and egui ignores it.
-- One headless pass, for a doctest: `let ctx = egui::Context::default(); let output = ctx.run_ui(egui::RawInput::default(), |ui| { .. }); output.drop_without_applying_deltas();`. An output that is just dropped panics in a debug build, because its texture updates were not handled. `ctx.run_pass(input, |ctx| ..)` gives the context instead of a `Ui`.
-
-### Docking with egui_tiles
-
-For egui_tiles 0.18.0, read from the crate source. The registry copy has no changelog; the changes since 0.15.0 below come from comparing the public items of the two source trees.
-
-- `Tree<Pane>`: `Tree::new(id, root: TileId, tiles: Tiles<Pane>)`, `Tree::empty(id)`, `new_tabs`, `new_horizontal`, `new_vertical`. Public fields `root: Option<TileId>` and `tiles`. `tree.ui(&mut behavior, ui)` simplifies, drops unreachable tiles, lays out and draws, in that order.
-- `Tiles<Pane>`: `insert_pane(pane) -> TileId`, `insert_container(impl Into<Container>) -> TileId`, `insert_tab_tile`, `insert_horizontal_tile`, `insert_vertical_tile`, `get(id) -> Option<&Tile<Pane>>`, `get_pane(&id)`, `get_container(id)`, `get_mut(id)`, `iter()` and `tile_ids()` (arbitrary order), `parent_of(id)` (a scan of every tile), `rect(id)` (set by the last `ui`).
-- `TileId(pub u64)`. `Tile::Pane(pane)` or `Tile::Container(container)`.
-- `Container::{Tabs(Tabs), Linear(Linear), Grid(Grid)}`; `container.children()` iterates the child ids in order. `Tabs::new(children)` with public `children` and `active: Option<TileId>`, and `set_active(child)`. `Linear::new(LinearDir::Horizontal | Vertical, children)` with public `children`, `dir` and `shares`; `linear.shares.set_share(child, share)`. Shares are relative weights and default to 1.
-- **Visibility.** `tiles.set_visible(id, bool)` and `is_visible(id)` are the flag set by the caller. A hidden tile keeps its place among its parent's children. `is_visible_in_layout(id)` is false too for a container whose children are all hidden.
-- **Making a tab active.** `tree.make_active(|id, tile| ..) -> bool` makes each matching tile, and its ancestors, the active tab of the tab containers above it.
-- **`Behavior<Pane>` hooks.** Required: `pane_ui(&mut self, ui, tile_id, pane: &mut Pane) -> UiResponse` (return `UiResponse::None` unless the pane starts its own drag) and `tab_title_for_pane(&mut self, pane: &Pane) -> WidgetText`. Optional: `is_tab_closable(&self, tiles, tile_id) -> bool` (false by default), `on_tab_button(&mut self, tiles: &mut Tiles<Pane>, tile_id, response: Response) -> Response` (called for each tab; the place for a context menu), `simplification_options(&self) -> SimplificationOptions`, `paint_on_top_of_tile(&self, painter, style, tile_id, rect)`, `tab_ui` to draw a tab entirely.
-- **Simplification runs every frame.** The default options remove a tab container that has one child, so a lone pane has no tab. `all_panes_must_have_tabs: true` keeps a tab on every pane. Container tiles can be removed, joined or replaced; a pane keeps its `TileId`.
-- **A tab is an accessibility node** of role `Button` named by its title, marked selected when active. A test finds it by label.
-- **Serde** (feature `serde`): `Tree`, `Tiles`, `Tile`, `TileId` and the containers derive both traits when `Pane` does. The hidden set is part of the serialised `Tiles`; the rectangles are not. An infinite tree width or height is written as null.
-- **A tree read from a file is not checked.** Drawing skips a child id that has no tile. Not confirmed by a run, but read from the recursive drawing code: a container that is its own descendant recurses without end. `Dock` checks a read tree before using it.
-- **Changed since 0.15.** New: `Behavior::cycle_tabs_with_keyboard` (true by default: `Ctrl+Tab` and `Ctrl+Shift+Tab` cycle the tab container under the pointer), `Behavior::is_tab_bar_visible`, `Container::replace_child`, `Tabs::cycle_active`, `Tiles::is_visible_in_layout`, `Tree::is_visible_in_layout`, `Tiles::recompute_next_tile_id`. `Linear::layout` is no longer public. The `ScrollState` arrow and update methods take a size and an id.
-
-### Changed since 0.34
-
-The renamed and removed APIs (`App::update`, `Context::run`, `TopBottomPanel`, `Id::new`, `WidgetType`, `wants_keyboard_input`) and the harness defaults are in `references/toolkit-changes-since-0.34.md`. Read it before using an egui API from memory.
+- `Shell::interactive` prefers the node inside a menu when several interactive nodes share a label (a toolbar twin of a menu entry); with the menus closed the toolbar button is the only match.
+- End-to-end tests use positional pointer events and real key events only. `Shell::focus` is an accessibility action, for unit tests only; it must not stand in for Tab in a reach test.
+- `Shell::press` sends `Mod` as Cmd on macOS and as Control elsewhere, with egui's `command` flag set on both.

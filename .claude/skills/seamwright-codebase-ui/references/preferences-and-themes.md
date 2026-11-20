@@ -15,7 +15,7 @@ Files: `prefs_window` (the window), `theme` (colours), `prefs` (the data and its
 - While `PrefsWindow::is_capturing`, `dispatch_shortcuts` starts nothing. The capture takes the first press (`press_of`, so Cmd or Ctrl with C, X, V works) out of the frame's events. Escape cancels the capture and leaves the window open; Escape otherwise closes the window, but only when no prompt, palette or recovery, quit or close dialog is open (`escape_closes`).
 - A chord another action has is not bound until the user presses Replace (`Taken`). A chord the same action already has changes nothing.
 - The navigation page has no checkbox for `Modifiers::control`; a gesture keeps the value it was loaded with.
-- `theme::apply_theme` installs `shell_visuals` for both looks every time and sets the preference. The focus outline is the `active` widget stroke (2 logical pixels, contrast of at least 3 against the panel and window fills).
+- `theme::apply_theme` installs `shell_visuals` for both looks every time and sets the preference. The focus outline is the `active` widget stroke (see `SKILL.md`).
 
 ## Gotchas
 

@@ -28,15 +28,14 @@ Files: `invoke` (`FileDialogs`, `ParamPrompt`, `PromptAnswer`, path helpers), `s
 - `icons`: `Icon` (a char of the bundled solid icon font, with `ALL`), `ICON_FAMILY` and `install_fonts`. The font is `assets/font-awesome/fa-solid-900.otf` (Free edition only; Pro files never enter the repository) with its `LICENSE.txt`, listed in `docs/PROVENANCE.md`. `ShellApp::sync_theme` installs it on the first frame with `Context::add_font`.
 - `UiRegistrar::toolbar_item(command, icon)` fills `UiRegistry::toolbar_items`. A command has one toolbar button and may also sit in a menu; the duplicate check for buttons is separate from `placed`.
 - `show_toolbar` (in `app.rs`) draws the buttons in a top panel under the menu bar. A button is named by `labels::command_text`, so it shares its label with the menu entry. Its tooltip is `Text::ToolbarTooltip` with the first shortcut.
-- **Fixture rule.** `Shell::interactive` prefers the node inside a `Role::Menu` ancestor when a label matches several interactive nodes, so a test clicks the entry of an open menu and not the toolbar button of the same name. With menus closed the toolbar button is the only match.
 
 ## Fixtures
 
-`fixtures`: `FakeDialogs` (queued answers, `calls()`), `DialogCall`, `Shell::start_with_dialogs`, `press`, `press_held`, `send`, `type_text`, `type_into`, `egui_key`, `all_keys`. `PadMod` has `pad.label_file` (a required `FilePath` and a required `Text`). `Shell::press` sets egui's `command` flag for Mod on every platform. `type_into` finds a text or number field by role, so a menu button of the same name does not clash.
+`fixtures`: `FakeDialogs` (queued answers, `calls()`), `DialogCall`, `Shell::start_with_dialogs`, `press`, `press_held`, `send`, `type_text`, `type_into`, `egui_key`, `all_keys`. `PadMod` has `pad.label_file` (a required `FilePath` and a required `Text`). `type_into` finds a text or number field by role, so a menu button of the same name does not clash.
 
 ## Accessibility fixtures
 
 - `Shell::unnamed_controls` (a name needs a letter or digit, so an icon glyph alone fails), `focused_label`, `focused_control` and `interactive_controls` (node identity plus label, so two controls named alike stay apart; enabled controls only: a greyed control takes no Tab focus), `controls_out_of_reach` (not wholly inside the window, or its centre under a layer above the panels; meaningful only with no menu, dialog or window open), `focused_out_of_reach` (the same rule for the focused node) and `resize` (small-window runs). `INTERACTIVE` is the input roles the built-in surfaces draw plus the multiline, slider, colour, link, switch and splitter roles (not egui's whole input set), and is also the set `Shell::click` finds nodes in. The tests are `app/tests/accessibility.rs`; `surfaces()` lists every surface that must have named controls, and needs an expected sign per surface (a label, `has_in_menu` or an `app()` predicate) that is false on a fresh shell.
-- End-to-end reach tests press real Tab and Shift+Tab, never `Shell::focus`, which uses an accessibility action.
+- Reach tests press real Tab and Shift+Tab.
 - A point editor uses `horizontal_wrapped`, so its two fields wrap inside a narrow properties panel instead of clipping. The toolbar row (`show_toolbar`) is `horizontal_wrapped` because a mod may add any number of buttons. The tool options row does not wrap; it fits at 800 logical pixels.
 - The property panel scrolls a field that gains the keyboard focus into view (`Response::scroll_to_me`); egui's scroll area does not follow Tab by itself.
