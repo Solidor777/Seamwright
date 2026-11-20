@@ -8,6 +8,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: ["scripts/**/*.test.mjs"],
+    globalSetup: ["scripts/lib/recycle-scratch.mjs"],
     // scripts/git-sequencer-state.test.mjs spawns real `git` subprocesses (ten-plus per
     // remaining-work test) instead of mocking the process boundary, so wall-clock cost scales with
     // host process-spawn speed. 12000ms is the measured slowest test (2887ms) x4 for the slowest

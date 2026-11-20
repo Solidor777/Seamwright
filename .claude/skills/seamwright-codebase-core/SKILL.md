@@ -71,7 +71,7 @@ Each has an `-opus` twin for escalation. Each invokes this skill, then the domai
 - The comment scan reads every string literal, declared identifier and file base name. Code never spells a tracking-document name as a literal; use the roles in `scripts/lib/tracking-docs.json`.
 - The only exemption from the comment scan is an entry in `.claude/comment-scan-allowlist.toml` (a text, fixture or whole-test-file form, each needing the owner's approval). Splitting, joining or encoding a string to hide it from the scan is a defect.
 - Every checker uses `scripts/lib/checker-harness.mjs`: a self-test, a ruleset ID beside the result, exit 2 on zero files.
-- Temporary and scratch files go under `temp/` through `makeTempDir` in `scripts/lib/temp-dir.mjs` and are recycled with `trash`.
+- Temporary and scratch files go under `temp/` through `makeTempDir` in `scripts/lib/temp-dir.mjs` and are recycled with `trash`. The script tests' folders sit under `temp/script-tests/`, which the vitest global setup `scripts/lib/recycle-scratch.mjs` recycles (npm `trash`) when the run ends.
 - A public Rust item named `test_*` or `*_for_test` fails `pnpm lint:test-seams` unless it sits under `#[cfg(test)]`.
 - Scripts never call a permanent-delete API. A test in the script suite enforces it.
 - Line 1 of every authored source file is the SPDX line (the block-comment form for `.css`, the HTML-comment form for `.svelte`). A shebang line is not allowed on a covered file.
