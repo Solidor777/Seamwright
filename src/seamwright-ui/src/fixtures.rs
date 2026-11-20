@@ -267,10 +267,16 @@ impl Mod for PadMod {
             ..def(
                 "style",
                 ParamType::Choice {
-                    options: vec![ChoiceOption {
-                        id: "plain".into(),
-                        label: "Plain".into(),
-                    }],
+                    options: vec![
+                        ChoiceOption {
+                            id: "plain".into(),
+                            label: "Plain".into(),
+                        },
+                        ChoiceOption {
+                            id: "bold".into(),
+                            label: "Bold".into(),
+                        },
+                    ],
                 },
                 Value::Choice("plain".into()),
             )
@@ -869,11 +875,11 @@ impl Shell {
     }
 
     /// Whether any node with the label `label` lies inside an open menu. A toolbar button and a
-    /// menu entry can share a label; this is true only for the entry.
+    /// menu entry can share a label; this is true only for an interactive node in the menu.
     pub(crate) fn has_in_menu(&self, label: &str) -> bool {
         self.harness
             .query_all_by_label(label)
-            .any(|node| in_menu(&node))
+            .any(|node| INTERACTIVE.contains(&node.accesskit_node().role()) && in_menu(&node))
     }
 
     /// Whether any node has the label `label`.

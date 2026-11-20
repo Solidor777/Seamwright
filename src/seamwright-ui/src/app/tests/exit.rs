@@ -5,7 +5,9 @@
 //!
 //! The tests act only as a person does: positional pointer clicks on controls found in the
 //! accessibility tree, typed text, and key presses. Each route runs in the default window and in
-//! a small window. The routes touch menu entries, palette text, prompt fields and keys; they do
+//! a small window. The shortcut route binds its spare chord for a command with no default chord
+//! through the keymap API, not by a click or a key, so it does not show that a user can set a
+//! chord. The routes touch menu entries, palette text, prompt fields and keys; they do
 //! not check that a toolbar or panel control stays reachable in a small window. The one test of a
 //! covered control is the probe at the end, which shows that a click on a toolbar button under a
 //! dialog runs nothing, in both window sizes.
@@ -151,7 +153,8 @@ fn first_of_three_active(shell: &mut Shell) {
 
 /// Whether the second of the open documents is the active one.
 fn middle_document_is_active(shell: &Shell) -> bool {
-    shell.app().session().active() == handles(shell).get(1).copied()
+    let middle = handles(shell).get(1).copied();
+    middle.is_some() && shell.app().session().active() == middle
 }
 
 /// The object the command added: the newest object, when the active document has one more
@@ -348,10 +351,10 @@ fn cases() -> Vec<Case> {
         })
         .answering(&[("File", "note.txt"), ("Label", "tag")]),
         Case::new("pad.style_note", nothing, |s, b| {
-            let style = Some(("style", Value::Choice("plain".into())));
+            let style = Some(("style", Value::Choice("bold".into())));
             added(s, b, "pad.note", style)
         })
-        .answering(&[("Style", "Plain")]),
+        .answering(&[("Style", "Bold")]),
     ]
 }
 
