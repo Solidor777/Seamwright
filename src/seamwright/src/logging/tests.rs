@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::{LOG_FILE, PREVIOUS_LOG_FILE, open_log};
+use super::{LOG_FILE, PREVIOUS_LOG_FILE, init, install_panic_hook, open_log};
 
 /// A fresh, empty folder under the workspace's temporary folder, for a test that writes files.
 ///
@@ -33,13 +33,17 @@ fn scratch_dir() -> PathBuf {
     dir
 }
 
+/// Starts a run in `data` that writes `text` to its log and ends.
+fn run_that_logs(data: &Path, text: &[u8]) {
+    let (mut file, rotation) = open_log(data).unwrap();
+    assert!(rotation.is_none());
+    std::io::Write::write_all(&mut file, text).unwrap();
+}
+
 #[test]
 fn a_new_run_keeps_the_previous_log_and_starts_an_empty_one() {
     let data = scratch_dir().join("data");
-    {
-        let mut first = open_log(&data).unwrap();
-        std::io::Write::write_all(&mut first, b"first run").unwrap();
-    }
+    run_that_logs(&data, b"first run");
     assert!(data.join(LOG_FILE).is_file());
     drop(open_log(&data).unwrap());
     assert_eq!(
@@ -47,4 +51,73 @@ fn a_new_run_keeps_the_previous_log_and_starts_an_empty_one() {
         b"first run"
     );
     assert_eq!(std::fs::read(data.join(LOG_FILE)).unwrap(), b"");
+}
+
+#[test]
+fn a_second_rotation_replaces_the_existing_previous_log() {
+    let data = scratch_dir().join("data");
+    run_that_logs(&data, b"first run");
+    run_that_logs(&data, b"second run");
+    drop(open_log(&data).unwrap());
+    assert_eq!(
+        std::fs::read(data.join(PREVIOUS_LOG_FILE)).unwrap(),
+        b"second run"
+    );
+    assert_eq!(std::fs::read(data.join(LOG_FILE)).unwrap(), b"");
+}
+
+#[test]
+fn a_failed_rotation_still_opens_an_empty_log_and_returns_the_error() {
+    let data = scratch_dir().join("data");
+    run_that_logs(&data, b"first run");
+    let blocker = data.join(PREVIOUS_LOG_FILE);
+    std::fs::create_dir(&blocker).unwrap();
+    std::fs::write(blocker.join("occupant"), b"x").unwrap();
+    let (file, rotation) = open_log(&data).unwrap();
+    drop(file);
+    assert!(rotation.is_some());
+    assert_eq!(std::fs::read(data.join(LOG_FILE)).unwrap(), b"");
+}
+
+#[test]
+fn a_panic_reaches_the_log_through_the_hook() {
+    let data = scratch_dir().join("data");
+    let (file, _) = open_log(&data).unwrap();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(Mutex::new(file))
+        .finish();
+    let original = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    install_panic_hook();
+    tracing::subscriber::with_default(subscriber, || {
+        let outcome = std::panic::catch_unwind(|| panic!("the marker of this panic"));
+        assert!(outcome.is_err());
+    });
+    drop(std::panic::take_hook());
+    std::panic::set_hook(original);
+    let text = std::fs::read_to_string(data.join(LOG_FILE)).unwrap();
+    assert!(text.contains("the marker of this panic"), "{text}");
+    assert!(text.contains("tests.rs"), "{text}");
+}
+
+#[test]
+fn init_logs_the_rotation_failure_and_toolkit_records_into_the_new_log() {
+    let data = scratch_dir().join("data");
+    run_that_logs(&data, b"first run");
+    let blocker = data.join(PREVIOUS_LOG_FILE);
+    std::fs::create_dir(&blocker).unwrap();
+    std::fs::write(blocker.join("occupant"), b"x").unwrap();
+    let original = std::panic::take_hook();
+    init(Some(&data));
+    init(None);
+    log::info!("a record from the log crate");
+    let outcome = std::panic::catch_unwind(|| panic!("a panic after init"));
+    assert!(outcome.is_err());
+    drop(std::panic::take_hook());
+    std::panic::set_hook(original);
+    let text = std::fs::read_to_string(data.join(LOG_FILE)).unwrap();
+    assert!(text.contains("a panic after init"), "{text}");
+    assert!(text.contains("could not be replaced"), "{text}");
+    assert!(text.contains("a record from the log crate"), "{text}");
 }

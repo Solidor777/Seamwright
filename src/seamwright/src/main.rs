@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The `seamwright` executable: the desktop application.
-// A release build on Windows opens no console window, so its errors reach the log file. The
-// attribute does nothing on macOS and Linux, and debug builds keep the console.
+// A release build on Windows opens no console window. The log file receives the error `run`
+// returns, `tracing` events, `log` crate records from the toolkits, and panics. The attribute does
+// nothing on macOS and Linux, and debug builds keep the console.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod dialogs;

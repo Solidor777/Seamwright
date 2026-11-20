@@ -15,3 +15,6 @@ seamwright-ui = { path = "../seamwright-ui" }
 rfd = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+log = { workspace = true }

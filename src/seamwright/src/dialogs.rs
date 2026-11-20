@@ -14,7 +14,9 @@ use seamwright_ui::FileDialogs;
 /// use seamwright_ui::FileDialogs;
 ///
 /// let picked = NativeFileDialogs.pick_open("Open", &["seamwright".to_owned()]);
-/// assert!(picked.is_none() || picked.is_some());
+/// if let Some(path) = picked {
+///     assert!(path.extension().is_some());
+/// }
 /// ```
 pub struct NativeFileDialogs;
 

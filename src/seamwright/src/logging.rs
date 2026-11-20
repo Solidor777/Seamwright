@@ -13,33 +13,60 @@ pub const LOG_FILE: &str = "seamwright.log";
 /// The file name the previous run's log is renamed to, inside the data folder.
 pub const PREVIOUS_LOG_FILE: &str = "seamwright.previous.log";
 
-/// Starts the log of this run in `data` and returns the new, empty file.
+/// Starts the log of this run in `data` and returns the new, empty file with the rotation error.
 ///
 /// Creates `data` when it is missing. A log left by the run before is renamed over
-/// `PREVIOUS_LOG_FILE`, so the log of the run before a crash survives one restart.
+/// `PREVIOUS_LOG_FILE`, so the log of the run before a crash survives one restart. When that
+/// rename fails, the log file is still created or truncated and the rename error is returned
+/// beside it, so the caller can record it in the new log. An error is returned only when the
+/// folder or `LOG_FILE` itself cannot be made.
 ///
 /// # Examples
 ///
 /// ```no_run
 /// use std::path::Path;
 ///
-/// let file = open_log(Path::new("data")).unwrap();
+/// let (file, rotation_error) = open_log(Path::new("data")).unwrap();
+/// assert!(rotation_error.is_none());
 /// drop(file);
 /// ```
-pub fn open_log(data: &Path) -> std::io::Result<File> {
+pub fn open_log(data: &Path) -> std::io::Result<(File, Option<std::io::Error>)> {
     std::fs::create_dir_all(data)?;
     let current = data.join(LOG_FILE);
-    if current.exists() {
-        std::fs::rename(&current, data.join(PREVIOUS_LOG_FILE))?;
-    }
-    File::create(current)
+    let rotation_error = if current.exists() {
+        std::fs::rename(&current, data.join(PREVIOUS_LOG_FILE)).err()
+    } else {
+        None
+    };
+    Ok((File::create(current)?, rotation_error))
 }
 
-/// Installs the global `tracing` subscriber: level INFO and above, no ANSI colours.
+/// Chains a panic hook that writes the panic message and location through `tracing::error!`
+/// and then calls the hook that was installed before.
 ///
-/// With `Some(data)` the output goes to the log file `open_log` opens there. Without a folder,
-/// or when the file cannot be opened, it goes to standard error, and a warning gives the reason.
-/// A subscriber that is already installed stays in place.
+/// A release build on Windows has no console, so the default hook's standard-error output is lost;
+/// the log file is where a panic can be read.
+///
+/// # Examples
+///
+/// ```no_run
+/// install_panic_hook();
+/// ```
+fn install_panic_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        tracing::error!("{info}");
+        previous(info);
+    }));
+}
+
+/// Installs the global `tracing` subscriber: level INFO and above, no ANSI colours. Records from
+/// the `log` crate, which the windowing and graphics toolkits use, are forwarded to it.
+///
+/// With `Some(data)` the output goes to the log file `open_log` opens there, a failed rotation of
+/// the previous log is logged as a warning, and a panic hook logs panics. Without a folder, or
+/// when `LOG_FILE` cannot be opened, the output goes to standard error, and a warning gives the
+/// reason. A subscriber that is already installed stays in place.
 ///
 /// # Examples
 ///
@@ -52,20 +79,26 @@ pub fn init(data: Option<&Path>) {
     let builder = tracing_subscriber::fmt()
         .with_max_level(Level::INFO)
         .with_ansi(false);
-    let (installed, problem) = match opened {
-        Some(Ok(file)) => (
+    let (installed, file_sink, problem) = match opened {
+        Some(Ok((file, rotation_error))) => (
             builder.with_writer(Mutex::new(file)).try_init().is_ok(),
-            None,
+            true,
+            rotation_error.map(|error| format!("the previous log could not be replaced: {error}")),
         ),
         Some(Err(error)) => (
             builder.with_writer(std::io::stderr).try_init().is_ok(),
+            false,
             Some(format!("the log file could not be opened: {error}")),
         ),
         None => (
             builder.with_writer(std::io::stderr).try_init().is_ok(),
+            false,
             None,
         ),
     };
+    if installed && file_sink {
+        install_panic_hook();
+    }
     if let (true, Some(reason)) = (installed, problem) {
         tracing::warn!("{reason}");
     }
