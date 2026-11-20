@@ -639,8 +639,8 @@ impl Behavior<Pane> for DockBehavior<'_> {
         }
     }
 
-    /// The library's own tab-cycling chords are off: every shortcut of the program is a
-    /// binding of the keymap, where the user can see and change it.
+    /// The library's own tab-cycling chords are off, so the dock handles no chord of its own.
+    /// Command and tool shortcuts are keymap bindings, where the user can see and change them.
     fn cycle_tabs_with_keyboard(&self) -> bool {
         false
     }

@@ -31,7 +31,7 @@ Files by subject: `ids`, `keys`, `command`, `registry`, `session`, `selection`, 
 - One run of a command is one undo step: `CommandContext` gives a run a fresh `GestureId` unless the caller passes one. Runs that share a gesture, such as the steps of a drag, merge.
 - A tool does not edit the document. It ends by running the command it declares, with the parameters it gathered. `RegistryBuilder::build` refuses a tool whose command no mod registered (`ToolCommandMissing`), so one mod's tool may issue another mod's command.
 - A `DocumentHandle` is not reused after its document closes.
-- A selection holds only ids of objects its document has. `Session::run` prunes every open document's selection after each run, whether the run succeeded or not, because an edit, an undo or a redo can remove objects.
+- A selection holds only ids of objects its document has. `Session::run` prunes every open document's selection after each run that reaches the command body (an unknown or disabled command, or a `Params` error, returns before it), whether the command succeeded or not, because an edit, an undo or a redo can remove objects.
 - Nothing the crate retires is deleted permanently: it goes to the recycle bin.
 - Registries iterate in registration order.
 - A panel is data (`PanelContent`), not drawing code. This crate has no interface library.
@@ -45,7 +45,7 @@ Files by subject: `ids`, `keys`, `command`, `registry`, `session`, `selection`, 
 - **`Save` with no path.** `seamwright.save` returns `CommandError::NoPath`. The interface answers by running `seamwright.save_as`.
 - **`Close` with unsaved changes.** `seamwright.close` returns `CommandError::UnsavedChanges` unless its `discard` parameter is true. The interface asks the user, then saves or runs it again with `discard`.
 - **Closing ends the running tool** and picks the next active document: the smallest handle above the closed one, else the largest below it.
-- **Saving.** The bytes go through `retire::write_replacing`: to `<file name>.tmp` beside the target, then a rename moves it over the target. If that fails, the document stays modified and a leftover temporary file goes to the recycle bin through `retire::recycle`, which has a macOS body (the `NsFileManager` delete method, because the default method drives the file manager application and needs a permission a headless run lacks) and a body for the other targets. A failure to recycle is logged and does not replace the save error.
+- **Saving.** The bytes go through `retire::write_replacing`: to `<file name>.tmp` beside the target, then a rename moves it over the target. If that fails, the document stays modified and a leftover temporary file goes to the recycle bin through `retire::recycle`, which calls the private `move_to_bin`; that has a macOS body (the `NsFileManager` delete method, because the default method drives the file manager application and needs a permission a headless run lacks) and a body for the other targets. A failure to recycle is logged and does not replace the save error.
 - **Saving and opening add no undo step.** The history is written into the file, so undo works after reopening.
 - **`seamwright.set_param`** (internal) sets one parameter on every listed object as one recorded edit. Its parameters are `objects` (a reference list), `param` (the name as text, up to 64 characters), `value` (any type) and `component` (`whole`, `x` or `y`; default `whole`). `whole` replaces the value. `x` or `y` replaces that coordinate of a point parameter, keeps each object's other coordinate, and needs `value` to be a length in millimetres. An empty `objects` list does nothing. Three messages, registered by the document mod, report a refused edit as `CommandError::Failed`: `seamwright.set_param_bad_name` (the `param` text is not a parameter name; carries a `name` argument), `seamwright.set_param_needs_length` (a coordinate edit whose value is not a length in millimetres) and `seamwright.set_param_needs_point` (a coordinate edit of a parameter that holds no point). A missing parameter is `CommandError::Params`.
 - **`seamwright.open_recovered`** (internal) takes `path` (the recovered copy) and `original` (the file the copy stands in for; the default is an empty path). It opens the copy like `seamwright.open`, gives the document `original` as its file unless that is empty, keeps the copy's undo history, and marks the document modified (`mark_unsaved`), so the user is asked about it on close.
@@ -60,7 +60,7 @@ Files by subject: `ids`, `keys`, `command`, `registry`, `session`, `selection`, 
 
 ## Tests and fixtures
 
-- Each production file has its tests in `<stem>/tests.rs`: `ids`, `keys`, `registry`, `session`, `tool`, `keymap`, `selection`, `recovery`, `builtin/document`. `retire` has no test file of its own.
+- These production files have their tests in `<stem>/tests.rs`: `ids`, `keys`, `registry`, `session`, `tool`, `keymap`, `selection`, `recovery`, `builtin/document`. `command`, `format`, `panel` and `retire` have no test file of their own.
 - The crate-private `fixtures` module:
   - `GeoMod` (namespace `geo`): notes and segments, commands that succeed, fail and are disabled, the segment tool, a panel and a read-only format;
   - `ClashMod`: a command whose default shortcut clashes with `GeoMod`'s;

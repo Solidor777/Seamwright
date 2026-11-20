@@ -21,12 +21,13 @@ description: Use before reading, planning, implementing or reviewing code under 
 | The end-to-end exit tests | `references/exit-tests.md` |
 | egui, eframe, egui_kittest, egui_tiles signatures | `references/toolkit-notes.md`, then `references/toolkit-changes-since-0.34.md` before using an egui API from memory |
 
-Files by subject in `src/seamwright-ui/src/`: `app` (`ShellApp`, `ShellConfig`, `run`, the frame), `ui_registry` (`UiMod`, `UiRegistrar`, `UiRegistry`), `panel_context`, `shell_mod` (the shell's commands and panels, `ShellBus`), `shell_ui_mod` (their menu and toolbar placement), `strings` (and `strings/en.json` in the crate folder), `labels`, `menu`, `status`, `dirs`, `settings_file`, `units`, `navigation`, `generic_panel`, plus the files named in the references.
+Files by subject in `src/seamwright-ui/src/`: `app` (`ShellApp`, `ShellConfig`, `run`, the frame), `ui_registry` (`UiMod`, `UiRegistrar`, `UiRegistry`), `panel_context`, `shell_mod` (the shell's commands and panels, `ShellBus`), `shell_ui_mod` (their menu and toolbar placement), `strings` (`Strings`, `StringTable`, `SchemaOwner`, `StringsError`, `builtin_tables`, and `strings/en.json` in the crate folder), `labels`, `menu`, `status`, `dirs`, `settings_file`, `units`, `navigation`, `generic_panel`, plus the files named in the references.
 
 ## Seams
 
 - **Registration.** A feature is an engine `Mod` (commands, tools, panels as data, kinds, formats, messages; see the command skill) plus, when it needs the toolkit, a `UiMod`. `UiRegistrar` places a command in a `Menu` (`menu_item`), gives it a toolbar button (`toolbar_item`, which takes an `Icon`) and gives a panel its view (`panel_view`). It refuses an unknown panel or command, a panel outside the mod's namespace, a second view, and a command placed twice in menus or twice on the toolbar. `ShellConfig::with_mod`, `with_ui_mod` and `with_file_dialogs` add a feature to the shell; the shell's own `shell` mods are built the same way (`ShellMod`, `ShellUiMod`), after the built-in mods.
 - **Panel views.** `PanelView::ui(ui, cx)` draws a pane. `PanelContext` lends a read-only `Session`, `Strings`, `DisplayUnits`, `NavigationMap`, the platform and the panel focus state, and queues effects the shell applies in order after the frame: `run_command` (exact parameters, an optional `GestureId`), `invoke`, `set_selection`, `tool_input`, `cancel_tool`, `command_menu_item`. A view cannot change a document while it draws. A panel with no registered view is drawn from its `PanelContent` by `generic_panel`.
+- **Changing a document.** The interface changes a document only by running an engine command through `Session::run`. It holds no document logic of its own.
 - **One invocation path.** Menus, shortcuts, the palette, the toolbar and `PanelContext::invoke` reach `ShellApp::invoke`. It reports an unknown or disabled command, runs one with nothing missing, opens a file picker when the only missing parameter is a path, and otherwise opens the parameter prompt (details in the invocation reference). `run_command` skips this path and runs the command as given.
 - **`ShellBus`.** A shell command's body gets only the session, so it pushes a `ShellRequest` onto the bus; `ShellApp::frame` drains the bus after applying the panel effects and `handle` matches every request variant.
 - **Strings.** Text the user sees comes from `Strings`. A fixed interface string is a `Text` variant. The name of a registry item (a command, tool, panel, kind, format, namespace, parameter or choice option) is looked up by a key derived from its id. `Strings::message` renders an engine `Message`.
@@ -38,7 +39,7 @@ Files by subject in `src/seamwright-ui/src/`: `app` (`ShellApp`, `ShellConfig`, 
 
 ## Invariants
 
-- No action exists outside the command registry. A menu entry, toolbar button, palette entry, shortcut and layout or recent-file entry is a command or tool, or a run of one.
+- No action exists outside the command registry. A menu entry, toolbar button, palette entry, keymap shortcut and layout or recent-file entry is a command or tool, or a run of one. The exceptions are Escape and Enter while a tool runs (`ShellApp::dispatch_shortcuts` handles them before the keymap, as tool cancel and confirm), and the Escape and Enter presses that the palette, the parameter prompt, the preferences window and the dialogs read themselves.
 - Panels never mutate the session while drawing; they queue effects (`PanelEffect`).
 - Every visible string is keyed. No user-visible literal lives outside `strings/en.json`; code names a `Text` variant or a registry item. Text a mod produces at run time is a `Message` with registered English, never English composed in code.
 - Every `Text` key and every derived key of the built-in registry is in every built-in table. `strings/tests.rs` fails when a key is missing and when the English table holds a key nothing uses.
@@ -60,7 +61,7 @@ Files by subject in `src/seamwright-ui/src/`: `app` (`ShellApp`, `ShellConfig`, 
 - **A new built-in command, parameter, choice option or message needs its English line** in `strings/en.json`, or the key tests fail. A removed one leaves an unused key, which also fails.
 - **`Strings::format` scans the template once.** A value that itself holds `{name}` is not expanded again, and a placeholder with no argument stays as written.
 - **Only some errors are translated.** `labels::command_error_text` translates `CommandError::Failed`; `tool_error_text` translates `ToolError::Rejected` and a `ToolError::Command` through the first. Every other variant shows its English `Display` text in the status line.
-- **An unknown starting language selects English** and logs a warning. `Strings::set_language` returns false for a language with no table.
+- **An unknown language.** `Strings::new` selects English and logs a warning for a language with no table. `Strings::set_language` returns false for one and changes nothing. `ShellApp::new` builds `Strings` for English and then calls `set_language` with the saved preference, ignoring the result, so a saved unknown language leaves the shell in English and logs nothing.
 - **Function keys** are read from `egui::Key::name()` (`F` and a number, keys 1 to 24), so one parse covers them (`shortcuts::chord_from_key`).
 - **Ctrl and Mod.** On macOS `Ctrl` and `Mod` chords are different keys; on Windows and Linux they are one. Compare chords through the keymap.
 - **The focus outline is `widgets.active.bg_stroke`**, set for both looks by `theme::apply_theme` (2 logical pixels; `theme/tests.rs` asserts a contrast of at least 3 against the panel and window fills). The dock outlines the focused pane with the same stroke.
@@ -69,7 +70,7 @@ Files by subject in `src/seamwright-ui/src/`: `app` (`ShellApp`, `ShellConfig`, 
 
 ## Tests and fixtures
 
-The shell's whole-window tests are in `app/tests/` (`accessibility`, `exit`, `layouts`, `lifecycle`, `menus`, `startup`, `toolbar`); each module has its unit tests in `<stem>/tests.rs`; `strings/tests.rs` holds the key tests, with `LoneMod`, a mod that has no line in any table, for the fallback to a mod's own label; `dock/tests.rs` has its own fixtures (`references/dock.md`).
+The shell's whole-window tests are in `app/tests/` (`accessibility`, `exit`, `layouts`, `lifecycle`, `menus`, `startup`, `toolbar`); these modules have unit tests in `<stem>/tests.rs`: `app`, `dirs`, `dock`, `editors`, `icons`, `invoke`, `labels`, `navigation`, `palette`, `panel_context`, `prefs`, `prefs_window`, `properties`, `recovery_ui`, `settings_file`, `shell_mod`, `shortcuts`, `strings`, `theme`, `tool_bar`, `ui_registry` and `units` (`menu`, `status`, `generic_panel`, `document_area` and `shell_ui_mod` have no test file of their own); `strings/tests.rs` holds the key tests, with `LoneMod`, a mod that has no line in any table, for the fallback to a mod's own label; `dock/tests.rs` has its own fixtures (`references/dock.md`).
 
 `fixtures.rs` (`cfg(test)`):
 

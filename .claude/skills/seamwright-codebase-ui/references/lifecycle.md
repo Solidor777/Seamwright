@@ -21,10 +21,9 @@ Files: `recovery_ui` (`RecentFiles`, `SessionList`, `PendingSave`, `AfterSave`, 
 ## Gotchas
 
 - **Dialogs** use `show_dialog`: a modal of three buttons; Escape is the last button, Enter is the first button only when no widget has focus, a click outside does nothing. Shortcut dispatch skips while any of the three dialogs is open (`ShellApp::dialog_open`), and the preferences window is not drawn on top then.
-- **Close Without Saving** activates the document the dialog asked about before it runs `seamwright.close`, because the command acts on the active document. When that document is no longer open, nothing
-  runs and the dialog is cleared.
+- **Close Without Saving** activates the document the dialog asked about before it runs `seamwright.close`, because the command acts on the active document. When that document is no longer open, nothing runs and the dialog is cleared.
 - **Tests that must not autosave between two steps** use a long interval (a 30-second shell) and `advance` past it once; with the 1-second shell a key press's own frames can cross the next interval and hide a stale copy. A write failure is made with a folder where a copy file belongs.
 - **Scratch folders stay in `temp/`** (`scratch_dir`, in `SKILL.md`): recycling them from a test would need `trash` as a dev-dependency of the crate, which is not added.
 - **A dialog opening in a frame requests a repaint**, because the flag is set after the frame drew; without it the dialog appears only on the next input.
-- **Doc tests** build a `ShellApp`, which opens a recovery slot under the config root; they use the workspace `temp/` folder as root, not a relative path in the crate folder.
+- **Doc tests** build a `ShellApp`, which opens a recovery slot at `<data>/recovery`; they build the folders with `AppDirs::at` on the workspace `temp/` folder, so the slot is under `temp/data/recovery`, not under a relative path in the crate folder.
 - **Fixtures.** `Shell::start_quick_at` (1-second autosave), `advance`, `crash` (drops the app without quitting), `quit` (runs `shell.quit`, answers Quit Without Saving), `request_close` (the window's close button). The lifecycle tests call the private `ShellApp::run_command` to save a file the way the shell does, because `Shell::run` goes straight to the session and bypasses recent-files tracking.

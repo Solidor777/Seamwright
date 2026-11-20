@@ -914,8 +914,8 @@ impl Shell {
         found.remove(0)
     }
 
-    /// Moves the keyboard focus to the one interactive node with the label `label`, as the Tab
-    /// key does, then runs frames until idle.
+    /// Gives the keyboard focus to the one interactive node with the label `label` by sending an
+    /// accessibility focus action, not by pressing Tab, then runs frames until idle.
     pub(crate) fn focus(&mut self, label: &str) {
         self.interactive(label).focus();
         self.step();
