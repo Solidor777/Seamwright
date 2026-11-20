@@ -26,9 +26,22 @@ fn move_to_bin(path: &Path) -> Result<(), trash::Error> {
     trash::delete(path)
 }
 
-/// Moves `path` to the recycle bin. A failure is logged and reported to no one, so that it
-/// never replaces the result of the operation that retires the file.
-pub(crate) fn recycle(path: &Path) {
+/// Moves `path`, a file or a folder, to the recycle bin. A failure is logged and reported to no
+/// one, so that it never replaces the result of the operation that retires the path. On macOS it
+/// asks the operating system directly, so it needs no automation permission.
+///
+/// # Examples
+///
+/// ```
+/// use std::path::Path;
+///
+/// let temp = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("temp");
+/// let folder = temp.join(format!("seamwright-cmd-doc-{}-recycle", std::process::id()));
+/// std::fs::create_dir_all(&folder).unwrap();
+/// seamwright_cmd::recycle(&folder);
+/// assert!(!folder.exists());
+/// ```
+pub fn recycle(path: &Path) {
     if let Err(fault) = move_to_bin(path) {
         tracing::warn!(
             path = %path.display(),

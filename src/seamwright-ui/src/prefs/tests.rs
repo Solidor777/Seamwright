@@ -58,7 +58,8 @@ fn preferences_save_to_their_file_and_load_back() {
         theme: ThemeChoice::Light,
         ..Preferences::default()
     };
-    let mut file = SettingsFile::new(scratch_dir().join(PREFERENCES_FILE), PREFERENCES_TAG);
+    let scratch = scratch_dir();
+    let mut file = SettingsFile::new(scratch.join(PREFERENCES_FILE), PREFERENCES_TAG);
     assert!(file.save(to_json(&p)).unwrap());
     assert!(matches!(file.load(from_json), SettingsLoad::Loaded(ref loaded) if *loaded == p));
 }

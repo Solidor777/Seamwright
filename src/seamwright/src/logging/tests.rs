@@ -13,7 +13,7 @@ use super::{LOG_FILE, PREVIOUS_LOG_FILE, init, install_panic_hook, open_log};
 /// meets this process's files. The folder is made with `create_dir`, which fails when the name
 /// exists, so a reused folder fails the test instead of leaking its files into it. Every call
 /// returns a new folder.
-fn scratch_dir() -> PathBuf {
+fn scratch_dir() -> ScratchDir {
     /// The number of the next folder this process makes.
     static NEXT: AtomicU64 = AtomicU64::new(0);
     /// The time this process made its first folder.
@@ -30,7 +30,26 @@ fn scratch_dir() -> PathBuf {
     std::fs::create_dir_all(&temp).unwrap();
     let dir = temp.join(format!("seamwright-{}-{started}-{n}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
-    dir
+    ScratchDir(dir)
+}
+
+/// A scratch folder that moves itself to the recycle bin when it is dropped, so a test run leaves
+/// nothing behind in the temporary folder. A folder the system cannot recycle (a file in it is
+/// still open) stays where it is.
+struct ScratchDir(PathBuf);
+
+impl std::ops::Deref for ScratchDir {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        trash::delete(&self.0).ok();
+    }
 }
 
 /// Starts a run in `data` that writes `text` to its log and ends.
@@ -42,7 +61,8 @@ fn run_that_logs(data: &Path, text: &[u8]) {
 
 #[test]
 fn a_new_run_keeps_the_previous_log_and_starts_an_empty_one() {
-    let data = scratch_dir().join("data");
+    let scratch = scratch_dir();
+    let data = scratch.join("data");
     run_that_logs(&data, b"first run");
     assert!(data.join(LOG_FILE).is_file());
     drop(open_log(&data).unwrap());
@@ -55,7 +75,8 @@ fn a_new_run_keeps_the_previous_log_and_starts_an_empty_one() {
 
 #[test]
 fn a_second_rotation_replaces_the_existing_previous_log() {
-    let data = scratch_dir().join("data");
+    let scratch = scratch_dir();
+    let data = scratch.join("data");
     run_that_logs(&data, b"first run");
     run_that_logs(&data, b"second run");
     drop(open_log(&data).unwrap());
@@ -68,7 +89,8 @@ fn a_second_rotation_replaces_the_existing_previous_log() {
 
 #[test]
 fn a_failed_rotation_still_opens_an_empty_log_and_returns_the_error() {
-    let data = scratch_dir().join("data");
+    let scratch = scratch_dir();
+    let data = scratch.join("data");
     run_that_logs(&data, b"first run");
     let blocker = data.join(PREVIOUS_LOG_FILE);
     std::fs::create_dir(&blocker).unwrap();
@@ -81,7 +103,8 @@ fn a_failed_rotation_still_opens_an_empty_log_and_returns_the_error() {
 
 #[test]
 fn a_panic_reaches_the_log_through_the_hook() {
-    let data = scratch_dir().join("data");
+    let scratch = scratch_dir();
+    let data = scratch.join("data");
     let (file, _) = open_log(&data).unwrap();
     let subscriber = tracing_subscriber::fmt()
         .with_ansi(false)
@@ -101,9 +124,25 @@ fn a_panic_reaches_the_log_through_the_hook() {
     assert!(text.contains("tests.rs"), "{text}");
 }
 
+/// The folder for the test that installs the process-wide log. The log file stays open until the
+/// process ends, so the folder cannot be recycled by the test. Its name is fixed and a folder an
+/// earlier run left is recycled first, so at most one such folder exists.
+fn installed_log_dir() -> PathBuf {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("temp")
+        .join("seamwright-installed-log");
+    if dir.exists() {
+        trash::delete(&dir).unwrap();
+    }
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
 #[test]
 fn init_logs_the_rotation_failure_and_toolkit_records_into_the_new_log() {
-    let data = scratch_dir().join("data");
+    let data = installed_log_dir().join("data");
     run_that_logs(&data, b"first run");
     let blocker = data.join(PREVIOUS_LOG_FILE);
     std::fs::create_dir(&blocker).unwrap();

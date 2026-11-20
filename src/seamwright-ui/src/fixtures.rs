@@ -32,7 +32,7 @@ use crate::{AppDirs, FileDialogs, ShellApp, ShellConfig};
 /// since the Unix epoch) and a counter, so a later process that gets the same process id never
 /// meets this process's files. The folder is made with `create_dir`, which fails when the name
 /// exists, so a reused folder fails the test instead of leaking its files into it.
-pub(crate) fn scratch_dir() -> PathBuf {
+pub(crate) fn scratch_dir() -> ScratchDir {
     /// The number of the next folder this process makes.
     static NEXT: AtomicU64 = AtomicU64::new(0);
     /// The time this process made its first folder.
@@ -52,7 +52,32 @@ pub(crate) fn scratch_dir() -> PathBuf {
         std::process::id()
     ));
     std::fs::create_dir(&dir).unwrap();
-    dir
+    ScratchDir(dir)
+}
+
+/// A scratch folder that moves itself to the recycle bin when it is dropped, so a test run leaves
+/// nothing behind in the temporary folder. A folder the system cannot recycle (a file in it is
+/// still open) stays where it is.
+pub(crate) struct ScratchDir(PathBuf);
+
+impl std::ops::Deref for ScratchDir {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for ScratchDir {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        seamwright_cmd::recycle(&self.0);
+    }
 }
 
 /// The parameter name `text`.
@@ -702,12 +727,23 @@ pub(crate) struct Shell {
     harness: Harness<'static, ShellApp>,
     /// The folder the shell's per-user folders are under.
     root: PathBuf,
+    /// The scratch folder the shell made for itself, recycled after the harness is dropped.
+    owned: Option<ScratchDir>,
 }
 
 impl Shell {
     /// A shell over a fresh scratch folder, with `PadMod` added.
     pub(crate) fn start() -> Shell {
-        Shell::start_at(&scratch_dir(), |config| config)
+        Shell::start_owned(|config| config)
+    }
+
+    /// A shell over a fresh scratch folder that it recycles when it is dropped, with `PadMod`
+    /// added and then whatever `configure` adds.
+    pub(crate) fn start_owned(configure: impl FnOnce(ShellConfig) -> ShellConfig) -> Shell {
+        let scratch = scratch_dir();
+        let mut shell = Shell::start_at(&scratch, configure);
+        shell.owned = Some(scratch);
+        shell
     }
 
     /// A shell whose per-user folders are under `root`, with `PadMod` added and then whatever
@@ -724,6 +760,7 @@ impl Shell {
         let mut shell = Shell {
             harness,
             root: root.to_path_buf(),
+            owned: None,
         };
         shell.step();
         shell
@@ -736,13 +773,18 @@ impl Shell {
         Shell::start_at(root, |config| config.with_autosave_interval(one_second))
     }
 
+    /// The shell, now responsible for recycling `scratch` after the shell is dropped. For a shell
+    /// that keeps files open in a folder a test made.
+    pub(crate) fn keeping(mut self, scratch: ScratchDir) -> Shell {
+        self.owned = Some(scratch);
+        self
+    }
+
     /// A shell like [`Shell::start`] that has file pickers, and those pickers.
     pub(crate) fn start_with_dialogs() -> (Shell, FakeDialogs) {
         let dialogs = FakeDialogs::default();
         let given = dialogs.clone();
-        let shell = Shell::start_at(&scratch_dir(), |config| {
-            config.with_file_dialogs(Box::new(given))
-        });
+        let shell = Shell::start_owned(|config| config.with_file_dialogs(Box::new(given)));
         (shell, dialogs)
     }
 

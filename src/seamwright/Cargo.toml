@@ -18,3 +18,4 @@ tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
 log = { workspace = true }
+trash = { workspace = true }

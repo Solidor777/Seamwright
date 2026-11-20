@@ -14,13 +14,13 @@ use crate::fixtures::{FakeDialogs, Shell, scratch_dir};
 /// takes: long against the frames a key press runs, short against `Shell::advance`.
 const SLOW_AUTOSAVE_SECONDS: u64 = 30;
 
-/// A shell with an autosave interval of `SLOW_AUTOSAVE_SECONDS` and file pickers, and those
-/// pickers.
-fn slow_autosave_with_dialogs() -> (Shell, FakeDialogs) {
+/// A shell over `root` with an autosave interval of `SLOW_AUTOSAVE_SECONDS` and file pickers, and
+/// those pickers.
+fn slow_autosave_with_dialogs(root: &Path) -> (Shell, FakeDialogs) {
     let dialogs = FakeDialogs::default();
     let given = dialogs.clone();
     let interval = Duration::from_secs(SLOW_AUTOSAVE_SECONDS);
-    let shell = Shell::start_at(&scratch_dir(), |config| {
+    let shell = Shell::start_at(root, |config| {
         config
             .with_autosave_interval(interval)
             .with_file_dialogs(Box::new(given))
@@ -325,7 +325,8 @@ fn an_open_dialog_stops_shortcuts_ignores_outside_clicks_and_takes_enter() {
 /// A crash right after a save must not offer the older copy written before the save.
 #[test]
 fn a_crash_after_a_save_does_not_offer_the_older_copy() {
-    let (mut shell, dialogs) = slow_autosave_with_dialogs();
+    let scratch = scratch_dir();
+    let (mut shell, dialogs) = slow_autosave_with_dialogs(&scratch);
     shell.run("pad.add_note", ParamValues::new());
     shell.advance(SLOW_AUTOSAVE_SECONDS as f64 + 1.0);
     let path = shell.root().join("front.seamwright");
@@ -339,7 +340,8 @@ fn a_crash_after_a_save_does_not_offer_the_older_copy() {
 /// A crash right after closing a document without saving does not offer its copy.
 #[test]
 fn a_crash_after_a_close_does_not_offer_the_closed_copy() {
-    let (mut shell, _dialogs) = slow_autosave_with_dialogs();
+    let scratch = scratch_dir();
+    let (mut shell, _dialogs) = slow_autosave_with_dialogs(&scratch);
     shell.run("pad.add_note", ParamValues::new());
     shell.advance(SLOW_AUTOSAVE_SECONDS as f64 + 1.0);
     shell.press("Mod+W");
@@ -515,14 +517,15 @@ fn block_copy_writes(root: &Path) {
 /// Starts a slow-autosave shell with one modified document left open and a second, modified one
 /// that the next save writes to a file. Copy writes fail from then on.
 fn two_documents_with_failing_copies() -> (Shell, FakeDialogs, PathBuf) {
-    let (mut shell, dialogs) = slow_autosave_with_dialogs();
+    let scratch = scratch_dir();
+    let (mut shell, dialogs) = slow_autosave_with_dialogs(&scratch);
     shell.run("pad.add_note", ParamValues::new());
     shell.run("seamwright.new", ParamValues::new());
     shell.run("pad.add_note", ParamValues::new());
     block_copy_writes(shell.root());
     let path = shell.root().join("front.seamwright");
     dialogs.answer_save(Some(path.clone()));
-    (shell, dialogs, path)
+    (shell.keeping(scratch), dialogs, path)
 }
 
 /// A save whose recovery copy write fails says so in the status bar, although a successful

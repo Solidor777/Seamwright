@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// A fresh, empty folder under the workspace's temporary folder, for a test that writes files.
-pub(crate) fn scratch_dir() -> PathBuf {
+pub(crate) fn scratch_dir() -> ScratchDir {
     /// The number of the next folder this process makes.
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -29,7 +29,32 @@ pub(crate) fn scratch_dir() -> PathBuf {
         .join("temp")
         .join(format!("seamwright-cmd-{}-{}", std::process::id(), n));
     std::fs::create_dir_all(&dir).unwrap();
-    dir
+    ScratchDir(dir)
+}
+
+/// A scratch folder that moves itself to the recycle bin when it is dropped, so a test run leaves
+/// nothing behind in the temporary folder. A folder the system cannot recycle (a file in it is
+/// still open) stays where it is.
+pub(crate) struct ScratchDir(PathBuf);
+
+impl std::ops::Deref for ScratchDir {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for ScratchDir {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        crate::recycle(&self.0);
+    }
 }
 
 /// The command id `text`.

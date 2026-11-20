@@ -7,7 +7,8 @@ use crate::fixtures::scratch_dir;
 /// A saved body loads back, the parent folders are made, and no temporary file is left.
 #[test]
 fn saved_settings_load_back_and_a_missing_file_is_writable() {
-    let path = scratch_dir().join("nested").join("settings.json");
+    let scratch = scratch_dir();
+    let path = scratch.join("nested").join("settings.json");
     let mut file = SettingsFile::new(path.clone(), "seamwright-test");
     assert!(matches!(file.load(|_| Ok(())), SettingsLoad::Missing));
     assert!(file.is_writable());
@@ -42,7 +43,8 @@ fn unreadable_file_is_kept_and_never_overwritten() {
         vec![b' '; usize::try_from(MAX_SETTINGS_BYTES + 1).unwrap()],
     ];
     for bytes in cases {
-        let path = scratch_dir().join("settings.json");
+        let scratch = scratch_dir();
+        let path = scratch.join("settings.json");
         std::fs::write(&path, &bytes).unwrap();
         let mut file = SettingsFile::new(path.clone(), "seamwright-test");
         assert!(matches!(
@@ -58,7 +60,8 @@ fn unreadable_file_is_kept_and_never_overwritten() {
 /// A body the caller's parser refuses makes the file unusable, with the parser's message.
 #[test]
 fn a_body_the_parser_refuses_makes_the_file_unusable() {
-    let path = scratch_dir().join("settings.json");
+    let scratch = scratch_dir();
+    let path = scratch.join("settings.json");
     std::fs::write(
         &path,
         br#"{"format":"seamwright-test","version":1,"colour":5}"#,

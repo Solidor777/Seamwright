@@ -175,11 +175,12 @@ fn surfaces() -> Vec<Surface> {
         (
             "recovery dialog",
             |s| {
-                let mut crashing = Shell::start_quick_at(&scratch_dir());
+                let scratch = scratch_dir();
+                let mut crashing = Shell::start_quick_at(&scratch);
                 add_note(&mut crashing);
                 crashing.advance(1.5);
                 let root = crashing.crash();
-                *s = Shell::start_quick_at(&root);
+                *s = Shell::start_quick_at(&root).keeping(scratch);
             },
             |s| s.app().recovery_offered(),
         ),
@@ -515,7 +516,7 @@ impl UiMod for BarUi {
 fn toolbar_buttons_wrap_instead_of_clipping() {
     let last = Arc::new(AtomicUsize::new(0));
     let mod_last = Arc::clone(&last);
-    let mut shell = Shell::start_at(&scratch_dir(), |config| {
+    let mut shell = Shell::start_owned(|config| {
         let bar = BarMod { last: mod_last };
         config.with_mod(Box::new(bar)).with_ui_mod(Box::new(BarUi))
     });

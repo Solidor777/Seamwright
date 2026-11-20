@@ -25,7 +25,6 @@
 - Scroll the y field of a wrapped point editor row into view when it gains focus; the row's focus id is the x field's, so the scroll targets the x field.
 - Make the keyboard reach fixtures detect a control covered by another control in the same layer, and a control clipped by its own scroll area.
 - Make the surface signs in the accessibility tests read drawn content; they read application state.
-- Give tests a helper that moves scratch folders to the recycle bin; the fixture and doc example folders under `temp/` pile up, about 150 per run of the exit tests.
 - Keep saved key bindings for actions no mod registers when the keymap is edited; the first edit erases them.
 - Check whether Alt-Tab closes the command palette through its focus-loss rule, and keep the palette open if it does.
 - Make `begin_save` in the shell app check the result of making the document active, and say so in the status line when a close is skipped; it ignores the result, so a skipped close is silent.

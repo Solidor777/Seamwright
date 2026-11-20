@@ -285,7 +285,8 @@ fn open_recovered_keeps_the_original_path_and_marks_the_document_modified() {
 #[test]
 fn open_recovered_without_an_original_has_no_path() {
     let (mut s, _, _) = session_with_note();
-    let copy = scratch_dir().join("doc-1.seamwright");
+    let scratch = scratch_dir();
+    let copy = scratch.join("doc-1.seamwright");
     run(&mut s, CMD_SAVE_AS, path_param(&copy)).unwrap();
     run(&mut s, CMD_OPEN_RECOVERED, path_param(&copy)).unwrap();
     assert_eq!(s.active_document().unwrap().path(), None);
@@ -414,7 +415,8 @@ fn new_adds_an_empty_active_document_and_leaves_the_other_untouched() {
 #[test]
 fn save_as_writes_sets_the_path_and_adds_no_undo_step() {
     let (mut s, before, after) = session_with_note();
-    let path = scratch_dir().join("front.seamwright");
+    let scratch = scratch_dir();
+    let path = scratch.join("front.seamwright");
     run(&mut s, CMD_SAVE_AS, path_param(&path)).unwrap();
     assert!(path.is_file());
     assert_eq!(s.active_document().unwrap().path(), Some(path.as_path()));
@@ -433,7 +435,8 @@ fn save_writes_to_the_existing_path_and_needs_one() {
         run(&mut s, CMD_SAVE, ParamValues::new()),
         Err(CommandError::NoPath)
     );
-    let path = scratch_dir().join("front.seamwright");
+    let scratch = scratch_dir();
+    let path = scratch.join("front.seamwright");
     run(&mut s, CMD_SAVE_AS, path_param(&path)).unwrap();
     let first_save = fs::read(&path).unwrap();
     run(&mut s, "geo.add_note", ParamValues::new()).unwrap();
@@ -449,7 +452,8 @@ fn save_writes_to_the_existing_path_and_needs_one() {
 #[test]
 fn open_restores_the_document_and_its_history() {
     let (mut s, before, after) = session_with_note();
-    let path = scratch_dir().join("front.seamwright");
+    let scratch = scratch_dir();
+    let path = scratch.join("front.seamwright");
     run(&mut s, CMD_SAVE_AS, path_param(&path)).unwrap();
     run(&mut s, CMD_OPEN, path_param(&path)).unwrap();
     assert_eq!(s.documents().count(), 2);
@@ -573,7 +577,8 @@ fn close_refuses_unsaved_changes_until_told_to_discard_and_closes_the_last_docum
 fn close_activates_the_next_document_and_leaves_the_others_untouched() {
     let (mut s, before, after) = session_with_note();
     let first = s.active().unwrap();
-    let path = scratch_dir().join("front.seamwright");
+    let scratch = scratch_dir();
+    let path = scratch.join("front.seamwright");
     run(&mut s, CMD_SAVE_AS, path_param(&path)).unwrap();
     run(&mut s, CMD_NEW, ParamValues::new()).unwrap();
     let second = s.active().unwrap();

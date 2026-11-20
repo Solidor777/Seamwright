@@ -32,7 +32,7 @@ fn windows_keeps_config_roaming_and_data_local() {
 #[test]
 fn macos_uses_application_support_for_both() {
     let home = scratch_dir();
-    let dirs = AppDirs::from_env(Platform::MacOs, env(vec![("HOME", home.clone())])).unwrap();
+    let dirs = AppDirs::from_env(Platform::MacOs, env(vec![("HOME", home.to_path_buf())])).unwrap();
     let expected = home
         .join("Library")
         .join("Application Support")
@@ -48,7 +48,7 @@ fn linux_prefers_absolute_xdg_folders_and_falls_back_to_home() {
     let dirs = AppDirs::from_env(
         Platform::Linux,
         env(vec![
-            ("HOME", home.clone()),
+            ("HOME", home.to_path_buf()),
             ("XDG_CONFIG_HOME", home.join("cfg")),
             ("XDG_DATA_HOME", home.join("dat")),
         ]),
@@ -64,7 +64,7 @@ fn linux_prefers_absolute_xdg_folders_and_falls_back_to_home() {
     let dirs = AppDirs::from_env(
         Platform::Linux,
         env(vec![
-            ("HOME", home.clone()),
+            ("HOME", home.to_path_buf()),
             ("XDG_CONFIG_HOME", PathBuf::from("relative")),
         ]),
     )
@@ -85,7 +85,11 @@ fn a_missing_variable_is_named() {
     );
     let base = scratch_dir();
     assert_eq!(
-        AppDirs::from_env(Platform::Windows, env(vec![("APPDATA", base)])).err(),
+        AppDirs::from_env(
+            Platform::Windows,
+            env(vec![("APPDATA", base.to_path_buf())])
+        )
+        .err(),
         Some(DirsError::Missing("LOCALAPPDATA"))
     );
     assert_eq!(

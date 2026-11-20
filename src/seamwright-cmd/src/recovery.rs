@@ -363,6 +363,8 @@ impl Slot {
 /// let (store, crashed) = RecoveryStore::open(&root).unwrap();
 /// assert_eq!(crashed.len(), 1);
 /// store.close().unwrap();
+/// # drop(crashed);
+/// # seamwright_cmd::recycle(&root);
 /// ```
 #[derive(Debug)]
 pub struct CrashedRun {
@@ -411,6 +413,8 @@ impl CrashedRun {
     /// assert_eq!(documents[0].file, slot.join("doc-0.seamwright"));
     /// assert_eq!(documents[0].original, None);
     /// store.close().unwrap();
+    /// # drop(crashed);
+    /// # seamwright_cmd::recycle(&root);
     /// ```
     pub fn documents(&self) -> &[RecoveredDocument] {
         &self.documents
@@ -441,6 +445,7 @@ impl CrashedRun {
     /// let (store, crashed) = RecoveryStore::open(&root).unwrap();
     /// assert!(crashed.is_empty());
     /// store.close().unwrap();
+    /// # seamwright_cmd::recycle(&root);
     /// ```
     pub fn resolve(self) -> Result<(), RecoveryError> {
         self.slot.write_manifest(State::Resolved, &self.entries)?;
@@ -466,6 +471,7 @@ impl CrashedRun {
 /// let (store, crashed) = RecoveryStore::open(&root).unwrap();
 /// assert!(crashed.is_empty());
 /// store.close().unwrap();
+/// # seamwright_cmd::recycle(&root);
 /// ```
 #[derive(Debug)]
 pub struct RecoveryStore {
@@ -498,6 +504,7 @@ impl RecoveryStore {
     /// assert_ne!(first.slot_dir(), second.slot_dir());
     /// first.close().unwrap();
     /// second.close().unwrap();
+    /// # seamwright_cmd::recycle(&root);
     /// ```
     pub fn open(root: &Path) -> Result<(RecoveryStore, Vec<CrashedRun>), RecoveryError> {
         fs::create_dir_all(root).map_err(|error| io_error(root, &error))?;
@@ -565,6 +572,7 @@ impl RecoveryStore {
     /// assert!(store.slot_dir().starts_with(&root));
     /// assert!(store.slot_dir().join("recovery.json").is_file());
     /// store.close().unwrap();
+    /// # seamwright_cmd::recycle(&root);
     /// ```
     pub fn slot_dir(&self) -> &Path {
         &self.slot.dir
@@ -594,6 +602,7 @@ impl RecoveryStore {
     /// session.add_document(session.new_editor(), None, Vec::new());
     /// assert_eq!(store.write_modified(&session), Ok(0));
     /// store.close().unwrap();
+    /// # seamwright_cmd::recycle(&root);
     /// ```
     pub fn write_modified(&mut self, session: &Session) -> Result<usize, RecoveryError> {
         let registry = session.registry();
@@ -651,6 +660,7 @@ impl RecoveryStore {
     /// let (store, _) = RecoveryStore::open(&root).unwrap();
     /// assert_eq!(store.slot_dir(), slot);
     /// store.close().unwrap();
+    /// # seamwright_cmd::recycle(&root);
     /// ```
     pub fn close(self) -> Result<(), RecoveryError> {
         self.slot.write_manifest(State::Closed, &self.listed)?;

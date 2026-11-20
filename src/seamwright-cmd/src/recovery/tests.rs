@@ -131,7 +131,8 @@ fn saved_documents_leave_the_manifest() {
     let (mut store, _) = RecoveryStore::open(&root).unwrap();
     let mut session = modified_session();
     store.write_modified(&session).unwrap();
-    let path = scratch_dir().join("front.seamwright");
+    let scratch = scratch_dir();
+    let path = scratch.join("front.seamwright");
     session
         .run(
             &CommandId::parse(CMD_SAVE_AS).unwrap(),
@@ -184,7 +185,8 @@ fn the_original_path_of_a_changed_saved_document_is_recorded() {
     let root = scratch_dir();
     let (mut store, _) = RecoveryStore::open(&root).unwrap();
     let mut session = modified_session();
-    let path = scratch_dir().join("front.seamwright");
+    let scratch = scratch_dir();
+    let path = scratch.join("front.seamwright");
     session
         .run(
             &CommandId::parse(CMD_SAVE_AS).unwrap(),

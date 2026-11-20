@@ -17,7 +17,7 @@ description: Use before reading, planning, implementing or reviewing code under 
 - **Panels.** `PanelDef` carries a `DockSide` (`Left`, `Right`, `Bottom`, `Center`): the side the panel docks to until the user moves it. `Center` stands for the middle of the window, as a tab beside the other centre panels. A panel's content is data (`PanelContent` of `PanelItem`s), built from the session.
 - **Internal commands.** `CommandDef::internal` marks a command run by interface code and scripts. Menus, the command palette and the keymap editor leave it out. The built-in internal commands are `seamwright.set_param` (`CMD_SET_PARAM`) and `seamwright.open_recovered` (`CMD_OPEN_RECOVERED`), and no others.
 - **Recovery store.** `recovery::RecoveryStore` keeps copies of modified documents that outlive a crash; the interface opens it on start (`RecoveryStore::open`), calls `write_modified` on a timer and after a save, `CrashedRun::resolve` once the user has answered, and `close` on an orderly quit. The rules are under Gotchas.
-- **Retiring files.** The crate-private `retire` module holds the two helpers that move files out of the way: `recycle(path)` (to the recycle bin; a failure is logged and returned to no one) and `write_replacing(path, temporary, bytes)` (write to a temporary file, then rename it over the target). A document save and the recovery store both write through `write_replacing`, and both retire files through `recycle`.
+- **Retiring files.** The `retire` module holds the two helpers that move files out of the way: `recycle(path)` (public, re-exported at the crate root; to the recycle bin, by a macOS method that needs no automation permission; a failure is logged and returned to no one; the interface crate's test fixtures and the recovery doc examples use it) and the crate-private `write_replacing(path, temporary, bytes)` (write to a temporary file, then rename it over the target). A document save and the recovery store both write through `write_replacing`, and both retire files through `recycle`.
 - **Built-ins.** Module `builtin`: `DocumentMod`, the `CMD_*` ids, `FORMAT_NATIVE`, `builtin_mods`, `builtin_registry`.
 - **What this crate calls.** `seamwright-doc` (documents, schemas, messages, the native format), `seamwright-geom`, `glam`, `serde_json` (the recovery manifest), `thiserror`, `tracing`, and `trash` for the files the program itself retires.
 
@@ -66,5 +66,5 @@ Files by subject: `ids`, `keys`, `command`, `registry`, `session`, `selection`, 
   - `ClashMod`: a command whose default shortcut clashes with `GeoMod`'s;
   - `geo_session`: a session over `GeoMod` with one active document;
   - `cmd`, `pn`, `qn`, `msg`: short parsers;
-  - `scratch_dir`: a fresh folder under the workspace `temp/` for a test that writes files.
+  - `scratch_dir`: a fresh folder under the workspace `temp/` for a test that writes files. It returns a guard that recycles the folder when dropped, so the test binds it (`let scratch = scratch_dir();`) for as long as it uses the folder; a chained `scratch_dir().join(..)` recycles it at the end of the statement.
 - Tests that fail a save on purpose move a real file to the recycle bin.
