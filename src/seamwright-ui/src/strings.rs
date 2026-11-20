@@ -277,6 +277,8 @@ define_texts! {
     QuitDiscard => "quit.discard",
     /// The status line after a quit was stopped because a save did not happen.
     StatusQuitCancelled => "status.quit_cancelled",
+    /// The status line when a file picker is requested while another one is still open.
+    StatusPickerOpen => "status.picker_open",
     /// The title of the dialog that asks what to do with a document before closing it.
     /// Placeholder: `title`.
     CloseTitle => "close.title",

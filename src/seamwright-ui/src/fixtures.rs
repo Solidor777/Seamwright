@@ -24,7 +24,7 @@ use seamwright_doc::{
     ParamSchema, ParamType, ParamValues, QualifiedName, Unit, Value,
 };
 
-use crate::{AppDirs, FileDialogs, ShellApp, ShellConfig};
+use crate::{AppDirs, FileDialogs, PendingPick, PickReply, ShellApp, ShellConfig};
 
 /// A fresh, empty folder under the workspace's temporary folder, for a test that writes files.
 ///
@@ -493,6 +493,22 @@ struct DialogState {
     save: VecDeque<Option<PathBuf>>,
     /// Every request so far, in order.
     calls: Vec<DialogCall>,
+    /// Whether the next requests stay open until `release` answers them.
+    holding: bool,
+    /// The requests that stay open, with the answer each would have given.
+    held: Vec<(PickReply, Option<PathBuf>)>,
+}
+
+impl DialogState {
+    /// The pick for a request whose queued answer is `answer`: answered now, or held open.
+    fn pick(&mut self, answer: Option<PathBuf>) -> PendingPick {
+        if !self.holding {
+            return PendingPick::answered(answer);
+        }
+        let (reply, pending) = PendingPick::channel();
+        self.held.push((reply, answer));
+        pending
+    }
 }
 
 /// File pickers that answer from a queue and record what they were asked. Clones share their
@@ -519,31 +535,42 @@ impl FakeDialogs {
     pub(crate) fn calls(&self) -> Vec<DialogCall> {
         self.state.lock().unwrap().calls.clone()
     }
+
+    /// Keeps the next requests open, as a picker the user has not answered yet, until `release`.
+    pub(crate) fn hold(&self) {
+        self.state.lock().unwrap().holding = true;
+    }
+
+    /// Answers every request kept open with the answer that was queued for it.
+    pub(crate) fn release(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.holding = false;
+        for (reply, answer) in state.held.drain(..) {
+            reply.send(answer);
+        }
+    }
 }
 
 impl FileDialogs for FakeDialogs {
-    fn pick_open(&self, title: &str, extensions: &[String]) -> Option<PathBuf> {
+    fn pick_open(&self, title: &str, extensions: &[String]) -> PendingPick {
         let mut state = self.state.lock().unwrap();
         state.calls.push(DialogCall::Open {
             title: title.to_owned(),
             extensions: extensions.to_vec(),
         });
-        state.open.pop_front().flatten()
+        let answer = state.open.pop_front().flatten();
+        state.pick(answer)
     }
 
-    fn pick_save(
-        &self,
-        title: &str,
-        extensions: &[String],
-        suggested_name: &str,
-    ) -> Option<PathBuf> {
+    fn pick_save(&self, title: &str, extensions: &[String], suggested_name: &str) -> PendingPick {
         let mut state = self.state.lock().unwrap();
         state.calls.push(DialogCall::Save {
             title: title.to_owned(),
             extensions: extensions.to_vec(),
             suggested: suggested_name.to_owned(),
         });
-        state.save.pop_front().flatten()
+        let answer = state.save.pop_front().flatten();
+        state.pick(answer)
     }
 }
 

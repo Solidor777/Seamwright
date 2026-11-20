@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::task::Poll;
 use std::time::Duration;
 
 use seamwright_cmd::builtin::{
@@ -22,7 +23,9 @@ use seamwright_doc::{ParamName, ParamType, ParamValues, Value};
 
 use crate::dock::{Dock, LAYOUTS_FILE, LayoutProblem};
 use crate::icons::{ICON_FAMILY, install_fonts};
-use crate::invoke::{ParamPrompt, PromptAnswer, PromptEnv, add_save_extensions, suggested_name};
+use crate::invoke::{
+    PICK_POLL, ParamPrompt, PickInFlight, PromptAnswer, PromptEnv, add_save_extensions, start_pick,
+};
 use crate::menu::{MenuBar, open_recent_effect, use_layout_effect};
 use crate::palette::{self, Palette, PaletteAction, PaletteAnswer, PaletteEntry};
 use crate::panel_context::{PanelEffect, PanelEnv};
@@ -207,15 +210,15 @@ impl ShellConfig {
     /// # Examples
     ///
     /// ```
-    /// use std::path::{Path, PathBuf};
+    /// use std::path::Path;
     ///
-    /// use seamwright_ui::{AppDirs, FileDialogs, ShellApp, ShellConfig};
+    /// use seamwright_ui::{AppDirs, FileDialogs, PendingPick, ShellApp, ShellConfig};
     ///
     /// struct Declining;
     ///
     /// impl FileDialogs for Declining {
-    ///     fn pick_open(&self, _title: &str, _extensions: &[String]) -> Option<PathBuf> {
-    ///         None
+    ///     fn pick_open(&self, _title: &str, _extensions: &[String]) -> PendingPick {
+    ///         PendingPick::answered(None)
     ///     }
     ///
     ///     fn pick_save(
@@ -223,8 +226,8 @@ impl ShellConfig {
     ///         _title: &str,
     ///         _extensions: &[String],
     ///         _suggested_name: &str,
-    ///     ) -> Option<PathBuf> {
-    ///         None
+    ///     ) -> PendingPick {
+    ///         PendingPick::answered(None)
     ///     }
     /// }
     ///
@@ -329,6 +332,8 @@ pub struct ShellApp {
     close_dialog: Option<DocumentHandle>,
     /// The save the shell waits on before it closes a document or goes on quitting.
     pending_save: Option<PendingSave>,
+    /// The file picker a command waits on, if any. Only one is open at a time.
+    picking: Option<PickInFlight>,
 }
 
 /// Draws the toolbar buttons of `placements` into `ui` and returns the actions of the buttons
@@ -498,6 +503,7 @@ impl ShellApp {
             quit_dialog: false,
             close_dialog: None,
             pending_save: None,
+            picking: None,
         };
         if app.recovery_dialog.is_none() {
             app.restore_session();
@@ -549,6 +555,9 @@ impl ShellApp {
         }
         for request in self.bus.drain() {
             self.handle(&request);
+        }
+        if self.poll_pick() {
+            ui.ctx().request_repaint_after(PICK_POLL);
         }
         self.settle_save();
         if self.dialog_open() && !dialog_was_open {
@@ -956,8 +965,9 @@ impl ShellApp {
     ///
     /// An unknown or disabled command is reported as not available. The parameters that lack a
     /// default are the missing ones. With none missing the command runs. When the only one is a
-    /// file path and the program has file pickers, a picker opens and its answer is the path,
-    /// and cancelling it runs nothing. Otherwise a prompt asks for the missing values.
+    /// file path and the program has file pickers, a picker opens without blocking the window and
+    /// its answer, when it comes, is the path; cancelling it runs nothing. Otherwise a prompt asks
+    /// for the missing values.
     pub(crate) fn invoke(&mut self, command: &CommandId) {
         let registry = self.session.registry();
         let Some(def) = registry
@@ -981,24 +991,60 @@ impl ShellApp {
         }
         let title = self.command_name(command);
         if let [only] = missing.as_slice()
-            && let ParamType::FilePath { save, extensions } = &only.ty
+            && matches!(only.ty, ParamType::FilePath { .. })
             && let Some(dialogs) = &self.file_dialogs
         {
-            let picked = if *save {
-                let suggested = suggested_name(&self.strings, &self.session, extensions);
-                dialogs.pick_save(&title, extensions, &suggested)
-            } else {
-                dialogs.pick_open(&title, extensions)
-            };
-            let Some(path) = picked else {
+            if self.picking.is_some() {
+                self.status = Some(self.strings.text(Text::StatusPickerOpen).to_owned());
                 return;
-            };
-            let mut params = ParamValues::from([(only.name.clone(), Value::Path(path))]);
-            add_save_extensions(&def.params, &mut params);
-            self.run_invoked(command, &params);
+            }
+            let pick = start_pick(
+                dialogs.as_ref(),
+                &title,
+                &only.ty,
+                &self.strings,
+                &self.session,
+            );
+            self.picking = pick.map(|pick| PickInFlight {
+                pick,
+                command: command.clone(),
+                param: only.name.clone(),
+                document: self.session.active(),
+            });
+            self.poll_pick();
             return;
         }
         self.prompt = Some(ParamPrompt::new(def, title));
+    }
+
+    /// Looks at the open file picker. An answer runs the command it was opened for, on the
+    /// document that was active when it opened, and a cancelled picker runs nothing. Returns
+    /// whether a picker is still waiting for the user.
+    fn poll_pick(&mut self) -> bool {
+        let Some(flight) = self.picking.take() else {
+            return false;
+        };
+        let path = match flight.pick.poll() {
+            Poll::Pending => {
+                self.picking = Some(flight);
+                return true;
+            }
+            Poll::Ready(None) => return false,
+            Poll::Ready(Some(path)) => path,
+        };
+        if let Some(handle) = flight.document {
+            if self.session.document(handle).is_none() {
+                return false;
+            }
+            self.session.set_active(handle);
+        }
+        let Some(def) = self.session.registry().command(&flight.command) else {
+            return false;
+        };
+        let mut params = ParamValues::from([(flight.param, Value::Path(path))]);
+        add_save_extensions(&def.params, &mut params);
+        self.run_invoked(&flight.command, &params);
+        false
     }
 
     /// Runs the invoked `command` with `params`. The status message is cleared before the command
@@ -1486,6 +1532,10 @@ impl ShellApp {
     /// Makes `handle` the active document and invokes save for it, then goes on as `then` says
     /// once the save has happened.
     fn begin_save(&mut self, handle: DocumentHandle, then: AfterSave) {
+        if self.picking.is_some() {
+            self.status = Some(self.strings.text(Text::StatusPickerOpen).to_owned());
+            return;
+        }
         self.session.set_active(handle);
         self.pending_save = Some(PendingSave { handle, then });
         let save =
@@ -1494,11 +1544,11 @@ impl ShellApp {
         self.settle_save();
     }
 
-    /// Goes on with the pending save once no prompt is open. The save succeeded when its
+    /// Goes on with the pending save once no prompt and no picker is open. The save succeeded when its
     /// document is no longer modified: the next step follows. Otherwise the close or the quit
     /// stops and the status bar says so.
     fn settle_save(&mut self) {
-        if self.prompt.is_some() {
+        if self.prompt.is_some() || self.picking.is_some() {
             return;
         }
         let Some(pending) = self.pending_save.take() else {

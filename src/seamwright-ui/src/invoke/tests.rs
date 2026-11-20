@@ -182,6 +182,77 @@ fn enter_reaches_run_when_the_first_parameter_is_a_checkbox() {
 }
 
 #[test]
+fn the_prompt_keeps_working_while_a_browse_picker_is_open() {
+    let (mut shell, dialogs) = Shell::start_with_dialogs();
+    dialogs.answer_open(Some(shell.root().join("notes.txt")));
+    dialogs.hold();
+    shell.click("Tools");
+    shell.click("pad");
+    shell.click("Label File…");
+    shell.click("Browse…");
+    let label = param_text(&shell, "pad.label_file", "label");
+    shell.type_into(&label, "Hem");
+    shell.click("Run");
+    assert!(shell.has("Run"), "the path is still missing");
+    dialogs.release();
+    shell.step();
+    shell.click("Run");
+    assert!(!shell.has("Run"));
+    assert_eq!(dialogs.calls().len(), 1);
+}
+
+#[test]
+fn the_window_keeps_working_while_a_picker_is_open() {
+    let (mut shell, dialogs) = Shell::start_with_dialogs();
+    let path = shell.root().join("front.seamwright");
+    dialogs.answer_save(Some(path.clone()));
+    dialogs.hold();
+    shell.click("File");
+    shell.click("Save As…");
+    assert!(!path.exists());
+    shell.click("File");
+    assert!(shell.has("Quit"));
+    dialogs.release();
+    shell.step();
+    assert!(path.is_file());
+}
+
+#[test]
+fn a_second_picker_is_refused_while_one_is_open() {
+    let (mut shell, dialogs) = Shell::start_with_dialogs();
+    dialogs.hold();
+    shell.click("File");
+    shell.click("Save As…");
+    shell.click("File");
+    shell.click("Open…");
+    assert_eq!(shell.status(), "A file picker is already open");
+    assert_eq!(dialogs.calls().len(), 1);
+}
+
+#[test]
+fn the_answer_reaches_the_document_the_picker_was_opened_for() {
+    let (mut shell, dialogs) = Shell::start_with_dialogs();
+    let path = shell.root().join("front.seamwright");
+    dialogs.answer_save(Some(path.clone()));
+    dialogs.hold();
+    let first = shell.app().session().active().unwrap();
+    shell.click("File");
+    shell.click("Save As…");
+    shell.click("File");
+    shell.click("New");
+    let second = shell.app().session().active().unwrap();
+    assert_ne!(first, second);
+    dialogs.release();
+    shell.step();
+    let session = shell.app().session();
+    assert_eq!(
+        session.document(first).unwrap().path(),
+        Some(path.as_path())
+    );
+    assert_eq!(session.document(second).unwrap().path(), None);
+}
+
+#[test]
 fn browse_fills_a_path_row_from_the_picker() {
     let (mut shell, dialogs) = Shell::start_with_dialogs();
     dialogs.answer_open(Some(shell.root().join("notes.txt")));

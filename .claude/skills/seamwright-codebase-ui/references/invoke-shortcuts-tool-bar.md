@@ -6,7 +6,8 @@ Files: `invoke` (`FileDialogs`, `ParamPrompt`, `PromptAnswer`, path helpers), `s
 
 - **One entry for every command start.** Menus, shortcuts and `PanelEffect::Invoke` all reach `ShellApp::invoke`. It reports an unknown or disabled command, runs one with no missing parameters, opens a picker when the only missing parameter is a `FilePath` and `FileDialogs` is set, and otherwise opens the `ParamPrompt`.
 - **Missing means `default: None`.** `ParamSchema::resolve` is the final check, and its error shows inside the prompt.
-- **`FileDialogs`** is the public trait the executable implements with native dialogs. `ShellConfig::with_file_dialogs` sets it. Without it a path parameter is typed in the prompt.
+- **`FileDialogs`** is the public trait the executable implements with native dialogs. `ShellConfig::with_file_dialogs` sets it. Without it a path parameter is typed in the prompt. Its calls return a `PendingPick` and never block.
+- **A picker in flight.** `invoke` stores a `PickInFlight` (command, parameter, the document active at that moment) in `ShellApp::picking`; `poll_pick` (once in `invoke` for an answer that is already there, then every frame, asking for a repaint after `PICK_POLL` while it waits) runs the command with the chosen path on that document, or drops the answer when the document is gone, or runs nothing when cancelled. `settle_save` and `begin_save` wait on it, so a quit or close that needs a save-as continues only after the picker answers. The prompt's Browse button holds its own pick in `ParamPrompt::browsing` and is disabled while it waits.
 - **A `FilePath{save:true}` path with no extension** gets the schema's first extension, for the picker and the prompt alike (`add_save_extensions`).
 - **Save without a path** (`CommandError::NoPath` from `seamwright.save`) continues as `seamwright.save_as`.
 - **Tool options** are remembered per tool in `ToolBar::options` for the session. A change queues `PanelEffect::StartTool`, which `apply` turns into `start_tool` with the remembered options. Option effects are pushed before the status bar's button effects, so they apply first.
@@ -31,7 +32,7 @@ Files: `invoke` (`FileDialogs`, `ParamPrompt`, `PromptAnswer`, path helpers), `s
 
 ## Fixtures
 
-`fixtures`: `FakeDialogs` (queued answers, `calls()`), `DialogCall`, `Shell::start_with_dialogs`, `press`, `press_held`, `send`, `type_text`, `type_into`, `egui_key`, `all_keys`. `PadMod` has `pad.label_file` (a required `FilePath` and a required `Text`). `type_into` finds a text or number field by role, so a menu button of the same name does not clash.
+`fixtures`: `FakeDialogs` (queued answers, `calls()`, `hold`, `release`), `DialogCall`, `Shell::start_with_dialogs`, `press`, `press_held`, `send`, `type_text`, `type_into`, `egui_key`, `all_keys`. `PadMod` has `pad.label_file` (a required `FilePath` and a required `Text`). `type_into` finds a text or number field by role, so a menu button of the same name does not clash.
 
 ## Accessibility fixtures
 

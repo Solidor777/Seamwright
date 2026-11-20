@@ -7,11 +7,13 @@
 //! parameter through a prompt generated from the command's schema.
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::task::Poll;
 
 use egui::{Context, Response};
 use glam::DVec2;
-use seamwright_cmd::{CommandDef, CommandId, Session};
-use seamwright_doc::{ParamDef, ParamSchema, ParamType, ParamValues, Value};
+use seamwright_cmd::{CommandDef, CommandId, DocumentHandle, Session};
+use seamwright_doc::{ParamDef, ParamName, ParamSchema, ParamType, ParamValues, Value};
 
 use crate::editors::show_field;
 use crate::{
@@ -21,27 +23,136 @@ use crate::{
 #[cfg(test)]
 mod tests;
 
+/// How long the window waits before it looks again at a file picker that is still open. Frames
+/// stop when nothing changes, so the shell asks for the next one; 100 ms is the longest an answer
+/// waits to be noticed.
+pub(crate) const PICK_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// A file picker the shell opened for a command and is waiting on.
+pub(crate) struct PickInFlight {
+    /// The picker's answer, once it comes.
+    pub(crate) pick: PendingPick,
+    /// The command that gets the chosen path.
+    pub(crate) command: CommandId,
+    /// The name of the path parameter the answer fills.
+    pub(crate) param: ParamName,
+    /// The document that was active when the picker opened. The command runs on it, so an answer
+    /// that comes after the user switched documents still reaches the right one.
+    pub(crate) document: Option<DocumentHandle>,
+}
+
 /// The source of the interface id of the parameter prompt.
 const PROMPT_ID: &str = "param_prompt";
 
-/// The system file pickers.
+/// The answer of a file picker that is still open.
 ///
-/// The shell calls a provider when the only parameter a command lacks is a file path, and when
-/// the user presses the browse button of a path row in a parameter prompt. Each call blocks until
-/// the user answers. `None` means the user cancelled.
+/// The shell polls it once per frame, so the window keeps drawing and answering input while the
+/// user chooses. It resolves to the chosen path, or to `None` when the user cancelled or the
+/// picker could not open.
 ///
 /// # Examples
 ///
 /// ```
 /// use std::path::PathBuf;
+/// use std::task::Poll;
 ///
-/// use seamwright_ui::FileDialogs;
+/// use seamwright_ui::PendingPick;
+///
+/// let (reply, pending) = PendingPick::channel();
+/// assert_eq!(pending.poll(), Poll::Pending);
+/// reply.send(Some(PathBuf::from("front.seamwright")));
+/// assert_eq!(pending.poll(), Poll::Ready(Some(PathBuf::from("front.seamwright"))));
+/// ```
+#[derive(Debug)]
+pub struct PendingPick {
+    /// Where the picker's answer arrives.
+    answer: Receiver<Option<PathBuf>>,
+}
+
+/// The sending end of a [`PendingPick`], held by whatever runs the picker.
+///
+/// Dropping it without sending resolves the pick as cancelled.
+///
+/// # Examples
+///
+/// ```
+/// use std::task::Poll;
+///
+/// use seamwright_ui::PendingPick;
+///
+/// let (reply, pending) = PendingPick::channel();
+/// drop(reply);
+/// assert_eq!(pending.poll(), Poll::Ready(None));
+/// ```
+#[derive(Debug)]
+pub struct PickReply {
+    /// Where the answer goes.
+    sender: Sender<Option<PathBuf>>,
+}
+
+impl PendingPick {
+    /// A pick with its sending end. The answer arrives from any thread.
+    pub fn channel() -> (PickReply, PendingPick) {
+        let (sender, answer) = mpsc::channel();
+        (PickReply { sender }, PendingPick { answer })
+    }
+
+    /// A pick that has already been answered with `answer`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::task::Poll;
+    ///
+    /// use seamwright_ui::PendingPick;
+    ///
+    /// assert_eq!(PendingPick::answered(None).poll(), Poll::Ready(None));
+    /// ```
+    pub fn answered(answer: Option<PathBuf>) -> PendingPick {
+        let (reply, pending) = PendingPick::channel();
+        reply.send(answer);
+        pending
+    }
+
+    /// The answer, once the picker has given it. A picker that vanished without answering counts
+    /// as cancelled. The answer is given once: ask again after `Ready` and the pick is cancelled.
+    pub fn poll(&self) -> Poll<Option<PathBuf>> {
+        match self.answer.try_recv() {
+            Ok(answer) => Poll::Ready(answer),
+            Err(TryRecvError::Empty) => Poll::Pending,
+            Err(TryRecvError::Disconnected) => Poll::Ready(None),
+        }
+    }
+}
+
+impl PickReply {
+    /// Gives the picker's answer: the chosen path, or `None` when the user cancelled.
+    pub fn send(self, answer: Option<PathBuf>) {
+        // A closed receiver means the shell no longer waits for this answer.
+        self.sender.send(answer).ok();
+    }
+}
+
+/// The system file pickers.
+///
+/// The shell calls a provider when the only parameter a command lacks is a file path, and when
+/// the user presses the browse button of a path row in a parameter prompt. A call returns at once
+/// with a [`PendingPick`] and never blocks the window; the shell polls the pick each frame. The
+/// answer is `None` when the user cancelled.
+///
+/// # Examples
+///
+/// ```
+/// use std::path::PathBuf;
+/// use std::task::Poll;
+///
+/// use seamwright_ui::{FileDialogs, PendingPick};
 ///
 /// struct Fixed;
 ///
 /// impl FileDialogs for Fixed {
-///     fn pick_open(&self, _title: &str, _extensions: &[String]) -> Option<PathBuf> {
-///         Some(PathBuf::from("front.seamwright"))
+///     fn pick_open(&self, _title: &str, _extensions: &[String]) -> PendingPick {
+///         PendingPick::answered(Some(PathBuf::from("front.seamwright")))
 ///     }
 ///
 ///     fn pick_save(
@@ -49,26 +160,41 @@ const PROMPT_ID: &str = "param_prompt";
 ///         _title: &str,
 ///         _extensions: &[String],
 ///         suggested_name: &str,
-///     ) -> Option<PathBuf> {
-///         Some(PathBuf::from(suggested_name))
+///     ) -> PendingPick {
+///         PendingPick::answered(Some(PathBuf::from(suggested_name)))
 ///     }
 /// }
 ///
-/// assert_eq!(Fixed.pick_save("Save", &[], "Untitled"), Some(PathBuf::from("Untitled")));
+/// let pick = Fixed.pick_save("Save", &[], "Untitled");
+/// assert_eq!(pick.poll(), Poll::Ready(Some(PathBuf::from("Untitled"))));
 /// ```
 pub trait FileDialogs {
-    /// Asks the user for an existing file to read. `title` names the command, and `extensions`
-    /// are the file extensions to offer, without the dot; none offers every file.
-    fn pick_open(&self, title: &str, extensions: &[String]) -> Option<PathBuf>;
+    /// Starts asking the user for an existing file to read. `title` names the command, and
+    /// `extensions` are the file extensions to offer, without the dot; none offers every file.
+    fn pick_open(&self, title: &str, extensions: &[String]) -> PendingPick;
 
-    /// Asks the user for a file to write. `suggested_name` is the file name the picker starts
-    /// with.
-    fn pick_save(
-        &self,
-        title: &str,
-        extensions: &[String],
-        suggested_name: &str,
-    ) -> Option<PathBuf>;
+    /// Starts asking the user for a file to write. `suggested_name` is the file name the picker
+    /// starts with.
+    fn pick_save(&self, title: &str, extensions: &[String], suggested_name: &str) -> PendingPick;
+}
+
+/// Starts the picker a path parameter of type `ty` asks for, or `None` when `ty` is not a path.
+pub(crate) fn start_pick(
+    dialogs: &dyn FileDialogs,
+    title: &str,
+    ty: &ParamType,
+    strings: &Strings,
+    session: &Session,
+) -> Option<PendingPick> {
+    let ParamType::FilePath { save, extensions } = ty else {
+        return None;
+    };
+    Some(if *save {
+        let suggested = suggested_name(strings, session, extensions);
+        dialogs.pick_save(title, extensions, &suggested)
+    } else {
+        dialogs.pick_open(title, extensions)
+    })
 }
 
 /// The file name a save picker starts with: the active document's file name, or the untitled
@@ -191,6 +317,8 @@ pub(crate) struct ParamPrompt {
     problem: Option<String>,
     /// Whether the first field still has to take the keyboard focus.
     focus_first: bool,
+    /// The picker opened by a browse button, with the index of the path parameter it fills.
+    browsing: Option<(usize, PendingPick)>,
 }
 
 impl ParamPrompt {
@@ -208,6 +336,7 @@ impl ParamPrompt {
             values: def.params.defs().iter().map(start).collect(),
             problem: None,
             focus_first: true,
+            browsing: None,
         }
     }
 
@@ -261,7 +390,6 @@ impl ParamPrompt {
             enabled: true,
         };
         let mut edits: Vec<(usize, ParamChange)> = Vec::new();
-        let mut browsed: Option<(usize, PathBuf)> = None;
         let mut multiline_focus = false;
         let (mut run, mut cancel) = (false, false);
         let mut focus_wanted = self.focus_first;
@@ -274,18 +402,21 @@ impl ParamPrompt {
                     .horizontal(|ui| {
                         let value = &self.values[index];
                         let shown = show_field(ui, param, value, &editor);
-                        if let ParamType::FilePath { save, extensions } = &param.ty
+                        if matches!(param.ty, ParamType::FilePath { .. })
                             && let Some(dialogs) = env.dialogs
-                            && ui.button(env.strings.text(Text::PromptBrowse)).clicked()
                         {
-                            let picked = if *save {
-                                let suggested =
-                                    suggested_name(env.strings, env.session, extensions);
-                                dialogs.pick_save(&self.title, extensions, &suggested)
-                            } else {
-                                dialogs.pick_open(&self.title, extensions)
-                            };
-                            browsed = picked.map(|path| (index, path));
+                            let idle = self.browsing.is_none();
+                            let browse = egui::Button::new(env.strings.text(Text::PromptBrowse));
+                            if ui.add_enabled(idle, browse).clicked() {
+                                let pick = start_pick(
+                                    dialogs,
+                                    &self.title,
+                                    &param.ty,
+                                    env.strings,
+                                    env.session,
+                                );
+                                self.browsing = pick.map(|pick| (index, pick));
+                            }
                         }
                         shown
                     })
@@ -322,8 +453,17 @@ impl ParamPrompt {
             let value = edited(&self.values[index], &change.edit);
             self.values[index] = FieldValue::Single(value);
         }
-        if let Some((index, path)) = browsed {
-            self.values[index] = FieldValue::Single(Value::Path(path));
+        if let Some((index, pick)) = self.browsing.take() {
+            match pick.poll() {
+                Poll::Pending => {
+                    self.browsing = Some((index, pick));
+                    ctx.request_repaint_after(PICK_POLL);
+                }
+                Poll::Ready(Some(path)) => {
+                    self.values[index] = FieldValue::Single(Value::Path(path));
+                }
+                Poll::Ready(None) => {}
+            }
         }
         if cancel || (closed && !multiline_focus) {
             return PromptAnswer::Cancel;
