@@ -91,7 +91,8 @@ pub(crate) enum ShellRequest {
 
 /// The 64-bit hash of `bytes` by the algorithm of Fowler, Noll and Vo, variant 1a.
 ///
-/// Source: Fowler, Noll, Vo and Eastlake, "The FNV Non-Cryptographic Hash Algorithm" (2019). Chosen
+/// Source: Noll, Vo, Eastlake and Hansen, "The FNV Non-Cryptographic Hash Algorithm" (RFC 9923,
+/// 2026). Chosen
 /// because its result depends on the bytes alone, so an id derived from it is the same in every
 /// run and on every platform, which the standard library's hasher does not promise.
 pub(crate) fn fnv1a64(bytes: &[u8]) -> u64 {
