@@ -35,3 +35,16 @@
 - Added the shared folder helper for temporary files.
 - Logged the gate audit against the development kit specification to the deferral backlog.
 - Read the required status checks on the remote: the result is UNKNOWN, because the hosting plan does not expose branch rules for a private repository.
+
+## 2026-11-19 — Milestone 1: Foundations
+
+- Created the eight workspace crates and the crate dependency gate, which keeps the interface toolkit out of the engine crates and enforces the allowed direction between workspace crates.
+- Built the document core, the registries, the mod interface, translatable engine messages and the native file format.
+- Built the application shell: window, menu bar, docking panels, named layouts, layout reset, command palette, shortcut dispatch, context menus, closing documents with an unsaved-changes prompt, and a toolbar with Font Awesome Free icons.
+- Built the schema-driven property panel.
+- Added autosave, crash recovery (stale copies moved to the recycle bin), recent files and session restore.
+- Added preferences: theme, language, units, keymap editing and navigation mapping.
+- Added the English string catalogue, engine message rendering, and accessibility support, with tests that reach each control by keyboard.
+- Added the executable's native file pickers, log file, and a console hidden in Windows release builds.
+- Wrote the codebase skills for the document, command and interface crates.
+- Added the exit tests: an empty document opens, saves and reloads, and every shell action runs from menu, palette and shortcut, in the default window and in an 800 by 600 window.

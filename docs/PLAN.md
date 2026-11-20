@@ -8,17 +8,6 @@
 - Feature source: `docs/research/commercial-capabilities/manual-inventory.md`. Each milestone names the inventory areas it covers.
 - Every milestone ends with a runnable program, passing gates on all three operating systems, and an entry appended to the work log.
 
-## Milestone 1: Foundations
-
-- Create a codebase skill for each workspace crate as the crate is created, and add it to the skill map.
-- Build the application shell: window, menu bar, docking panels, named layouts, layout reset, command palette, shortcut dispatch, context menus.
-- Build the schema-driven property panel.
-- Add autosave, crash recovery, recent files and session restore.
-- Add preferences: theme, language, units, keymap editing, navigation mapping.
-- Add the string catalogue and turn on accessibility support.
-- Exit: an empty document opens, saves, reloads, and every shell action runs from menu, palette and shortcut.
-- Inventory areas: preferences, other.
-
 ## Milestone 2: 2D pattern core
 
 - Build the geometry crate: points, lines, arcs, Bezier and spline curves, length, intersection, offset, flattening.

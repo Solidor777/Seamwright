@@ -21,6 +21,18 @@
 - Add a save option that writes a document without its undo history.
 - In the status line, translate the engine's own failures from their fields. A command or tool failure that is not a mod's message shows the engine's English text.
 - Check the operations of a stored undo history against the parameter schemas and the id counter when a file is read; the reader checks only that the history applies to the loaded document.
+- Wrap the tool options row in `src/seamwright-ui/src/tool_bar.rs` in a narrow window; it does not wrap, so its controls clip.
+- Scroll the y field of a wrapped point editor row into view when it gains focus; the row's focus id is the x field's, so the scroll targets the x field.
+- Make the keyboard reach fixtures detect a control covered by another control in the same layer, and a control clipped by its own scroll area.
+- Make the surface signs in the accessibility tests read drawn content; they read application state.
+- Give tests a helper that moves scratch folders to the recycle bin; the fixture and doc example folders under `temp/` pile up, about 150 per run of the exit tests.
+- Keep saved key bindings for actions no mod registers when the keymap is edited; the first edit erases them.
+- Check whether Alt-Tab closes the command palette through its focus-loss rule, and keep the palette open if it does.
+- Make `begin_save` in the shell app check the result of making the document active, and say so in the status line when a close is skipped; it ignores the result, so a skipped close is silent.
+- Name the scratch folders of the command crate tests from more than the process id.
+- Serialize the log tests that share the process-wide panic hook with a shared lock; give the file picker a parent window, since it blocks the event loop without one; make a second call of the log setup with a folder keep the live log and not rotate it.
+- Verify the publication year in the citation on the hash function in `src/seamwright-ui/src/shell_mod.rs`.
+- Run the file picker, the log file and the hidden console on Linux and macOS; none has run on those targets, and the first Linux CI run may need the packages the file picker crate links against.
 
 ## Owner rulings pending
 
