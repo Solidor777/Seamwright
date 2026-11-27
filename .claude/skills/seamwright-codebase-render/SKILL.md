@@ -7,6 +7,10 @@ description: Use before reading, planning, implementing or reviewing code under 
 
 The render crate turns the assembled pattern geometry into data the canvas draws. Load `seamwright-codebase-core` first for the project-wide rules, and `seamwright-codebase-pattern` for the geometry it reads.
 
+## Module map
+
+Under `seamwright_render::canvas`, each with its own tests beside it: `viewport` (`Viewport`), `style` (`Rgba`, `CanvasPalette`, `PieceStyle`, `DisplayOptions`), `scene` (`build_scene`, `scene_key`, `grid_lines`, the instance types), `pick` (`pick_all`, `pick`, `pick_any`, `box_select`, `lasso_select`), `overlay` (`build_overlay`, `OverlayInput`) and `gpu` (`CanvasRenderer`, `ViewUniform`, `canvas.wgsl`). The interface crate's `canvas` module is the only caller.
+
 ## Seams
 
 - **`build_scene`** (module `seamwright_render::canvas`): `PatternGeometry`, a `Viewport`, `DisplayOptions` and a `CanvasPalette` in; a `CanvasScene` of fill vertices, line instances, point instances and labels out. It is the only reader of `PatternGeometry` for drawing.
@@ -19,6 +23,8 @@ The render crate turns the assembled pattern geometry into data the canvas draws
 
 ## Invariants
 
+- The CPU fallback in the interface crate draws the same `CanvasScene` values the GPU renderer uploads, so a scene is the one drawing description for both backends.
+- The overlay is not cached: it is rebuilt every frame from `OverlayInput`; only the document scene is keyed by `SceneKey`.
 - No window or egui code. The crate depends on `seamwright-geom` and `seamwright-doc` among workspace crates.
 - Every position in a scene is `(p - origin)` as `f32`, where `origin` is 1000 mm times the origin cell of the view (`round(centre / 1000)`). Labels carry absolute millimetre positions in `f64`.
 - The document layer is keyed by `SceneKey`: anything that changes the scene must change the key, or the cached scene goes stale.

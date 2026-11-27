@@ -3,6 +3,7 @@
 
 use glam::DVec2;
 
+mod exit;
 mod navigation;
 mod selection;
 mod tools;
