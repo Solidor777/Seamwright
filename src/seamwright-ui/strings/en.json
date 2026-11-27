@@ -41,6 +41,7 @@
     "prompt.cancel": "Cancel",
     "prompt.browse": "Browse…",
     "prompt.missing": "{param} is required",
+    "prompt.back": "Undo last point",
     "tool.apply": "Apply",
     "tool.confirm": "Confirm",
     "tool.cancel": "Cancel Tool",

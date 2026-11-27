@@ -467,3 +467,34 @@ fn the_revision_counts_applied_operations_and_ignores_failed_edits() {
     assert_eq!(before.revision(), editor.document().revision());
     assert_eq!(Document::new().revision(), 0);
 }
+
+/// Cancelling a gesture reverts all its merged edits, leaves no redo step and ignores a second call.
+#[test]
+fn cancel_gesture_reverts_the_gesture_and_leaves_no_redo() {
+    let mut editor = Editor::new(geo_catalog());
+    let id = add_note(&mut editor);
+    let before = editor.document().clone();
+    let drag = GestureId::fresh();
+    for width_mm in [20.0, 30.0, 40.0] {
+        resize(&mut editor, id, width_mm, Some(drag));
+    }
+    assert_eq!(editor.cancel_gesture(drag), Ok(true));
+    assert_eq!(editor.document().content(), before.content());
+    assert_eq!(editor.history().redo_len(), 0);
+    assert_eq!(editor.history().undo_len(), 1);
+    assert_eq!(editor.cancel_gesture(drag), Ok(false));
+}
+
+/// A gesture that is not the newest edit's is left alone.
+#[test]
+fn cancel_gesture_ignores_other_gestures() {
+    let mut editor = Editor::new(geo_catalog());
+    let id = add_note(&mut editor);
+    let first = GestureId::fresh();
+    resize(&mut editor, id, 20.0, Some(first));
+    resize(&mut editor, id, 30.0, None);
+    let before = editor.document().clone();
+    assert_eq!(editor.cancel_gesture(first), Ok(false));
+    assert_eq!(editor.document().content(), before.content());
+    assert_eq!(editor.history().undo_len(), 3);
+}

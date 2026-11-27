@@ -251,6 +251,27 @@ impl Editor {
         self.history.undo(&mut self.document)
     }
 
+    /// Reverts the top undo step and drops it without leaving a redo step, when that step was
+    /// recorded under `gesture`. Returns whether it did. When the newest edit was made under
+    /// another gesture, or none, or an undo or redo came after it, nothing changes and the result
+    /// is false.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// let mut editor = seamwright_doc::Editor::new(Arc::new(seamwright_doc::Catalog::new()));
+    /// let gesture = seamwright_doc::GestureId::fresh();
+    /// assert_eq!(editor.cancel_gesture(gesture), Ok(false));
+    /// ```
+    pub fn cancel_gesture(&mut self, gesture: GestureId) -> Result<bool, EditError> {
+        if self.open_gesture != Some(gesture) {
+            return Ok(false);
+        }
+        self.open_gesture = None;
+        self.history.undo_and_discard(&mut self.document)
+    }
+
     /// Applies the next redo step. Returns whether there is a step to apply.
     ///
     /// # Examples

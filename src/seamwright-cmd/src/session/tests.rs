@@ -6,7 +6,7 @@ use seamwright_doc::{ObjectId, SchemaError, Value};
 use super::*;
 use crate::builtin::DocumentMod;
 use crate::fixtures::{ClashMod, GeoMod, cmd, geo_session, msg, pn};
-use crate::{KeyChord, Mod, PanelItem};
+use crate::{KeyChord, Mod, PanelItem, PointerInput, ToolId};
 
 /// A session over the document commands and `GeoMod`, with one new, active document.
 fn doc_session() -> Session {
@@ -280,4 +280,115 @@ fn documents_are_tracked_and_the_newest_is_active() {
         s.documents().map(|(h, _)| h).collect::<Vec<_>>(),
         vec![first, second]
     );
+}
+
+/// The positions of the markers of the active document, in object order.
+fn marker_positions(session: &Session) -> Vec<glam::DVec2> {
+    let kind = seamwright_doc::KindId::parse("geo.marker").unwrap();
+    let document = session.active_document().unwrap().editor().document();
+    document
+        .objects_of_kind(&kind)
+        .filter_map(|marker| match marker.value(&pn("at")) {
+            Some(Value::Point(at)) => Some(*at),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A pointer click and a back request reach the tool, and the tool's state follows them.
+#[test]
+fn pointer_and_back_inputs_reach_the_tool() {
+    let mut s = geo_session();
+    s.start_tool(&ToolId::parse("geo.trace").unwrap(), &ParamValues::new())
+        .unwrap();
+    s.tool_input(ToolInput::Pointer(PointerInput::click(
+        glam::dvec2(1.0, 2.0),
+        0.5,
+    )))
+    .unwrap();
+    s.tool_input(ToolInput::Pointer(PointerInput::click(
+        glam::dvec2(3.0, 4.0),
+        0.5,
+    )))
+    .unwrap();
+    s.tool_input(ToolInput::Back).unwrap();
+    assert_eq!(
+        s.tool_input(ToolInput::Confirm).unwrap(),
+        ToolProgress::Finished
+    );
+    assert_eq!(marker_positions(&s), vec![glam::dvec2(1.0, 2.0)]);
+}
+
+/// A tool whose prompt takes no pointer or back input refuses both and keeps its state.
+#[test]
+fn pointer_and_back_are_refused_when_the_prompt_does_not_take_them() {
+    let mut s = geo_session();
+    s.start_tool(&ToolId::parse("geo.segment").unwrap(), &ParamValues::new())
+        .unwrap();
+    let click = ToolInput::Pointer(PointerInput::click(glam::DVec2::ZERO, 0.5));
+    assert_eq!(s.tool_input(click), Err(ToolError::UnexpectedInput));
+    assert_eq!(
+        s.tool_input(ToolInput::Back),
+        Err(ToolError::UnexpectedInput)
+    );
+    assert!(s.active_tool().is_some());
+}
+
+/// A command can set the selection, and the selection is not an undo step of its own.
+#[test]
+fn a_command_can_set_the_selection() {
+    let mut s = geo_session();
+    s.run(&cmd("geo.add_marker_and_select"), &ParamValues::new(), None)
+        .unwrap();
+    let doc = s.active_document().unwrap();
+    assert_eq!(doc.selection().ids(), &[first_object(&s)]);
+    assert_eq!(doc.editor().history().undo_len(), 1);
+}
+
+/// A selection set by a command that then fails is ignored.
+#[test]
+fn a_failed_command_leaves_the_selection_alone() {
+    let mut s = geo_session();
+    s.run(&cmd("geo.add_marker_and_select"), &ParamValues::new(), None)
+        .unwrap();
+    let before = s.active_document().unwrap().selection().clone();
+    assert!(
+        s.run(&cmd("geo.fail_after_insert"), &ParamValues::new(), None)
+            .is_err()
+    );
+    assert_eq!(s.active_document().unwrap().selection(), &before);
+}
+
+/// Cancelling a drag restores the content, leaves no redo step, and a second cancel does nothing.
+#[test]
+fn cancel_gesture_restores_and_leaves_no_redo() {
+    let mut s = geo_session();
+    s.run(&cmd("geo.add_marker"), &ParamValues::new(), None)
+        .unwrap();
+    let before = s.active_document().unwrap().editor().document().clone();
+    let g = GestureId::fresh();
+    for x in 1..=50 {
+        let params = ParamValues::from([(pn("x"), Value::mm(f64::from(x)))]);
+        s.run(&cmd("geo.move_marker"), &params, Some(g)).unwrap();
+    }
+    assert!(s.cancel_gesture(g));
+    let ed = s.active_document().unwrap().editor();
+    assert_eq!(ed.document().content(), before.content());
+    assert_eq!(ed.history().redo_len(), 0);
+    assert!(!s.cancel_gesture(g));
+}
+
+/// Cancelling a gesture that created an object drops that object from the selection.
+#[test]
+fn cancel_gesture_drops_removed_objects_from_the_selection() {
+    let mut s = geo_session();
+    let g = GestureId::fresh();
+    s.run(
+        &cmd("geo.add_marker_and_select"),
+        &ParamValues::new(),
+        Some(g),
+    )
+    .unwrap();
+    assert!(s.cancel_gesture(g));
+    assert!(s.active_document().unwrap().selection().is_empty());
 }

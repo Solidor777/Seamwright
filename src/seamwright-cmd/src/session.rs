@@ -481,12 +481,48 @@ impl Session {
             .resolve(given)
             .map_err(CommandError::Params)?;
         let run = Arc::clone(&command.run);
-        let result = run(&mut CommandContext::new(self, id, gesture), &params);
+        let mut context = CommandContext::new(self, id, gesture);
+        let result = run(&mut context, &params);
+        let selection = context.take_selection();
+        if let (Ok(()), Some(selection), Some(active)) = (&result, selection, self.active)
+            && let Some(open) = self.documents.get_mut(&active)
+        {
+            open.selection = selection;
+        }
         // A run can remove objects, by an edit or by undo and redo, whether it succeeds or not.
         for open in self.documents.values_mut() {
             open.prune_selection();
         }
         result
+    }
+
+    /// Cancels the gesture `gesture` on the active document: when the newest undo step was
+    /// recorded under it, that step is reverted and dropped with no redo step, and the selection
+    /// loses the ids of objects that no longer exist. Returns whether a step was cancelled. False
+    /// with no active document, and when the editor reports the history cannot be reverted.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::{RegistryBuilder, Session};
+    /// use seamwright_doc::GestureId;
+    ///
+    /// let mut session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
+    /// session.add_document(session.new_editor(), None, Vec::new());
+    /// assert!(!session.cancel_gesture(GestureId::fresh()));
+    /// ```
+    pub fn cancel_gesture(&mut self, gesture: GestureId) -> bool {
+        let Some(open) = self.active_document_mut() else {
+            return false;
+        };
+        let cancelled = open.editor_mut().cancel_gesture(gesture);
+        open.prune_selection();
+        cancelled.unwrap_or_else(|error| {
+            tracing::warn!(%error, "cancelling a gesture failed");
+            false
+        })
     }
 
     /// Replaces the selection of the document `document` with the ids of `selection` that name

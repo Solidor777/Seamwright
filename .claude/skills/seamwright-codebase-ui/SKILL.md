@@ -49,6 +49,7 @@ Files by subject in `src/seamwright-ui/src/`: `app` (`ShellApp`, `ShellConfig`, 
 - A settings file the program cannot use is never overwritten in that run (`SettingsFile::load` makes it not writable).
 - Recovery slots are reused, and stale copies go to the recycle bin through the engine's `retire` helpers, never to permanent deletion (see the command skill).
 - Every close goes through the engine's `seamwright.close`; `CommandError::UnsavedChanges` from it opens the close dialog. The shell has no close logic of its own.
+- While a tool runs and its prompt accepts `PickKind::Back`, the status-bar prompt shows a `Text::PromptBack` button and Backspace (outside text fields) sends `ToolInput::Back`, handled in `ShellApp::dispatch_shortcuts` beside Escape and Enter. A `PickKind::Pointer` pick shows only the prompt message.
 - Shortcuts never fire while `text_edit_focused()` is true, nor while the prompt, palette, a lifecycle dialog or a chord capture is open.
 - Every shell command arrives with its handler: `ShellMod` builds each one from a body that pushes a `ShellRequest`, and `ShellApp::handle` matches every variant without a wildcard, so a new request cannot compile unhandled.
 

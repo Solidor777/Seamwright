@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the tool bar: the options and the prompt of the running tool.
 
-use glam::DVec2;
+use glam::{DVec2, dvec2};
+use seamwright_cmd::{PointerInput, ToolInput};
 use seamwright_doc::{ParamName, Value};
 
-use crate::fixtures::Shell;
+use crate::fixtures::{Shell, pad_trace_points};
 
 /// A shell with the stamp tool running, started from the tools menu.
 fn stamp_shell() -> Shell {
@@ -89,4 +90,47 @@ fn changing_an_option_restarts_the_tool_and_is_remembered() {
         .map(|object| object.value(&count).cloned())
         .collect();
     assert_eq!(counts, [Some(Value::Int(3)), Some(Value::Int(3))]);
+}
+
+/// Backspace takes back the last point of a tool whose prompt accepts it, and the prompt shows a
+/// button for it.
+#[test]
+fn backspace_sends_back_when_the_prompt_accepts_it() {
+    let mut shell = Shell::start();
+    shell.start_tool("pad.trace");
+    shell.send_tool_input(ToolInput::Pointer(PointerInput::click(
+        dvec2(1.0, 1.0),
+        0.5,
+    )));
+    shell.send_tool_input(ToolInput::Pointer(PointerInput::click(
+        dvec2(2.0, 2.0),
+        0.5,
+    )));
+    assert!(shell.has("Undo last point"));
+    shell.press("Backspace");
+    assert_eq!(pad_trace_points(&shell), vec![dvec2(1.0, 1.0)]);
+}
+
+/// The back button sends the same input as Backspace.
+#[test]
+fn the_back_button_takes_back_the_last_point() {
+    let mut shell = Shell::start();
+    shell.start_tool("pad.trace");
+    shell.send_tool_input(ToolInput::Pointer(PointerInput::click(
+        dvec2(1.0, 1.0),
+        0.5,
+    )));
+    shell.click("Undo last point");
+    assert!(pad_trace_points(&shell).is_empty());
+}
+
+/// A tool whose prompt takes no back input shows no back button and ignores Backspace.
+#[test]
+fn a_prompt_without_back_shows_no_back_button() {
+    let mut shell = Shell::start();
+    shell.click("Tools");
+    shell.click("Stamp");
+    assert!(!shell.has("Undo last point"));
+    shell.press("Backspace");
+    assert!(shell.app().session().active_tool().is_some());
 }

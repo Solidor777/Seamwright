@@ -13,7 +13,7 @@ use seamwright_doc::{
     SchemaError, Transaction, WriteError,
 };
 
-use crate::{CommandId, DocumentHandle, KeyChord, Session};
+use crate::{CommandId, DocumentHandle, KeyChord, Selection, Session};
 
 /// Decides from the session whether a command can run now.
 pub type EnabledFn = Arc<dyn Fn(&Session) -> bool + Send + Sync>;
@@ -332,6 +332,8 @@ pub struct CommandContext<'a> {
     label: Message,
     /// The gesture every edit of this run is recorded with.
     gesture: GestureId,
+    /// The selection the run asked for, applied by the session when the run succeeds.
+    selection: Option<Selection>,
 }
 
 impl<'a> CommandContext<'a> {
@@ -346,7 +348,33 @@ impl<'a> CommandContext<'a> {
             session,
             label: Message::new(id.name().clone()),
             gesture: gesture.unwrap_or_else(GestureId::fresh),
+            selection: None,
         }
+    }
+
+    /// Takes the selection the run asked for, if any.
+    pub(crate) fn take_selection(&mut self) -> Option<Selection> {
+        self.selection.take()
+    }
+
+    /// Sets the selection of the active document after the run. The session applies it before it
+    /// drops ids of removed objects, and ignores it when the run fails. A later call replaces an
+    /// earlier one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId, Selection};
+    ///
+    /// let id = CommandId::parse("notes.deselect").unwrap();
+    /// let deselect = CommandDef::new(id, "Deselect", |context, _params| {
+    ///     context.set_selection(Selection::new());
+    ///     Ok(())
+    /// });
+    /// assert_eq!(deselect.label, "Deselect");
+    /// ```
+    pub fn set_selection(&mut self, selection: Selection) {
+        self.selection = Some(selection);
     }
 
     /// The session the command runs in.
