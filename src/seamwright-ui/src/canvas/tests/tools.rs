@@ -36,6 +36,26 @@ fn shift_constrains_polygon_edges_to_45_degrees() {
     assert_close(p.x, p.y, 1e-6);
 }
 
+/// A length typed in the status bar's "Edge length" field and applied sets the distance of the
+/// next polygon vertex from the last one, toward the click.
+#[test]
+fn a_typed_edge_length_places_the_next_polygon_vertex() {
+    let mut shell = Shell::start();
+    shell.press("P");
+    shell.canvas_click(dvec2(0.0, 0.0));
+    shell.type_into("Edge length", "80");
+    shell.press("Tab");
+    shell.click("Apply");
+    shell.canvas_click(dvec2(30.0, 40.0));
+    shell.canvas_click(dvec2(100.0, 0.0));
+    shell.press("Enter");
+    let g = pattern_geometry(&shell);
+    let v = g.pieces()[0].outline.vertices();
+    let p = g.point(v[1]).unwrap();
+    assert_close(p.x, 48.0, 1e-6);
+    assert_close(p.y, 64.0, 1e-6);
+}
+
 /// The strip names every button, and a click on a tool button starts the tool.
 #[test]
 fn the_tool_strip_names_and_starts_its_tools() {

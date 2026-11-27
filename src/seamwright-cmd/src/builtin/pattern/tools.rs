@@ -17,7 +17,7 @@ use seamwright_geom::LENGTH_TOLERANCE;
 use crate::builtin::pattern::create::{
     CENTRE, CMD_CREATE_ELLIPSE, CMD_CREATE_FREEHAND, CMD_CREATE_POLYGON, CMD_CREATE_RECTANGLE,
     CORNER, HANDLES, HEIGHT, KIND_BEZIER, KIND_CORNER, KIND_CURVE, KINDS, SAMPLES, VERTICES, WIDTH,
-    mirror_def, name_def, pn, replication_defs, tolerance_def,
+    mirror_def, name_def, pn, replication_defs, size_def, tolerance_def,
 };
 use crate::{
     CommandId, KeyChord, MessageDef, PickKind, PointerInput, Preview, PreviewShape, Prompt,
@@ -46,6 +46,12 @@ const PROMPT_SHAPE_FIRST: &str = "pattern.prompt_shape_first";
 const PROMPT_SHAPE_SECOND: &str = "pattern.prompt_shape_second";
 /// The prompt of the freehand tool.
 const PROMPT_FREEHAND: &str = "pattern.prompt_freehand";
+
+/// The polygon tool's typed values: the length of the next edge, in millimetres, greater than 0.
+fn polygon_values() -> ParamSchema {
+    ParamSchema::new(vec![size_def(LENGTH, "Edge length")])
+        .expect("the polygon values have distinct names")
+}
 
 /// The name of the typed length of the next polygon edge, in millimetres.
 const LENGTH: &str = "length";
@@ -449,6 +455,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         label: "Polygon Piece".to_owned(),
         default_shortcut: shortcut("P"),
         options: polygon_options,
+        values: polygon_values(),
         command: command_id(CMD_CREATE_POLYGON),
         create: Arc::new(|options| {
             Box::new(PolygonTool {
@@ -480,6 +487,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
             label: label.to_owned(),
             default_shortcut: shortcut(chord),
             options: shape_options(&["count", "interval", "angle", "name"]),
+            values: ParamSchema::empty(),
             command: command_id(command),
             create: Arc::new(move |options| {
                 Box::new(ShapeTool {
@@ -497,6 +505,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         label: "Freehand Piece".to_owned(),
         default_shortcut: shortcut("F"),
         options: freehand_options,
+        values: ParamSchema::empty(),
         command: command_id(CMD_CREATE_FREEHAND),
         create: Arc::new(|options| {
             Box::new(FreehandTool {

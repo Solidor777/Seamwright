@@ -314,6 +314,7 @@
     "choice.tool.pattern.polygon.mirror.x_axis": "X axis",
     "choice.tool.pattern.polygon.mirror.y_axis": "Y axis",
     "param.tool.pattern.polygon.name": "Name",
+    "param.tool.pattern.polygon.length": "Edge length",
     "tool.pattern.rectangle": "Rectangle Piece",
     "param.tool.pattern.rectangle.count": "Count",
     "param.tool.pattern.rectangle.interval": "Interval",

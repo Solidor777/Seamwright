@@ -5,7 +5,9 @@ use seamwright_doc::{Object, ObjectId, Value};
 
 use super::assert_close;
 use crate::canvas::{ACTUAL_ZOOM, Backend};
-use crate::fixtures::{Shell, broken_and_good_pieces_file, scratch_dir, undo_len};
+use crate::fixtures::{
+    Shell, broken_and_good_pieces_file, pattern_geometry, scratch_dir, undo_len,
+};
 
 /// The canvas replaces the document area in the centre and draws on the CPU when no GPU runs.
 #[test]
@@ -37,6 +39,36 @@ fn the_canvas_draws_good_pieces_beside_a_broken_one() {
     assert_eq!(shell.app().canvas_status().unwrap().drawn_pieces, 1);
 }
 
+/// Drawing the first piece of a document first shown empty leaves the zoom and centre as they were.
+#[test]
+fn drawing_the_first_piece_keeps_the_view() {
+    let mut shell = Shell::start();
+    let before = shell.app().canvas_status().unwrap().view;
+    shell.run_pattern(
+        "pattern.create_rectangle",
+        &[("width", Value::mm(10.0)), ("height", Value::mm(10.0))],
+    );
+    let after = shell.app().canvas_status().unwrap().view;
+    assert_eq!(shell.app().canvas_status().unwrap().drawn_pieces, 1);
+    assert_close(after.zoom, before.zoom, 1e-12);
+    assert_eq!(after.centre, before.centre);
+}
+
+/// A document opened with pieces is fitted on its first frame, so its zoom differs from the
+/// default view's.
+#[test]
+fn opening_a_document_with_pieces_fits_it() {
+    let empty = Shell::start().app().canvas_status().unwrap().view;
+    let shell = Shell::start_with_document(broken_and_good_pieces_file());
+    let opened = shell.app().canvas_status().unwrap().view;
+    assert!(opened.zoom > empty.zoom * 2.0);
+    assert!(
+        opened
+            .visible()
+            .contains_box(pattern_geometry(&shell).bounds().unwrap())
+    );
+}
+
 /// Zoom commands move the view and leave the document's undo log alone.
 #[test]
 fn view_commands_change_the_view_without_an_undo_step() {
@@ -45,6 +77,7 @@ fn view_commands_change_the_view_without_an_undo_step() {
         "pattern.create_rectangle",
         &[("width", Value::mm(100.0)), ("height", Value::mm(50.0))],
     );
+    shell.press("Mod+0");
     let before = shell.app().canvas_status().unwrap().view;
     let undo = undo_len(&shell);
     shell.press("Mod+Equals");

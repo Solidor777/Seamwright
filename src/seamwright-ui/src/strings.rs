@@ -693,6 +693,7 @@ impl Strings {
     ///     label: "Stamp".into(),
     ///     default_shortcut: None,
     ///     options: ParamSchema::empty(),
+    ///     values: ParamSchema::empty(),
     ///     command: CommandId::parse("marks.add").unwrap(),
     ///     create: Arc::new(|_options| Box::new(Stamp)),
     /// };

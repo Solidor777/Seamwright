@@ -294,6 +294,7 @@ pub type ToolFactory = Arc<dyn Fn(&ParamValues) -> Box<dyn Tool> + Send + Sync>;
 ///     label: "Stamp".into(),
 ///     default_shortcut: None,
 ///     options: ParamSchema::empty(),
+///     values: ParamSchema::empty(),
 ///     command: CommandId::parse("marks.add").unwrap(),
 ///     create: Arc::new(|_options| Box::new(Stamp)),
 /// };
@@ -310,6 +311,10 @@ pub struct ToolDef {
     pub default_shortcut: Option<KeyChord>,
     /// The options a tool is started with.
     pub options: ParamSchema,
+    /// The typed values the tool's prompt can ask for that are not parameters of its command.
+    /// The interface reads a `PickKind::Value` name from the command's parameters first, then
+    /// from here.
+    pub values: ParamSchema,
     /// The command the tool issues when it finishes. Any mod may have registered it.
     pub command: CommandId,
     /// Makes a running tool.

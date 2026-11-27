@@ -101,7 +101,7 @@ impl ToolBar {
     /// Draws the running tool's prompt into `ui` and returns whether a tool runs.
     ///
     /// The prompt's message comes first. A pick of a typed value then has an editor for the
-    /// parameter of the tool's command and an apply button, a pick of a confirmation has a
+    /// parameter of the tool's command, or else of the tool's own `values`, and an apply button, a pick of a confirmation has a
     /// confirm button, a pick of a back step has an undo-last-point button, and a cancel button
     /// always ends the line. A pointer pick shows only the message. The buttons queue their input.
     pub(crate) fn show_prompt(
@@ -141,7 +141,8 @@ impl ToolBar {
         true
     }
 
-    /// Draws the editor of the parameter `name` of `tool`'s command and the button that gives
+    /// Draws the editor of the parameter `name` of `tool`'s command, or else of `tool`'s values,
+    /// and the button that gives
     /// its value to the tool. The button is greyed out while the value is not set.
     fn show_value(
         &mut self,
@@ -151,16 +152,18 @@ impl ToolBar {
         name: &ParamName,
         effects: &mut Vec<PanelEffect>,
     ) {
-        let Some(command) = env.session.registry().command(&tool.command) else {
-            return;
-        };
-        let Some(param) = command.params.get(name) else {
-            return;
+        let command = env.session.registry().command(&tool.command);
+        let (param, owner) = match command.and_then(|c| c.params.get(name).map(|p| (p, c))) {
+            Some((param, command)) => (param, SchemaOwner::Command(&command.id)),
+            None => match tool.values.get(name) {
+                Some(param) => (param, SchemaOwner::Tool(&tool.id)),
+                None => return,
+            },
         };
         let editor = EditorEnv {
             strings: env.strings,
             units: env.units,
-            owner: SchemaOwner::Command(&command.id),
+            owner,
             enabled: true,
         };
         let value = self
