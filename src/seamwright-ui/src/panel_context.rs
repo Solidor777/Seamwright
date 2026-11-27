@@ -55,6 +55,8 @@ pub(crate) struct PanelEnv<'a> {
     pub(crate) toggles: &'a BTreeMap<CommandId, PanelId>,
     /// The platform the program runs on.
     pub(crate) platform: Platform,
+    /// Whether panels may draw on the GPU.
+    pub(crate) gpu_available: bool,
 }
 
 /// The focus state of one pane in one frame.
@@ -100,6 +102,8 @@ pub struct PanelContext<'a> {
     toggles: &'a BTreeMap<CommandId, PanelId>,
     /// The platform the program runs on.
     platform: Platform,
+    /// Whether panels may draw on the GPU.
+    gpu_available: bool,
     /// Whether the pane is the one the keyboard chose or the pointer last clicked.
     focused: bool,
     /// Whether the pane received the focus by keyboard and the view has not yet been told.
@@ -124,6 +128,7 @@ impl<'a> PanelContext<'a> {
             navigation: env.navigation,
             toggles: env.toggles,
             platform: env.platform,
+            gpu_available: env.gpu_available,
             focused: focus.focused,
             focus_requested: focus.requested,
             effects,
@@ -220,6 +225,39 @@ impl<'a> PanelContext<'a> {
     /// ```
     pub fn platform(&self) -> Platform {
         self.platform
+    }
+
+    /// Whether panels may draw with GPU paint callbacks. It is false in a headless run, when
+    /// the window has no GPU, and after a device error; the view then draws on the CPU.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::PanelContext;
+    ///
+    /// fn draws_on_gpu(cx: &PanelContext<'_>) -> bool {
+    ///     cx.gpu_available()
+    /// }
+    /// ```
+    pub fn gpu_available(&self) -> bool {
+        self.gpu_available
+    }
+
+    /// Asks the shell to start `tool`, or start it again, with the options the user last gave
+    /// it, after the frame. It is the path the Tools menu takes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::ToolId;
+    /// use seamwright_ui::PanelContext;
+    ///
+    /// fn start(cx: &mut PanelContext<'_>) {
+    ///     cx.start_tool(ToolId::parse("pattern.polygon").unwrap());
+    /// }
+    /// ```
+    pub fn start_tool(&mut self, tool: ToolId) {
+        self.effects.push(PanelEffect::StartTool(tool));
     }
 
     /// Asks the shell to make `selection` the selection of the active document, after the

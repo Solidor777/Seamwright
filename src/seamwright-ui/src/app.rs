@@ -22,6 +22,7 @@ use seamwright_cmd::{
 use seamwright_doc::{ParamName, ParamType, ParamValues, Value};
 
 use crate::dock::{Dock, LAYOUTS_FILE, LayoutProblem};
+use crate::gpu::{self, GpuHealth};
 use crate::icons::{ICON_FAMILY, install_fonts};
 use crate::invoke::{
     PICK_POLL, ParamPrompt, PickInFlight, PromptAnswer, PromptEnv, add_save_extensions, start_pick,
@@ -334,6 +335,8 @@ pub struct ShellApp {
     pending_save: Option<PendingSave>,
     /// The file picker a command waits on, if any. Only one is open at a time.
     picking: Option<PickInFlight>,
+    /// Whether panels may draw on the GPU. Off until a window with a GPU turns it on.
+    gpu: GpuHealth,
 }
 
 /// Draws the toolbar buttons of `placements` into `ui` and returns the actions of the buttons
@@ -504,6 +507,7 @@ impl ShellApp {
             close_dialog: None,
             pending_save: None,
             picking: None,
+            gpu: GpuHealth::unavailable(),
         };
         if app.recovery_dialog.is_none() {
             app.restore_session();
@@ -673,6 +677,7 @@ impl ShellApp {
         strings: &'a Strings,
         preferences: &'a Preferences,
         toggles: &'a BTreeMap<CommandId, PanelId>,
+        gpu: &GpuHealth,
     ) -> PanelEnv<'a> {
         PanelEnv {
             session,
@@ -681,6 +686,7 @@ impl ShellApp {
             navigation: &preferences.navigation,
             toggles,
             platform: session.keymap().platform(),
+            gpu_available: gpu.is_available(),
         }
     }
 
@@ -693,6 +699,7 @@ impl ShellApp {
             &self.strings,
             &self.preferences,
             &self.toggles,
+            &self.gpu,
         );
         let layouts = self.dock.names();
         let bar = MenuBar {
@@ -1618,6 +1625,7 @@ impl ShellApp {
             &self.strings,
             &self.preferences,
             &self.toggles,
+            &self.gpu,
         );
         let entries = palette::entries(env, &self.dock.names(), self.recent.paths());
         let shown = palette.shown(&entries);
@@ -1651,6 +1659,7 @@ impl ShellApp {
             &self.strings,
             &self.preferences,
             &self.toggles,
+            &self.gpu,
         );
         let layouts = self.dock.names();
         let bar = MenuBar {
@@ -1726,7 +1735,7 @@ impl eframe::App for ShellWindow {
 /// }
 /// ```
 pub fn run(config: ShellConfig) -> Result<(), ShellError> {
-    let app = ShellApp::new(config)?;
+    let mut app = ShellApp::new(config)?;
     let title = app.strings().text(Text::AppTitle).to_owned();
     let viewport = egui::ViewportBuilder::default()
         .with_title(title.clone())
@@ -1735,8 +1744,10 @@ pub fn run(config: ShellConfig) -> Result<(), ShellError> {
         viewport,
         ..eframe::NativeOptions::default()
     };
-    let create: eframe::AppCreator<'_> =
-        Box::new(move |_creation| Ok(Box::new(ShellWindow { app })));
+    let create: eframe::AppCreator<'_> = Box::new(move |creation| {
+        app.gpu = gpu::attach(creation.wgpu_render_state.as_ref());
+        Ok(Box::new(ShellWindow { app }))
+    });
     eframe::run_native(&title, options, create)
         .map_err(|error| ShellError::Window(error.to_string()))
 }

@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::Mutex;
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -11,7 +12,8 @@ use seamwright_cmd::Registry;
 use seamwright_cmd::builtin::builtin_mods;
 
 use super::*;
-use crate::builtin_tables;
+use crate::fixtures::Shell;
+use crate::{PanelView, UiMod, UiRegistrar, UiRegistryError, builtin_tables};
 
 /// The command `id`.
 fn cmd(id: &str) -> CommandId {
@@ -39,6 +41,7 @@ fn with_context(
         navigation: &NavigationMap::default(),
         toggles: &BTreeMap::new(),
         platform: Platform::Windows,
+        gpu_available: false,
     };
     let panel = PanelId::parse("shell.document").unwrap();
     let mut context = PanelContext::new(env, &panel, PaneFocus::default(), effects);
@@ -70,6 +73,7 @@ fn queue_all_methods() -> Vec<PanelEffect> {
         context.set_selection(Selection::new());
         context.tool_input(ToolInput::Confirm);
         context.cancel_tool();
+        context.start_tool(ToolId::parse("pad.trace").unwrap());
     });
     effects
 }
@@ -78,12 +82,16 @@ fn queue_all_methods() -> Vec<PanelEffect> {
 #[test]
 fn each_context_method_queues_one_effect() {
     let effects = queue_all_methods();
-    assert_eq!(effects.len(), 5);
+    assert_eq!(effects.len(), 6);
     assert!(matches!(effects[0], PanelEffect::Run { .. }));
     assert!(matches!(effects[1], PanelEffect::Invoke(_)));
     assert!(matches!(effects[2], PanelEffect::SetSelection(_)));
     assert!(matches!(effects[3], PanelEffect::ToolInput(_)));
     assert!(matches!(effects[4], PanelEffect::CancelTool));
+    assert_eq!(
+        effects[5],
+        PanelEffect::StartTool(ToolId::parse("pad.trace").unwrap())
+    );
 }
 
 /// A click on an enabled entry queues its command, a click on a disabled one queues nothing,
@@ -134,6 +142,7 @@ fn the_focus_request_is_taken_once() {
         navigation: &NavigationMap::default(),
         toggles: &BTreeMap::new(),
         platform: Platform::Linux,
+        gpu_available: false,
     };
     let panel = PanelId::parse("shell.document").unwrap();
     let focus = PaneFocus {
@@ -148,4 +157,74 @@ fn the_focus_request_is_taken_once() {
     assert!(context.take_focus_request());
     assert!(!context.take_focus_request());
     assert!(context.has_panel_focus());
+}
+
+/// A view of the notes panel that records what the context says about the GPU and, when asked,
+/// starts a tool on its first frame.
+struct Probe {
+    /// Where the view writes what it saw.
+    seen: Arc<Mutex<Option<bool>>>,
+    /// The tool to start once, if any.
+    start: Option<ToolId>,
+}
+
+impl PanelView for Probe {
+    fn ui(&mut self, _ui: &mut egui::Ui, cx: &mut PanelContext<'_>) {
+        *self.seen.lock().unwrap() = Some(cx.gpu_available());
+        if let Some(tool) = self.start.take() {
+            cx.start_tool(tool);
+        }
+    }
+}
+
+/// The interface mod that gives the notes panel of the pad mod a `Probe` view.
+struct ProbeUi {
+    /// Where the view writes what it saw.
+    seen: Arc<Mutex<Option<bool>>>,
+    /// The tool the view starts, if any.
+    start: Option<ToolId>,
+}
+
+impl UiMod for ProbeUi {
+    fn namespace(&self) -> &str {
+        "pad"
+    }
+
+    fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+        let seen = Arc::clone(&self.seen);
+        let start = self.start.clone();
+        let make = move || -> Box<dyn PanelView> {
+            Box::new(Probe {
+                seen: Arc::clone(&seen),
+                start: start.clone(),
+            })
+        };
+        registrar.panel_view(&PanelId::parse("pad.notes").unwrap(), Arc::new(make))
+    }
+}
+
+/// A shell with a `Probe` view on the notes panel.
+fn shell_with_probe(start: Option<ToolId>) -> (Shell, Arc<Mutex<Option<bool>>>) {
+    let seen = Arc::new(Mutex::new(None));
+    let ui = ProbeUi {
+        seen: Arc::clone(&seen),
+        start,
+    };
+    let shell = Shell::start_owned(|config| config.with_ui_mod(Box::new(ui)));
+    (shell, seen)
+}
+
+/// A shell with no GPU shows panels that GPU drawing is off.
+#[test]
+fn panels_see_no_gpu_in_headless_runs() {
+    let (_shell, seen) = shell_with_probe(None);
+    assert_eq!(*seen.lock().unwrap(), Some(false));
+}
+
+/// A tool a view asks for starts after the frame.
+#[test]
+fn start_tool_starts_the_tool_after_the_frame() {
+    let tool = ToolId::parse("pad.trace").unwrap();
+    let (shell, _seen) = shell_with_probe(Some(tool.clone()));
+    assert_eq!(shell.app().session().active_tool(), Some(&tool));
 }
