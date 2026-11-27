@@ -16,8 +16,9 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use glam::DVec2;
 use seamwright_cmd::{
     CommandDef, CommandError, CommandId, DockSide, Key as ChordKey, KeyChord, MessageDef, Mod,
-    PanelContent, PanelDef, PanelId, PanelItem, PickKind, Platform, Preview, Prompt, Registrar,
-    RegistryError, Selection, Session, Tool, ToolDef, ToolError, ToolId, ToolInput, ToolStep,
+    PanelContent, PanelDef, PanelId, PanelItem, PickKind, Platform, Preview, PreviewShape, Prompt,
+    Registrar, RegistryError, Selection, Session, Tool, ToolDef, ToolError, ToolId, ToolInput,
+    ToolStep,
 };
 use seamwright_doc::{
     ChoiceOption, Document, KindId, KindSchema, Message, Object, ObjectId, ParamDef, ParamName,
@@ -198,7 +199,56 @@ impl Tool for StampTool {
             ToolInput::Point(point) => Ok(self.finish(Value::Point(point))),
             ToolInput::Value { value, .. } => Ok(self.finish(value)),
             ToolInput::Confirm => Ok(self.finish(Value::Point(DVec2::ZERO))),
-            ToolInput::Object(_) => Err(ToolError::UnexpectedInput),
+            ToolInput::Object(_) | ToolInput::Pointer(_) | ToolInput::Back => {
+                Err(ToolError::UnexpectedInput)
+            }
+        }
+    }
+}
+
+/// Collects the release points of pointer gestures; Back drops the last one and Confirm ends the
+/// tool. Its preview is a polyline through the points.
+struct TraceTool {
+    /// The release point of each gesture received and not taken back, in millimetres.
+    points: Vec<DVec2>,
+}
+
+impl Tool for TraceTool {
+    fn prompt(&self) -> Prompt {
+        Prompt {
+            message: msg("pad.trace_prompt"),
+            accepts: vec![
+                PickKind::Pointer {
+                    stream: false,
+                    anchor: self.points.last().copied(),
+                },
+                PickKind::Back,
+                PickKind::Confirm,
+            ],
+        }
+    }
+
+    fn preview(&self, _document: &Document, _cursor_mm: DVec2) -> Preview {
+        Preview {
+            shapes: vec![PreviewShape::Polyline {
+                points: self.points.clone(),
+                closed: false,
+            }],
+        }
+    }
+
+    fn input(&mut self, _document: &Document, input: ToolInput) -> Result<ToolStep, ToolError> {
+        match input {
+            ToolInput::Pointer(pointer) => {
+                self.points.push(pointer.release);
+                Ok(ToolStep::Continue)
+            }
+            ToolInput::Back => {
+                self.points.pop();
+                Ok(ToolStep::Continue)
+            }
+            ToolInput::Confirm => Ok(ToolStep::Finish(ParamValues::new())),
+            _ => Err(ToolError::UnexpectedInput),
         }
     }
 }
@@ -336,6 +386,7 @@ impl Mod for PadMod {
         for (key, english) in [
             ("pad.refused", "The pad refused this"),
             ("pad.stamp_prompt", "Pick a point or confirm"),
+            ("pad.trace_prompt", "Click the next point"),
             ("pad.note_list", "Note list"),
             ("pad.object_count", "Objects: {count}"),
         ] {
@@ -354,6 +405,14 @@ impl Mod for PadMod {
                     count: count.unwrap_or(Value::Int(1)),
                 })
             }),
+        })?;
+        registrar.tool(ToolDef {
+            id: ToolId::parse("pad.trace").unwrap(),
+            label: "Trace".into(),
+            default_shortcut: None,
+            options: ParamSchema::empty(),
+            command: cmd("pad.add_pin"),
+            create: Arc::new(|_options| Box::new(TraceTool { points: Vec::new() })),
         })?;
         registrar.panel(PanelDef {
             id: PanelId::parse("pad.notes").unwrap(),
@@ -1110,6 +1169,22 @@ impl Shell {
         self.step();
     }
 
+    /// Starts the tool `tool` on the shell's session with its default options, then runs frames
+    /// until idle. Fails the test when the tool does not start.
+    pub(crate) fn start_tool(&mut self, tool: &str) {
+        let id = ToolId::parse(tool).unwrap();
+        let session = self.app_mut().session_mut();
+        session.start_tool(&id, &ParamValues::new()).unwrap();
+        self.step();
+    }
+
+    /// Gives the running tool `input`, then runs frames until idle. Fails the test when the tool
+    /// refuses it.
+    pub(crate) fn send_tool_input(&mut self, input: ToolInput) {
+        self.app_mut().session_mut().tool_input(input).unwrap();
+        self.step();
+    }
+
     /// Sends the event `event`, then runs frames until idle.
     pub(crate) fn send(&mut self, event: Event) {
         self.harness.event(event);
@@ -1220,6 +1295,19 @@ impl Shell {
         self.click(combo);
         self.click(option);
     }
+}
+
+/// The points the running `pad.trace` tool holds, in millimetres, read from its preview polyline.
+pub(crate) fn pad_trace_points(shell: &Shell) -> Vec<DVec2> {
+    let preview = shell.app().session().tool_preview(DVec2::ZERO);
+    let shapes = preview.map(|preview| preview.shapes).unwrap_or_default();
+    shapes
+        .into_iter()
+        .flat_map(|shape| match shape {
+            PreviewShape::Polyline { points, .. } => points,
+            PreviewShape::Point(_) => Vec::new(),
+        })
+        .collect()
 }
 
 /// The value of the parameter `param` of the object `id` in the active document. Fails the test

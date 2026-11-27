@@ -252,7 +252,9 @@ fn mods_register_in_order_and_resolve_by_id() {
             "geo.never",
             "geo.set_text",
             "geo.add_segment",
-            "geo.add_marker"
+            "geo.add_marker",
+            "geo.add_marker_and_select",
+            "geo.move_marker"
         ]
     );
     assert_eq!(

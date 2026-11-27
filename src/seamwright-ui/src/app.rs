@@ -1121,8 +1121,8 @@ impl ShellApp {
     /// waits for a key press to give a shortcut to an action. A focused button or other
     /// non-text widget does not stop it.
     /// While a tool runs, Escape cancels it and Enter confirms it when its prompt takes a
-    /// confirmation, even when a non-text widget has the focus; that widget then does not see
-    /// the press. Every other press is looked up in the keymap. A press that starts something is removed from the frame's
+    /// confirmation, and Backspace sends the take-back input when its prompt takes one, even
+    /// when a non-text widget has the focus; that widget then does not see the press. Every other press is looked up in the keymap. A press that starts something is removed from the frame's
     /// events. A held key's repeat starts nothing and stays in the events.
     fn dispatch_shortcuts(&mut self, ctx: &egui::Context) {
         let capturing = self
@@ -1141,10 +1141,11 @@ impl ShellApp {
                 continue;
             };
             if self.session.active_tool().is_some() {
-                let confirm = self
-                    .session
-                    .tool_prompt()
-                    .is_some_and(|prompt| prompt.accepts.contains(&PickKind::Confirm));
+                let accepts = |pick: &PickKind| {
+                    let prompt = self.session.tool_prompt();
+                    prompt.is_some_and(|prompt| prompt.accepts.contains(pick))
+                };
+                let (confirm, back) = (accepts(&PickKind::Confirm), accepts(&PickKind::Back));
                 if chord == plain(Key::Escape) {
                     self.apply(PanelEffect::CancelTool);
                     used.push(index);
@@ -1152,6 +1153,11 @@ impl ShellApp {
                 }
                 if chord == plain(Key::Enter) && confirm {
                     self.apply(PanelEffect::ToolInput(ToolInput::Confirm));
+                    used.push(index);
+                    continue;
+                }
+                if chord == plain(Key::Backspace) && back {
+                    self.apply(PanelEffect::ToolInput(ToolInput::Back));
                     used.push(index);
                     continue;
                 }

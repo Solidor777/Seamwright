@@ -102,7 +102,8 @@ impl ToolBar {
     ///
     /// The prompt's message comes first. A pick of a typed value then has an editor for the
     /// parameter of the tool's command and an apply button, a pick of a confirmation has a
-    /// confirm button, and a cancel button always ends the line. The buttons queue their input.
+    /// confirm button, a pick of a back step has an undo-last-point button, and a cancel button
+    /// always ends the line. A pointer pick shows only the message. The buttons queue their input.
     pub(crate) fn show_prompt(
         &mut self,
         ui: &mut egui::Ui,
@@ -126,7 +127,12 @@ impl ToolBar {
                         effects.push(PanelEffect::ToolInput(ToolInput::Confirm));
                     }
                 }
-                PickKind::Point | PickKind::Object { .. } => {}
+                PickKind::Back => {
+                    if ui.button(env.strings.text(Text::PromptBack)).clicked() {
+                        effects.push(PanelEffect::ToolInput(ToolInput::Back));
+                    }
+                }
+                PickKind::Point | PickKind::Object { .. } | PickKind::Pointer { .. } => {}
             }
         }
         if ui.button(env.strings.text(Text::ToolCancel)).clicked() {

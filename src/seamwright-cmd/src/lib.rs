@@ -36,6 +36,6 @@ pub use retire::recycle;
 pub use selection::Selection;
 pub use session::{DocumentHandle, OpenDocument, Session};
 pub use tool::{
-    PickKind, Preview, PreviewShape, Prompt, Tool, ToolDef, ToolError, ToolFactory, ToolInput,
-    ToolProgress, ToolStep,
+    PickKind, PointerInput, Preview, PreviewShape, Prompt, Tool, ToolDef, ToolError, ToolFactory,
+    ToolInput, ToolProgress, ToolStep,
 };

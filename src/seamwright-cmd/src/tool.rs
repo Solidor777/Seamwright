@@ -12,7 +12,7 @@ use seamwright_doc::{
     Document, KindId, Message, ObjectId, ParamName, ParamSchema, ParamValues, SchemaError, Value,
 };
 
-use crate::{CommandError, CommandId, KeyChord, ToolId};
+use crate::{CommandError, CommandId, KeyChord, Modifiers, ToolId};
 
 #[cfg(test)]
 mod tests;
@@ -43,6 +43,16 @@ pub enum PickKind {
     },
     /// A confirmation that the input so far is complete.
     Confirm,
+    /// One whole pointer gesture: a click, or a press, drag and release.
+    Pointer {
+        /// Whether the tool wants every sampled position of a drag, not only its ends.
+        stream: bool,
+        /// The position, in millimetres, that an interface constrains angles against when Shift
+        /// is held.
+        anchor: Option<DVec2>,
+    },
+    /// A request to take back the last step.
+    Back,
 }
 
 /// What a tool asks the user for now.
@@ -72,9 +82,10 @@ impl Prompt {
     /// `document` whose kind the prompt names.
     pub(crate) fn accepts(&self, input: &ToolInput, document: &Document) -> bool {
         self.accepts.iter().any(|pick| match (pick, input) {
-            (PickKind::Point, ToolInput::Point(_)) | (PickKind::Confirm, ToolInput::Confirm) => {
-                true
-            }
+            (PickKind::Point, ToolInput::Point(_))
+            | (PickKind::Confirm, ToolInput::Confirm)
+            | (PickKind::Pointer { .. }, ToolInput::Pointer(_))
+            | (PickKind::Back, ToolInput::Back) => true,
             (PickKind::Object { kinds }, ToolInput::Object(id)) => document
                 .object(*id)
                 .is_some_and(|object| kinds.is_empty() || kinds.contains(object.kind())),
@@ -110,6 +121,66 @@ pub enum ToolInput {
     },
     /// A confirmation that the input so far is complete.
     Confirm,
+    /// One whole pointer gesture.
+    Pointer(PointerInput),
+    /// A request to take back the last step.
+    Back,
+}
+
+/// One whole pointer gesture, in millimetres.
+///
+/// # Examples
+///
+/// ```
+/// use glam::DVec2;
+/// use seamwright_cmd::PointerInput;
+///
+/// let click = PointerInput::click(DVec2::new(5.0, 6.0), 0.5);
+/// assert!(!click.dragged);
+/// assert_eq!(click.press, click.release);
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub struct PointerInput {
+    /// Where the pointer went down, in millimetres.
+    pub press: DVec2,
+    /// Where the pointer came up, in millimetres.
+    pub release: DVec2,
+    /// Every sampled position from press to release inclusive, in millimetres. Empty unless the
+    /// prompt asked for a stream.
+    pub samples: Vec<DVec2>,
+    /// Whether the pointer moved between press and release. False for a click.
+    pub dragged: bool,
+    /// The modifier keys held during the gesture.
+    pub modifiers: Modifiers,
+    /// The interface's pick distance at the current zoom, in millimetres.
+    pub tolerance: f64,
+}
+
+impl PointerInput {
+    /// A click at `at` (millimetres) with no modifiers, whose pick distance is `tolerance`
+    /// (millimetres).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glam::DVec2;
+    /// use seamwright_cmd::{Modifiers, PointerInput};
+    ///
+    /// let click = PointerInput::click(DVec2::new(1.0, 2.0), 0.25);
+    /// assert_eq!(click.modifiers, Modifiers::default());
+    /// assert!(click.samples.is_empty());
+    /// assert_eq!(click.tolerance, 0.25);
+    /// ```
+    pub fn click(at: DVec2, tolerance: f64) -> PointerInput {
+        PointerInput {
+            press: at,
+            release: at,
+            samples: Vec::new(),
+            dragged: false,
+            modifiers: Modifiers::default(),
+            tolerance,
+        }
+    }
 }
 
 /// What a tool does after one piece of input.

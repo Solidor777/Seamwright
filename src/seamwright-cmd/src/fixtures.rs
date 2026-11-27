@@ -14,8 +14,8 @@ use seamwright_doc::{
 use crate::{
     CommandContext, CommandDef, CommandError, CommandId, DockSide, FormatDef, FormatId, KeyChord,
     MessageDef, Mod, PanelContent, PanelDef, PanelId, PanelItem, PickKind, Preview, PreviewShape,
-    Prompt, Registrar, Registry, RegistryError, Session, Tool, ToolDef, ToolError, ToolId,
-    ToolInput, ToolStep,
+    Prompt, Registrar, Registry, RegistryError, Selection, Session, Tool, ToolDef, ToolError,
+    ToolId, ToolInput, ToolStep,
 };
 
 /// A fresh, empty folder under the workspace's temporary folder, for a test that writes files.
@@ -164,6 +164,53 @@ impl Tool for SegmentTool {
     }
 }
 
+/// Collects the release points of pointer gestures and finishes with a marker at the last one.
+struct TraceTool {
+    /// The release point of each gesture received and not taken back, in millimetres.
+    points: Vec<DVec2>,
+}
+
+impl Tool for TraceTool {
+    fn prompt(&self) -> Prompt {
+        Prompt {
+            message: msg("geo.pick_end"),
+            accepts: vec![
+                PickKind::Pointer {
+                    stream: true,
+                    anchor: None,
+                },
+                PickKind::Back,
+                PickKind::Confirm,
+            ],
+        }
+    }
+
+    fn preview(&self, _document: &Document, _cursor_mm: DVec2) -> Preview {
+        Preview::default()
+    }
+
+    fn input(&mut self, _document: &Document, input: ToolInput) -> Result<ToolStep, ToolError> {
+        match input {
+            ToolInput::Pointer(pointer) => {
+                self.points.push(pointer.release);
+                Ok(ToolStep::Continue)
+            }
+            ToolInput::Back => {
+                self.points.pop();
+                Ok(ToolStep::Continue)
+            }
+            ToolInput::Confirm => match self.points.last() {
+                Some(last) => Ok(ToolStep::Finish(ParamValues::from([(
+                    pn("at"),
+                    Value::Point(*last),
+                )]))),
+                None => Err(ToolError::Rejected(msg("geo.refused"))),
+            },
+            _ => Err(ToolError::UnexpectedInput),
+        }
+    }
+}
+
 /// A mod of text notes, segments and markers, with commands that succeed, fail, and are
 /// disabled, and a tool that draws a segment.
 pub(crate) struct GeoMod;
@@ -303,17 +350,72 @@ impl Mod for GeoMod {
             label: "Marker".into(),
             params: marker_params(),
         })?;
+        let adding_kind = marker_kind.clone();
         registrar.command(
             CommandDef::new(
                 cmd("geo.add_marker"),
                 "Add marker",
                 move |context, params| {
-                    context.edit_active(|tx| Ok(tx.insert(&marker_kind, params.clone())?))?;
+                    context.edit_active(|tx| Ok(tx.insert(&adding_kind, params.clone())?))?;
                     Ok(())
                 },
             )
             .with_params(marker_params()),
-        )
+        )?;
+        let selecting_kind = marker_kind.clone();
+        registrar.command(CommandDef::new(
+            cmd("geo.add_marker_and_select"),
+            "Add marker and select",
+            move |context, _params| {
+                let id = context
+                    .edit_active(|tx| Ok(tx.insert(&selecting_kind, ParamValues::new())?))?;
+                context.set_selection(Selection::from_ids([id]));
+                Ok(())
+            },
+        ))?;
+        let x = ParamDef {
+            name: pn("x"),
+            label: "X".into(),
+            ty: ParamType::Number {
+                unit: Unit::Millimetre,
+                min: 0.0,
+                max: 1000.0,
+            },
+            default: Some(Value::mm(0.0)),
+        };
+        registrar.command(
+            CommandDef::new(
+                cmd("geo.move_marker"),
+                "Move marker",
+                move |context, params| {
+                    let Some(Value::Number { value: x, .. }) = params.get(&pn("x")) else {
+                        return Err(CommandError::Failed(msg("geo.refused")));
+                    };
+                    let x = *x;
+                    context.edit_active(|tx| {
+                        let Some(marker) = tx.document().objects_of_kind(&marker_kind).next()
+                        else {
+                            return Err(CommandError::Failed(msg("geo.refused")));
+                        };
+                        let id = marker.id();
+                        let y = match marker.value(&pn("at")) {
+                            Some(Value::Point(at)) => at.y,
+                            _ => 0.0,
+                        };
+                        Ok(tx.set(id, &pn("at"), Value::Point(DVec2::new(x, y)))?)
+                    })
+                },
+            )
+            .with_params(ParamSchema::new(vec![x]).unwrap()),
+        )?;
+        registrar.tool(ToolDef {
+            id: ToolId::parse("geo.trace").unwrap(),
+            label: "Trace".into(),
+            default_shortcut: None,
+            options: ParamSchema::empty(),
+            command: cmd("geo.add_marker"),
+            create: Arc::new(|_options| Box::new(TraceTool { points: Vec::new() })),
+        })
     }
 }
 

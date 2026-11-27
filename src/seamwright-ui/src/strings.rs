@@ -147,6 +147,8 @@ define_texts! {
     ToolApply => "tool.apply",
     /// The button that tells the running tool its input is complete.
     ToolConfirm => "tool.confirm",
+    /// The button that takes back the last step of the running tool.
+    PromptBack => "prompt.back",
     /// The button that ends the running tool without running its command.
     ToolCancel => "tool.cancel",
     /// The accessible name and hint of the command palette's query field.

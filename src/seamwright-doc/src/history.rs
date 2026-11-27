@@ -412,6 +412,20 @@ impl History {
         Ok(true)
     }
 
+    /// Reverts the top undo step on `document` and drops it without a redo step. Returns whether
+    /// there is a step to revert. A step that does not fit the document is handled as in
+    /// `undo`.
+    pub(crate) fn undo_and_discard(&mut self, document: &mut Document) -> Result<bool, EditError> {
+        let Some(entry) = self.undo.pop_back() else {
+            return Ok(false);
+        };
+        if !undo_all(&entry.ops, document) {
+            self.drop_all(entry.seq);
+            return Err(EditError::HistoryMismatch);
+        }
+        Ok(true)
+    }
+
     /// Applies the next redo step on `document`. Returns whether there is a step to apply.
     ///
     /// A step that does not fit the document leaves the document unchanged, drops every undo and
