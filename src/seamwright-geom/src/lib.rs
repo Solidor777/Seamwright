@@ -14,7 +14,10 @@ mod curve_trait;
 mod error;
 #[cfg(test)]
 mod fixtures;
+mod flatten;
+mod intersect;
 mod line;
+mod path;
 mod quadrature;
 mod tolerance;
 mod transform;
@@ -27,5 +30,6 @@ pub use curve::{Curve, Nearest};
 pub use curve_trait::ParamCurve;
 pub use error::GeomError;
 pub use line::LineSeg;
+pub use path::{Crossing, Path, PathNearest, PathPoint};
 pub use tolerance::{ANGLE_TOLERANCE, LENGTH_TOLERANCE};
 pub use transform::{reflection_across, rotation_about, scale_about};
