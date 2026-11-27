@@ -47,7 +47,7 @@ fn commands_run_from_the_menu(size: Option<(f32, f32)>) {
         click_menu(&mut shell, &case.command);
         answer_if_prompted(&mut shell, &case);
         assert!(
-            (case.check)(&shell, &before),
+            case.passes(&shell, &before),
             "{} from the menu in {size:?}",
             case.command
         );
@@ -76,7 +76,7 @@ fn commands_run_from_the_palette(size: Option<(f32, f32)>) {
         );
         answer_if_prompted(&mut shell, &case);
         assert!(
-            (case.check)(&shell, &before),
+            case.passes(&shell, &before),
             "{} from the palette in {size:?}",
             case.command
         );
@@ -190,7 +190,7 @@ fn commands_run_from_a_shortcut(size: Option<(f32, f32)>) {
         shell.press(&chord.to_string());
         answer_if_prompted(&mut shell, &case);
         assert!(
-            (case.check)(&shell, &before),
+            case.passes(&shell, &before),
             "{} from {chord} in {size:?}",
             case.command
         );
@@ -240,6 +240,17 @@ fn every_listed_command_has_an_exit_case() {
         .collect();
     let covered: BTreeSet<String> = cases().into_iter().map(|c| c.command).collect();
     assert_eq!(listed, covered);
+}
+
+/// Every case has a check of its own, so no row passes without showing its command's effect.
+#[test]
+fn every_exit_case_has_a_check() {
+    let unchecked: Vec<String> = cases()
+        .into_iter()
+        .filter(|case| !case.has_check())
+        .map(|case| case.command)
+        .collect();
+    assert!(unchecked.is_empty(), "cases with no check: {unchecked:?}");
 }
 
 /// Every command runs from the menu in the default window.

@@ -267,7 +267,10 @@ pub(crate) fn show_field(
             let change = text.map(|text| set(Value::Path(PathBuf::from(text))));
             (change, response.accessible_name(&name))
         }
-        ParamType::List { item, .. } => list_editor(ui, def, item, &name, value, env),
+        ParamType::List { item, .. } => match value {
+            FieldValue::Single(Value::List(items)) => list_editor(ui, def, item, &name, items, env),
+            _ => (None, read_only(ui, &name, &def.ty, value, env)),
+        },
         ParamType::Ref { .. } | ParamType::RefList { .. } | ParamType::Blob | ParamType::Any => {
             (None, read_only(ui, &name, &def.ty, value, env))
         }
@@ -350,7 +353,8 @@ fn parse_list(text: &str, ty: &ParamType, units: &DisplayUnits) -> Option<Value>
     items.map(Value::List)
 }
 
-/// The editor of a list parameter: a single-line text field of items separated by semicolons.
+/// The editor of a list parameter whose objects all hold the list `items`: a single-line text field
+/// of items separated by semicolons.
 ///
 /// The text lives in temporary memory while the field has the focus, and stays there while it does
 /// not parse or fails the parameter's own check, so the field keeps showing it in the error
@@ -361,13 +365,10 @@ fn list_editor(
     def: &ParamDef,
     item: &ParamType,
     name: &str,
-    value: &FieldValue,
+    items: &[Value],
     env: &EditorEnv<'_>,
 ) -> (Option<ParamChange>, Response) {
-    let (original, mixed) = match value {
-        FieldValue::Single(Value::List(items)) => (list_text(items, env.units, env.strings), false),
-        _ => (String::new(), true),
-    };
+    let original = list_text(items, env.units, env.strings);
     let valid =
         |text: &str| parse_list(text, item, env.units).filter(|list| def.check(list).is_ok());
     let id = ui.next_auto_id();
@@ -376,9 +377,6 @@ fn list_editor(
         .unwrap_or_else(|| original.clone());
     let invalid = text != original && valid(&text).is_none();
     let mut edit = TextEdit::singleline(&mut text).id(id);
-    if mixed {
-        edit = edit.hint_text(env.strings.text(Text::FieldMixed));
-    }
     if invalid {
         edit = edit.text_color(ui.visuals().error_fg_color);
     }

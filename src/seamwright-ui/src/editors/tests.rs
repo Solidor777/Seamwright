@@ -12,7 +12,7 @@ use super::{
     set_param_args, track_gesture,
 };
 use crate::fixtures::Shell;
-use crate::{AngleUnit, DisplayUnits, LengthUnit, SchemaOwner, Strings, builtin_tables};
+use crate::{AngleUnit, DisplayUnits, LengthUnit, SchemaOwner, Strings, Text, builtin_tables};
 
 #[test]
 fn field_values_report_agreement_and_mixture() {
@@ -409,4 +409,27 @@ fn an_untouched_list_field_shows_its_text_and_reports_nothing() {
     harness.run();
     assert!(harness.query_all_by_value("1.5 2; 3 4").next().is_some());
     assert!(harness.state().changes.is_empty());
+}
+
+/// A list field over objects whose lists differ, or over no objects, is read-only: it shows the
+/// mixed marker, offers no text input, and reports no change.
+#[test]
+fn a_list_field_over_differing_lists_is_read_only() {
+    let first = Value::List(vec![Value::Bool(true)]);
+    let mixed_text = Strings::new(builtin_tables().unwrap(), "en")
+        .unwrap()
+        .text(Text::FieldMixed)
+        .to_owned();
+    for value in [FieldValue::Mixed(first), FieldValue::Missing] {
+        let mut harness = field_harness(list_def(ParamType::Bool), value, DisplayUnits::default());
+        harness.run();
+        assert!(harness.query_all_by_value(&mixed_text).next().is_some());
+        assert!(
+            harness
+                .query_all(egui_kittest::kittest::by().role(egui::accesskit::Role::TextInput))
+                .next()
+                .is_none()
+        );
+        assert!(harness.state().changes.is_empty());
+    }
 }

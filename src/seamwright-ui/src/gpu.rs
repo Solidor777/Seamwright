@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! GPU access for panels: the target format the canvas pipelines are built for, and the shared
-//! health flag that a device error turns off.
+//! GPU access for panels: the shared health flag that a device error turns off.
 //!
 //! The window is created with an `egui_wgpu` render state when a GPU adapter started. The state
-//! holds the device the canvas draws with; the canvas panel reads `GpuTarget` from the
-//! renderer's callback resources to build its pipelines. Without a render state (a headless
-//! harness, or a GPU that failed to start) the health flag stays off and panels draw on the CPU.
+//! holds the device the canvas draws with. Without a render state (a headless harness, or a GPU
+//! that failed to start) the health flag stays off and panels draw on the CPU.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,14 +13,6 @@ use eframe::wgpu;
 
 #[cfg(test)]
 mod tests;
-
-/// What a paint callback needs to know about the window's surface, stored in the callback
-/// resources of the `egui_wgpu` renderer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct GpuTarget {
-    /// The format of the texture the window is presented in.
-    pub format: wgpu::TextureFormat,
-}
 
 /// Whether GPU drawing can be used. Every clone shares one flag, so a device callback on
 /// another thread turns it off for every reader.
@@ -63,19 +53,13 @@ impl GpuHealth {
 
 /// Prepares the GPU side of a new window.
 ///
-/// With a render state it stores the `GpuTarget` in the renderer's callback resources, installs
-/// the uncaptured-error handler and the device-lost callback of the device so that each turns
-/// the returned flag off, and returns a flag that is on. Without one it returns a flag that is
-/// off.
+/// With a render state it installs the uncaptured-error handler and the device-lost callback of
+/// the device so that each turns the returned flag off, and returns a flag that is on. Without
+/// one it returns a flag that is off.
 pub(crate) fn attach(state: Option<&RenderState>) -> GpuHealth {
     let Some(state) = state else {
         return GpuHealth::unavailable();
     };
-    let target = GpuTarget {
-        format: state.target_format,
-    };
-    tracing::debug!(format = ?target.format, "the canvas draws on the GPU");
-    state.renderer.write().callback_resources.insert(target);
     let health = GpuHealth::available();
     let on_error = health.clone();
     state

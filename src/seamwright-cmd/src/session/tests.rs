@@ -345,7 +345,8 @@ fn a_command_can_set_the_selection() {
     assert_eq!(doc.editor().history().undo_len(), 1);
 }
 
-/// A selection set by a command that then fails is ignored.
+/// A selection set by a command that then fails is ignored, even though the command's inserted
+/// object stays in the document.
 #[test]
 fn a_failed_command_leaves_the_selection_alone() {
     let mut s = geo_session();
@@ -353,10 +354,16 @@ fn a_failed_command_leaves_the_selection_alone() {
         .unwrap();
     let before = s.active_document().unwrap().selection().clone();
     assert!(
-        s.run(&cmd("geo.fail_after_insert"), &ParamValues::new(), None)
-            .is_err()
+        s.run(
+            &cmd("geo.add_marker_select_and_fail"),
+            &ParamValues::new(),
+            None
+        )
+        .is_err()
     );
-    assert_eq!(s.active_document().unwrap().selection(), &before);
+    let document = s.active_document().unwrap();
+    assert_eq!(document.editor().document().len(), 2);
+    assert_eq!(document.selection(), &before);
 }
 
 /// Cancelling a drag restores the content, leaves no redo step, and a second cancel does nothing.
