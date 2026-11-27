@@ -12,6 +12,7 @@ mod editors;
 #[cfg(test)]
 mod fixtures;
 mod generic_panel;
+mod gpu;
 mod icons;
 mod invoke;
 mod labels;

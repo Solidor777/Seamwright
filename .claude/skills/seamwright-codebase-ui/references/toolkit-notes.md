@@ -84,3 +84,10 @@ For egui_tiles 0.18.0, read from the crate source. The registry copy has no chan
 - **Serde** (feature `serde`): `Tree`, `Tiles`, `Tile`, `TileId` and the containers derive both traits when `Pane` does. The hidden set is part of the serialised `Tiles`; the rectangles are not. An infinite tree width or height is written as null.
 - **A tree read from a file is not checked.** Drawing skips a child id that has no tile. Not confirmed by a run, but read from the recursive drawing code: a container that is its own descendant recurses without end. `Dock` checks a read tree before using it.
 - **Changed since 0.15.** New: `Behavior::cycle_tabs_with_keyboard` (true by default: `Ctrl+Tab` and `Ctrl+Shift+Tab` cycle the tab container under the pointer), `Behavior::is_tab_bar_visible`, `Container::replace_child`, `Tabs::cycle_active`, `Tiles::is_visible_in_layout`, `Tree::is_visible_in_layout`, `Tiles::recompute_next_tile_id`. `Linear::layout` is no longer public. The `ScrollState` arrow and update methods take a size and an id.
+
+## GPU access (eframe and egui-wgpu 0.37, wgpu 30)
+
+- `eframe::CreationContext::wgpu_render_state` is `Option<egui_wgpu::RenderState>`; it is `None` when no adapter started. `eframe` re-exports `egui_wgpu` and `wgpu`, so `seamwright-ui` needs no direct dependency on either.
+- `RenderState` holds `adapter`, `device`, `queue`, `target_format` and `renderer: Arc<RwLock<Renderer>>`. `renderer.write().callback_resources` is a type map (`insert`, `get`) that paint callbacks read in `prepare` and `paint`. `gpu::attach` inserts `GpuTarget` there.
+- `wgpu::Device::on_uncaptured_error(Arc<dyn Fn(wgpu::Error) + Send + Sync>)` replaces the handler eframe installed; `Device::set_device_lost_callback(impl Fn(DeviceLostReason, String) + Send + 'static)`. Both call `GpuHealth::fault`.
+- `gpu::attach` is untested headless (it needs an adapter); `GpuHealth` is unit-tested. `ShellApp` holds `GpuHealth::unavailable()` until `run`'s creation callback sets it, so `Shell` fixtures always report no GPU.
