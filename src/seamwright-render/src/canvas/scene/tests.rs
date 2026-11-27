@@ -6,7 +6,9 @@ use seamwright_doc::ObjectId;
 
 use super::{LabelKind, build_scene, grid_lines, scene_key};
 use crate::canvas::{CanvasPalette, DisplayOptions, PieceStyle, PointShape, Rgba, Viewport};
-use crate::fixtures::{assert_close, fill_area, geometry_of, polygon_piece, rect_hole, rect_piece};
+use crate::fixtures::{
+    assert_close, fill_area, geometry_and, geometry_of, polygon_piece, rect_hole, rect_piece,
+};
 
 /// A light scene of `geometry` at the default view.
 fn light_scene(
@@ -219,6 +221,59 @@ fn locked_objects_use_the_locked_colour() {
             .iter()
             .all(|l| l.colour == locked && l.width == 1.5)
     );
+}
+
+/// Sets the `locked` flag of `id`.
+fn lock(tx: &mut seamwright_doc::Transaction<'_>, id: ObjectId) {
+    tx.set(
+        id,
+        &seamwright_doc::ParamName::new("locked").unwrap(),
+        seamwright_doc::Value::Bool(true),
+    )
+    .unwrap();
+}
+
+/// A locked segment draws only its own line in the locked colour; its unlocked neighbours keep the
+/// outline colour.
+#[test]
+fn a_locked_segment_draws_in_the_locked_colour() {
+    let (g, piece) = geometry_and(|tx| rect_piece(tx, DVec2::ZERO, dvec2(10.0, 10.0)));
+    let segment = g.piece(piece).unwrap().outline.edges[0].segment;
+    let g = geometry_of(|tx| {
+        rect_piece(tx, DVec2::ZERO, dvec2(10.0, 10.0));
+        lock(tx, segment);
+    });
+    let scene = light_scene(
+        &g,
+        &Viewport::new(dvec2(400.0, 400.0)),
+        &DisplayOptions::default(),
+    );
+    let palette = CanvasPalette::light();
+    let locked = scene.lines.iter().filter(|l| l.colour == palette.locked);
+    let others = scene.lines.iter().filter(|l| l.colour == palette.outline);
+    assert_eq!(locked.count(), 1);
+    assert_eq!(others.count(), 3);
+}
+
+/// A locked vertex draws its marker in the locked colour; an unlocked vertex does not.
+#[test]
+fn a_locked_vertex_marker_draws_in_the_locked_colour() {
+    let (g, piece) = geometry_and(|tx| rect_piece(tx, DVec2::ZERO, dvec2(10.0, 10.0)));
+    let vertex = g.piece(piece).unwrap().outline.edges[0].start;
+    let g = geometry_of(|tx| {
+        rect_piece(tx, DVec2::ZERO, dvec2(10.0, 10.0));
+        lock(tx, vertex);
+    });
+    let options = DisplayOptions {
+        show_vertices: true,
+        ..DisplayOptions::default()
+    };
+    let scene = light_scene(&g, &Viewport::new(dvec2(400.0, 400.0)), &options);
+    let palette = CanvasPalette::light();
+    let locked = scene.points.iter().filter(|p| p.colour == palette.locked);
+    let others = scene.points.iter().filter(|p| p.colour == palette.outline);
+    assert_eq!(locked.count(), 1);
+    assert_eq!(others.count(), 3);
 }
 
 /// Pieces draw in ascending id order.
