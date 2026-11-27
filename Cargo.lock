@@ -2707,6 +2707,10 @@ dependencies = [
 [[package]]
 name = "seamwright-geom"
 version = "0.0.0"
+dependencies = [
+ "glam",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "seamwright-io"

@@ -7,3 +7,5 @@ publish.workspace = true
 description = "Seamwright geometry: curves, offsetting, intersection, flattening and triangulation"
 
 [dependencies]
+glam.workspace = true
+thiserror.workspace = true

@@ -1,5 +1,6 @@
 {
   "src/": "seamwright-codebase-core",
+  "src/seamwright-geom/": "seamwright-codebase-geom",
   "src/seamwright-doc/": "seamwright-codebase-doc",
   "src/seamwright-cmd/": "seamwright-codebase-cmd",
   "src/seamwright-ui/": "seamwright-codebase-ui",
