@@ -297,9 +297,20 @@ fn geometry_refused(error: GeomError) -> CommandError {
     PatternError::OutOfRange { what: "size" }.into()
 }
 
+/// The name of copy `copy` (0-based) of a piece named `name`: copy 0 keeps `name`, copy `k` is
+/// `"<name> <k + 1>"`, and an empty `name` stays empty on every copy.
+fn copy_name(name: &str, copy: usize) -> String {
+    if copy == 0 || name.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{name} {}", copy + 1)
+    }
+}
+
 /// The closed outline of the shape in `outline`, replicated and inserted as pieces.
 ///
-/// The copy count, interval, direction and name come from `params`. The pieces are checked inside
+/// The copy count, interval, direction and name come from `params`; copies after the first are
+/// named by `copy_name`. The pieces are checked inside
 /// the edit, so a refusal records no undo step, and they become the selection.
 fn create_pieces(
     context: &mut CommandContext<'_>,
@@ -319,9 +330,9 @@ fn create_pieces(
     let offsets = replica_offsets(extent_along(&path, angle), count, interval, angle);
     let created = context.edit_active(|tx| {
         let mut ids = Vec::with_capacity(offsets.len());
-        for offset in offsets {
+        for (copy, offset) in offsets.into_iter().enumerate() {
             let piece = PieceDesc {
-                name: name.clone(),
+                name: copy_name(name, copy),
                 outline: desc.transformed(&DAffine2::from_translation(offset)),
                 internals: Vec::new(),
             };
