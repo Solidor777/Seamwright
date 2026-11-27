@@ -81,12 +81,13 @@ pub enum PatternError {
         /// The name of the parameter.
         param: &'static str,
     },
-    /// The segment at a position of a contour does not start where the previous one ends.
-    #[error("segment {index} of contour {contour} does not join the previous one")]
+    /// The end of the segment at a position of a contour does not meet the start of the next
+    /// segment; for the last position of a closed contour, the next segment is the first.
+    #[error("segment {index} of contour {contour} does not end where the next one starts")]
     BrokenChain {
         /// The contour with the break.
         contour: ObjectId,
-        /// The position in the contour of the segment that does not join.
+        /// The position in the contour of the segment whose end does not meet the next start.
         index: usize,
     },
     /// A contour has no segments.

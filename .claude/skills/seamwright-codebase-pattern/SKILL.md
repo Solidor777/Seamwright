@@ -28,9 +28,9 @@ The pattern domain is the sewing-pattern model stored in the document, the comma
 
 ## Gotchas
 
-- **The build is lenient.** `PatternGeometry::build` never fails. A piece whose outline has a missing or wrong-kind object, a broken chain, no segments, an open outline, a non-outline role, a geometry refusal or an object another piece owns is left out of `pieces` with a `Severity::Error` issue whose object is the piece. An internal contour with the same faults, an open hole, or the role `outline` is left out of `internals` with an error issue whose object is the contour. `issues_for(piece)` yields both. Commands that touch a piece with an error issue refuse.
+- **The build is lenient.** `PatternGeometry::build` never fails. A piece whose outline has a missing or wrong-kind object, a broken chain, no segments, an open outline, a non-outline role, a geometry refusal or an object another piece owns is left out of `pieces` with a `Severity::Error` issue whose object is the piece. An internal contour with the same faults, an open hole, or the role `outline` is left out of `internals` with an error issue whose object is the contour. `issues_for(piece)` yields both. A guide that fails to read gets an error issue filed under no piece, so `issues_for` never returns it; read `issues()` for it. The piece bounds cover the outline and the kept internals only. The build itself refuses nothing; commands refuse through `check_pieces` (below).
 - **Internals outside the outline are warnings.** A kept internal or hole contour with a point outside the outline (flattened at 0.01 mm, within 0.01 mm counts as on) gets `Severity::Warning` `OutsideOutline` and stays in `internals`.
-- **Ownership index.** `owner` maps the piece to `{piece, None, None}`, a contour, vertex point to `{piece, Some(contour), None}`, and a segment or a via point to `{.., segment: Some(segment)}`. Only kept objects are indexed. An object claimed by an earlier kept piece or contour is `OwnedTwice` for the later one, so a point shared by two contours is refused; segments of one contour may share points.
+- **Ownership index.** `owner` maps the piece to `{piece, None, None}`, a contour, vertex point to `{piece, Some(contour), None}`, and a segment or a via point to `{.., segment: Some(segment)}`. Only kept objects are indexed. An object claimed by an earlier kept piece or contour is `OwnedTwice` for the later one, so a point shared by two contours is refused; segments of one contour may share points. An internal contour that an earlier piece already owns is dropped alone: the later piece is kept and its `issues_for` holds `OwnedTwice` with the contour as object.
 
 - A zero spline handle means automatic: `segment_curves` passes `None` to `catmull_rom`. A line ignores handles, and a Bezier or conic uses them as given, zero included.
 - `PatternError` keys are message keys prefixed `error_`, so they never collide with a command id in the same namespace.
@@ -40,5 +40,5 @@ The pattern domain is the sewing-pattern model stored in the document, the comma
 ## Tests and fixtures
 
 - Command tests: `builtin/pattern/ops/tests.rs` and `builtin/pattern/create/tests/` (helpers `pattern_session`, `run`, `geometry`, `snapshot`, `undo` in its `mod.rs`). Exit-case rows: `seamwright-ui/src/app/tests/exit_cases/pattern.rs`.
-- Tests sit beside each file: `pattern/kinds/tests.rs`, `pattern/views/tests.rs`, `pattern/error/tests.rs`.
+- Tests sit beside each file: `pattern/kinds/tests.rs`, `pattern/views/tests.rs`, `pattern/error/tests.rs` and `pattern/geometry/tests.rs`.
 - Fixtures are in the document crate's private `fixtures` module: `pattern_catalog`, `insert_point`, `insert_line`, `insert_rect_piece`, `segment_view`, `assert_close` and `assert_point_close`.
