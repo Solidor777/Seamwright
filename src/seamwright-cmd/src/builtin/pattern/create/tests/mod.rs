@@ -12,6 +12,7 @@ use crate::{CommandError, CommandId, Session};
 
 mod freehand;
 mod polygon;
+mod round_trip;
 mod shapes;
 mod spiral;
 

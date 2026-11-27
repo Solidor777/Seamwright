@@ -45,6 +45,10 @@ The pattern domain is the sewing-pattern model stored in the document, the comma
 - Required references (a segment's end points, a piece's outline) have no default, so inserting such an object without them fails the schema.
 - Every kind has a `locked` flag. Views read it; refusing an edit on a locked object is the commands' job. `PatternGeometry::is_locked` is the one lock lookup for kept objects; canvas picking honours it for all five kinds, and `pick_any` ignores it so a right-click finds a locked object.
 
+## Part A state
+
+Built: the five kinds, `PatternGeometry`, six creation commands, four drawing tools, `pattern.unlock`, the canvas with pieces and points modes, selection by click, box, double-click and cycling, and save and reload through the native format. `created_pieces_round_trip_through_the_native_format` (create tests) and `pieces_drawn_on_the_canvas_save_and_reload_identically` (canvas tests) are the exit tests. Numbers must survive the native format bit for bit: the workspace enables the `float_roundtrip` feature of `serde_json`; without it a reloaded coordinate can differ in the last bit.
+
 ## Tests and fixtures
 
 - Command tests: `builtin/pattern/ops/tests.rs` and `builtin/pattern/create/tests/` (helpers `pattern_session`, `run`, `geometry`, `snapshot`, `undo` in its `mod.rs`). Exit-case rows: `seamwright-ui/src/app/tests/exit_cases/pattern.rs`.
