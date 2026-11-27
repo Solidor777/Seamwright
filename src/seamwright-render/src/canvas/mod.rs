@@ -1,15 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The 2D pattern canvas: the viewport maths, the display styles and palette, and the document
-//! scene that the canvas draws.
+//! The 2D pattern canvas: the viewport maths, the display styles and palette, the document scene
+//! that the canvas draws, picking and selection, and the overlay.
 //!
 //! A scene is plain data (triangles, line instances, point instances and labels) built from the
 //! assembled pattern geometry. Every scene position is stored relative to an origin cell so that
 //! 32-bit floats stay precise far from the pattern origin.
 
+mod overlay;
+mod pick;
 mod scene;
 mod style;
 mod viewport;
 
+pub use overlay::{Marker, OverlayInput, RubberBand, build_overlay};
+pub use pick::{
+    HandleEnd, PickFilter, PickTarget, box_select, lasso_select, pick, pick_all, target_id,
+};
 pub use scene::{CanvasScene, LabelKind, SceneKey, SceneLabel, build_scene, grid_lines, scene_key};
 pub use style::{
     CanvasPalette, DisplayOptions, FillVertex, LineInstance, PieceStyle, PointInstance, PointShape,
