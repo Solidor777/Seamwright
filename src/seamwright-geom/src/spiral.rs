@@ -117,8 +117,11 @@ pub fn archimedean_turns_for_length(
 /// Algorithm: cubic Hermite interpolation per eighth turn. The end points and end derivatives
 /// `dP/dtheta` are those of the exact spiral, giving controls `P0 + k P'(theta0)` and
 /// `P3 - k P'(theta1)` (de Boor 1978, A Practical Guide to Splines, ch. 4). The factor is
-/// `k = (4 / 3) tan(dtheta / 4)`, which reproduces a circular arc exactly; the plain
-/// `dtheta / 3` undershoots the length of a three-turn spiral by about 0.05 percent.
+/// `k = (4 / 3) tan(dtheta / 4)`, the control-length factor that puts the midpoint of a cubic
+/// through the end points and end tangents of a circular arc of sweep `dtheta` on that arc
+/// (Dokken et al. 1990, "Good approximation of circles by curvature-continuous Bezier curves",
+/// Computer Aided Geometric Design 7). A cubic only approximates a circular arc, so the spiral
+/// chain is an approximation too.
 ///
 /// # Errors
 ///

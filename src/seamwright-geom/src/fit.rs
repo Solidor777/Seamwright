@@ -46,9 +46,8 @@ fn chord_params(points: &[DVec2]) -> Result<Vec<f64>, GeomError> {
     for v in &mut u {
         *v /= total;
     }
-    if let Some(last) = u.last_mut() {
-        *last = 1.0;
-    }
+    let last = u.len() - 1;
+    u[last] = 1.0;
     Ok(u)
 }
 
@@ -63,11 +62,7 @@ fn candidate(
     tan_start: DVec2,
     tan_end: DVec2,
 ) -> Result<SingleFit, GeomError> {
-    let (Some(&first), Some(&last)) = (points.first(), points.last()) else {
-        return Err(GeomError::Degenerate {
-            what: "too_few_points",
-        });
-    };
+    let (first, last) = (points[0], points[points.len() - 1]);
     let chord = first.distance(last);
     let (mut c00, mut c01, mut c11, mut x0, mut x1) = (0.0, 0.0, 0.0, 0.0, 0.0);
     for (&p, &t) in points.iter().zip(u) {
@@ -199,14 +194,10 @@ fn corner_indices(ring: &[DVec2], kept: &[usize], closed: bool) -> Vec<usize> {
     let range = if closed { 0..k } else { 1..k.saturating_sub(1) };
     let mut corners = Vec::new();
     for c in range {
-        let at = |pos: usize| kept.get(pos % k).and_then(|&i| ring.get(i)).copied();
-        let (Some(a), Some(b), Some(d)) = (at(c + k - 1), at(c), at(c + 1)) else {
-            continue;
-        };
-        if (b - a).angle_to(d - b).abs() > CORNER_ANGLE
-            && let Some(&i) = kept.get(c)
-        {
-            corners.push(i);
+        let at = |pos: usize| ring[kept[pos % k]];
+        let (a, b, d) = (at(c + k - 1), at(c), at(c + 1));
+        if (b - a).angle_to(d - b).abs() > CORNER_ANGLE {
+            corners.push(kept[c]);
         }
     }
     corners.sort_unstable();
@@ -216,16 +207,8 @@ fn corner_indices(ring: &[DVec2], kept: &[usize], closed: bool) -> Vec<usize> {
 /// The unit directions leaving the first point of `chain` towards its second point and leaving
 /// the last point towards the one before it.
 fn one_sided_tangents(chain: &[DVec2]) -> Result<(DVec2, DVec2), GeomError> {
-    let (Some(&a), Some(&b), Some(&y), Some(&z)) = (
-        chain.first(),
-        chain.get(1),
-        chain.last(),
-        chain.len().checked_sub(2).and_then(|i| chain.get(i)),
-    ) else {
-        return Err(GeomError::Degenerate {
-            what: "too_few_points",
-        });
-    };
+    let n = chain.len();
+    let (a, b, y, z) = (chain[0], chain[1], chain[n - 1], chain[n - 2]);
     let degenerate = GeomError::Degenerate {
         what: "zero_length",
     };
@@ -235,11 +218,24 @@ fn one_sided_tangents(chain: &[DVec2]) -> Result<(DVec2, DVec2), GeomError> {
     ))
 }
 
+/// The index of the interior point of `span` farthest from its first point.
+fn farthest_from_start(span: &[DVec2]) -> usize {
+    let mut far = 1;
+    for i in 2..span.len() - 1 {
+        if span[i].distance_squared(span[0]) > span[far].distance_squared(span[0]) {
+            far = i;
+        }
+    }
+    far
+}
+
 /// Fits `chain` and appends the cubics to `out`, splitting at the worst point until every span
 /// is within `tolerance` millimetres.
 ///
-/// A split shares one tangent between the two halves (Schneider 1990). An explicit stack keeps a
-/// long chain from overflowing the call stack.
+/// A split shares one tangent between the two halves (Schneider 1990). A span whose first and
+/// last points coincide is a closed loop that one cubic cannot describe, so it is split at the
+/// point farthest from its start without a fit. An explicit stack keeps a long chain from
+/// overflowing the call stack.
 fn fit_chain(
     chain: &[DVec2],
     tan_start: DVec2,
@@ -249,23 +245,18 @@ fn fit_chain(
 ) -> Result<(), GeomError> {
     let mut stack = vec![(0, chain.len().saturating_sub(1), tan_start, tan_end)];
     while let Some((lo, hi, t1, t2)) = stack.pop() {
-        let span = chain
-            .get(lo..=hi)
-            .ok_or(GeomError::OutOfRange { what: "parameter" })?;
-        let fit = fit_single(span, t1, t2, tolerance)?;
-        if fit.error <= tolerance || span.len() <= 2 {
-            out.push(fit.cubic);
-            continue;
-        }
-        let split = lo + fit.worst;
-        let (Some(&before), Some(&at), Some(&after)) = (
-            chain.get(split.wrapping_sub(1)),
-            chain.get(split),
-            chain.get(split + 1),
-        ) else {
-            out.push(fit.cubic);
-            continue;
+        let span = &chain[lo..=hi];
+        let split = if span[0].distance(span[span.len() - 1]) < LENGTH_TOLERANCE {
+            lo + farthest_from_start(span)
+        } else {
+            let fit = fit_single(span, t1, t2, tolerance)?;
+            if fit.error <= tolerance || span.len() <= 2 {
+                out.push(fit.cubic);
+                continue;
+            }
+            lo + fit.worst
         };
+        let (before, at, after) = (chain[split - 1], chain[split], chain[split + 1]);
         let centre =
             unit(before - after)
                 .or_else(|| unit(before - at))
@@ -332,16 +323,12 @@ pub fn fit_cubics(
     if closed {
         let smooth = corners.is_empty();
         let starts = if smooth { vec![0] } else { corners };
-        let wrap_end = starts.first().copied().unwrap_or(0) + m;
+        let wrap_end = starts[0] + m;
         for (k, &s) in starts.iter().enumerate() {
             let e = starts.get(k + 1).copied().unwrap_or(wrap_end);
-            let chain: Vec<DVec2> = (s..=e).filter_map(|i| ring.get(i % m).copied()).collect();
+            let chain: Vec<DVec2> = (s..=e).map(|i| ring[i % m]).collect();
             let (mut t1, mut t2) = one_sided_tangents(&chain)?;
-            if smooth
-                && let (Some(&prev), Some(&next)) =
-                    (ring.get((s + m - 1) % m), ring.get((s + 1) % m))
-                && let Some(centre) = unit(next - prev)
-            {
+            if smooth && let Some(centre) = unit(ring[(s + 1) % m] - ring[(s + m - 1) % m]) {
                 t1 = centre;
                 t2 = -centre;
             }
@@ -352,9 +339,7 @@ pub fn fit_cubics(
         cuts.extend(corners);
         cuts.push(m - 1);
         for w in cuts.windows(2) {
-            let chain = ring
-                .get(w[0]..=w[1])
-                .ok_or(GeomError::OutOfRange { what: "parameter" })?;
+            let chain = &ring[w[0]..=w[1]];
             let (t1, t2) = one_sided_tangents(chain)?;
             fit_chain(chain, t1, t2, tolerance, &mut out)?;
         }

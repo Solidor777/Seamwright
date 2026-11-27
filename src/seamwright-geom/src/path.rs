@@ -291,24 +291,23 @@ impl Path {
     /// assert_eq!(n.point, dvec2(10.0, 0.0));
     /// ```
     pub fn closest(&self, p: DVec2) -> PathNearest {
-        let mut best: Option<PathNearest> = None;
-        for (index, curve) in self.curves.iter().enumerate() {
+        let nearest = |index: usize, curve: &Curve| {
             let n = curve.closest(p);
-            if best.is_none_or(|b| n.distance < b.distance) {
-                best = Some(PathNearest {
-                    index,
-                    t: n.t,
-                    point: n.point,
-                    distance: n.distance,
-                });
+            PathNearest {
+                index,
+                t: n.t,
+                point: n.point,
+                distance: n.distance,
+            }
+        };
+        let mut best = nearest(0, &self.curves[0]);
+        for (index, curve) in self.curves.iter().enumerate().skip(1) {
+            let n = nearest(index, curve);
+            if n.distance < best.distance {
+                best = n;
             }
         }
-        best.unwrap_or(PathNearest {
-            index: 0,
-            t: 0.0,
-            point: self.curves[0].start(),
-            distance: f64::NAN,
-        })
+        best
     }
 
     /// The exact bounding box of the path.
@@ -323,14 +322,9 @@ impl Path {
     /// assert_eq!(Path::new(vec![line], false).unwrap().bounds().max, dvec2(3.0, 4.0));
     /// ```
     pub fn bounds(&self) -> Aabb {
-        self.curves
+        self.curves[1..]
             .iter()
-            .map(Curve::bounds)
-            .reduce(Aabb::union)
-            .unwrap_or(Aabb {
-                min: DVec2::ZERO,
-                max: DVec2::ZERO,
-            })
+            .fold(self.curves[0].bounds(), |all, c| all.union(c.bounds()))
     }
 
     /// The enclosed area in square millimetres, counter-clockwise positive; `None` for an

@@ -100,27 +100,16 @@ fn via_cost(
         .iter()
         .enumerate()
         .filter(|(i, _)| *i != pos)
-        .filter_map(|(_, &k)| points.get(k).copied())
+        .map(|(_, &k)| points[k])
         .collect();
     let Ok(candidate) = catmull_rom(&remaining, handles.0, handles.1) else {
         return f64::INFINITY;
     };
-    let last = kept.len().saturating_sub(1);
-    let (Some(&from), Some(&to)) = (
-        kept.get(pos.saturating_sub(2)),
-        kept.get((pos + 2).min(last)),
-    ) else {
-        return f64::INFINITY;
-    };
     let first_span = pos.saturating_sub(2);
-    let last_span = pos.min(candidate.len().saturating_sub(1));
-    let (Some(originals), Some(changed)) = (
-        original.get(from..to),
-        candidate.get(first_span..=last_span),
-    ) else {
-        return f64::INFINITY;
-    };
-    max_deviation(originals, changed)
+    let last_span = pos.min(candidate.len() - 1);
+    let from = kept[first_span];
+    let to = kept[(pos + 2).min(kept.len() - 1)];
+    max_deviation(&original[from..to], &candidate[first_span..=last_span])
 }
 
 /// The vias of a spline that survive a reduction.
@@ -165,17 +154,10 @@ pub fn reduce_spline_vias(
     let mut costs: Vec<Option<f64>> = vec![None; kept.len()];
     while kept.len().saturating_sub(2) > goal {
         let mut best: Option<(usize, f64)> = None;
-        for pos in 1..kept.len() - 1 {
-            let cost = match costs.get(pos).copied().flatten() {
-                Some(c) => c,
-                None => {
-                    let c = via_cost(points, &original, &kept, pos, (start_handle, end_handle));
-                    if let Some(slot) = costs.get_mut(pos) {
-                        *slot = Some(c);
-                    }
-                    c
-                }
-            };
+        for (pos, slot) in costs.iter_mut().enumerate().take(kept.len() - 1).skip(1) {
+            let cost = *slot.get_or_insert_with(|| {
+                via_cost(points, &original, &kept, pos, (start_handle, end_handle))
+            });
             if best.is_none_or(|(_, b)| cost < b) {
                 best = Some((pos, cost));
             }
@@ -187,24 +169,17 @@ pub fn reduce_spline_vias(
         }
         kept.remove(pos);
         costs.remove(pos);
-        for q in pos.saturating_sub(3)..=pos + 2 {
-            if let Some(slot) = costs.get_mut(q) {
-                *slot = None;
-            }
+        let stale_end = (pos + 2).min(costs.len() - 1);
+        for slot in &mut costs[pos.saturating_sub(3)..=stale_end] {
+            *slot = None;
         }
     }
-    Ok(kept
-        .get(1..kept.len() - 1)
-        .map(<[usize]>::to_vec)
-        .unwrap_or_default())
+    Ok(kept[1..kept.len() - 1].to_vec())
 }
 
 /// The index of the first original cubic of span `span` when `joints` are the kept joints.
 fn span_start(joints: &[usize], span: usize) -> usize {
-    match span.checked_sub(1).and_then(|i| joints.get(i)) {
-        Some(j) => j + 1,
-        None => 0,
-    }
+    if span == 0 { 0 } else { joints[span - 1] + 1 }
 }
 
 /// Merges the two spans around the joint at `pos` into one cubic and returns the cost, in
@@ -223,18 +198,12 @@ fn merge_cost(
     } else {
         cubics.len()
     };
-    let range = cubics
-        .get(lo..hi)
-        .ok_or(GeomError::OutOfRange { what: "parameter" })?;
+    let range = &cubics[lo..hi];
     let mut samples: Vec<DVec2> = Vec::with_capacity(range.len() * SAMPLES_PER_SPAN + 1);
     for c in range {
         samples.extend((0..SAMPLES_PER_SPAN).map(|i| c.eval(i as f64 / SAMPLES_PER_SPAN as f64)));
     }
-    let (Some(first), Some(last)) = (range.first(), range.last()) else {
-        return Err(GeomError::Degenerate {
-            what: "too_few_points",
-        });
-    };
+    let (first, last) = (&range[0], &range[range.len() - 1]);
     samples.push(last.end());
     let degenerate = GeomError::Degenerate {
         what: "zero_length",
@@ -294,7 +263,7 @@ pub fn reduce_cubic_chain(
     let mut joints: Vec<usize> = (0..pinned.len()).collect();
     let mut spans: Vec<CubicBez> = cubics.to_vec();
     let mut costs: Vec<Option<(f64, CubicBez)>> = vec![None; joints.len()];
-    let is_pinned = |joint: usize| pinned.get(joint).copied().unwrap_or(true);
+    let is_pinned = |joint: usize| pinned[joint];
     loop {
         if joints.iter().filter(|&&j| !is_pinned(j)).count() <= goal {
             break;
@@ -304,13 +273,11 @@ pub fn reduce_cubic_chain(
             if is_pinned(joint) {
                 continue;
             }
-            let entry = match costs.get(pos).copied().flatten() {
+            let entry = match costs[pos] {
                 Some(e) => e,
                 None => {
                     let e = merge_cost(cubics, &joints, pos)?;
-                    if let Some(slot) = costs.get_mut(pos) {
-                        *slot = Some(e);
-                    }
+                    costs[pos] = Some(e);
                     e
                 }
             };
@@ -324,16 +291,15 @@ pub fn reduce_cubic_chain(
         if matches!(target, ReduceTarget::Tolerance(d) if cost > d) {
             break;
         }
-        if let Some(slot) = spans.get_mut(pos) {
-            *slot = merged;
-        }
+        spans[pos] = merged;
         spans.remove(pos + 1);
         joints.remove(pos);
         costs.remove(pos);
-        for q in [pos.wrapping_sub(1), pos] {
-            if let Some(slot) = costs.get_mut(q) {
-                *slot = None;
-            }
+        if pos > 0 {
+            costs[pos - 1] = None;
+        }
+        if pos < costs.len() {
+            costs[pos] = None;
         }
     }
     Ok(ReducedChain {
