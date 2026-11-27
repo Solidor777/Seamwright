@@ -161,6 +161,10 @@ define_texts! {
     CanvasArea => "canvas.area",
     /// The accessible name of the strip of drawing tool buttons along the canvas's left edge.
     CanvasToolStrip => "canvas.tool_strip",
+    /// The context-menu entry that unlocks the piece that owns the clicked object.
+    CanvasUnlockPiece => "canvas.unlock_piece",
+    /// The context-menu entry that unlocks the contour that owns the clicked object.
+    CanvasUnlockContour => "canvas.unlock_contour",
     /// The label of a piece that has no name.
     CanvasUnnamedPiece => "canvas.unnamed_piece",
     /// The zoom of the canvas as a percentage of the true size. Placeholder: `percent`.

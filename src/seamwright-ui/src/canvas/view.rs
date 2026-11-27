@@ -23,7 +23,7 @@ use seamwright_render::canvas::{
 
 use super::navigation::{ACTUAL_ZOOM, ZOOM_STEP, autopan_delta, wheel_factor, wheel_pan};
 use super::paint::{LabelText, Layers, paint_cpu, paint_gpu, paint_labels};
-use super::select::{Frame, SelectState, cycle, unlock_params};
+use super::select::{Frame, SelectState, UnlockKind, cycle, unlock_params, unlock_target};
 use super::settings::CanvasSettings;
 use super::shared::{Backend, CanvasMode, CanvasRequest, CanvasShared, CanvasStatus};
 use super::tool_input::{ToolFrame, ToolState, constrain, pointer_pick};
@@ -505,23 +505,35 @@ impl CanvasView {
         input
     }
 
-    /// Shows the context menu of the object the last right-click was on, with an Unlock entry when
-    /// the object is locked. A right-click on empty canvas opens no menu.
+    /// Shows the context menu of the object the last right-click was on. When the object is
+    /// locked it has one entry that unlocks the object holding the lock: the object itself, or
+    /// the piece or contour that owns it. A right-click on empty canvas opens no menu.
     fn context_menu(&self, response: &egui::Response, cx: &mut PanelContext<'_>) {
         let Some(target) = self.select.context else {
             return;
         };
-        let object = target_id(target);
-        let locked = self
+        let held = self
             .geometry()
-            .is_some_and(|geometry| geometry.is_locked(object));
+            .zip(cx.session().active_document())
+            .and_then(|(geometry, open)| {
+                unlock_target(&geometry, open.editor().document(), target_id(target))
+            });
         show_context_menu_with(response, cx, |ui, cx| {
             let unlock = command_id(CMD_UNLOCK);
-            if locked
-                && let Some(label) = cx.command_name(&unlock)
+            let Some((holder, kind)) = held else {
+                return;
+            };
+            let label = match kind {
+                UnlockKind::Object => cx.command_name(&unlock),
+                UnlockKind::Piece => Some(cx.strings().text(Text::CanvasUnlockPiece).to_owned()),
+                UnlockKind::Contour => {
+                    Some(cx.strings().text(Text::CanvasUnlockContour).to_owned())
+                }
+            };
+            if let Some(label) = label
                 && ui.button(label).clicked()
             {
-                cx.run_command(unlock, unlock_params(object), None);
+                cx.run_command(unlock, unlock_params(holder), None);
                 ui.close();
             }
         });

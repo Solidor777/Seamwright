@@ -4,8 +4,12 @@
 
 use egui::Modifiers;
 use glam::dvec2;
-use seamwright_doc::pattern::PatternGeometry;
-use seamwright_doc::{ObjectId, Value};
+use seamwright_cmd::builtin::builtin_registry;
+use seamwright_cmd::builtin::pattern::ops::{
+    ContourDesc, EdgeDesc, NodeDesc, PieceDesc, insert_piece,
+};
+use seamwright_doc::pattern::{ContourRole, PatternGeometry};
+use seamwright_doc::{Editor, Message, ObjectId, Value, native};
 use seamwright_render::canvas::PickTarget;
 
 use crate::fixtures::Shell;
@@ -185,6 +189,93 @@ fn right_click_on_a_locked_piece_offers_unlock() {
     let geometry = PatternGeometry::build(open.editor().document());
     assert!(!geometry.is_locked(a));
     assert_eq!(undo_len(&shell), undo + 1);
+}
+
+/// A right-click on a point of a locked piece offers Unlock Piece, not Unlock, and running it
+/// unlocks the piece in one undo step.
+#[test]
+fn right_click_on_a_point_of_a_locked_piece_unlocks_the_piece() {
+    let mut shell = Shell::start();
+    let (a, _) = two_pieces(&mut shell);
+    lock(&mut shell, a);
+    shell.press("D");
+    let undo = undo_len(&shell);
+    shell.canvas_right_click(dvec2(100.0, 100.0));
+    assert!(!shell.has_in_menu("Unlock"));
+    assert!(shell.has_in_menu("Unlock Piece"));
+    shell.click("Unlock Piece");
+    let open = shell.app().session().active_document().unwrap();
+    assert!(!PatternGeometry::build(open.editor().document()).is_locked(a));
+    assert_eq!(undo_len(&shell), undo + 1);
+}
+
+/// A right-click on a locked point offers Unlock and unlocks that point.
+#[test]
+fn right_click_on_a_locked_point_offers_unlock() {
+    let mut shell = Shell::start();
+    let (a, _) = two_pieces(&mut shell);
+    let open = shell.app().session().active_document().unwrap();
+    let geometry = PatternGeometry::build(open.editor().document());
+    let point = geometry.piece(a).unwrap().outline.edges[1].start;
+    lock(&mut shell, point);
+    shell.press("D");
+    shell.canvas_right_click(dvec2(100.0, 0.0));
+    assert!(!shell.has_in_menu("Unlock Piece"));
+    shell.click("Unlock");
+    let open = shell.app().session().active_document().unwrap();
+    assert!(!PatternGeometry::build(open.editor().document()).is_locked(point));
+}
+
+/// A right-click on a segment of a locked internal contour offers Unlock Contour and unlocks
+/// the contour, leaving the piece as it was.
+#[test]
+fn right_click_on_a_segment_of_a_locked_contour_unlocks_the_contour() {
+    let node = |x, y| NodeDesc {
+        at: dvec2(x, y),
+        smooth: false,
+        edge: EdgeDesc::Line,
+    };
+    let outline = ContourDesc {
+        role: ContourRole::Outline,
+        closed: true,
+        nodes: vec![
+            node(0.0, 0.0),
+            node(100.0, 0.0),
+            node(100.0, 100.0),
+            node(0.0, 100.0),
+        ],
+    };
+    let internal = ContourDesc {
+        role: ContourRole::Internal,
+        closed: false,
+        nodes: vec![node(20.0, 50.0), node(80.0, 50.0)],
+    };
+    let desc = PieceDesc {
+        name: "Holder".to_owned(),
+        outline,
+        internals: vec![internal],
+    };
+    let registry = builtin_registry().unwrap();
+    let mut editor = Editor::new(registry.catalog().clone());
+    let label = Message::parse("pattern.create_rectangle").unwrap();
+    editor
+        .edit(&label, None, |tx| insert_piece(tx, &desc))
+        .unwrap();
+    let bytes = native::write(editor.document(), Some(editor.history()), editor.catalog()).unwrap();
+    let mut shell = Shell::start_with_document(bytes);
+    shell.run_command("canvas.zoom_fit");
+    let open = shell.app().session().active_document().unwrap();
+    let geometry = PatternGeometry::build(open.editor().document());
+    let piece = &geometry.pieces()[0];
+    let contour = piece.internals[0].id;
+    lock(&mut shell, contour);
+    shell.press("D");
+    shell.canvas_right_click(dvec2(50.0, 50.0));
+    assert!(!shell.has_in_menu("Unlock"));
+    shell.click("Unlock Contour");
+    let open = shell.app().session().active_document().unwrap();
+    let geometry = PatternGeometry::build(open.editor().document());
+    assert!(!geometry.is_locked(contour));
 }
 
 /// A right-click on an unlocked piece opens a menu without Unlock.

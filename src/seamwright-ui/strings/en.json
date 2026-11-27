@@ -50,6 +50,8 @@
     "document.area": "Document area",
     "canvas.area": "Pattern canvas",
     "canvas.tool_strip": "Drawing tools",
+    "canvas.unlock_piece": "Unlock Piece",
+    "canvas.unlock_contour": "Unlock Contour",
     "canvas.unnamed_piece": "Unnamed piece",
     "canvas.zoom_percent": "{percent} %",
     "canvas.fit_all": "Fit all",

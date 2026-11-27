@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use egui::{Event, PointerButton, Pos2, Rect};
 use glam::{DVec2, dvec2};
 use seamwright_doc::pattern::PatternGeometry;
-use seamwright_doc::{ObjectId, ParamName, ParamValues, Value};
+use seamwright_doc::{Document, ObjectId, ParamName, ParamValues, Value};
 use seamwright_geom::Aabb;
 use seamwright_render::canvas::{
     PickFilter, PickTarget, RubberBand, Viewport, box_select, pick, pick_any, target_id,
@@ -49,6 +49,43 @@ pub(super) fn filter_for(mode: CanvasMode) -> PickFilter {
 /// The pick tolerance of `view` in millimetres.
 pub(super) fn tolerance_mm(view: &Viewport) -> f64 {
     PICK_TOLERANCE_POINTS / view.zoom
+}
+
+/// Which object an unlock entry for a right-clicked object unlocks, and so how the entry reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum UnlockKind {
+    /// The right-clicked object holds the lock itself.
+    Object,
+    /// The lock is on the piece that owns the right-clicked object.
+    Piece,
+    /// The lock is on the contour that owns the right-clicked object.
+    Contour,
+}
+
+/// The object that holds the lock on `target` and what it is relative to `target`, or `None`
+/// when nothing locks it. The target comes first, then its piece, then its contour.
+pub(super) fn unlock_target(
+    geometry: &PatternGeometry,
+    doc: &Document,
+    target: ObjectId,
+) -> Option<(ObjectId, UnlockKind)> {
+    let holds = |id: ObjectId| {
+        let name = ParamName::new("locked").expect("the parameter name is valid");
+        doc.object(id)
+            .and_then(|object| object.value(&name))
+            .is_some_and(|value| matches!(value, Value::Bool(true)))
+    };
+    if holds(target) {
+        return Some((target, UnlockKind::Object));
+    }
+    let owner = geometry.owner(target)?;
+    if holds(owner.piece) {
+        return Some((owner.piece, UnlockKind::Piece));
+    }
+    owner
+        .contour
+        .filter(|contour| holds(*contour))
+        .map(|contour| (contour, UnlockKind::Contour))
 }
 
 /// The parameters of a run of the unlock command for `object`.
