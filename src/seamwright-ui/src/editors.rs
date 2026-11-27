@@ -51,7 +51,8 @@ pub enum FieldValue {
         /// or a typed edit from.
         first: DVec2,
     },
-    /// There are no objects.
+    /// There are no objects, or the value has not been set yet. A list field over it is an
+    /// editable empty list.
     Missing,
 }
 
@@ -269,6 +270,7 @@ pub(crate) fn show_field(
         }
         ParamType::List { item, .. } => match value {
             FieldValue::Single(Value::List(items)) => list_editor(ui, def, item, &name, items, env),
+            FieldValue::Missing => list_editor(ui, def, item, &name, &[], env),
             _ => (None, read_only(ui, &name, &def.ty, value, env)),
         },
         ParamType::Ref { .. } | ParamType::RefList { .. } | ParamType::Blob | ParamType::Any => {
