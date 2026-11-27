@@ -171,8 +171,9 @@ pub(super) struct CanvasView {
     /// Whether the document the view shows has had its first frame with room, the only frame
     /// that may fit the view.
     fitted: bool,
-    /// The view and fit state of each open document that is not shown now, by raw handle, so a
-    /// document returns with the zoom and centre the user left it with.
+    /// The view and fit state of each document the view has shown and then left, by raw handle,
+    /// so a document returns with the zoom and centre the user left it with. Entries of documents
+    /// no longer open are dropped at the next change of shown document.
     parked: HashMap<u64, (Viewport, bool)>,
     /// The revision of the document at the last frame.
     revision: Option<u64>,
