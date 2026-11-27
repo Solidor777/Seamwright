@@ -6,6 +6,7 @@ use crate::cubic::CubicBez;
 use crate::curve::Curve;
 use crate::line::LineSeg;
 use crate::path::Path;
+use crate::triangulate::Triangulation;
 use glam::{DVec2, dvec2};
 
 /// Asserts that `a` and `b` differ by at most `tol`.
@@ -77,4 +78,27 @@ pub(crate) fn distance_to_polyline(p: DVec2, points: &[DVec2]) -> f64 {
             p.distance(w[0] + t * d)
         })
         .fold(f64::INFINITY, f64::min)
+}
+
+/// `n` points evenly spaced counter-clockwise on the circle of radius `r` millimetres centred on
+/// the origin, starting at angle 0.
+pub(crate) fn circle_samples(r: f64, n: usize) -> Vec<DVec2> {
+    (0..n)
+        .map(|i| {
+            let a = i as f64 * std::f64::consts::TAU / n as f64;
+            dvec2(r * a.cos(), r * a.sin())
+        })
+        .collect()
+}
+
+/// The sum, in square millimetres, of the absolute areas of the triangles of `t`.
+pub(crate) fn triangle_area_sum(t: &Triangulation) -> f64 {
+    t.triangles
+        .iter()
+        .filter_map(|tri| {
+            let p = |k: usize| t.vertices.get(usize::try_from(tri[k]).ok()?).copied();
+            let (a, b, c) = (p(0)?, p(1)?, p(2)?);
+            Some(0.5 * ((b - a).perp_dot(c - a)).abs())
+        })
+        .sum()
 }
