@@ -6,9 +6,14 @@ use std::sync::Arc;
 
 use glam::DVec2;
 
+use glam::dvec2;
+
+use crate::pattern::{
+    NAMESPACE, PatternKinds, SECTION_VERSION, SegmentShape, SegmentView, kind_schemas,
+};
 use crate::{
-    Blob, Catalog, ChoiceOption, KindId, KindSchema, Message, Namespace, ParamDef, ParamName,
-    ParamSchema, ParamType, SectionSchema, Unit, Value,
+    Blob, Catalog, ChoiceOption, KindId, KindSchema, Message, Namespace, ObjectId, ParamDef,
+    ParamName, ParamSchema, ParamType, ParamValues, SectionSchema, Transaction, Unit, Value,
 };
 
 /// A parameter name known to be valid.
@@ -159,4 +164,103 @@ pub(crate) fn geo_catalog() -> Arc<Catalog> {
             .unwrap();
     }
     Arc::new(catalog)
+}
+
+/// A message to label an edit.
+pub(crate) fn label() -> Message {
+    msg("pattern.edit")
+}
+
+/// A catalog with the pattern section at its current version and the five pattern kinds.
+pub(crate) fn pattern_catalog() -> Arc<Catalog> {
+    let mut catalog = Catalog::new();
+    catalog
+        .add_section(SectionSchema::new(
+            Namespace::new(NAMESPACE).unwrap(),
+            SECTION_VERSION,
+        ))
+        .unwrap();
+    for kind in kind_schemas() {
+        catalog.add_kind(kind).unwrap();
+    }
+    Arc::new(catalog)
+}
+
+/// Inserts a point at `at` millimetres and returns its id.
+pub(crate) fn insert_point(tx: &mut Transaction<'_>, at: DVec2) -> ObjectId {
+    let values = ParamValues::from([(p("at"), Value::Point(at))]);
+    tx.insert(&PatternKinds::new().point, values).unwrap()
+}
+
+/// Inserts a line segment from the point `a` to the point `b` and returns its id.
+pub(crate) fn insert_line(tx: &mut Transaction<'_>, a: ObjectId, b: ObjectId) -> ObjectId {
+    let values = ParamValues::from([
+        (p("start"), Value::Ref(Some(a))),
+        (p("end"), Value::Ref(Some(b))),
+    ]);
+    tx.insert(&PatternKinds::new().segment, values).unwrap()
+}
+
+/// Inserts a piece named `name` whose outline is the rectangle with the corner `min` and the
+/// size `size`, both in millimetres. The four line segments run counter-clockwise from `min`.
+pub(crate) fn insert_rect_piece(
+    tx: &mut Transaction<'_>,
+    min: DVec2,
+    size: DVec2,
+    name: &str,
+) -> ObjectId {
+    let kinds = PatternKinds::new();
+    let corners = [
+        min,
+        min + dvec2(size.x, 0.0),
+        min + size,
+        min + dvec2(0.0, size.y),
+    ];
+    let points: Vec<ObjectId> = corners.iter().map(|c| insert_point(tx, *c)).collect();
+    let segments: Vec<ObjectId> = (0..points.len())
+        .map(|i| insert_line(tx, points[i], points[(i + 1) % points.len()]))
+        .collect();
+    let contour = tx
+        .insert(
+            &kinds.contour,
+            ParamValues::from([(p("segments"), Value::RefList(segments))]),
+        )
+        .unwrap();
+    let values = ParamValues::from([
+        (p("name"), Value::Text(name.to_owned())),
+        (p("outline"), Value::Ref(Some(contour))),
+    ]);
+    tx.insert(&kinds.piece, values).unwrap()
+}
+
+/// A segment view of the given shape from the object 1 to the object 2, with every other field at
+/// its default.
+pub(crate) fn segment_view(shape: SegmentShape) -> SegmentView {
+    SegmentView {
+        id: ObjectId::from_raw(3).unwrap(),
+        start: ObjectId::from_raw(1).unwrap(),
+        end: ObjectId::from_raw(2).unwrap(),
+        shape,
+        handle_start: DVec2::ZERO,
+        handle_end: DVec2::ZERO,
+        weight: 1.0,
+        via: Vec::new(),
+        locked: false,
+    }
+}
+
+/// Asserts that `actual` is within `tolerance` of `expected`, both in millimetres.
+pub(crate) fn assert_close(actual: f64, expected: f64, tolerance: f64) {
+    assert!(
+        (actual - expected).abs() <= tolerance,
+        "{actual} differs from {expected} by more than {tolerance}"
+    );
+}
+
+/// Asserts that `actual` is within `tolerance` millimetres of `expected`.
+pub(crate) fn assert_point_close(actual: DVec2, expected: DVec2, tolerance: f64) {
+    assert!(
+        actual.distance(expected) <= tolerance,
+        "{actual} differs from {expected} by more than {tolerance}"
+    );
 }

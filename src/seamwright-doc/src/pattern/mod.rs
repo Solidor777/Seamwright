@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The pattern model: the kinds that describe sewing-pattern pieces, typed views over their
+//! objects, and the errors the pattern code reports.
+//!
+//! A piece owns one outline contour and any number of internal contours. A contour is a chain of
+//! segments, and a segment joins two point objects. Lengths are millimetres, the pattern plane is
+//! y up, and every handle is an offset from its own end point.
+
+mod error;
+mod kinds;
+mod views;
+
+pub use error::{ERROR_KEYS, PatternError, PatternIssue, Severity};
+pub use kinds::{
+    ContourRole, KIND_CONTOUR, KIND_GUIDE, KIND_PIECE, KIND_POINT, KIND_SEGMENT, NAMESPACE,
+    PatternKinds, SECTION_VERSION, SegmentShape, kind_schemas,
+};
+pub use views::{ContourView, GuideView, PieceView, PointView, SegmentView, segment_curves};
