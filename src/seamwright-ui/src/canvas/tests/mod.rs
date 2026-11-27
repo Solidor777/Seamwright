@@ -5,6 +5,7 @@ use glam::DVec2;
 
 mod navigation;
 mod selection;
+mod tools;
 mod view;
 
 /// Asserts that `a` and `b` differ by at most `tolerance`.

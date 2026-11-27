@@ -46,11 +46,11 @@ pub const CMD_CREATE_SPIRAL: &str = "pattern.create_spiral";
 pub const CMD_CREATE_FREEHAND: &str = "pattern.create_freehand";
 
 /// The name of the polygon vertex list parameter, in millimetres.
-const VERTICES: &str = "vertices";
+pub(super) const VERTICES: &str = "vertices";
 /// The name of the polygon vertex kind list parameter.
-const KINDS: &str = "kinds";
+pub(super) const KINDS: &str = "kinds";
 /// The name of the polygon handle list parameter, in millimetres.
-const HANDLES: &str = "handles";
+pub(super) const HANDLES: &str = "handles";
 /// The name of the polygon mirror parameter.
 const MIRROR: &str = "mirror";
 /// The name of the spiral inner radius parameter, in millimetres.
@@ -68,15 +68,15 @@ const SIDE: &str = "side";
 /// The name of the spiral direction parameter.
 const CLOCKWISE: &str = "clockwise";
 /// The name of the freehand sample list parameter, in millimetres.
-const SAMPLES: &str = "samples";
+pub(super) const SAMPLES: &str = "samples";
 /// The name of the freehand fit tolerance parameter, in millimetres.
-const TOLERANCE: &str = "tolerance";
+pub(super) const TOLERANCE: &str = "tolerance";
 /// The vertex kind that is a sharp corner.
-const KIND_CORNER: &str = "corner";
+pub(super) const KIND_CORNER: &str = "corner";
 /// The vertex kind that is a point on a spline.
-const KIND_CURVE: &str = "curve";
+pub(super) const KIND_CURVE: &str = "curve";
 /// The vertex kind that is a smooth node with a handle.
-const KIND_BEZIER: &str = "bezier";
+pub(super) const KIND_BEZIER: &str = "bezier";
 /// The mirror choice that draws no reflection.
 const MIRROR_NONE: &str = "none";
 /// The mirror choice that reflects across the line through the first and last vertex.
@@ -99,13 +99,13 @@ const OFFSET_TOLERANCE_MM: f64 = 0.01;
 const SOLVER_ITERATIONS: usize = 100;
 
 /// The name of the width parameter, in millimetres.
-const WIDTH: &str = "width";
+pub(super) const WIDTH: &str = "width";
 /// The name of the height parameter, in millimetres.
-const HEIGHT: &str = "height";
+pub(super) const HEIGHT: &str = "height";
 /// The name of the lower-left corner parameter of a rectangle.
-const CORNER: &str = "corner";
+pub(super) const CORNER: &str = "corner";
 /// The name of the centre parameter of an ellipse or circle.
-const CENTRE: &str = "centre";
+pub(super) const CENTRE: &str = "centre";
 /// The name of the parameter that says which circle measure `size` is.
 const SIZE_BY: &str = "size_by";
 /// The name of the circle size parameter, in millimetres.
@@ -126,7 +126,7 @@ const RADIUS: &str = "radius";
 const CIRCUMFERENCE: &str = "circumference";
 
 /// The parameter name `text`, one of the constants of this module.
-fn pn(text: &str) -> ParamName {
+pub(super) fn pn(text: &str) -> ParamName {
     ParamName::new(text).expect("the parameter name constants of this module are valid names")
 }
 
@@ -166,7 +166,7 @@ fn point_def(name: &str, label: &str) -> ParamDef {
 }
 
 /// The four parameters every creation command ends with: copies, gap, direction and name.
-fn replication_defs() -> Vec<ParamDef> {
+pub(super) fn replication_defs() -> Vec<ParamDef> {
     vec![
         def(
             COUNT,
@@ -199,7 +199,7 @@ fn replication_defs() -> Vec<ParamDef> {
 }
 
 /// The piece name parameter, empty by default.
-fn name_def() -> ParamDef {
+pub(super) fn name_def() -> ParamDef {
     def(
         NAME,
         "Name",
@@ -899,22 +899,31 @@ fn number_def(name: &str, label: &str, unit: Unit, range: (f64, f64), default: f
     )
 }
 
-/// Registers the polygon, spiral and freehand commands.
-fn register_freeform(registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
-    let kinds = choice_type(&[KIND_CORNER, KIND_CURVE, KIND_BEZIER]);
-    let mirror = def(
+/// The polygon mirror parameter, which defaults to no mirror.
+pub(super) fn mirror_def() -> ParamDef {
+    def(
         MIRROR,
         "Mirror",
         choice_type(&[MIRROR_NONE, MIRROR_LOCAL, MIRROR_X_AXIS, MIRROR_Y_AXIS]),
         Some(Value::Choice(MIRROR_NONE.to_owned())),
-    );
+    )
+}
+
+/// The freehand fit tolerance parameter, in millimetres.
+pub(super) fn tolerance_def() -> ParamDef {
+    number_def(TOLERANCE, "Tolerance", Unit::Millimetre, (0.01, 50.0), 0.5)
+}
+
+/// Registers the polygon, spiral and freehand commands.
+fn register_freeform(registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+    let kinds = choice_type(&[KIND_CORNER, KIND_CURVE, KIND_BEZIER]);
     registrar.command(
         CommandDef::new(id(CMD_CREATE_POLYGON), "New Polygon Piece…", create_polygon).with_params(
             ParamSchema::new(vec![
                 list_def(VERTICES, "Vertices", ParamType::Point, 3, 10_000),
                 list_def(KINDS, "Kinds", kinds, 0, 10_000),
                 list_def(HANDLES, "Handles", ParamType::Point, 0, 10_000),
-                mirror,
+                mirror_def(),
                 name_def(),
             ])
             .expect("the polygon parameters have distinct names"),
@@ -969,7 +978,7 @@ fn register_freeform(registrar: &mut Registrar<'_>) -> Result<(), RegistryError>
         .with_params(
             ParamSchema::new(vec![
                 list_def(SAMPLES, "Samples", ParamType::Point, 3, 100_000),
-                number_def(TOLERANCE, "Tolerance", Unit::Millimetre, (0.01, 50.0), 0.5),
+                tolerance_def(),
                 name_def(),
             ])
             .expect("the freehand parameters have distinct names"),

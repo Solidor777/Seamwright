@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The pattern mod: the pattern kinds, their error messages and the commands that create pieces.
+//! The pattern mod: the pattern kinds, their error messages, the commands that create pieces and
+//! the tools that draw them.
 //!
 //! Every command builds its geometry through [`ops`] and ends with [`ops::check_pieces`], so a
 //! piece that would be left unusable refuses the command and records no undo step.
@@ -12,12 +13,14 @@ use crate::{MessageDef, Mod, Registrar, RegistryError};
 mod create;
 mod lock;
 pub mod ops;
+mod tools;
 
 pub use create::{
     CMD_CREATE_CIRCLE, CMD_CREATE_ELLIPSE, CMD_CREATE_FREEHAND, CMD_CREATE_POLYGON,
     CMD_CREATE_RECTANGLE, CMD_CREATE_SPIRAL,
 };
 pub use lock::CMD_UNLOCK;
+pub use tools::{TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_POLYGON, TOOL_RECTANGLE};
 
 /// The built-in mod of the pattern kinds and the pattern commands.
 ///
@@ -52,6 +55,7 @@ impl Mod for PatternMod {
             registrar.message(MessageDef::new(qualified, english))?;
         }
         create::register(registrar)?;
-        lock::register(registrar)
+        lock::register(registrar)?;
+        tools::register(registrar)
     }
 }

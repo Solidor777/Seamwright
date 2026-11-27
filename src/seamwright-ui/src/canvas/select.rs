@@ -27,7 +27,7 @@ const DOUBLE_CLICK_SECONDS: f64 = 0.5;
 
 /// The distance the pointer may move between press and release for the pair to be a click, in
 /// screen points.
-const CLICK_SLOP_POINTS: f32 = 4.0;
+pub(super) const CLICK_SLOP_POINTS: f32 = 4.0;
 
 /// The kinds of object a click, a box and a hover reach in `mode`: pieces and internal contours
 /// in piece mode, points and segments in point mode.
@@ -47,7 +47,7 @@ pub(super) fn filter_for(mode: CanvasMode) -> PickFilter {
 }
 
 /// The pick tolerance of `view` in millimetres.
-fn tolerance_mm(view: &Viewport) -> f64 {
+pub(super) fn tolerance_mm(view: &Viewport) -> f64 {
     PICK_TOLERANCE_POINTS / view.zoom
 }
 
@@ -108,7 +108,7 @@ pub(super) struct SelectState {
 
 /// The pattern-plane position of the screen position `at` in a canvas whose top-left corner is
 /// `rect.min`.
-fn world_of(view: &Viewport, rect: Rect, at: Pos2) -> DVec2 {
+pub(super) fn world_of(view: &Viewport, rect: Rect, at: Pos2) -> DVec2 {
     let local = at - rect.min;
     view.to_world(dvec2(f64::from(local.x), f64::from(local.y)))
 }

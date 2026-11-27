@@ -49,9 +49,25 @@ impl Icon {
     pub const PALETTE: Icon = Icon('\u{f002}');
     /// A gear, for the preferences window.
     pub const PREFERENCES: Icon = Icon('\u{f013}');
+    /// An arrow pointer, for the piece selection mode.
+    pub const ARROW_POINTER: Icon = Icon('\u{f245}');
+    /// A Bezier curve with its handles, for the point editing mode.
+    pub const BEZIER_CURVE: Icon = Icon('\u{f55b}');
+    /// A polygon with corner marks, for the polygon tool.
+    pub const DRAW_POLYGON: Icon = Icon('\u{f5ee}');
+    /// A square with sharp corners, for the rectangle tool.
+    pub const SQUARE_FULL: Icon = Icon('\u{f45c}');
+    /// A circle outline, for the ellipse tool.
+    pub const CIRCLE: Icon = Icon('\u{f111}');
+    /// A signature scribble, for the freehand tool.
+    pub const SIGNATURE: Icon = Icon('\u{f5b7}');
+    /// A circle with a centre dot, for the circle piece command.
+    pub const CIRCLE_DOT: Icon = Icon('\u{f192}');
+    /// A spiral storm symbol, for the spiral piece command.
+    pub const HURRICANE: Icon = Icon('\u{f751}');
 
     /// Every icon the interface ships.
-    pub const ALL: [Icon; 7] = [
+    pub const ALL: [Icon; 15] = [
         Icon::NEW,
         Icon::OPEN,
         Icon::SAVE,
@@ -59,6 +75,14 @@ impl Icon {
         Icon::REDO,
         Icon::PALETTE,
         Icon::PREFERENCES,
+        Icon::ARROW_POINTER,
+        Icon::BEZIER_CURVE,
+        Icon::DRAW_POLYGON,
+        Icon::SQUARE_FULL,
+        Icon::CIRCLE,
+        Icon::SIGNATURE,
+        Icon::CIRCLE_DOT,
+        Icon::HURRICANE,
     ];
 }
 
