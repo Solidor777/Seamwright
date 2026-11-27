@@ -6,6 +6,7 @@
 //! assembled pattern geometry. Every scene position is stored relative to an origin cell so that
 //! 32-bit floats stay precise far from the pattern origin.
 
+pub mod gpu;
 mod overlay;
 mod pick;
 mod scene;
