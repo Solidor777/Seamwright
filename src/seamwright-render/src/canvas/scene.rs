@@ -9,7 +9,7 @@
 use glam::{DVec2, dvec2};
 use seamwright_doc::ObjectId;
 use seamwright_doc::pattern::{ContourGeom, ContourRole, PatternGeometry, PieceGeom, Severity};
-use seamwright_geom::triangulate;
+use seamwright_geom::{ParamCurve, triangulate};
 
 use super::style::{
     CanvasPalette, DisplayOptions, FillVertex, LineInstance, PieceStyle, PointInstance, PointShape,
@@ -291,14 +291,18 @@ fn line_style(
     let warned = geom
         .issues_for(piece.id)
         .any(|i| i.object == contour.id && i.severity == Severity::Warning);
-    let colour = if piece.locked || contour.locked {
-        palette.locked
-    } else if warned {
-        palette.warning
-    } else {
-        role_colour
-    };
+    let colour = if warned { palette.warning } else { role_colour };
     (colour, width)
+}
+
+/// The colour an object draws in: the locked colour when `PatternGeometry::is_locked` holds for
+/// `id`, otherwise `base`. A locked object draws in the locked colour ahead of the warning colour.
+fn lock_colour(geom: &PatternGeometry, id: ObjectId, base: Rgba, palette: &CanvasPalette) -> Rgba {
+    if geom.is_locked(id) {
+        palette.locked
+    } else {
+        base
+    }
 }
 
 /// Appends the lines, markers and edge labels of `contour`.
@@ -309,23 +313,29 @@ fn add_contour(
     tolerance: f64,
     (colour, width): (Rgba, f32),
     options: &DisplayOptions,
+    palette: &CanvasPalette,
 ) {
-    let points = contour.path.flatten(tolerance);
-    let closing = contour
-        .closed
-        .then(|| points.first().zip(points.last()))
-        .flatten();
-    let segments = points
-        .windows(2)
-        .map(|w| (w[0], w[1]))
-        .chain(closing.map(|(first, last)| (*last, *first)));
-    for (a, b) in segments {
-        scene.lines.push(LineInstance {
-            a: rel(a, scene.origin),
-            b: rel(b, scene.origin),
-            width,
-            colour,
-        });
+    // Each edge is flattened on its own so a locked segment takes the locked colour; the edges
+    // join end to start, so a closed contour needs no closing line.
+    for edge in &contour.edges {
+        let edge_colour = lock_colour(geom, edge.segment, colour, palette);
+        let curves = contour
+            .path
+            .curves()
+            .get(edge.curves.clone())
+            .unwrap_or(&[]);
+        let mut points: Vec<DVec2> = curves.first().map(|c| c.start()).into_iter().collect();
+        for curve in curves {
+            curve.flatten_into(tolerance, &mut points);
+        }
+        for w in points.windows(2) {
+            scene.lines.push(LineInstance {
+                a: rel(w[0], scene.origin),
+                b: rel(w[1], scene.origin),
+                width,
+                colour: edge_colour,
+            });
+        }
     }
     if options.show_vertices {
         for vertex in contour.vertices() {
@@ -333,7 +343,7 @@ fn add_contour(
                 scene.points.push(PointInstance {
                     at: rel(at, scene.origin),
                     radius: VERTEX_RADIUS,
-                    colour,
+                    colour: lock_colour(geom, vertex, colour, palette),
                     shape: PointShape::Square,
                 });
             }
@@ -343,7 +353,7 @@ fn add_contour(
                 scene.points.push(PointInstance {
                     at: rel(at, scene.origin),
                     radius: VIA_RADIUS,
-                    colour,
+                    colour: lock_colour(geom, *via, colour, palette),
                     shape: PointShape::Disc,
                 });
             }
@@ -404,7 +414,9 @@ pub fn build_scene(
         );
         for contour in std::iter::once(&piece.outline).chain(&piece.internals) {
             let style = line_style(geom, piece, contour, palette);
-            add_contour(&mut scene, geom, contour, tolerance, style, options);
+            add_contour(
+                &mut scene, geom, contour, tolerance, style, options, palette,
+            );
         }
         if options.show_names {
             scene.labels.push(SceneLabel {

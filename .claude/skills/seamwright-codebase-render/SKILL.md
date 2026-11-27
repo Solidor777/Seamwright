@@ -41,7 +41,7 @@ The render crate turns the assembled pattern geometry into data the canvas draws
 - The pattern plane is y up in millimetres; the canvas is y down in points. Only `Viewport` crosses between them.
 - A zoom of 1 is one point per millimetre. `MIN_ZOOM` and `MAX_ZOOM` bound it.
 - Colours are premultiplied alpha. The transparent style scales all four channels.
-- Locked objects draw in the locked colour ahead of the warning colour.
+- Locked objects draw in the locked colour ahead of the warning colour. `build_scene` reads `PatternGeometry::is_locked` for every drawn object: each edge is flattened and drawn on its own so a single locked segment takes the locked colour, and a locked vertex or via marker does too, as do all lines of a locked piece or contour. The scene draws no guides; if one is added it reads `is_locked` the same way.
 
 ## Tests and fixtures
 

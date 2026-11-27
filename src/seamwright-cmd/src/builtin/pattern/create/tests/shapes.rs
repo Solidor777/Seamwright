@@ -195,3 +195,49 @@ fn zero_or_non_finite_sizes_are_refused_without_an_undo_step() {
         0
     );
 }
+
+/// A 64-character name with copies still creates every copy: the base is cut so each copy name
+/// fits in 64 characters and ends with its number.
+#[test]
+fn long_names_are_cut_so_every_copy_is_created() {
+    let name = "n".repeat(64);
+    let mut s = pattern_session();
+    run(
+        &mut s,
+        "pattern.create_rectangle",
+        &[
+            ("width", Value::mm(100.0)),
+            ("height", Value::mm(50.0)),
+            ("count", Value::Int(3)),
+            ("name", Value::Text(name.clone())),
+        ],
+    )
+    .unwrap();
+    let g = geometry(&s);
+    let names: Vec<&str> = g.pieces().iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names.len(), 3);
+    assert_eq!(names[0], name);
+    assert!(names[1].ends_with(" 2") && names[1].chars().count() == 64);
+    assert!(names[2].ends_with(" 3") && names[2].chars().count() == 64);
+}
+
+/// The cut counts characters, so a name of multi-byte characters is never split inside one.
+#[test]
+fn name_cut_keeps_whole_characters() {
+    let name = "é".repeat(64);
+    let mut s = pattern_session();
+    run(
+        &mut s,
+        "pattern.create_rectangle",
+        &[
+            ("width", Value::mm(100.0)),
+            ("height", Value::mm(50.0)),
+            ("count", Value::Int(2)),
+            ("name", Value::Text(name)),
+        ],
+    )
+    .unwrap();
+    let g = geometry(&s);
+    let copy = g.pieces()[1].name.clone();
+    assert_eq!(copy, format!("{} 2", "é".repeat(62)));
+}

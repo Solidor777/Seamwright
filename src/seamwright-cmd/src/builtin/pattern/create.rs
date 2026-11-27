@@ -55,6 +55,8 @@ const HANDLES: &str = "handles";
 const MIRROR: &str = "mirror";
 /// The name of the spiral inner radius parameter, in millimetres.
 const INNER_RADIUS: &str = "inner_radius";
+/// The most characters a piece name holds.
+const NAME_MAX_CHARS: usize = 64;
 /// The name of the spiral spacing parameter, in millimetres per turn.
 const PITCH: &str = "pitch";
 /// The name of the spiral edge length parameter, in millimetres.
@@ -203,7 +205,7 @@ fn name_def() -> ParamDef {
         "Name",
         ParamType::Text {
             multiline: false,
-            max_chars: 64,
+            max_chars: NAME_MAX_CHARS,
         },
         Some(Value::Text(String::new())),
     )
@@ -298,13 +300,17 @@ fn geometry_refused(error: GeomError) -> CommandError {
 }
 
 /// The name of copy `copy` (0-based) of a piece named `name`: copy 0 keeps `name`, copy `k` is
-/// `"<name> <k + 1>"`, and an empty `name` stays empty on every copy.
+/// `"<name> <k + 1>"`, and an empty `name` stays empty on every copy. A copy name that would pass
+/// `NAME_MAX_CHARS` characters has its base cut at a character boundary just enough for the suffix
+/// to fit.
 fn copy_name(name: &str, copy: usize) -> String {
     if copy == 0 || name.is_empty() {
-        name.to_owned()
-    } else {
-        format!("{name} {}", copy + 1)
+        return name.to_owned();
     }
+    let suffix = format!(" {}", copy + 1);
+    let room = NAME_MAX_CHARS.saturating_sub(suffix.chars().count());
+    let base: String = name.chars().take(room).collect();
+    format!("{base}{suffix}")
 }
 
 /// The closed outline of the shape in `outline`, replicated and inserted as pieces.
@@ -675,9 +681,6 @@ fn create_spiral(
     let centre = point(params, CENTRE)?;
     if width >= pitch {
         return Err(PatternError::SpiralOverlap.into());
-    }
-    if !outside && inner_radius < width {
-        return Err(PatternError::OutOfRange { what: INNER_RADIUS }.into());
     }
     let start_radius = if outside {
         inner_radius

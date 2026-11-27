@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the spiral command.
 
+use std::f64::consts::TAU;
+
 use glam::{DVec2, dvec2};
 use seamwright_doc::Value;
 use seamwright_doc::pattern::PatternError;
@@ -136,12 +138,14 @@ fn clockwise_spiral_winds_clockwise() {
     assert!(offset_end.y < -37.0, "{offset_end}");
 }
 
-/// A strip inside the curve needs room toward the centre: an inner radius smaller than the width
-/// is refused.
+/// A strip inside the curve is allowed at any inner radius of 0 or more, even one smaller than
+/// the width. The offset edge is the true offset of the curve at radius 8 mm by 5 mm toward the
+/// centre, so its start lies at the offset vector of the curve point, a little past 3 mm because
+/// the curve is not perpendicular to the radius.
 #[test]
-fn spiral_inside_refuses_an_inner_radius_smaller_than_the_width() {
+fn spiral_inside_allows_an_inner_radius_smaller_than_the_width() {
     let mut s = pattern_session();
-    let err = run(
+    run(
         &mut s,
         "pattern.create_spiral",
         &[
@@ -150,16 +154,14 @@ fn spiral_inside_refuses_an_inner_radius_smaller_than_the_width() {
             ("pitch", Value::mm(10.0)),
             ("length", Value::mm(100.0)),
             ("side", Value::Choice("inside".into())),
+            ("centre", Value::Point(DVec2::ZERO)),
         ],
     )
-    .unwrap_err();
-    assert_eq!(
-        err,
-        CommandError::Failed(
-            PatternError::OutOfRange {
-                what: "inner_radius"
-            }
-            .message()
-        )
-    );
+    .unwrap();
+    let (offset_edge, _) = spiral_edges(&s);
+    let (radius, width, slope) = (8.0_f64, 5.0_f64, 10.0 / TAU);
+    let norm = radius.hypot(slope);
+    let start = dvec2(radius - width * radius / norm, width * slope / norm);
+    assert_point_close(offset_edge[0].start(), start, 0.01);
+    assert_close(start.length(), 3.0, 0.3);
 }
