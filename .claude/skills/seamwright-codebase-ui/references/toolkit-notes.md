@@ -88,5 +88,6 @@ For egui_tiles 0.18.0, read from the crate source. The registry copy has no chan
 ## GPU access (eframe and egui-wgpu 0.37, wgpu 30)
 
 - `eframe::CreationContext::wgpu_render_state` is `Option<egui_wgpu::RenderState>`; it is `None` when no adapter started. `eframe` re-exports `egui_wgpu` and `wgpu`, so `seamwright-ui` needs no direct dependency on either.
-- `RenderState` holds `adapter`, `device`, `queue`, `target_format` and `renderer: Arc<RwLock<Renderer>>`. `renderer.write().callback_resources` is a type map (`insert`, `get`) that paint callbacks read in `prepare` and `paint`.- `wgpu::Device::on_uncaptured_error(Arc<dyn Fn(wgpu::Error) + Send + Sync>)` replaces the handler eframe installed; `Device::set_device_lost_callback(impl Fn(DeviceLostReason, String) + Send + 'static)`. Both call `GpuHealth::fault`.
+- `RenderState` holds `adapter`, `device`, `queue`, `target_format` and `renderer: Arc<RwLock<Renderer>>`. `renderer.write().callback_resources` is a type map (`insert`, `get`) that paint callbacks read in `prepare` and `paint`.
+- `wgpu::Device::on_uncaptured_error(Arc<dyn Fn(wgpu::Error) + Send + Sync>)` replaces the handler eframe installed; `Device::set_device_lost_callback(impl Fn(DeviceLostReason, String) + Send + 'static)`. Both call `GpuHealth::fault`.
 - `gpu::attach` is untested headless (it needs an adapter); `GpuHealth` is unit-tested. `ShellApp` holds `GpuHealth::unavailable()` until `run`'s creation callback sets it, so `Shell` fixtures always report no GPU.
