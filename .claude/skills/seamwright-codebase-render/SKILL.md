@@ -19,12 +19,12 @@ Under `seamwright_render::canvas`, each with its own tests beside it: `viewport`
 - **`pick_all` / `pick` / `pick_any`**: the objects under a pointer position. Order is class (handles, points, segments, guides, contours, pieces), then distance, then higher id first. `pick_any` follows the same order and tie-break but also hits locked objects and returns the best one; the canvas uses it only to find the target of a right-click. A handle is a hit only for a segment in `handles_of`. `box_select` and `lasso_select` return objects entirely inside the region (exact curve bounds for a box, points flattened at 0.1 mm with the even-odd rule for a lasso), ids ascending.
 - **`build_overlay`**: selection and hover highlights, handles of selected Bezier and conic segments, the rubber band, preview lines and snap markers, as a `CanvasScene` with the same origin cell as the document scene.
 - **`gpu::CanvasRenderer`** (module `seamwright_render::canvas::gpu`): draws a `CanvasScene` with wgpu into a render pass the caller supplies. Two layers, `Layer::Document` then `Layer::Overlay`; `upload` replaces a layer's buffers (they grow, never shrink), `set_view` sets its `ViewUniform`, `paint` draws document fills, lines, points, then the overlay's. One WGSL file, `canvas.wgsl`, with a vertex and fragment entry point per primitive.
-- **`grid_lines`**: grid lines as `LineInstance` values, built per frame; they are not part of the document scene.
+- **`grid_lines`**: grid lines as `LineInstance` values, built each time the overlay scene is rebuilt; they are not part of the document scene.
 
 ## Invariants
 
 - The CPU fallback in the interface crate draws the same `CanvasScene` values the GPU renderer uploads, so a scene is the one drawing description for both backends.
-- The overlay is not cached: it is rebuilt every frame from `OverlayInput`; only the document scene is keyed by `SceneKey`.
+- `build_overlay` returns a fresh scene on every call. The interface crate's `CanvasView` caches that scene (with the grid lines) by the geometry handle and revision, the `OverlayInput`, the whole `Viewport`, the grid settings and the dark flag; only the document scene is keyed by `SceneKey`.
 - No window or egui code. The crate depends on `seamwright-geom` and `seamwright-doc` among workspace crates.
 - Every position in a scene is `(p - origin)` as `f32`, where `origin` is 1000 mm times the origin cell of the view (`round(centre / 1000)`). Labels carry absolute millimetre positions in `f64`.
 - The document layer is keyed by `SceneKey`: anything that changes the scene must change the key, or the cached scene goes stale.

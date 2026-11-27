@@ -2,6 +2,7 @@
 //! The canvas panel view: it follows the active document, applies the view requests and the
 //! navigation gestures, builds and caches the scenes, and draws them.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -170,6 +171,9 @@ pub(super) struct CanvasView {
     /// Whether the document the view shows has had its first frame with room, the only frame
     /// that may fit the view.
     fitted: bool,
+    /// The view and fit state of each open document that is not shown now, by raw handle, so a
+    /// document returns with the zoom and centre the user left it with.
+    parked: HashMap<u64, (Viewport, bool)>,
     /// The revision of the document at the last frame.
     revision: Option<u64>,
     /// The geometry of the document, by handle and revision.
@@ -202,6 +206,7 @@ impl CanvasView {
             mode: CanvasMode::Pieces,
             handle: None,
             fitted: false,
+            parked: HashMap::new(),
             revision: None,
             geometry: None,
             document: None,
@@ -222,18 +227,29 @@ impl CanvasView {
             .map(|(_, geometry)| Arc::clone(geometry))
     }
 
-    /// Follows the active document: resets the view when another document became active,
-    /// rebuilds the geometry when the revision changed, fits the pieces on the first frame that
-    /// shows the document when it has some (a document first shown with none keeps the default
-    /// view, and no later change fits it), and brings a selection that is off screen into view after an edit.
+    /// Follows the active document: parks the view of the document that stopped being active and
+    /// restores the view of the one that became active (a document never shown starts with the
+    /// default view), rebuilds the geometry when the revision changed, fits the pieces on the
+    /// first frame that ever shows the document when it has some (a document first shown with
+    /// none keeps the default view, and no later change fits it), and brings a selection that is
+    /// off screen into view after an edit.
     fn follow_document(&mut self, cx: &PanelContext<'_>, size: DVec2) {
         let session = cx.session();
         let handle = session.active().map(|handle| handle.raw());
         self.view.size = size;
         if handle != self.handle {
+            if let Some(left) = self.handle {
+                self.parked.insert(left, (self.view, self.fitted));
+            }
+            self.parked
+                .retain(|raw, _| session.documents().any(|(open, _)| open.raw() == *raw));
             self.handle = handle;
-            self.view = Viewport::new(size);
-            self.fitted = false;
+            let (view, fitted) = handle
+                .and_then(|raw| self.parked.remove(&raw))
+                .unwrap_or((Viewport::new(size), false));
+            self.view = view;
+            self.view.size = size;
+            self.fitted = fitted;
             self.revision = None;
             self.geometry = None;
         }
@@ -565,28 +581,27 @@ impl CanvasView {
                 .map(|(((handle, _), _), revision)| {
                     (*handle, scene_key(revision, &self.view, &options))
                 });
-        let stale = self
-            .document
-            .as_ref()
-            .is_none_or(|cache| cache.key != wanted || cache.dark != dark);
-        if stale {
-            let geometry = self.geometry();
-            let pieces = geometry
-                .as_ref()
-                .map_or(0, |geometry| geometry.pieces().len());
-            let scene = match geometry {
-                Some(geometry) => build_scene(&geometry, &self.view, &options, &palette),
-                None => CanvasScene::default(),
-            };
-            self.generation += 1;
-            self.document = Some(DocumentCache {
-                key: wanted,
-                pieces,
-                dark,
-                scene: Arc::new(scene),
-                generation: self.generation,
-            });
-        }
+        let document = match self.document.take() {
+            Some(cache) if cache.key == wanted && cache.dark == dark => cache,
+            _ => {
+                let geometry = self.geometry();
+                let pieces = geometry
+                    .as_ref()
+                    .map_or(0, |geometry| geometry.pieces().len());
+                let scene = match geometry {
+                    Some(geometry) => build_scene(&geometry, &self.view, &options, &palette),
+                    None => CanvasScene::default(),
+                };
+                self.generation += 1;
+                DocumentCache {
+                    key: wanted,
+                    pieces,
+                    dark,
+                    scene: Arc::new(scene),
+                    generation: self.generation,
+                }
+            }
+        };
         let key = OverlayKey {
             geometry: self.geometry.as_ref().map(|(key, _)| *key),
             input,
@@ -596,34 +611,38 @@ impl CanvasView {
             auto: settings.grid_auto,
             dark,
         };
-        if self.overlay.as_ref().is_none_or(|cache| cache.key != key) {
-            let mut scene = match self.geometry() {
-                Some(geometry) => build_overlay(&geometry, &self.view, &key.input, &palette),
-                None => CanvasScene {
-                    origin: self.view.centre,
-                    ..CanvasScene::default()
-                },
-            };
-            if key.show {
-                let grid = grid_lines(&self.view, key.spacing, key.auto, scene.origin, &palette);
-                scene.lines.splice(0..0, grid);
+        let overlay = match self.overlay.take() {
+            Some(cache) if cache.key == key => cache,
+            _ => {
+                let mut scene = match self.geometry() {
+                    Some(geometry) => build_overlay(&geometry, &self.view, &key.input, &palette),
+                    None => CanvasScene {
+                        origin: self.view.centre,
+                        ..CanvasScene::default()
+                    },
+                };
+                if key.show {
+                    let grid =
+                        grid_lines(&self.view, key.spacing, key.auto, scene.origin, &palette);
+                    scene.lines.splice(0..0, grid);
+                }
+                self.generation += 1;
+                OverlayCache {
+                    key,
+                    scene: Arc::new(scene),
+                    generation: self.generation,
+                }
             }
-            self.generation += 1;
-            self.overlay = Some(OverlayCache {
-                key,
-                scene: Arc::new(scene),
-                generation: self.generation,
-            });
-        }
-        let (Some(document), Some(overlay)) = (&self.document, &self.overlay) else {
-            unreachable!("both caches were filled above");
         };
-        Layers {
+        let layers = Layers {
             document: Arc::clone(&document.scene),
             document_generation: document.generation,
             overlay: Arc::clone(&overlay.scene),
             overlay_generation: overlay.generation,
-        }
+        };
+        self.document = Some(document);
+        self.overlay = Some(overlay);
+        layers
     }
 
     /// The buttons of the tool strip with their names, tooltips and states for this frame.
