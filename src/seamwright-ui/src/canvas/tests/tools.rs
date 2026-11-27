@@ -44,7 +44,6 @@ fn a_typed_edge_length_places_the_next_polygon_vertex() {
     shell.press("P");
     shell.canvas_click(dvec2(0.0, 0.0));
     shell.type_into("Edge length", "80");
-    shell.press("Tab");
     shell.click("Apply");
     shell.canvas_click(dvec2(30.0, 40.0));
     shell.canvas_click(dvec2(100.0, 0.0));
@@ -54,6 +53,27 @@ fn a_typed_edge_length_places_the_next_polygon_vertex() {
     let p = g.point(v[1]).unwrap();
     assert_close(p.x, 48.0, 1e-6);
     assert_close(p.y, 64.0, 1e-6);
+}
+
+/// A length applied once, then a different length typed and applied with one click, sets the next
+/// vertex by the second length.
+#[test]
+fn a_second_typed_edge_length_replaces_the_first() {
+    let mut shell = Shell::start();
+    shell.press("P");
+    shell.canvas_click(dvec2(0.0, 0.0));
+    shell.type_into("Edge length", "80");
+    shell.click("Apply");
+    shell.canvas_click(dvec2(30.0, 40.0));
+    shell.type_into("Edge length", "50");
+    shell.click("Apply");
+    shell.canvas_click(dvec2(100.0, 0.0));
+    shell.press("Enter");
+    let g = pattern_geometry(&shell);
+    let v = g.pieces()[0].outline.vertices();
+    let p = g.point(v[2]).unwrap();
+    let q = g.point(v[1]).unwrap();
+    assert_close((p - q).length(), 50.0, 1e-6);
 }
 
 /// The strip names every button, and a click on a tool button starts the tool.
