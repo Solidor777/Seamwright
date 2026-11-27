@@ -543,6 +543,7 @@ impl Registrar<'_> {
     ///             label: "Stamp".into(),
     ///             default_shortcut: None,
     ///             options: ParamSchema::empty(),
+    ///             values: ParamSchema::empty(),
     ///             command: add.clone(),
     ///             create: Arc::new(|_options| Box::new(Stamp)),
     ///         })?;

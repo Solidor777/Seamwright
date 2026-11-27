@@ -4,7 +4,6 @@
 use egui::Modifiers;
 use glam::dvec2;
 use seamwright_doc::{Document, ObjectId};
-use seamwright_geom::Aabb;
 
 use crate::fixtures::Shell;
 
@@ -14,23 +13,13 @@ fn selection(shell: &Shell) -> Vec<ObjectId> {
     open.selection().ids().to_vec()
 }
 
-/// A rectangle and a polygon drawn (the view zooms out first so both fit on the canvas) with the tools are box selected, saved through the shortcut and
+/// A rectangle and a polygon drawn with the tools are box selected, saved through the shortcut and
 /// opened again from the File menu; the copy has the same content and draws both pieces.
 #[test]
 fn pieces_drawn_on_the_canvas_save_and_reload_identically() {
     let (mut shell, dialogs) = Shell::start_with_dialogs();
     shell.press("R");
     shell.canvas_drag(dvec2(0.0, 0.0), dvec2(120.0, 60.0), Modifiers::default());
-    for _ in 0..20 {
-        let visible = shell.app().canvas_status().unwrap().view.visible();
-        if visible.contains_box(Aabb {
-            min: dvec2(-30.0, -30.0),
-            max: dvec2(310.0, 120.0),
-        }) {
-            break;
-        }
-        shell.press("Mod+Minus");
-    }
     shell.press("P");
     for at in [dvec2(200.0, 0.0), dvec2(280.0, 10.0), dvec2(260.0, 90.0)] {
         shell.canvas_click(at);

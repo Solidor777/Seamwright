@@ -146,7 +146,7 @@ fn def(name: &str, label: &str, ty: ParamType, default: Option<Value>) -> ParamD
 }
 
 /// A required size in millimetres from 0.01 to 1e6.
-fn size_def(name: &str, label: &str) -> ParamDef {
+pub(super) fn size_def(name: &str, label: &str) -> ParamDef {
     let ty = ParamType::Number {
         unit: Unit::Millimetre,
         min: 0.01,

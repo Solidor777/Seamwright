@@ -11,7 +11,7 @@ Files: `invoke` (`FileDialogs`, `ParamPrompt`, `PromptAnswer`, path helpers), `s
 - **A `FilePath{save:true}` path with no extension** gets the schema's first extension, for the picker and the prompt alike (`add_save_extensions`).
 - **Save without a path** (`CommandError::NoPath` from `seamwright.save`) continues as `seamwright.save_as`.
 - **Tool options** are remembered per tool in `ToolBar::options` for the session. A change queues `PanelEffect::StartTool`, which `apply` turns into `start_tool` with the remembered options. Option effects are pushed before the status bar's button effects, so they apply first.
-- **Status-bar tool prompt.** `status::show` takes a closure for it. A value pick keeps its typed text in `ToolBar::pending`, cleared when a tool starts or none is active.
+- **Status-bar tool prompt.** `status::show` takes a closure for it. A value pick draws the editor of the command parameter of that name, else of the tool's `values` entry (labelled by the key `param.tool.<tool id>.<name>`), and keeps its typed text in `ToolBar::pending`, cleared when a tool starts or none is active.
 
 ## Gotchas
 

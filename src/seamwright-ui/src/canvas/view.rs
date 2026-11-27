@@ -167,7 +167,8 @@ pub(super) struct CanvasView {
     mode: CanvasMode,
     /// The document the view shows, as its raw handle.
     handle: Option<u64>,
-    /// Whether the view has fitted the pieces of the document it shows.
+    /// Whether the document the view shows has had its first frame with room, the only frame
+    /// that may fit the view.
     fitted: bool,
     /// The revision of the document at the last frame.
     revision: Option<u64>,
@@ -223,7 +224,8 @@ impl CanvasView {
 
     /// Follows the active document: resets the view when another document became active,
     /// rebuilds the geometry when the revision changed, fits the pieces on the first frame that
-    /// has some, and brings a selection that is off screen into view after an edit.
+    /// shows the document when it has some (a document first shown with none keeps the default
+    /// view, and no later change fits it), and brings a selection that is off screen into view after an edit.
     fn follow_document(&mut self, cx: &PanelContext<'_>, size: DVec2) {
         let session = cx.session();
         let handle = session.active().map(|handle| handle.raw());
@@ -251,8 +253,10 @@ impl CanvasView {
             return;
         };
         let has_room = size.x >= 1.0 && size.y >= 1.0;
-        if !self.fitted && has_room && geometry.bounds().is_some() {
-            self.view.fit(geometry.bounds(), FIT_MARGIN);
+        if !self.fitted && has_room {
+            if geometry.bounds().is_some() {
+                self.view.fit(geometry.bounds(), FIT_MARGIN);
+            }
             self.fitted = true;
         } else if changed
             && let Some(bounds) = selection_bounds(&geometry, open.selection().ids())

@@ -64,6 +64,7 @@ fn registry_keys(registry: &Registry) -> Vec<String> {
     for tool in registry.tools() {
         keys.push(format!("tool.{}", tool.id));
         keys.extend(schema_keys("tool", &tool.id.to_string(), &tool.options));
+        keys.extend(schema_keys("tool", &tool.id.to_string(), &tool.values));
     }
     keys.extend(registry.panels().map(|p| format!("panel.{}", p.id)));
     for kind in registry.catalog().kinds() {

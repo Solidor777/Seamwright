@@ -48,6 +48,7 @@ impl Mod for OrphanToolMod {
             label: "Orphan".into(),
             default_shortcut: None,
             options: ParamSchema::empty(),
+            values: ParamSchema::empty(),
             command: cmd("orphan.none"),
             create: Arc::new(|_options| Box::new(IdleTool)),
         })

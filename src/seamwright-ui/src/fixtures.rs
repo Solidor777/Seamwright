@@ -401,6 +401,7 @@ impl Mod for PadMod {
             label: "Stamp".into(),
             default_shortcut: None,
             options: ParamSchema::new(vec![count_def(1, 9)]).unwrap(),
+            values: ParamSchema::empty(),
             command: cmd("pad.add_note"),
             create: Arc::new(|options| {
                 let count = options.get(&pn("count")).cloned();
@@ -414,6 +415,7 @@ impl Mod for PadMod {
             label: "Trace".into(),
             default_shortcut: None,
             options: ParamSchema::empty(),
+            values: ParamSchema::empty(),
             command: cmd("pad.add_pin"),
             create: Arc::new(|_options| Box::new(TraceTool { points: Vec::new() })),
         })?;
