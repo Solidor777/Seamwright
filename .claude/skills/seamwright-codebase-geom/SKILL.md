@@ -25,6 +25,8 @@ description: Use before reading, planning, implementing or reviewing code under 
 - `t` is clamped to `[0, 1]` by every `ParamCurve` method.
 - A positive arc sweep is counter-clockwise; a positive offset distance is to the left of travel.
 - `LENGTH_TOLERANCE` and `ANGLE_TOLERANCE` (both 1e-6) decide what a constructor calls degenerate.
+- `Conic::split` renormalises each half to end weights 1, so the halves keep the shape but not the parametrisation. `Curve::transformed` and `split` do not revalidate.
+- `CubicBez::tangent` at a collapsed end looks to the next distinct control point; `Curve::length` is quadrature of the speed (1e-9 mm), so `t_at_length` is an iterative solve that can return `NoConvergence`.
 - `ParamCurve::split` and `reversed` build values directly and do not revalidate, so a split at 0 or 1 can give a zero-length piece.
 
 ## Tests
