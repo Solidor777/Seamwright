@@ -459,3 +459,72 @@ fn a_wrong_typed_value_is_a_bad_value() {
     );
     assert_eq!(issues[0].severity, Severity::Error);
 }
+
+/// Sets the `locked` flag of `id`.
+fn lock(tx: &mut Transaction<'_>, id: ObjectId) {
+    tx.set(id, &pn("locked"), Value::Bool(true)).unwrap();
+}
+
+/// A lock on a point, a via point, a segment, a guide, a contour or a piece shows in `is_locked`;
+/// a contour or piece lock covers what it owns; unlocked objects and unknown ids are not locked.
+#[test]
+fn is_locked_reads_each_kind_and_the_owner_chain() {
+    let (doc, ids) = doc_with(|tx| {
+        let piece = insert_rect_piece(tx, DVec2::ZERO, dvec2(10.0, 10.0), "P");
+        let outline = outline_of(tx, piece);
+        let segments = segments_of(tx, outline);
+        let via = insert_point(tx, dvec2(5.0, -4.0));
+        tx.set(
+            segments[0],
+            &pn("shape"),
+            Value::Choice("spline".to_owned()),
+        )
+        .unwrap();
+        tx.set(segments[0], &pn("via"), Value::RefList(vec![via]))
+            .unwrap();
+        let vertex = first_vertex(tx, outline);
+        let guide = tx
+            .insert(
+                &PatternKinds::new().guide,
+                ParamValues::from([(pn("angle"), Value::rad(0.0))]),
+            )
+            .unwrap();
+        lock(tx, vertex);
+        lock(tx, via);
+        lock(tx, segments[1]);
+        lock(tx, guide);
+        (piece, segments, vertex, via, guide)
+    });
+    let (piece, segments, vertex, via, guide) = ids;
+    let g = PatternGeometry::build(&doc);
+    assert!(g.issues().is_empty());
+    let outline = &g.piece(piece).unwrap().outline;
+    assert!(g.is_locked(vertex) && g.is_locked(via) && g.is_locked(guide));
+    assert!(g.is_locked(segments[1]));
+    assert!(!g.is_locked(segments[0]) && !g.is_locked(segments[2]));
+    assert!(!g.is_locked(outline.vertices()[1]));
+    assert!(!g.is_locked(outline.id) && !g.is_locked(piece));
+    assert!(!g.is_locked(ObjectId::from_raw(9999).unwrap()));
+
+    let (doc, (piece, contour)) = doc_with(|tx| {
+        let piece = insert_rect_piece(tx, DVec2::ZERO, dvec2(10.0, 10.0), "P");
+        let outline = outline_of(tx, piece);
+        lock(tx, outline);
+        (piece, outline)
+    });
+    let g = PatternGeometry::build(&doc);
+    let outline = &g.piece(piece).unwrap().outline;
+    assert!(g.is_locked(contour) && !g.is_locked(piece));
+    assert!(outline.edges.iter().all(|e| g.is_locked(e.segment)));
+    assert!(outline.vertices().into_iter().all(|v| g.is_locked(v)));
+
+    let (doc, (piece, _)) = doc_with(|tx| {
+        let piece = insert_rect_piece(tx, DVec2::ZERO, dvec2(10.0, 10.0), "P");
+        lock(tx, piece);
+        (piece, ())
+    });
+    let g = PatternGeometry::build(&doc);
+    let outline = &g.piece(piece).unwrap().outline;
+    assert!(g.is_locked(piece) && g.is_locked(outline.id));
+    assert!(outline.vertices().into_iter().all(|v| g.is_locked(v)));
+}

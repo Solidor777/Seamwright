@@ -3,8 +3,8 @@
 //! encloses.
 //!
 //! Picking reads only the assembled pattern geometry. Positions, tolerances and lengths are in
-//! millimetres. A locked piece, a locked contour, and everything either owns, can be neither
-//! picked nor selected; so can a locked guide.
+//! millimetres. A locked object (see `PatternGeometry::is_locked`) can be neither picked nor
+//! selected, whatever its kind. [`pick_any`] ignores locks so a right-click can find the target.
 
 use std::collections::BTreeSet;
 
@@ -185,11 +185,14 @@ fn contour_points<'a>(
         .filter_map(|id| geom.point(id).map(|at| (id, at)))
 }
 
-/// The outline and internal contours of `piece` that are not locked.
-fn open_contours(piece: &PieceGeom) -> impl Iterator<Item = &ContourGeom> {
-    std::iter::once(&piece.outline)
-        .chain(&piece.internals)
-        .filter(|c| !c.locked)
+/// The outline and internal contours of `piece`.
+fn contours_of(piece: &PieceGeom) -> impl Iterator<Item = &ContourGeom> {
+    std::iter::once(&piece.outline).chain(&piece.internals)
+}
+
+/// Whether `id` is out of reach: locked, unless `ignore_locks` is set.
+fn blocked(geom: &PatternGeometry, id: ObjectId, ignore_locks: bool) -> bool {
+    !ignore_locks && geom.is_locked(id)
 }
 
 /// One hit with its distance from the pointer in millimetres.
@@ -284,9 +287,51 @@ pub fn pick_all(
     filter: &PickFilter,
     handles_of: &[ObjectId],
 ) -> Vec<PickTarget> {
+    pick_ordered(geom, at, tolerance, filter, handles_of, false)
+}
+
+/// Every object under `at` that `filter` allows, locked objects included, best first.
+///
+/// Follows the order and tie-break of [`pick_all`]; the canvas uses it only to find the target of
+/// a right-click, so a locked object can be unlocked.
+///
+/// # Examples
+///
+/// ```
+/// use glam::DVec2;
+/// use seamwright_doc::Document;
+/// use seamwright_doc::pattern::PatternGeometry;
+/// use seamwright_render::canvas::{PickFilter, pick_any};
+///
+/// let geometry = PatternGeometry::build(&Document::new());
+/// let filter = PickFilter { pieces: true, ..PickFilter::default() };
+/// assert_eq!(pick_any(&geometry, DVec2::ZERO, 1.0, &filter, &[]), None);
+/// ```
+pub fn pick_any(
+    geom: &PatternGeometry,
+    at: DVec2,
+    tolerance: f64,
+    filter: &PickFilter,
+    handles_of: &[ObjectId],
+) -> Option<PickTarget> {
+    pick_ordered(geom, at, tolerance, filter, handles_of, true)
+        .into_iter()
+        .next()
+}
+
+/// The hits of [`pick_all`], with locked objects included when `ignore_locks` is set.
+fn pick_ordered(
+    geom: &PatternGeometry,
+    at: DVec2,
+    tolerance: f64,
+    filter: &PickFilter,
+    handles_of: &[ObjectId],
+    ignore_locks: bool,
+) -> Vec<PickTarget> {
     let mut hits: Vec<Hit> = Vec::new();
-    for piece in geom.pieces().iter().filter(|p| !p.locked) {
+    for piece in geom.pieces() {
         if filter.pieces
+            && !blocked(geom, piece.id, ignore_locks)
             && let Some(distance) = piece_distance(piece, at, tolerance)
         {
             hits.push(Hit {
@@ -294,7 +339,7 @@ pub fn pick_all(
                 distance,
             });
         }
-        for contour in open_contours(piece) {
+        for contour in contours_of(piece).filter(|c| !blocked(geom, c.id, ignore_locks)) {
             if filter.contours
                 && contour.role != ContourRole::Outline
                 && let Some(distance) = contour_distance(contour, at, tolerance)
@@ -307,7 +352,7 @@ pub fn pick_all(
             if filter.points {
                 for (id, position) in contour_points(geom, contour) {
                     let distance = position.distance(at);
-                    if distance <= tolerance {
+                    if distance <= tolerance && !blocked(geom, id, ignore_locks) {
                         hits.push(Hit {
                             target: PickTarget::Point(id),
                             distance,
@@ -315,7 +360,11 @@ pub fn pick_all(
                     }
                 }
             }
-            for edge in &contour.edges {
+            for edge in contour
+                .edges
+                .iter()
+                .filter(|e| !blocked(geom, e.segment, ignore_locks))
+            {
                 if filter.segments {
                     hits.extend(segment_hit(contour, edge, at, tolerance));
                 }
@@ -337,7 +386,11 @@ pub fn pick_all(
         }
     }
     if filter.guides {
-        for guide in geom.guides().iter().filter(|g| !g.locked) {
+        for guide in geom
+            .guides()
+            .iter()
+            .filter(|g| !blocked(geom, g.id, ignore_locks))
+        {
             let direction = dvec2(guide.angle.cos(), guide.angle.sin());
             let distance = direction.perp_dot(at - guide.origin).abs();
             if distance <= tolerance {
@@ -440,15 +493,14 @@ impl Enclosure for LassoEnclosure<'_> {
 /// The ids of the objects `filter` allows that lie entirely inside `region`, ascending.
 fn select(geom: &PatternGeometry, region: &dyn Enclosure, filter: &PickFilter) -> Vec<ObjectId> {
     let mut ids = BTreeSet::new();
-    for piece in geom.pieces().iter().filter(|p| !p.locked) {
+    for piece in geom.pieces() {
         if filter.pieces
-            && std::iter::once(&piece.outline)
-                .chain(&piece.internals)
-                .all(|c| region.holds_curves(c.path.curves()))
+            && !geom.is_locked(piece.id)
+            && contours_of(piece).all(|c| region.holds_curves(c.path.curves()))
         {
             ids.insert(piece.id);
         }
-        for contour in open_contours(piece) {
+        for contour in contours_of(piece).filter(|c| !geom.is_locked(c.id)) {
             if filter.contours
                 && contour.role != ContourRole::Outline
                 && region.holds_curves(contour.path.curves())
@@ -458,7 +510,7 @@ fn select(geom: &PatternGeometry, region: &dyn Enclosure, filter: &PickFilter) -
             if filter.points {
                 ids.extend(
                     contour_points(geom, contour)
-                        .filter(|(_, at)| region.holds_point(*at))
+                        .filter(|(id, at)| !geom.is_locked(*id) && region.holds_point(*at))
                         .map(|(id, _)| id),
                 );
             }
@@ -467,7 +519,10 @@ fn select(geom: &PatternGeometry, region: &dyn Enclosure, filter: &PickFilter) -
                     contour
                         .edges
                         .iter()
-                        .filter(|e| region.holds_curves(edge_curves(contour, e)))
+                        .filter(|e| {
+                            !geom.is_locked(e.segment)
+                                && region.holds_curves(edge_curves(contour, e))
+                        })
                         .map(|e| e.segment),
                 );
             }

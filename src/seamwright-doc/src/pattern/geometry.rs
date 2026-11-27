@@ -244,6 +244,8 @@ struct Built {
     owners: BTreeMap<ObjectId, Option<ObjectId>>,
     /// The position in millimetres of every point of the contour.
     points: BTreeMap<ObjectId, DVec2>,
+    /// The contour, segments and points of the contour that have `locked` set.
+    locked: BTreeSet<ObjectId>,
 }
 
 /// The geometry of every readable piece of a document, with ownership and issues.
@@ -278,6 +280,8 @@ pub struct PatternGeometry {
     contours: BTreeMap<ObjectId, Slot>,
     /// Where each kept segment sits: its contour and its index in the contour's edges.
     edges: BTreeMap<ObjectId, (Slot, usize)>,
+    /// Every kept piece, contour, segment and point, and every guide, that has `locked` set.
+    locked: BTreeSet<ObjectId>,
 }
 
 /// Looks up `id` in `doc`.
@@ -285,17 +289,16 @@ fn object(doc: &Document, id: ObjectId) -> Result<&Object, PatternError> {
     doc.object(id).ok_or(PatternError::MissingObject(id))
 }
 
-/// Reads the point object `id` into its position in millimetres. A point that an earlier piece or
-/// contour claimed is refused.
+/// Reads the point object `id`. A point that an earlier piece or contour claimed is refused.
 fn read_point(
     doc: &Document,
     claimed: &BTreeSet<ObjectId>,
     id: ObjectId,
-) -> Result<DVec2, PatternError> {
+) -> Result<PointView, PatternError> {
     if claimed.contains(&id) {
         return Err(PatternError::OwnedTwice(id));
     }
-    Ok(PointView::read(object(doc, id)?)?.at)
+    PointView::read(object(doc, id)?)
 }
 
 /// Assembles the contour `view` whose objects no earlier piece or contour claimed.
@@ -338,6 +341,10 @@ fn read_contour(
     let mut owners: BTreeMap<ObjectId, Option<ObjectId>> = BTreeMap::new();
     owners.insert(id, None);
     let mut points = BTreeMap::new();
+    let mut locked = BTreeSet::new();
+    if view.locked {
+        locked.insert(id);
+    }
     let mut curves: Vec<Curve> = Vec::new();
     let mut edges = Vec::with_capacity(segments.len());
     for segment in &segments {
@@ -347,11 +354,21 @@ fn read_contour(
         for via in &segment.via {
             vias.push(read_point(doc, claimed, *via)?);
         }
-        points.insert(segment.start, start);
-        points.insert(segment.end, end);
-        for (via, at) in segment.via.iter().zip(&vias) {
-            points.insert(*via, *at);
+        let ends = [(segment.start, &start), (segment.end, &end)];
+        for (point, view) in ends
+            .into_iter()
+            .chain(segment.via.iter().copied().zip(&vias))
+        {
+            points.insert(point, view.at);
+            if view.locked {
+                locked.insert(point);
+            }
         }
+        if segment.locked {
+            locked.insert(segment.id);
+        }
+        let (start, end) = (start.at, end.at);
+        let vias: Vec<DVec2> = vias.iter().map(|v| v.at).collect();
         owners.insert(segment.id, Some(segment.id));
         for via in &segment.via {
             owners.entry(*via).or_insert(Some(segment.id));
@@ -390,6 +407,7 @@ fn read_contour(
         },
         owners,
         points,
+        locked,
     })
 }
 
@@ -481,6 +499,7 @@ impl Builder<'_> {
             );
         }
         self.out.points.extend(built.points);
+        self.out.locked.extend(built.locked);
         built.geom
     }
 
@@ -517,6 +536,9 @@ impl Builder<'_> {
             b.union(c.geom.path.bounds())
         });
         let index = self.out.pieces.len();
+        if view.locked {
+            self.out.locked.insert(view.id);
+        }
         self.out.owners.insert(
             view.id,
             Owner {
@@ -593,7 +615,12 @@ impl PatternGeometry {
         let kinds = PatternKinds::new();
         for object in doc.objects_of_kind(&kinds.guide) {
             match GuideView::read(object) {
-                Ok(guide) => builder.out.guides.push(guide),
+                Ok(guide) => {
+                    if guide.locked {
+                        builder.out.locked.insert(guide.id);
+                    }
+                    builder.out.guides.push(guide);
+                }
                 Err(error) => builder.issue(None, object.id(), error, Severity::Error),
             }
         }
@@ -755,6 +782,26 @@ impl PatternGeometry {
             .zip(&self.issue_pieces)
             .filter(move |(_, p)| **p == Some(piece))
             .map(|(issue, _)| issue)
+    }
+
+    /// Whether `id` is locked: the object has `locked` set, or a piece or contour that owns it
+    /// does. False for an id the geometry does not hold.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_doc::{Document, ObjectId};
+    /// use seamwright_doc::pattern::PatternGeometry;
+    ///
+    /// let geometry = PatternGeometry::build(&Document::new());
+    /// assert!(!geometry.is_locked(ObjectId::from_raw(1).unwrap()));
+    /// ```
+    pub fn is_locked(&self, id: ObjectId) -> bool {
+        self.locked.contains(&id)
+            || self.owner(id).is_some_and(|owner| {
+                self.locked.contains(&owner.piece)
+                    || owner.contour.is_some_and(|c| self.locked.contains(&c))
+            })
     }
 
     /// The box that holds every kept piece in millimetres, or [`None`] when there is none.
