@@ -6,7 +6,10 @@
 
 use crate::{Mod, Registry, RegistryError};
 
+use pattern::PatternMod;
+
 mod document;
+pub mod pattern;
 
 pub use document::{
     CMD_CLOSE, CMD_NEW, CMD_OPEN, CMD_OPEN_RECOVERED, CMD_REDO, CMD_SAVE, CMD_SAVE_AS,
@@ -22,10 +25,10 @@ pub use document::{
 ///
 /// let mods = builtin_mods();
 /// let namespaces: Vec<&str> = mods.iter().map(|a_mod| a_mod.namespace()).collect();
-/// assert_eq!(namespaces, ["seamwright"]);
+/// assert_eq!(namespaces, ["seamwright", "pattern"]);
 /// ```
 pub fn builtin_mods() -> Vec<Box<dyn Mod>> {
-    vec![Box::new(DocumentMod)]
+    vec![Box::new(DocumentMod), Box::new(PatternMod)]
 }
 
 /// The registry of the built-in mods alone.

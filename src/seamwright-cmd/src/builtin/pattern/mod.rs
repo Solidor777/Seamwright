@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The pattern mod: the pattern kinds, their error messages and the commands that create pieces.
+//!
+//! Every command builds its geometry through [`ops`] and ends with [`ops::check_pieces`], so a
+//! piece that would be left unusable refuses the command and records no undo step.
+
+use seamwright_doc::QualifiedName;
+use seamwright_doc::pattern::{ERROR_KEYS, NAMESPACE, PatternError, SECTION_VERSION, kind_schemas};
+
+use crate::{MessageDef, Mod, Registrar, RegistryError};
+
+mod create;
+pub mod ops;
+
+pub use create::{CMD_CREATE_CIRCLE, CMD_CREATE_ELLIPSE, CMD_CREATE_RECTANGLE};
+
+/// The built-in mod of the pattern kinds and the pattern commands.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::builtin::pattern::{CMD_CREATE_RECTANGLE, PatternMod};
+/// use seamwright_cmd::{CommandId, Mod, Registry};
+///
+/// let registry = Registry::from_mods([&PatternMod as &dyn Mod]).unwrap();
+/// let id = CommandId::parse(CMD_CREATE_RECTANGLE).unwrap();
+/// assert_eq!(registry.command(&id).unwrap().label, "New Rectangle Piece…");
+/// ```
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PatternMod;
+
+impl Mod for PatternMod {
+    fn namespace(&self) -> &str {
+        NAMESPACE
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        registrar.section(SECTION_VERSION, None)?;
+        for kind in kind_schemas() {
+            registrar.kind(kind)?;
+        }
+        for key in ERROR_KEYS {
+            let qualified = QualifiedName::parse(&format!("{NAMESPACE}.{key}"))
+                .expect("the pattern error keys are valid names");
+            let english =
+                PatternError::english(key).expect("every pattern error key has an English text");
+            registrar.message(MessageDef::new(qualified, english))?;
+        }
+        create::register(registrar)
+    }
+}
