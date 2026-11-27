@@ -411,8 +411,8 @@ fn an_untouched_list_field_shows_its_text_and_reports_nothing() {
     assert!(harness.state().changes.is_empty());
 }
 
-/// A list field over objects whose lists differ, or over no objects, is read-only: it shows the
-/// mixed marker, offers no text input, and reports no change.
+/// A list field over objects whose lists differ is read-only: it shows the mixed marker, offers no
+/// text input, and reports no change.
 #[test]
 fn a_list_field_over_differing_lists_is_read_only() {
     let first = Value::List(vec![Value::Bool(true)]);
@@ -420,16 +420,37 @@ fn a_list_field_over_differing_lists_is_read_only() {
         .unwrap()
         .text(Text::FieldMixed)
         .to_owned();
-    for value in [FieldValue::Mixed(first), FieldValue::Missing] {
-        let mut harness = field_harness(list_def(ParamType::Bool), value, DisplayUnits::default());
-        harness.run();
-        assert!(harness.query_all_by_value(&mixed_text).next().is_some());
-        assert!(
-            harness
-                .query_all(egui_kittest::kittest::by().role(egui::accesskit::Role::TextInput))
-                .next()
-                .is_none()
-        );
-        assert!(harness.state().changes.is_empty());
-    }
+    let mut harness = field_harness(
+        list_def(ParamType::Bool),
+        FieldValue::Mixed(first),
+        DisplayUnits::default(),
+    );
+    harness.run();
+    assert!(harness.query_all_by_value(&mixed_text).next().is_some());
+    assert!(
+        harness
+            .query_all(egui_kittest::kittest::by().role(egui::accesskit::Role::TextInput))
+            .next()
+            .is_none()
+    );
+    assert!(harness.state().changes.is_empty());
+}
+
+/// A list field with no value yet is an editable empty list: typing items reports the list.
+#[test]
+fn a_list_field_with_no_value_yet_is_editable() {
+    let def = list_def(ParamType::Point);
+    let change = type_into_field(
+        &def,
+        &FieldValue::Missing,
+        &DisplayUnits::default(),
+        "1 2; 3 4",
+    );
+    assert_eq!(
+        change.map(|c| c.edit),
+        Some(ParamEdit::Set(Value::List(vec![
+            Value::Point(DVec2::new(1.0, 2.0)),
+            Value::Point(DVec2::new(3.0, 4.0)),
+        ])))
+    );
 }

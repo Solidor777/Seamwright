@@ -804,7 +804,8 @@ fn option(id: &str) -> ChoiceOption {
     }
 }
 
-/// Registers the three creation commands.
+/// Registers the six creation commands: the rectangle, ellipse and circle commands here, and the
+/// polygon, spiral and freehand commands through `register_freeform`.
 pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
     registrar.command(
         CommandDef::new(
