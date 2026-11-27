@@ -12,6 +12,8 @@ use seamwright_doc::{
     SectionSchema, Transaction, Value,
 };
 
+use seamwright_geom::Curve;
+
 use crate::canvas::CanvasScene;
 
 /// A parameter name known to be valid.
@@ -37,6 +39,13 @@ pub(crate) fn assert_point_close(a: DVec2, b: DVec2, tol: f64) {
 
 /// The geometry of the document that `build` fills in one edit, over the pattern kinds.
 pub(crate) fn geometry_of(build: impl FnOnce(&mut Transaction<'_>)) -> PatternGeometry {
+    geometry_and(build).0
+}
+
+/// The geometry of the document that `build` fills in one edit, with the value `build` returns.
+pub(crate) fn geometry_and<R>(
+    build: impl FnOnce(&mut Transaction<'_>) -> R,
+) -> (PatternGeometry, R) {
     let mut catalog = Catalog::new();
     catalog
         .add_section(SectionSchema::new(
@@ -49,18 +58,19 @@ pub(crate) fn geometry_of(build: impl FnOnce(&mut Transaction<'_>)) -> PatternGe
     }
     let mut editor = Editor::new(Arc::new(catalog));
     let label = Message::parse("pattern.edit").unwrap();
-    editor
-        .edit(&label, None, |tx| {
-            build(tx);
-            Ok::<(), EditError>(())
-        })
+    let built = editor
+        .edit(&label, None, |tx| Ok::<R, EditError>(build(tx)))
         .unwrap();
-    PatternGeometry::build(editor.document())
+    (PatternGeometry::build(editor.document()), built)
 }
 
 /// Inserts a closed contour with the role `role` through the points `corners`, joined by line
-/// segments, and returns its id.
-fn polygon_contour(tx: &mut Transaction<'_>, corners: &[DVec2], role: ContourRole) -> ObjectId {
+/// segments, and returns the contour and its segments in travel order.
+fn polygon_parts(
+    tx: &mut Transaction<'_>,
+    corners: &[DVec2],
+    role: ContourRole,
+) -> (ObjectId, Vec<ObjectId>) {
     let kinds = PatternKinds::new();
     let points: Vec<ObjectId> = corners
         .iter()
@@ -85,10 +95,16 @@ fn polygon_contour(tx: &mut Transaction<'_>, corners: &[DVec2], role: ContourRol
         })
         .collect();
     let values = ParamValues::from([
-        (name("segments"), Value::RefList(segments)),
+        (name("segments"), Value::RefList(segments.clone())),
         (name("role"), Value::Choice(role.as_str().to_owned())),
     ]);
-    tx.insert(&kinds.contour, values).unwrap()
+    (tx.insert(&kinds.contour, values).unwrap(), segments)
+}
+
+/// Inserts a closed contour with the role `role` through the points `corners`, joined by line
+/// segments, and returns its id.
+fn polygon_contour(tx: &mut Transaction<'_>, corners: &[DVec2], role: ContourRole) -> ObjectId {
+    polygon_parts(tx, corners, role).0
 }
 
 /// The corners of the rectangle with the corner `min` and the size `size`, counter-clockwise.
@@ -106,6 +122,40 @@ pub(crate) fn polygon_piece(tx: &mut Transaction<'_>, corners: &[DVec2]) -> Obje
     let outline = polygon_contour(tx, corners, ContourRole::Outline);
     let values = ParamValues::from([(name("outline"), Value::Ref(Some(outline)))]);
     tx.insert(&PatternKinds::new().piece, values).unwrap()
+}
+
+/// Inserts a triangular piece whose first segment is a Bezier with the start handle (10, 20) mm,
+/// and returns that segment.
+pub(crate) fn bezier_piece(tx: &mut Transaction<'_>) -> ObjectId {
+    let corners = [dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(50.0, 80.0)];
+    let (outline, segments) = polygon_parts(tx, &corners, ContourRole::Outline);
+    let first = segments[0];
+    tx.set(first, &name("shape"), Value::Choice("bezier".to_owned()))
+        .unwrap();
+    tx.set(
+        first,
+        &name("handle_start"),
+        Value::Point(dvec2(10.0, 20.0)),
+    )
+    .unwrap();
+    let values = ParamValues::from([(name("outline"), Value::Ref(Some(outline)))]);
+    tx.insert(&PatternKinds::new().piece, values).unwrap();
+    first
+}
+
+/// The position in millimetres of the start handle of the Bezier or conic segment `segment`.
+pub(crate) fn handle_position(geom: &PatternGeometry, segment: ObjectId) -> DVec2 {
+    let contour = geom
+        .owner(segment)
+        .and_then(|o| o.contour)
+        .and_then(|c| geom.contour(c))
+        .unwrap();
+    let edge = geom.edge(segment).unwrap();
+    match contour.path.curves()[edge.curves.start] {
+        Curve::Cubic(c) => c.p1,
+        Curve::Conic(c) => c.p1,
+        Curve::Line(_) => panic!("a line has no handle"),
+    }
 }
 
 /// Inserts a rectangular piece with the corner `min` and the size `size` in millimetres.

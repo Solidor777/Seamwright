@@ -180,7 +180,7 @@ pub fn scene_key(revision: u64, view: &Viewport, options: &DisplayOptions) -> Sc
 }
 
 /// The origin cell of `view`: its centre in millimetres divided by the cell side, rounded.
-fn origin_cell(view: &Viewport) -> (i64, i64) {
+pub(super) fn origin_cell(view: &Viewport) -> (i64, i64) {
     (
         (view.centre.x / ORIGIN_CELL_MM).round() as i64,
         (view.centre.y / ORIGIN_CELL_MM).round() as i64,
@@ -188,25 +188,25 @@ fn origin_cell(view: &Viewport) -> (i64, i64) {
 }
 
 /// The pattern position in millimetres of the origin of `cell`.
-fn cell_origin(cell: (i64, i64)) -> DVec2 {
+pub(super) fn cell_origin(cell: (i64, i64)) -> DVec2 {
     dvec2(cell.0 as f64, cell.1 as f64) * ORIGIN_CELL_MM
 }
 
 /// The scene position of the pattern point `p` relative to `origin`.
-fn rel(p: DVec2, origin: DVec2) -> [f32; 2] {
+pub(super) fn rel(p: DVec2, origin: DVec2) -> [f32; 2] {
     let d = p - origin;
     [d.x as f32, d.y as f32]
 }
 
 /// The flattening tolerance in millimetres for the zoom band `band`: a quarter of a point at the
 /// largest zoom the band covers, 2^((band + 1) / 2) points per millimetre.
-fn flatten_tolerance(band: i32) -> f64 {
+pub(super) fn flatten_tolerance(band: i32) -> f64 {
     FLATTEN_POINTS / 2f64.powf(f64::from(band + 1) / 2.0)
 }
 
 /// The colour `colour` with every channel scaled by `factor`, which scales a premultiplied colour's
 /// opacity.
-fn scaled(colour: Rgba, factor: f64) -> Rgba {
+pub(super) fn scaled(colour: Rgba, factor: f64) -> Rgba {
     Rgba(colour.0.map(|c| (f64::from(c) * factor).round() as u8))
 }
 
