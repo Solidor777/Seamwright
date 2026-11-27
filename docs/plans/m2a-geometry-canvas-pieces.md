@@ -33,6 +33,8 @@
 
 **Spec:** `docs/PLAN.md` Milestone 2 (lines 39-52) items 1 (geometry), 2 (canvas), 3 (piece creation), the replication part of item 4, the click and box parts of item 5, the codebase skills of item 11 for geometry and rendering; `docs/design/ARCHITECTURE.md` sections 4, 5, 6, 10, 13 and 15; `docs/research/commercial-capabilities/manual-inventory.md` areas drafting, pattern-edit and display (entries placed in the tasks below); `docs/research/open-source/drafting-valentina-seamly2d.md` (ideas only). Project rules: `.claude/CLAUDE.md`.
 
+**Execution method:** parallel
+
 **Runs after:** `docs/plans/m1a-gates-and-licence.md`, `docs/plans/m1b-workspace-document-registries.md` and `docs/plans/m1c-application-shell.md`. This plan uses the `seamwright_doc`, `seamwright_cmd` and `seamwright_ui` interfaces exactly as their Public interface summaries state.
 
 **Work log:** Part B's last task writes the dated Milestone 2 section of `docs/HISTORY.md`. No task here writes to it.
@@ -2310,4 +2312,15 @@ fn pieces_drawn_on_the_canvas_save_and_reload_identically() {
 
 ## Model/Effort directives
 
-Plan written by a dispatched plan-writer agent; execution method to be recorded at handoff.
+- Execution method: parallel (parallel-subagent-development).
+- Loop owner: the mainline session.
+- Builders: `seamwright-coder`, escalating to `seamwright-coder-opus`. Group reviews: `seamwright-spec-reviewer` and `seamwright-code-reviewer` as a pair. Final review: `sdd-final-reviewer`. No dispatch passes a model or effort.
+
+## Stop kinds
+
+- A crate outside the Global Constraints dependency list is needed: stops this lane.
+- Task 15 Step 4 finds two `wgpu` versions: stops this lane.
+
+## Buddy-check directives
+
+- No task is flagged. A task that shows high-risk signals stops its lane and goes to the owner.

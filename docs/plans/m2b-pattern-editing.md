@@ -23,6 +23,8 @@
 
 **Spec:** `docs/PLAN.md` Milestone 2 (lines 39-52) items 4 (internal lines and shapes, holes, replication), 5 (selection), 6 (transforms), 7 (point and curve editing), 8 (snapping, guides, grid, rulers), 9 (measurement and walking), 10 (clipboard and delete), 11 (the pattern-domain skill and the skill updates), 12 (exit check) and 13 (tracking documents); `docs/design/ARCHITECTURE.md` sections 5, 6 and 15; `docs/research/commercial-capabilities/manual-inventory.md` areas drafting, pattern-edit, measurement and display (entries placed in the tasks below); `docs/research/ui/` (canvas interaction rules). Project rules: `.claude/CLAUDE.md`.
 
+**Execution method:** parallel
+
 **Runs after:** `docs/plans/m2a-geometry-canvas-pieces.md`.
 
 **Work log:** Task 18 writes the dated Milestone 2 section of `docs/HISTORY.md`. No other task writes to it.
@@ -1639,4 +1641,14 @@ fn a_bodice_block_drawn_on_the_canvas_saves_and_reloads_identically() {
 
 ## Model/Effort directives
 
-Plan written by a dispatched plan-writer agent; execution method to be recorded at handoff.
+- Execution method: parallel (parallel-subagent-development).
+- Loop owner: the mainline session.
+- Builders: `seamwright-coder`, escalating to `seamwright-coder-opus`. Group reviews: `seamwright-spec-reviewer` and `seamwright-code-reviewer` as a pair. Final review: `sdd-final-reviewer`. No dispatch passes a model or effort.
+
+## Stop kinds
+
+- A crate outside the Global Constraints dependency list is needed: stops this lane.
+
+## Buddy-check directives
+
+- No task is flagged. A task that shows high-risk signals stops its lane and goes to the owner.
