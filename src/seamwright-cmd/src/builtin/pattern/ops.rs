@@ -604,16 +604,16 @@ pub fn read_contour(doc: &Document, contour: ObjectId) -> Result<ContourDesc, Pa
     }
     for (index, (previous, next)) in segments.iter().zip(segments.iter().skip(1)).enumerate() {
         if previous.end != next.start {
-            return Err(PatternError::BrokenChain {
-                contour,
-                index: index + 1,
-            });
+            return Err(PatternError::BrokenChain { contour, index });
         }
     }
     if let (true, Some(first), Some(last)) = (view.closed, segments.first(), segments.last())
         && last.end != first.start
     {
-        return Err(PatternError::BrokenChain { contour, index: 0 });
+        return Err(PatternError::BrokenChain {
+            contour,
+            index: segments.len() - 1,
+        });
     }
     let mut nodes = Vec::with_capacity(segments.len() + 1);
     for segment in &segments {

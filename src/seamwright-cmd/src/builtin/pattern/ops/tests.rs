@@ -5,13 +5,15 @@ use std::collections::BTreeSet;
 use std::f64::consts::FRAC_PI_2;
 
 use glam::DVec2;
-use seamwright_doc::pattern::{ContourRole, PatternGeometry};
-use seamwright_doc::{Editor, Message, ParamName, Value};
+use seamwright_doc::pattern::{
+    ContourRole, ContourView, PatternError, PatternGeometry, SegmentView,
+};
+use seamwright_doc::{Editor, Message, ObjectId, ParamName, Value};
 use seamwright_geom::{Curve, LineSeg, ellipse};
 
 use super::{
-    ContourDesc, EdgeDesc, NodeDesc, PieceDesc, check_pieces, extent_along, insert_piece,
-    read_piece, replica_offsets,
+    ContourDesc, EdgeDesc, NodeDesc, PieceDesc, check_pieces, extent_along, insert_contour,
+    insert_piece, read_contour, read_piece, replica_offsets,
 };
 use crate::CommandError;
 use crate::builtin::builtin_registry;
@@ -162,6 +164,57 @@ fn check_pieces_refuses_a_broken_piece() {
         }
         other => panic!("expected a refusal, got {other:?}"),
     }
+}
+
+/// Inserts a contour of line edges through (0,0), (10,0), (10,10), (0,10), then points the
+/// `end` of its segment `broken` at the start point of segment 1.
+fn contour_with_broken_segment(closed: bool, broken: usize) -> (Editor, ObjectId) {
+    let mut editor = editor();
+    let desc = ContourDesc {
+        role: ContourRole::Internal,
+        closed,
+        nodes: vec![
+            node(0.0, 0.0, false, EdgeDesc::Line),
+            node(10.0, 0.0, false, EdgeDesc::Line),
+            node(10.0, 10.0, false, EdgeDesc::Line),
+            node(0.0, 10.0, false, EdgeDesc::Line),
+        ],
+    };
+    let id = editor
+        .edit(&label(), None, |tx| insert_contour(tx, &desc))
+        .unwrap();
+    let view = ContourView::read(editor.document().object(id).unwrap()).unwrap();
+    let second = SegmentView::read(editor.document().object(view.segments[1]).unwrap()).unwrap();
+    editor
+        .edit(&label(), None, |tx| {
+            tx.set(
+                view.segments[broken],
+                &ParamName::new("end").unwrap(),
+                Value::Ref(Some(second.start)),
+            )
+        })
+        .unwrap();
+    (editor, id)
+}
+
+#[test]
+fn read_contour_reports_the_segment_whose_end_misses_the_next_start() {
+    let (editor, id) = contour_with_broken_segment(false, 1);
+    assert_eq!(
+        read_contour(editor.document(), id).unwrap_err(),
+        PatternError::BrokenChain {
+            contour: id,
+            index: 1
+        }
+    );
+    let (editor, id) = contour_with_broken_segment(true, 3);
+    assert_eq!(
+        read_contour(editor.document(), id).unwrap_err(),
+        PatternError::BrokenChain {
+            contour: id,
+            index: 3
+        }
+    );
 }
 
 #[test]
