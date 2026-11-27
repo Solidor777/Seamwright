@@ -3,13 +3,17 @@
 
 use std::sync::Arc;
 
+use glam::DVec2;
 use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::{Document, ParamName, ParamValues, Value};
 
 use crate::builtin::{CMD_UNDO, builtin_registry};
 use crate::{CommandError, CommandId, Session};
 
+mod freehand;
+mod polygon;
 mod shapes;
+mod spiral;
 
 /// A session over the built-in registry with one new document active.
 fn pattern_session() -> Session {
@@ -53,6 +57,33 @@ fn undo(session: &mut Session) {
 fn assert_close(actual: f64, expected: f64, tolerance: f64) {
     assert!(
         (actual - expected).abs() <= tolerance,
+        "{actual} differs from {expected} by more than {tolerance}"
+    );
+}
+
+/// A list of points from `(x, y)` pairs in millimetres.
+fn points(pairs: &[(f64, f64)]) -> Value {
+    Value::List(
+        pairs
+            .iter()
+            .map(|(x, y)| Value::Point(DVec2::new(*x, *y)))
+            .collect(),
+    )
+}
+
+/// A list of choices from option ids.
+fn choices(ids: &[&str]) -> Value {
+    Value::List(
+        ids.iter()
+            .map(|id| Value::Choice((*id).to_owned()))
+            .collect(),
+    )
+}
+
+/// Asserts that `actual` is within `tolerance` millimetres of `expected` in both coordinates.
+fn assert_point_close(actual: DVec2, expected: DVec2, tolerance: f64) {
+    assert!(
+        (actual - expected).abs().max_element() <= tolerance,
         "{actual} differs from {expected} by more than {tolerance}"
     );
 }

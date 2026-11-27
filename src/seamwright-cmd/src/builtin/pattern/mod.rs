@@ -12,7 +12,10 @@ use crate::{MessageDef, Mod, Registrar, RegistryError};
 mod create;
 pub mod ops;
 
-pub use create::{CMD_CREATE_CIRCLE, CMD_CREATE_ELLIPSE, CMD_CREATE_RECTANGLE};
+pub use create::{
+    CMD_CREATE_CIRCLE, CMD_CREATE_ELLIPSE, CMD_CREATE_FREEHAND, CMD_CREATE_POLYGON,
+    CMD_CREATE_RECTANGLE, CMD_CREATE_SPIRAL,
+};
 
 /// The built-in mod of the pattern kinds and the pattern commands.
 ///
