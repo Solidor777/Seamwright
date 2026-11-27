@@ -112,8 +112,12 @@ static NEXT_VIEW: AtomicU64 = AtomicU64::new(1);
 
 /// The document scene and what it was built for.
 struct DocumentCache {
-    /// The key of the scene, or `None` when no document is shown.
-    key: Option<SceneKey>,
+    /// The raw handle of the document and the key of the scene, or `None` when no document is
+    /// shown. Revisions start at 0 in every document, so the handle is part of what the scene is
+    /// built for.
+    key: Option<(u64, SceneKey)>,
+    /// The number of pieces the scene was built from.
+    pieces: usize,
     /// Whether the scene was built with the dark palette.
     dark: bool,
     /// The scene.
@@ -419,7 +423,8 @@ impl CanvasView {
             mode: self.mode,
             selection: &selection,
             pointer,
-            active: cx.session().active_tool().is_none() && self.pan_from.is_none(),
+            active: self.pan_from.is_none(),
+            tool_running: cx.session().active_tool().is_some(),
             time,
         };
         if let Some(ids) = self.select.update(&frame) {
@@ -549,23 +554,30 @@ impl CanvasView {
             show_names: settings.show_names,
             show_lengths: settings.show_lengths,
         };
-        let wanted = self
-            .geometry
-            .as_ref()
-            .zip(self.revision)
-            .map(|(_, revision)| scene_key(revision, &self.view, &options));
+        let wanted =
+            self.geometry
+                .as_ref()
+                .zip(self.revision)
+                .map(|(((handle, _), _), revision)| {
+                    (*handle, scene_key(revision, &self.view, &options))
+                });
         let stale = self
             .document
             .as_ref()
             .is_none_or(|cache| cache.key != wanted || cache.dark != dark);
         if stale {
-            let scene = match self.geometry() {
+            let geometry = self.geometry();
+            let pieces = geometry
+                .as_ref()
+                .map_or(0, |geometry| geometry.pieces().len());
+            let scene = match geometry {
                 Some(geometry) => build_scene(&geometry, &self.view, &options, &palette),
                 None => CanvasScene::default(),
             };
             self.generation += 1;
             self.document = Some(DocumentCache {
                 key: wanted,
+                pieces,
                 dark,
                 scene: Arc::new(scene),
                 generation: self.generation,
@@ -809,9 +821,7 @@ impl PanelView for CanvasView {
             &text,
         );
 
-        let drawn_pieces = self
-            .geometry()
-            .map_or(0, |geometry| geometry.pieces().len());
+        let drawn_pieces = self.document.as_ref().map_or(0, |cache| cache.pieces);
         self.shared.set_status(CanvasStatus {
             mode: self.mode,
             view: self.view,

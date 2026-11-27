@@ -12,6 +12,8 @@ use seamwright_doc::pattern::{ContourRole, PatternGeometry};
 use seamwright_doc::{Editor, Message, ObjectId, Value, native};
 use seamwright_render::canvas::PickTarget;
 
+use seamwright_cmd::Selection;
+
 use crate::fixtures::Shell;
 
 /// Creates two 100 by 100 mm rectangle pieces, one at the origin and one at (200, 0), clears
@@ -333,4 +335,53 @@ fn select_next_in_points_mode_stays_in_the_primary_piece() {
         let now = selection(&shell)[0];
         assert_eq!(owner(&shell, now), Some(a));
     }
+}
+
+/// A right-click on empty canvas opens no menu while a tool runs, even after an earlier
+/// right-click on a piece.
+#[test]
+fn right_click_on_empty_canvas_while_a_tool_runs_opens_no_menu() {
+    let mut shell = Shell::start();
+    two_pieces(&mut shell);
+    shell.canvas_right_click(dvec2(50.0, 50.0));
+    assert!(shell.has_in_menu("New"));
+    shell.canvas_click(dvec2(150.0, 50.0));
+    assert!(!shell.has_in_menu("New"));
+    shell.press("R");
+    assert!(shell.app().session().active_tool().is_some());
+    shell.canvas_right_click(dvec2(150.0, 50.0));
+    assert!(!shell.has_in_menu("New"));
+}
+
+/// A box that starts on empty canvas keeps its start at the pressed pattern point while the drag
+/// pans the view, so it reaches a piece that was off screen at the press.
+#[test]
+fn a_box_dragged_into_the_autopan_band_reaches_an_off_screen_piece() {
+    let mut shell = Shell::start();
+    let near = [("width", Value::mm(40.0)), ("height", Value::mm(100.0))];
+    shell.run_pattern("pattern.create_rectangle", &near);
+    shell.run_command("canvas.zoom_fit");
+    let visible = shell.app().canvas_status().unwrap().view.visible();
+    let far = [
+        ("width", Value::mm(20.0)),
+        ("height", Value::mm(10.0)),
+        ("corner", Value::Point(dvec2(visible.max.x + 30.0, 40.0))),
+    ];
+    shell.run_pattern("pattern.create_rectangle", &far);
+    let ids = pieces(&shell);
+    shell.run_command("canvas.clear_selection");
+    let handle = shell.app().session().active().unwrap();
+    shell
+        .app_mut()
+        .session_mut()
+        .set_selection(handle, Selection::from_ids([ids[0]]));
+    shell.run_command("canvas.zoom_selection");
+    let view = shell.app().canvas_status().unwrap().view;
+    shell.canvas_drag_holding(
+        dvec2(view.visible().max.x - 10.0, 30.0),
+        dvec2(view.visible().max.x - 0.5, 70.0),
+        Modifiers::default(),
+        120,
+    );
+    assert_eq!(selection(&shell), vec![ids[1]]);
 }

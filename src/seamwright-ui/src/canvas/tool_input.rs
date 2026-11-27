@@ -39,8 +39,10 @@ pub(super) struct ToolFrame<'a> {
 
 /// A held primary button.
 struct Press {
-    /// Where the button went down.
+    /// Where the button went down, on screen. The click slop is measured from it.
     start: Pos2,
+    /// The pattern point under the press, in millimetres. It stays fixed while the view moves.
+    start_world: DVec2,
     /// Where the pointer is now.
     current: Pos2,
     /// Where the last sample was taken.
@@ -111,6 +113,7 @@ impl ToolState {
                     let first = world_of(frame.view, frame.rect, *pos);
                     self.press = Some(Press {
                         start: *pos,
+                        start_world: first,
                         current: *pos,
                         last_sample: *pos,
                         samples: if stream { vec![first] } else { Vec::new() },
@@ -158,17 +161,14 @@ impl ToolState {
         if press.stream {
             return Some(press.samples.clone());
         }
-        Some(vec![
-            world_of(view, rect, press.start),
-            world_of(view, rect, press.current),
-        ])
+        Some(vec![press.start_world, world_of(view, rect, press.current)])
     }
 }
 
 /// The gesture of `press` released at the screen position `at` with `modifiers` held.
 fn finish(frame: &ToolFrame<'_>, mut press: Press, at: Pos2, modifiers: Modifiers) -> PointerInput {
     let dragged = press.moved;
-    let first = world_of(frame.view, frame.rect, press.start);
+    let first = press.start_world;
     let last = world_of(frame.view, frame.rect, at);
     let (press_mm, release_mm) = if dragged {
         (first, constrain(press.anchor, modifiers.shift, last))

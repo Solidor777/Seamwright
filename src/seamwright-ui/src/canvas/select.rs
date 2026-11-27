@@ -110,16 +110,21 @@ pub(super) struct Frame<'a> {
     pub(super) selection: &'a [ObjectId],
     /// The pointer position, when the pointer is over the canvas and nothing covers it.
     pub(super) pointer: Option<Pos2>,
-    /// Whether a press may start a selection: no tool runs and no pan gesture is held.
+    /// Whether a press may be read: no pan gesture is held.
     pub(super) active: bool,
+    /// Whether a tool runs. A running tool owns the primary button, so it starts no selection and
+    /// no hover; a secondary press still records the object it is on.
+    pub(super) tool_running: bool,
     /// The time of the frame in seconds, from any fixed start.
     pub(super) time: f64,
 }
 
 /// A held primary button.
 struct Press {
-    /// Where the button went down.
+    /// Where the button went down, on screen. The click slop is measured from it.
     start: Pos2,
+    /// The pattern point under the press, in millimetres. It stays fixed while the view moves.
+    start_world: DVec2,
     /// Where the pointer is now.
     current: Pos2,
     /// The object under the press, or `None` on empty canvas.
@@ -195,12 +200,13 @@ impl SelectState {
                 } if frame.active && frame.pointer.is_some() && frame.rect.contains(*pos) => {
                     let at = world_of(frame.view, frame.rect, *pos);
                     match button {
-                        PointerButton::Primary => {
+                        PointerButton::Primary if !frame.tool_running => {
                             let hit = frame
                                 .geometry
                                 .and_then(|geometry| pick(geometry, at, tolerance, &filter, &[]));
                             self.press = Some(Press {
                                 start: *pos,
+                                start_world: at,
                                 current: *pos,
                                 hit,
                                 shift: modifiers.shift,
@@ -244,7 +250,7 @@ impl SelectState {
             }
         }
         self.hover = match (self.press.as_ref(), frame.pointer, frame.geometry) {
-            (None, Some(pos), Some(geometry)) if frame.active => {
+            (None, Some(pos), Some(geometry)) if frame.active && !frame.tool_running => {
                 let at = world_of(frame.view, frame.rect, pos);
                 pick(geometry, at, tolerance, &filter, &[])
             }
@@ -281,10 +287,7 @@ impl SelectState {
         let Some(geometry) = frame.geometry else {
             return current;
         };
-        let corners = [
-            world_of(frame.view, frame.rect, press.start),
-            world_of(frame.view, frame.rect, pos),
-        ];
+        let corners = [press.start_world, world_of(frame.view, frame.rect, pos)];
         let Some(rect) = Aabb::from_points(corners) else {
             return current;
         };
@@ -306,7 +309,7 @@ impl SelectState {
     pub(super) fn rubber_band(&self, rect: Rect, view: &Viewport) -> Option<RubberBand> {
         let press = self.press.as_ref()?;
         (press.moved && press.hit.is_none()).then(|| RubberBand::Box {
-            from: world_of(view, rect, press.start),
+            from: press.start_world,
             to: world_of(view, rect, press.current),
         })
     }

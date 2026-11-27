@@ -88,3 +88,24 @@ fn a_freehand_drag_on_the_canvas_draws_a_piece() {
     assert_eq!(shell.app().canvas_status().unwrap().drawn_pieces, 1);
     assert!(shell.app().session().active_tool().is_none());
 }
+
+/// The first corner of a rectangle is the pattern point that was pressed, also when the drag
+/// pans the view at the edge of the canvas.
+#[test]
+fn a_rectangle_drag_into_the_autopan_band_keeps_its_first_corner() {
+    let mut shell = Shell::start();
+    shell.run_command("canvas.zoom_fit");
+    let visible = shell.app().canvas_status().unwrap().view.visible();
+    let press = dvec2(visible.max.x - 10.0, 30.0);
+    shell.press("R");
+    shell.canvas_drag_holding(
+        press,
+        dvec2(visible.max.x - 0.5, 70.0),
+        Modifiers::default(),
+        40,
+    );
+    let geometry = pattern_geometry(&shell);
+    let bounds = geometry.pieces()[0].bounds;
+    assert_close(bounds.min.x, press.x, 1e-3);
+    assert_close(bounds.min.y, press.y, 1e-3);
+}

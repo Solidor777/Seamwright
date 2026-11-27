@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the canvas panel and the commands that move and configure its view.
 
-use seamwright_doc::Value;
+use seamwright_doc::{Object, ObjectId, Value};
 
 use super::assert_close;
 use crate::canvas::{ACTUAL_ZOOM, Backend};
@@ -72,4 +72,42 @@ fn canvas_settings_persist_across_restarts() {
     let settings = shell.app().canvas_settings();
     assert!(!settings.show_grid);
     assert_close(settings.grid_spacing, 25.0, 1e-12);
+}
+
+/// Switching the active document draws that document's pieces, also when both documents have the
+/// same revision.
+#[test]
+fn switching_documents_draws_the_active_documents_pieces() {
+    let mut shell = Shell::start();
+    let size = [("width", Value::mm(100.0)), ("height", Value::mm(50.0))];
+    shell.run_pattern("pattern.create_rectangle", &size);
+    shell.run_pattern("pattern.create_rectangle", &size);
+    shell.run_command("seamwright.new");
+    shell.run_pattern("pattern.create_rectangle", &size);
+    let ids: Vec<ObjectId> = {
+        let open = shell.app().session().active_document().unwrap();
+        open.editor().document().objects().map(Object::id).collect()
+    };
+    let lock = [
+        ("objects", Value::RefList(ids)),
+        ("param", Value::Text("locked".to_owned())),
+        ("value", Value::Bool(true)),
+        ("component", Value::Choice("whole".to_owned())),
+    ];
+    shell.run_pattern("seamwright.set_param", &lock);
+    let handles: Vec<_> = shell.app().session().documents().map(|(h, _)| h).collect();
+    let revisions: Vec<_> = shell
+        .app()
+        .session()
+        .documents()
+        .map(|(_, open)| open.editor().document().revision())
+        .collect();
+    assert_eq!(revisions[0], revisions[1]);
+    assert_eq!(shell.app().canvas_status().unwrap().drawn_pieces, 1);
+    shell.app_mut().session_mut().set_active(handles[0]);
+    shell.step();
+    assert_eq!(shell.app().canvas_status().unwrap().drawn_pieces, 2);
+    shell.app_mut().session_mut().set_active(handles[1]);
+    shell.step();
+    assert_eq!(shell.app().canvas_status().unwrap().drawn_pieces, 1);
 }
