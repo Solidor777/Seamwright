@@ -9,3 +9,5 @@ description = "Seamwright wgpu renderers for the 2D canvas and the 3D view"
 [dependencies]
 seamwright-geom = { path = "../seamwright-geom" }
 seamwright-doc = { path = "../seamwright-doc" }
+glam = { workspace = true }
+tracing = { workspace = true }

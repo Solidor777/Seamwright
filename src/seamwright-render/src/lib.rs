@@ -3,3 +3,7 @@
 //!
 //! A renderer draws into a target its caller supplies, so it runs without a window. Among the
 //! workspace crates this crate may depend only on `seamwright-geom` and `seamwright-doc`.
+
+pub mod canvas;
+#[cfg(test)]
+mod fixtures;

@@ -42,7 +42,7 @@ The architecture document's crate table is the plan. This table records what exi
 | `src/seamwright-doc/src/pattern/`, `src/seamwright-cmd/src/builtin/pattern/`, `src/seamwright-ui/src/canvas/` | inside `seamwright-doc`, `seamwright-cmd` and `seamwright-ui` | pattern kinds, typed views, segment shapes | `seamwright-codebase-pattern` |
 | `src/seamwright-io/` | `seamwright-io` | skeleton | this skill |
 | `src/seamwright-sim/` | `seamwright-sim` | skeleton | this skill |
-| `src/seamwright-render/` | `seamwright-render` | skeleton | this skill |
+| `src/seamwright-render/` | `seamwright-render` | canvas scene | `seamwright-codebase-render` |
 | `src/seamwright-ui/` | `seamwright-ui` | application shell, property panel, preferences, recovery interface | `seamwright-codebase-ui` |
 | `src/seamwright/` | `seamwright` | executable | `seamwright-codebase-ui` |
 
