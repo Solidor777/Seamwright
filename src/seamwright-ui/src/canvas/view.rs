@@ -6,9 +6,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use egui::{Align, Event, Layout, PointerButton as EguiButton, Pos2, Rect, Sense, Ui, UiBuilder};
+use egui::{
+    Align, Event, Layout, PointerButton as EguiButton, Pos2, Rect, Sense, Ui, UiBuilder, vec2,
+};
 use glam::{DVec2, dvec2};
-use seamwright_cmd::Selection;
+use seamwright_cmd::builtin::pattern::{
+    CMD_CREATE_CIRCLE, CMD_CREATE_SPIRAL, TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_POLYGON, TOOL_RECTANGLE,
+};
+use seamwright_cmd::{Action, PreviewShape, Selection, ToolId};
 use seamwright_doc::{ObjectId, pattern::PatternGeometry};
 use seamwright_geom::Aabb;
 use seamwright_render::canvas::{
@@ -21,11 +26,16 @@ use super::paint::{LabelText, Layers, paint_cpu, paint_gpu, paint_labels};
 use super::select::{Frame, SelectState, cycle, unlock_params};
 use super::settings::CanvasSettings;
 use super::shared::{Backend, CanvasMode, CanvasRequest, CanvasShared, CanvasStatus};
-use super::{CMD_ZOOM_FIT, CMD_ZOOM_SELECTION, command_id, zoom_percent_text, zoom_to_params};
+use super::tool_input::{ToolFrame, ToolState, constrain, pointer_pick};
+use super::{
+    CMD_MODE_PIECES, CMD_MODE_POINTS, CMD_ZOOM_FIT, CMD_ZOOM_SELECTION, command_id,
+    zoom_percent_text, zoom_to_params,
+};
 use crate::document_area::show_context_menu_with;
+use crate::icons::ICON_FAMILY;
 use crate::navigation::{PointerButton, WheelAction};
 use crate::shortcuts::{key_of, modifiers_of};
-use crate::{PanelContext, PanelView, Text};
+use crate::{Icon, PanelContext, PanelView, Text, labels};
 use seamwright_cmd::builtin::pattern::CMD_UNLOCK;
 
 /// The fraction of the canvas left empty around the pieces when the view fits them.
@@ -39,6 +49,63 @@ const AUTOPAN_FRAME_MS: u64 = 16;
 
 /// The distance of the zoom field from the corner of the canvas, in points.
 const ZOOM_FIELD_INSET: f32 = 8.0;
+
+/// The distance of the tool strip from the left edge and the top of the canvas, in points.
+const TOOL_STRIP_INSET: f32 = 8.0;
+
+/// The width and height of a tool strip button, in points.
+const TOOL_BUTTON_POINTS: f32 = 32.0;
+
+/// What a tool strip button does.
+#[derive(Clone, Copy)]
+enum StripAction {
+    /// Runs the canvas command that sets the pick mode.
+    Mode(&'static str, CanvasMode),
+    /// Starts the tool.
+    Tool(&'static str),
+    /// Invokes the command, which asks for its parameters.
+    Command(&'static str),
+}
+
+/// The tool strip buttons from top to bottom: the two modes, the four tools, then the circle and
+/// spiral commands.
+const TOOL_STRIP: [(StripAction, Icon); 8] = [
+    (
+        StripAction::Mode(CMD_MODE_PIECES, CanvasMode::Pieces),
+        Icon::ARROW_POINTER,
+    ),
+    (
+        StripAction::Mode(CMD_MODE_POINTS, CanvasMode::Points),
+        Icon::BEZIER_CURVE,
+    ),
+    (StripAction::Tool(TOOL_POLYGON), Icon::DRAW_POLYGON),
+    (StripAction::Tool(TOOL_RECTANGLE), Icon::SQUARE_FULL),
+    (StripAction::Tool(TOOL_ELLIPSE), Icon::CIRCLE),
+    (StripAction::Tool(TOOL_FREEHAND), Icon::SIGNATURE),
+    (StripAction::Command(CMD_CREATE_CIRCLE), Icon::CIRCLE_DOT),
+    (StripAction::Command(CMD_CREATE_SPIRAL), Icon::HURRICANE),
+];
+
+/// One tool strip button as drawn in a frame.
+struct StripButton {
+    /// What a click does.
+    action: StripAction,
+    /// The glyph.
+    icon: Icon,
+    /// The translated name, which is the accessible name.
+    name: String,
+    /// The tooltip: the name with the first shortcut.
+    tip: String,
+    /// Whether the button's mode or tool is active.
+    selected: bool,
+    /// Whether the button can be used.
+    enabled: bool,
+}
+
+/// The tool id `text`, one of the constants of the pattern tools.
+fn tool_id(text: &str) -> ToolId {
+    ToolId::parse(text).expect("the tool id constants are qualified names")
+}
 
 /// The next id of a view, so each view keeps its own renderer.
 static NEXT_VIEW: AtomicU64 = AtomicU64::new(1);
@@ -108,6 +175,10 @@ pub(super) struct CanvasView {
     overlay: Option<OverlayCache>,
     /// What the pointer has picked and is dragging.
     select: SelectState,
+    /// What the pointer is drawing with the running tool.
+    tool: ToolState,
+    /// Where the tool strip was drawn in the last frame.
+    strip: Option<Rect>,
     /// The generation the next rebuilt scene takes.
     generation: u64,
     /// Where the last pan step ended while a pan gesture is held.
@@ -131,6 +202,8 @@ impl CanvasView {
             document: None,
             overlay: None,
             select: SelectState::default(),
+            tool: ToolState::default(),
+            strip: None,
             generation: 0,
             pan_from: None,
             logged: false,
@@ -337,10 +410,7 @@ impl CanvasView {
             .active_document()
             .map(|open| open.selection().ids().to_vec())
             .unwrap_or_default();
-        let pointer = response
-            .contains_pointer()
-            .then(|| ui.input(|input| input.pointer.hover_pos()))
-            .flatten();
+        let pointer = self.pointer_over_canvas(ui, response);
         let frame = Frame {
             events: &events,
             rect,
@@ -357,20 +427,82 @@ impl CanvasView {
         }
     }
 
-    /// What the overlay shows: the selection, the hovered object and the box being dragged.
-    fn overlay_input(&self, cx: &PanelContext<'_>, rect: Rect) -> OverlayInput {
+    /// The pointer position when the pointer is over the canvas and not over the tool strip.
+    fn pointer_over_canvas(&self, ui: &Ui, response: &egui::Response) -> Option<Pos2> {
+        let pointer = response
+            .contains_pointer()
+            .then(|| ui.input(|input| input.pointer.hover_pos()))
+            .flatten()?;
+        let on_strip = self.strip.is_some_and(|strip| strip.contains(pointer));
+        (!on_strip).then_some(pointer)
+    }
+
+    /// Reads this frame's pointer events for the running tool and queues the inputs they
+    /// complete.
+    fn tool_gesture(
+        &mut self,
+        ui: &Ui,
+        cx: &mut PanelContext<'_>,
+        rect: Rect,
+        response: &egui::Response,
+    ) {
+        let events = ui.input(|input| input.events.clone());
+        let prompt = cx.session().tool_prompt();
+        let frame = ToolFrame {
+            events: &events,
+            rect,
+            view: &self.view,
+            prompt: prompt.as_ref(),
+            pointer: self.pointer_over_canvas(ui, response),
+            active: self.pan_from.is_none(),
+        };
+        for input in self.tool.update(&frame) {
+            cx.tool_input(input);
+        }
+    }
+
+    /// What the overlay shows: the selection, the hovered object, the box being dragged, the
+    /// running tool's preview at `cursor` (millimetres) and the line the tool's drag draws.
+    fn overlay_input(
+        &self,
+        ui: &Ui,
+        cx: &PanelContext<'_>,
+        rect: Rect,
+        cursor: Option<DVec2>,
+    ) -> OverlayInput {
         let selection = cx
             .session()
             .active_document()
             .map(|open| open.selection().ids().to_vec())
             .unwrap_or_default();
-        OverlayInput {
+        let mut input = OverlayInput {
             selection,
             hover: self.select.hover,
             show_handles: self.mode == CanvasMode::Points,
             rubber_band: self.select.rubber_band(rect, &self.view),
             ..OverlayInput::default()
+        };
+        let anchor = cx
+            .session()
+            .tool_prompt()
+            .as_ref()
+            .and_then(pointer_pick)
+            .and_then(|(_, anchor)| anchor);
+        let shift = ui.input(|state| state.modifiers.shift);
+        let preview =
+            cursor.and_then(|cursor| cx.session().tool_preview(constrain(anchor, shift, cursor)));
+        for shape in preview.into_iter().flat_map(|preview| preview.shapes) {
+            match shape {
+                PreviewShape::Point(at) => input.preview_points.push(at),
+                PreviewShape::Polyline { points, closed } => {
+                    input.preview_lines.push((points, closed));
+                }
+            }
         }
+        if let Some(line) = self.tool.drag_line(rect, &self.view) {
+            input.preview_lines.push((line, false));
+        }
+        input
     }
 
     /// Shows the context menu of the object the last right-click was on, with an Unlock entry when
@@ -466,6 +598,112 @@ impl CanvasView {
         }
     }
 
+    /// The buttons of the tool strip with their names, tooltips and states for this frame.
+    fn strip_buttons(&self, cx: &PanelContext<'_>) -> Vec<StripButton> {
+        let session = cx.session();
+        let running = session.active_tool().cloned();
+        let has_document = session.active().is_some();
+        let mut buttons = Vec::with_capacity(TOOL_STRIP.len());
+        for (strip_action, icon) in TOOL_STRIP {
+            let (action, name, selected, enabled) = match strip_action {
+                StripAction::Mode(id, mode) => {
+                    let command = command_id(id);
+                    let Some(name) = cx.command_name(&command) else {
+                        continue;
+                    };
+                    let enabled = session.is_enabled(&command);
+                    let selected = running.is_none() && self.mode == mode;
+                    (Action::Command(command), name, selected, enabled)
+                }
+                StripAction::Command(id) => {
+                    let command = command_id(id);
+                    let Some(name) = cx.command_name(&command) else {
+                        continue;
+                    };
+                    let enabled = session.is_enabled(&command);
+                    (Action::Command(command), name, false, enabled)
+                }
+                StripAction::Tool(id) => {
+                    let tool = tool_id(id);
+                    let name = labels::tool_name(cx.strings(), session.registry(), &tool);
+                    let selected = running.as_ref() == Some(&tool);
+                    (Action::Tool(tool), name, selected, has_document)
+                }
+            };
+            let tip = match labels::shortcut_text(session, &action, cx.platform()) {
+                Some(shortcut) => {
+                    let args = [("command", name.as_str()), ("shortcut", shortcut.as_str())];
+                    cx.strings().format(Text::ToolbarTooltip, &args)
+                }
+                None => name.clone(),
+            };
+            buttons.push(StripButton {
+                action: strip_action,
+                icon,
+                name,
+                tip,
+                selected,
+                enabled,
+            });
+        }
+        buttons
+    }
+
+    /// The strip of drawing buttons along the left edge of the canvas. A click runs the mode or
+    /// creation command through `invoke`, or starts the tool.
+    fn tool_strip(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, rect: Rect) {
+        let buttons = self.strip_buttons(cx);
+        let height = (rect.height() - 2.0 * TOOL_STRIP_INSET).max(0.0);
+        let area = Rect::from_min_size(
+            rect.min + vec2(TOOL_STRIP_INSET, TOOL_STRIP_INSET),
+            vec2(TOOL_BUTTON_POINTS, height),
+        );
+        let mut strip = ui.new_child(
+            UiBuilder::new()
+                .max_rect(area)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        let family = egui::FontFamily::Name(ICON_FAMILY.into());
+        let mut clicked = None;
+        let scroll = egui::ScrollArea::vertical().id_salt(("canvas_tool_strip", self.id));
+        let group = strip
+            .scope(|ui| {
+                scroll.show(ui, |ui| {
+                    for button in &buttons {
+                        let glyph = egui::RichText::new(button.icon.0).family(family.clone());
+                        let widget = egui::Button::new(glyph)
+                            .selected(button.selected)
+                            .min_size(vec2(TOOL_BUTTON_POINTS, TOOL_BUTTON_POINTS));
+                        let response = ui.add_enabled(button.enabled, widget);
+                        let response = response.accessible_name(&button.name);
+                        let response = response
+                            .on_hover_text(&button.tip)
+                            .on_disabled_hover_text(&button.tip);
+                        if response.gained_focus() {
+                            response.scroll_to_me(None);
+                        }
+                        if response.clicked() {
+                            clicked = Some(button.action);
+                        }
+                    }
+                });
+            })
+            .response;
+        let name = cx.strings().text(Text::CanvasToolStrip).to_owned();
+        ui.ctx().accesskit_node_builder(group.id, |node| {
+            node.set_role(egui::Role::Group);
+            node.set_label(name);
+        });
+        self.strip = Some(group.rect);
+        match clicked {
+            Some(StripAction::Mode(id, _) | StripAction::Command(id)) => {
+                cx.invoke(command_id(id));
+            }
+            Some(StripAction::Tool(id)) => cx.start_tool(tool_id(id)),
+            None => {}
+        }
+    }
+
     /// The zoom field in the bottom-right corner of the canvas.
     fn zoom_field(&self, ui: &mut Ui, cx: &mut PanelContext<'_>, rect: Rect) {
         let area = rect.shrink(ZOOM_FIELD_INSET);
@@ -513,8 +751,14 @@ impl PanelView for CanvasView {
         self.apply_requests(cx);
         self.navigate(ui, cx, rect, &response, &settings);
         self.select(ui, cx, rect, &response);
+        self.tool_gesture(ui, cx, rect, &response);
 
-        let overlay = self.overlay_input(cx, rect);
+        let cursor = response.hover_pos().map(|pos| {
+            let local = pos - rect.min;
+            self.view
+                .to_world(dvec2(f64::from(local.x), f64::from(local.y)))
+        });
+        let overlay = self.overlay_input(ui, cx, rect, cursor);
         let layers = self.layers(&settings, dark, overlay);
         let painter = ui.painter_at(rect);
         let background = palette.background.0;
@@ -553,11 +797,6 @@ impl PanelView for CanvasView {
             &text,
         );
 
-        let cursor = response.hover_pos().map(|pos| {
-            let local = pos - rect.min;
-            self.view
-                .to_world(dvec2(f64::from(local.x), f64::from(local.y)))
-        });
         let drawn_pieces = self
             .geometry()
             .map_or(0, |geometry| geometry.pieces().len());
@@ -570,6 +809,7 @@ impl PanelView for CanvasView {
             hover: self.select.hover,
         });
         self.zoom_field(ui, cx, rect);
+        self.tool_strip(ui, cx, rect);
         self.context_menu(&response, cx);
     }
 }

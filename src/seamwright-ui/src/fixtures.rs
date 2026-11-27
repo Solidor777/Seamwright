@@ -1527,3 +1527,16 @@ pub(crate) fn undo_len(shell: &Shell) -> usize {
     let open = shell.app().session().active_document().unwrap();
     open.editor().history().undo_len()
 }
+
+/// The pattern geometry of the active document. Fails the test when no document is active.
+///
+/// # Examples
+///
+/// ```ignore
+/// let shell = Shell::start();
+/// assert!(pattern_geometry(&shell).pieces().is_empty());
+/// ```
+pub(crate) fn pattern_geometry(shell: &Shell) -> PatternGeometry {
+    let open = shell.app().session().active_document().unwrap();
+    PatternGeometry::build(open.editor().document())
+}

@@ -25,6 +25,7 @@ mod paint;
 mod select;
 mod settings;
 mod shared;
+mod tool_input;
 mod view;
 
 #[cfg(test)]

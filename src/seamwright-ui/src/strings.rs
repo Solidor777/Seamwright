@@ -159,6 +159,8 @@ define_texts! {
     DocumentArea => "document.area",
     /// The accessible name of the pattern canvas.
     CanvasArea => "canvas.area",
+    /// The accessible name of the strip of drawing tool buttons along the canvas's left edge.
+    CanvasToolStrip => "canvas.tool_strip",
     /// The label of a piece that has no name.
     CanvasUnnamedPiece => "canvas.unnamed_piece",
     /// The zoom of the canvas as a percentage of the true size. Placeholder: `percent`.

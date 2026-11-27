@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests of drawing on the canvas: the tool gestures, the Shift constraint and the tool strip.
+
+use egui::Modifiers;
+use glam::dvec2;
+
+use super::assert_close;
+use crate::fixtures::{Shell, pattern_geometry, undo_len};
+
+/// A drag with the rectangle tool makes one piece in one undo step.
+#[test]
+fn drawing_a_rectangle_on_the_canvas_creates_one_undo_step() {
+    let mut shell = Shell::start();
+    shell.press("R");
+    shell.canvas_drag(dvec2(0.0, 0.0), dvec2(80.0, 40.0), Modifiers::default());
+    assert_eq!(undo_len(&shell), 1);
+    assert_eq!(shell.app().canvas_status().unwrap().drawn_pieces, 1);
+}
+
+/// Shift snaps a polygon edge to the nearest 45 degree direction from the previous vertex.
+#[test]
+fn shift_constrains_polygon_edges_to_45_degrees() {
+    let mut shell = Shell::start();
+    shell.press("P");
+    shell.canvas_click(dvec2(0.0, 0.0));
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::default()
+    };
+    shell.canvas_click_with(dvec2(50.0, 47.0), shift);
+    shell.canvas_click(dvec2(60.0, 0.0));
+    shell.press("Enter");
+    let g = pattern_geometry(&shell);
+    let v = g.pieces()[0].outline.vertices();
+    let p = g.point(v[1]).unwrap();
+    assert_close(p.x, p.y, 1e-6);
+}
+
+/// The strip names every button, and a click on a tool button starts the tool.
+#[test]
+fn the_tool_strip_names_and_starts_its_tools() {
+    let mut shell = Shell::start();
+    for label in [
+        "Select Pieces",
+        "Edit Points",
+        "Polygon Piece",
+        "Rectangle Piece",
+        "Ellipse Piece",
+        "Freehand Piece",
+        "New Circle Piece…",
+        "New Spiral Piece…",
+    ] {
+        assert!(shell.has(label), "{label}");
+    }
+    shell.click("Freehand Piece");
+    assert_eq!(
+        shell.app().session().active_tool().map(ToString::to_string),
+        Some("pattern.freehand".into())
+    );
+    assert_eq!(undo_len(&shell), 0);
+}
+
+/// The strip is one named group.
+#[test]
+fn the_tool_strip_is_a_named_group() {
+    let shell = Shell::start();
+    assert!(shell.has("Drawing tools"));
+}
+
+/// A shape with no height is refused in the status line and no piece or undo step results.
+#[test]
+fn a_refused_drag_shows_its_message_and_changes_nothing() {
+    let mut shell = Shell::start();
+    shell.press("E");
+    shell.canvas_drag(dvec2(0.0, 0.0), dvec2(80.0, 0.0), Modifiers::default());
+    assert!(shell.status().contains("outside its allowed range"));
+    assert_eq!(undo_len(&shell), 0);
+    assert!(shell.app().session().active_tool().is_some());
+}
+
+/// A drag with the freehand tool samples the stroke and makes one piece.
+#[test]
+fn a_freehand_drag_on_the_canvas_draws_a_piece() {
+    let mut shell = Shell::start();
+    shell.click("Freehand Piece");
+    shell.canvas_drag(dvec2(-40.0, -30.0), dvec2(40.0, 30.0), Modifiers::default());
+    assert_eq!(undo_len(&shell), 1);
+    assert_eq!(shell.app().canvas_status().unwrap().drawn_pieces, 1);
+    assert!(shell.app().session().active_tool().is_none());
+}
