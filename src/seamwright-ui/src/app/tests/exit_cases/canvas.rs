@@ -38,7 +38,7 @@ fn settings_are(shell: &Shell, before: &Before, expected: CanvasSettings) -> boo
     shell.app().canvas_settings() == expected && document_unchanged(shell, before)
 }
 
-/// Creates one rectangle piece and zooms to fit it, so that a zoom command has a view to move.
+/// Creates one rectangle piece, so that a zoom command has a piece to frame.
 fn rectangle(shell: &mut Shell) {
     let size = [("width", Value::mm(100.0)), ("height", Value::mm(50.0))];
     shell.run_pattern("pattern.create_rectangle", &size);

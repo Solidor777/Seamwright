@@ -182,7 +182,10 @@ impl ToolBar {
             FieldValue::Single(set) => Some(set.clone()),
             _ => None,
         };
-        if ui.add_enabled(set.is_some(), apply).clicked()
+        // The button stays live while the field has the keyboard focus: a click on it takes the
+        // focus away, which commits the typed text, and a disabled button cannot take that click.
+        let live = set.is_some() || response.has_focus();
+        if ui.add_enabled(live, apply).clicked()
             && let Some(value) = set
         {
             effects.push(PanelEffect::ToolInput(ToolInput::Value {
