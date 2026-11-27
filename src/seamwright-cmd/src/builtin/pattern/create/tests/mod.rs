@@ -16,7 +16,7 @@ mod shapes;
 mod spiral;
 
 /// A session over the built-in registry with one new document active.
-fn pattern_session() -> Session {
+pub(in crate::builtin::pattern) fn pattern_session() -> Session {
     let registry = Arc::new(builtin_registry().unwrap());
     let mut session = Session::new(registry);
     let editor = session.new_editor();
@@ -25,7 +25,11 @@ fn pattern_session() -> Session {
 }
 
 /// Runs the command `id` with `params`, as one run with its own gesture.
-fn run(session: &mut Session, id: &str, params: &[(&str, Value)]) -> Result<(), CommandError> {
+pub(in crate::builtin::pattern) fn run(
+    session: &mut Session,
+    id: &str,
+    params: &[(&str, Value)],
+) -> Result<(), CommandError> {
     let values: ParamValues = params
         .iter()
         .map(|(name, value)| (ParamName::new(name).unwrap(), value.clone()))
@@ -34,12 +38,12 @@ fn run(session: &mut Session, id: &str, params: &[(&str, Value)]) -> Result<(), 
 }
 
 /// The geometry of the active document.
-fn geometry(session: &Session) -> PatternGeometry {
+pub(in crate::builtin::pattern) fn geometry(session: &Session) -> PatternGeometry {
     PatternGeometry::build(session.active_document().unwrap().editor().document())
 }
 
 /// A copy of the active document, compared through its content.
-fn snapshot(session: &Session) -> Document {
+pub(in crate::builtin::pattern) fn snapshot(session: &Session) -> Document {
     session
         .active_document()
         .unwrap()
@@ -49,7 +53,7 @@ fn snapshot(session: &Session) -> Document {
 }
 
 /// Undoes the last step of the active document.
-fn undo(session: &mut Session) {
+pub(in crate::builtin::pattern) fn undo(session: &mut Session) {
     run(session, CMD_UNDO, &[]).unwrap();
 }
 

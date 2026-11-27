@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests of selecting on the canvas: clicks, boxes, hover, double-click, the context menu and
+//! the commands that step through objects.
+
+use egui::Modifiers;
+use glam::dvec2;
+use seamwright_doc::pattern::PatternGeometry;
+use seamwright_doc::{ObjectId, Value};
+use seamwright_render::canvas::PickTarget;
+
+use crate::fixtures::Shell;
+
+/// Creates two 100 by 100 mm rectangle pieces, one at the origin and one at (200, 0), clears
+/// the selection the creation commands set and zooms to fit them. Returns their ids in id order.
+fn two_pieces(shell: &mut Shell) -> (ObjectId, ObjectId) {
+    let size = [("width", Value::mm(100.0)), ("height", Value::mm(100.0))];
+    shell.run_pattern("pattern.create_rectangle", &size);
+    let far = [
+        ("width", Value::mm(100.0)),
+        ("height", Value::mm(100.0)),
+        ("corner", Value::Point(dvec2(200.0, 0.0))),
+    ];
+    shell.run_pattern("pattern.create_rectangle", &far);
+    shell.run_command("canvas.clear_selection");
+    shell.run_command("canvas.zoom_fit");
+    let ids = pieces(shell);
+    (ids[0], ids[1])
+}
+
+/// The ids of the pieces of the active document, in id order.
+fn pieces(shell: &Shell) -> Vec<ObjectId> {
+    let open = shell.app().session().active_document().unwrap();
+    let geometry = PatternGeometry::build(open.editor().document());
+    geometry.pieces().iter().map(|piece| piece.id).collect()
+}
+
+/// The selection of the active document, in selection order.
+fn selection(shell: &Shell) -> Vec<ObjectId> {
+    let open = shell.app().session().active_document().unwrap();
+    open.selection().ids().to_vec()
+}
+
+/// The number of steps the active document can undo.
+fn undo_len(shell: &Shell) -> usize {
+    let open = shell.app().session().active_document().unwrap();
+    open.editor().history().undo_len()
+}
+
+/// Locks `id` through the property command, then runs frames until idle.
+fn lock(shell: &mut Shell, id: ObjectId) {
+    let params = [
+        ("objects", Value::RefList(vec![id])),
+        ("param", Value::Text("locked".to_owned())),
+        ("value", Value::Bool(true)),
+        ("component", Value::Choice("whole".to_owned())),
+    ];
+    shell.run_pattern("seamwright.set_param", &params);
+}
+
+/// A modifier set with Shift held.
+fn shift() -> Modifiers {
+    Modifiers {
+        shift: true,
+        ..Modifiers::default()
+    }
+}
+
+/// A click selects the piece under it, and a click on empty canvas clears the selection.
+#[test]
+fn clicking_a_piece_selects_it_and_empty_canvas_clears() {
+    let mut shell = Shell::start();
+    let (a, _) = two_pieces(&mut shell);
+    shell.canvas_click(dvec2(50.0, 50.0));
+    assert_eq!(selection(&shell), vec![a]);
+    shell.canvas_click(dvec2(150.0, 50.0));
+    assert!(selection(&shell).is_empty());
+}
+
+/// Shift-click adds a piece, makes it primary, and removes a piece that is already selected.
+#[test]
+fn shift_click_toggles() {
+    let mut shell = Shell::start();
+    let (a, b) = two_pieces(&mut shell);
+    shell.canvas_click(dvec2(50.0, 50.0));
+    shell.canvas_click_with(dvec2(250.0, 50.0), shift());
+    assert_eq!(selection(&shell), vec![a, b]);
+    shell.canvas_click_with(dvec2(50.0, 50.0), shift());
+    assert_eq!(selection(&shell), vec![b]);
+}
+
+/// A box selects only the pieces it fully encloses.
+#[test]
+fn box_selection_needs_full_enclosure() {
+    let mut shell = Shell::start();
+    let (a, _) = two_pieces(&mut shell);
+    shell.canvas_drag(
+        dvec2(-10.0, -10.0),
+        dvec2(250.0, 110.0),
+        Modifiers::default(),
+    );
+    assert_eq!(selection(&shell), vec![a]);
+}
+
+/// A box with Shift adds to the selection.
+#[test]
+fn shift_box_adds_to_the_selection() {
+    let mut shell = Shell::start();
+    let (a, b) = two_pieces(&mut shell);
+    shell.canvas_click(dvec2(250.0, 50.0));
+    shell.canvas_drag(dvec2(-10.0, -10.0), dvec2(150.0, 110.0), shift());
+    assert_eq!(selection(&shell), vec![b, a]);
+}
+
+/// A drag that starts on a piece changes nothing.
+#[test]
+fn dragging_from_a_piece_does_not_select() {
+    let mut shell = Shell::start();
+    let (_, _) = two_pieces(&mut shell);
+    shell.canvas_drag(dvec2(50.0, 50.0), dvec2(250.0, 150.0), Modifiers::default());
+    assert!(selection(&shell).is_empty());
+}
+
+/// In point mode a click picks a point, and a double-click on a segment selects its piece.
+#[test]
+fn points_mode_selects_points_and_double_click_selects_the_piece() {
+    let mut shell = Shell::start();
+    let (a, _) = two_pieces(&mut shell);
+    shell.press("D");
+    shell.canvas_click(dvec2(100.0, 100.0));
+    let corner = selection(&shell)[0];
+    let open = shell.app().session().active_document().unwrap();
+    let kind = open
+        .editor()
+        .document()
+        .object(corner)
+        .unwrap()
+        .kind()
+        .to_string();
+    assert_eq!(kind, "pattern.point");
+    shell.canvas_double_click(dvec2(100.0, 50.0));
+    assert_eq!(selection(&shell), vec![a]);
+}
+
+/// The object under the pointer is the hover highlight.
+#[test]
+fn hover_follows_the_pointer() {
+    let mut shell = Shell::start();
+    let (a, _) = two_pieces(&mut shell);
+    shell.canvas_hover(dvec2(50.0, 50.0));
+    let hover = shell.app().canvas_status().unwrap().hover;
+    assert_eq!(hover, Some(PickTarget::Piece(a)));
+    shell.canvas_hover(dvec2(150.0, 50.0));
+    assert_eq!(shell.app().canvas_status().unwrap().hover, None);
+}
+
+/// A locked piece cannot be clicked or boxed.
+#[test]
+fn locked_pieces_are_not_selected_by_click_or_box() {
+    let mut shell = Shell::start();
+    let (a, b) = two_pieces(&mut shell);
+    lock(&mut shell, a);
+    shell.canvas_click(dvec2(50.0, 50.0));
+    assert!(selection(&shell).is_empty());
+    shell.canvas_drag(
+        dvec2(-10.0, -10.0),
+        dvec2(350.0, 110.0),
+        Modifiers::default(),
+    );
+    assert_eq!(selection(&shell), vec![b]);
+}
+
+/// A right-click on a locked piece offers Unlock, leaves the selection alone, and Unlock clears
+/// the lock in one undo step.
+#[test]
+fn right_click_on_a_locked_piece_offers_unlock() {
+    let mut shell = Shell::start();
+    let (a, b) = two_pieces(&mut shell);
+    lock(&mut shell, a);
+    shell.canvas_click(dvec2(250.0, 50.0));
+    let undo = undo_len(&shell);
+    shell.canvas_right_click(dvec2(50.0, 50.0));
+    assert_eq!(selection(&shell), vec![b]);
+    shell.click("Unlock");
+    let open = shell.app().session().active_document().unwrap();
+    let geometry = PatternGeometry::build(open.editor().document());
+    assert!(!geometry.is_locked(a));
+    assert_eq!(undo_len(&shell), undo + 1);
+}
+
+/// A right-click on an unlocked piece opens a menu without Unlock.
+#[test]
+fn right_click_on_an_unlocked_piece_has_no_unlock_entry() {
+    let mut shell = Shell::start();
+    let _ = two_pieces(&mut shell);
+    shell.canvas_right_click(dvec2(50.0, 50.0));
+    assert!(shell.has_in_menu("New"));
+    assert!(!shell.has_in_menu("Unlock"));
+}
+
+/// A right-click on empty canvas opens no menu.
+#[test]
+fn right_click_on_empty_canvas_opens_no_menu() {
+    let mut shell = Shell::start();
+    let _ = two_pieces(&mut shell);
+    shell.canvas_right_click(dvec2(150.0, 50.0));
+    assert!(!shell.has_in_menu("New"));
+}
+
+/// Select next and select previous step through the pieces, wrap, and record no undo step.
+#[test]
+fn select_next_cycles_pieces_and_records_no_undo_step() {
+    let mut shell = Shell::start();
+    let (a, b) = two_pieces(&mut shell);
+    shell.press("Mod+Shift+A");
+    let undo = undo_len(&shell);
+    shell.press("Mod+CloseBracket");
+    assert_eq!(selection(&shell), vec![a]);
+    shell.press("Mod+CloseBracket");
+    assert_eq!(selection(&shell), vec![b]);
+    shell.press("Mod+CloseBracket");
+    assert_eq!(selection(&shell), vec![a]);
+    shell.press("Mod+OpenBracket");
+    assert_eq!(selection(&shell), vec![b]);
+    assert_eq!(undo_len(&shell), undo);
+}
+
+/// In point mode the cycle stays inside the piece of the primary.
+#[test]
+fn select_next_in_points_mode_stays_in_the_primary_piece() {
+    let mut shell = Shell::start();
+    let (a, _) = two_pieces(&mut shell);
+    shell.press("D");
+    shell.canvas_click(dvec2(100.0, 100.0));
+    let owner = |shell: &Shell, id| {
+        let open = shell.app().session().active_document().unwrap();
+        PatternGeometry::build(open.editor().document())
+            .owner(id)
+            .map(|o| o.piece)
+    };
+    for _ in 0..6 {
+        shell.press("Mod+CloseBracket");
+        let now = selection(&shell)[0];
+        assert_eq!(owner(&shell, now), Some(a));
+    }
+}

@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use seamwright_cmd::{
     CommandContext, CommandDef, CommandError, CommandId, DockSide, KeyChord, Mod, PanelContent,
-    PanelDef, PanelId, Registrar, RegistryError,
+    PanelDef, PanelId, Registrar, RegistryError, Selection,
 };
 use seamwright_doc::{
     ChoiceOption, ParamDef, ParamName, ParamSchema, ParamType, ParamValues, SchemaError, Unit,
@@ -22,6 +22,7 @@ use crate::{DisplayUnits, Menu, Strings, Text, UiMod, UiRegistrar, UiRegistryErr
 
 mod navigation;
 mod paint;
+mod select;
 mod settings;
 mod shared;
 mod view;
@@ -64,6 +65,15 @@ pub(crate) const CMD_MODE_PIECES: &str = "canvas.mode_pieces";
 
 /// The id of the command that makes a click pick points and handles.
 pub(crate) const CMD_MODE_POINTS: &str = "canvas.mode_points";
+
+/// The id of the command that selects the next pickable object.
+pub(crate) const CMD_SELECT_NEXT: &str = "canvas.select_next";
+
+/// The id of the command that selects the previous pickable object.
+pub(crate) const CMD_SELECT_PREVIOUS: &str = "canvas.select_previous";
+
+/// The id of the command that empties the selection.
+pub(crate) const CMD_CLEAR_SELECTION: &str = "canvas.clear_selection";
 
 /// The id of the command that shows or hides the grid.
 pub(crate) const CMD_TOGGLE_GRID: &str = "canvas.toggle_grid";
@@ -121,7 +131,7 @@ type SimpleCommand = (
 
 /// The commands that take no parameter, in the order the View menu lists them. The three
 /// commands that take a parameter are registered separately.
-const SIMPLE_COMMANDS: [SimpleCommand; 13] = [
+const SIMPLE_COMMANDS: [SimpleCommand; 15] = [
     (
         CMD_ZOOM_IN,
         "Zoom In",
@@ -165,6 +175,18 @@ const SIMPLE_COMMANDS: [SimpleCommand; 13] = [
         CanvasRequest::SetMode(CanvasMode::Points),
     ),
     (
+        CMD_SELECT_NEXT,
+        "Select Next",
+        Some("Mod+CloseBracket"),
+        CanvasRequest::SelectNext,
+    ),
+    (
+        CMD_SELECT_PREVIOUS,
+        "Select Previous",
+        Some("Mod+OpenBracket"),
+        CanvasRequest::SelectPrevious,
+    ),
+    (
         CMD_TOGGLE_GRID,
         "Show Grid",
         None,
@@ -201,6 +223,9 @@ const SIMPLE_COMMANDS: [SimpleCommand; 13] = [
         CanvasRequest::ToggleAutopan,
     ),
 ];
+
+/// The selection commands in the order the Edit menu lists them.
+const EDIT_ORDER: [&str; 3] = [CMD_SELECT_NEXT, CMD_SELECT_PREVIOUS, CMD_CLEAR_SELECTION];
 
 /// Every canvas command in the order the View menu lists them.
 const MENU_ORDER: [&str; 16] = [
@@ -322,6 +347,16 @@ impl CanvasMod {
         })
     }
 
+    /// The command that empties the selection of the active document. It acts on the session
+    /// directly, so it works while no canvas is shown.
+    fn clear_selection(&self) -> CommandDef {
+        let run = |context: &mut CommandContext<'_>, _params: &ParamValues| {
+            context.set_selection(Selection::new());
+            Ok(())
+        };
+        CommandDef::new(command_id(CMD_CLEAR_SELECTION), "Clear Selection", run)
+    }
+
     /// The command that sets the zoom to a percentage of the true size.
     fn zoom_to(&self) -> CommandDef {
         let shared = self.shared.clone();
@@ -400,6 +435,8 @@ impl Mod for CanvasMod {
             }
             registrar.command(def)?;
         }
+        let chord = KeyChord::parse("Mod+Shift+A").expect("the shortcut is chord text");
+        registrar.command(self.clear_selection().with_shortcut(chord))?;
         registrar.command(self.zoom_to())?;
         registrar.command(self.set_piece_style())?;
         registrar.command(self.set_grid_spacing())?;
@@ -432,6 +469,9 @@ impl UiMod for CanvasUiMod {
     }
 
     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+        for id in EDIT_ORDER {
+            registrar.menu_item(Menu::Edit, &command_id(id))?;
+        }
         for id in MENU_ORDER {
             registrar.menu_item(Menu::View, &command_id(id))?;
         }

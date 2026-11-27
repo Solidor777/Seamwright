@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Selection on the canvas: what a press picks, how a click, a Shift-click, a box and a
+//! double-click change the selection, which object a right-click is about, and the order in
+//! which the select-next and select-previous commands step through objects.
+//!
+//! A pick uses a tolerance of `PICK_TOLERANCE_POINTS` screen points, converted to millimetres
+//! by dividing by the zoom, so the grip on a line stays the same on screen at every zoom.
+
+use std::collections::BTreeSet;
+
+use egui::{Event, PointerButton, Pos2, Rect};
+use glam::{DVec2, dvec2};
+use seamwright_doc::pattern::PatternGeometry;
+use seamwright_doc::{ObjectId, ParamName, ParamValues, Value};
+use seamwright_geom::Aabb;
+use seamwright_render::canvas::{
+    PickFilter, PickTarget, RubberBand, Viewport, box_select, pick, pick_any, target_id,
+};
+
+use super::shared::CanvasMode;
+
+/// The distance from a pointer position within which an object is picked, in screen points.
+const PICK_TOLERANCE_POINTS: f64 = 6.0;
+
+/// The longest time between two clicks that make a double-click, in seconds.
+const DOUBLE_CLICK_SECONDS: f64 = 0.5;
+
+/// The distance the pointer may move between press and release for the pair to be a click, in
+/// screen points.
+const CLICK_SLOP_POINTS: f32 = 4.0;
+
+/// The kinds of object a click, a box and a hover reach in `mode`: pieces and internal contours
+/// in piece mode, points and segments in point mode.
+pub(super) fn filter_for(mode: CanvasMode) -> PickFilter {
+    match mode {
+        CanvasMode::Pieces => PickFilter {
+            pieces: true,
+            contours: true,
+            ..PickFilter::default()
+        },
+        CanvasMode::Points => PickFilter {
+            points: true,
+            segments: true,
+            ..PickFilter::default()
+        },
+    }
+}
+
+/// The pick tolerance of `view` in millimetres.
+fn tolerance_mm(view: &Viewport) -> f64 {
+    PICK_TOLERANCE_POINTS / view.zoom
+}
+
+/// The parameters of a run of the unlock command for `object`.
+pub(super) fn unlock_params(object: ObjectId) -> ParamValues {
+    let name = ParamName::new("objects").expect("the parameter name is valid");
+    ParamValues::from([(name, Value::RefList(vec![object]))])
+}
+
+/// What one frame of the canvas gives the selection logic.
+pub(super) struct Frame<'a> {
+    /// The input events of the frame, oldest first.
+    pub(super) events: &'a [Event],
+    /// The canvas area on screen.
+    pub(super) rect: Rect,
+    /// The part of the pattern plane shown.
+    pub(super) view: &'a Viewport,
+    /// The geometry of the shown document, if any.
+    pub(super) geometry: Option<&'a PatternGeometry>,
+    /// What a click picks.
+    pub(super) mode: CanvasMode,
+    /// The selection now.
+    pub(super) selection: &'a [ObjectId],
+    /// The pointer position, when the pointer is over the canvas and nothing covers it.
+    pub(super) pointer: Option<Pos2>,
+    /// Whether a press may start a selection: no tool runs and no pan gesture is held.
+    pub(super) active: bool,
+    /// The time of the frame in seconds, from any fixed start.
+    pub(super) time: f64,
+}
+
+/// A held primary button.
+struct Press {
+    /// Where the button went down.
+    start: Pos2,
+    /// Where the pointer is now.
+    current: Pos2,
+    /// The object under the press, or `None` on empty canvas.
+    hit: Option<PickTarget>,
+    /// Whether Shift was held at the press.
+    shift: bool,
+    /// Whether the pointer has moved beyond the click slop.
+    moved: bool,
+}
+
+/// What the canvas remembers between frames about selecting.
+#[derive(Default)]
+pub(super) struct SelectState {
+    /// The held primary button, if any.
+    press: Option<Press>,
+    /// The object under the pointer.
+    pub(super) hover: Option<PickTarget>,
+    /// The object the last right-click was on, or `None` after a right-click on empty canvas.
+    pub(super) context: Option<PickTarget>,
+    /// Where and when the last click that could start a double-click happened.
+    last_click: Option<(Pos2, f64)>,
+}
+
+/// The pattern-plane position of the screen position `at` in a canvas whose top-left corner is
+/// `rect.min`.
+fn world_of(view: &Viewport, rect: Rect, at: Pos2) -> DVec2 {
+    let local = at - rect.min;
+    view.to_world(dvec2(f64::from(local.x), f64::from(local.y)))
+}
+
+/// The selection after a click on `hit`: with Shift the hit is toggled and an added hit becomes
+/// primary, and Shift on empty canvas changes nothing; without Shift the hit alone, or nothing.
+fn after_click(selection: &[ObjectId], hit: Option<PickTarget>, shift: bool) -> Vec<ObjectId> {
+    let Some(id) = hit.map(target_id) else {
+        return if shift {
+            selection.to_vec()
+        } else {
+            Vec::new()
+        };
+    };
+    if !shift {
+        return vec![id];
+    }
+    if selection.contains(&id) {
+        selection
+            .iter()
+            .copied()
+            .filter(|other| *other != id)
+            .collect()
+    } else {
+        selection.iter().copied().chain([id]).collect()
+    }
+}
+
+impl SelectState {
+    /// Reads the events of `frame` and returns the selection they ask for, or `None` when the
+    /// selection stays as it is.
+    ///
+    /// A press that lands on an object and moves does nothing. A press on empty canvas that moves
+    /// draws a box, and its release selects what the box encloses; Shift adds to the selection.
+    /// A secondary press only records the object under it, and changes no selection.
+    pub(super) fn update(&mut self, frame: &Frame<'_>) -> Option<Vec<ObjectId>> {
+        let mut result = None;
+        let filter = filter_for(frame.mode);
+        let tolerance = tolerance_mm(frame.view);
+        for event in frame.events {
+            match event {
+                Event::PointerButton {
+                    pos,
+                    button,
+                    pressed: true,
+                    modifiers,
+                } if frame.active && frame.pointer.is_some() && frame.rect.contains(*pos) => {
+                    let at = world_of(frame.view, frame.rect, *pos);
+                    match button {
+                        PointerButton::Primary => {
+                            let hit = frame
+                                .geometry
+                                .and_then(|geometry| pick(geometry, at, tolerance, &filter, &[]));
+                            self.press = Some(Press {
+                                start: *pos,
+                                current: *pos,
+                                hit,
+                                shift: modifiers.shift,
+                                moved: false,
+                            });
+                        }
+                        PointerButton::Secondary => {
+                            self.context = frame.geometry.and_then(|geometry| {
+                                pick_any(geometry, at, tolerance, &filter, &[])
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+                Event::PointerMoved(pos) => {
+                    if let Some(press) = &mut self.press {
+                        press.current = *pos;
+                        press.moved |= (*pos - press.start).length() >= CLICK_SLOP_POINTS;
+                    }
+                }
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    ..
+                } => {
+                    if let Some(press) = self.press.take() {
+                        let current = selection_now(&result, frame.selection);
+                        let double = !press.moved && self.is_double_click(*pos, frame.time);
+                        result = Some(match press.hit {
+                            Some(
+                                PickTarget::Point(id) | PickTarget::Segment { segment: id, .. },
+                            ) if double => {
+                                owner_piece(frame.geometry, id).map_or(current, |piece| vec![piece])
+                            }
+                            _ => self.finish(frame, &press, *pos, current),
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.hover = match (self.press.as_ref(), frame.pointer, frame.geometry) {
+            (None, Some(pos), Some(geometry)) if frame.active => {
+                let at = world_of(frame.view, frame.rect, pos);
+                pick(geometry, at, tolerance, &filter, &[])
+            }
+            _ => None,
+        };
+        result
+    }
+
+    /// Records a click released at `pos` at time `time` and says whether it completes a
+    /// double-click: a second click within `DOUBLE_CLICK_SECONDS` and the click slop of the first.
+    fn is_double_click(&mut self, pos: Pos2, time: f64) -> bool {
+        let double = self.last_click.is_some_and(|(at, when)| {
+            time - when <= DOUBLE_CLICK_SECONDS && (pos - at).length() <= CLICK_SLOP_POINTS
+        });
+        self.last_click = if double { None } else { Some((pos, time)) };
+        double
+    }
+
+    /// The selection after the release of `press` at `pos`, when the selection was
+    /// `current` before it.
+    fn finish(
+        &self,
+        frame: &Frame<'_>,
+        press: &Press,
+        pos: Pos2,
+        current: Vec<ObjectId>,
+    ) -> Vec<ObjectId> {
+        if !press.moved {
+            return after_click(&current, press.hit, press.shift);
+        }
+        if press.hit.is_some() {
+            return current;
+        }
+        let Some(geometry) = frame.geometry else {
+            return current;
+        };
+        let corners = [
+            world_of(frame.view, frame.rect, press.start),
+            world_of(frame.view, frame.rect, pos),
+        ];
+        let Some(rect) = Aabb::from_points(corners) else {
+            return current;
+        };
+        let inside = box_select(geometry, rect, &filter_for(frame.mode));
+        if press.shift {
+            let mut merged = current;
+            for id in inside {
+                if !merged.contains(&id) {
+                    merged.push(id);
+                }
+            }
+            merged
+        } else {
+            inside
+        }
+    }
+
+    /// The box being dragged, in millimetres, or `None` when no box is being dragged.
+    pub(super) fn rubber_band(&self, rect: Rect, view: &Viewport) -> Option<RubberBand> {
+        let press = self.press.as_ref()?;
+        (press.moved && press.hit.is_none()).then(|| RubberBand::Box {
+            from: world_of(view, rect, press.start),
+            to: world_of(view, rect, press.current),
+        })
+    }
+}
+
+/// The piece that owns the object `id`, when the geometry holds both.
+fn owner_piece(geometry: Option<&PatternGeometry>, id: ObjectId) -> Option<ObjectId> {
+    geometry?.owner(id).map(|owner| owner.piece)
+}
+
+/// The selection a frame has reached so far: what an earlier event of the frame asked for, or
+/// `selection`.
+fn selection_now(result: &Option<Vec<ObjectId>>, selection: &[ObjectId]) -> Vec<ObjectId> {
+    result.clone().unwrap_or_else(|| selection.to_vec())
+}
+
+/// The object that the select-next command (`forward`) or the select-previous command picks
+/// from `selection`, or `None` when there is nothing to step to.
+///
+/// The candidates are in ascending id order. In piece mode they are the unlocked pieces; in
+/// point mode they are the unlocked points of the primary's piece, or of every piece when
+/// nothing is selected. Stepping starts after (or before) the primary and wraps; a primary that
+/// is not a candidate starts at the first (or last) one.
+pub(super) fn cycle(
+    geometry: &PatternGeometry,
+    mode: CanvasMode,
+    selection: &[ObjectId],
+    forward: bool,
+) -> Option<ObjectId> {
+    let primary = selection.last().copied();
+    let candidates: Vec<ObjectId> = match mode {
+        CanvasMode::Pieces => geometry
+            .pieces()
+            .iter()
+            .map(|piece| piece.id)
+            .filter(|id| !geometry.is_locked(*id))
+            .collect(),
+        CanvasMode::Points => {
+            let of_primary = primary
+                .and_then(|id| geometry.owner(id))
+                .map(|owner| owner.piece);
+            let points: BTreeSet<ObjectId> = geometry
+                .pieces()
+                .iter()
+                .filter(|piece| of_primary.is_none_or(|owner| owner == piece.id))
+                .flat_map(|piece| std::iter::once(&piece.outline).chain(&piece.internals))
+                .flat_map(|contour| &contour.edges)
+                .flat_map(|edge| {
+                    [edge.start, edge.end]
+                        .into_iter()
+                        .chain(edge.via.iter().copied())
+                })
+                .filter(|id| !geometry.is_locked(*id))
+                .collect();
+            points.into_iter().collect()
+        }
+    };
+    let count = candidates.len();
+    if count == 0 {
+        return None;
+    }
+    let at = primary.and_then(|id| candidates.iter().position(|candidate| *candidate == id));
+    let next = match (at, forward) {
+        (Some(at), true) => (at + 1) % count,
+        (Some(at), false) => (at + count - 1) % count,
+        (None, true) => 0,
+        (None, false) => count - 1,
+    };
+    candidates.get(next).copied()
+}
