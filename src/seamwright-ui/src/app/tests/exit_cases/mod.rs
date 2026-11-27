@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use seamwright_cmd::{DocumentHandle, PanelId};
 use seamwright_doc::{Object, ParamName, Value};
 
+use crate::canvas::{CanvasSettings, CanvasStatus};
 use crate::fixtures::{FakeDialogs, Shell};
 use crate::shell_mod::toggle_panel_command;
 
@@ -54,6 +55,10 @@ pub(super) struct Before {
     pub(super) quit_dialog: bool,
     /// Whether the window is to close.
     pub(super) closing: bool,
+    /// What the canvas last drew, or `None` before its first frame.
+    pub(super) canvas: Option<CanvasStatus>,
+    /// The canvas settings.
+    pub(super) settings: CanvasSettings,
 }
 
 impl Before {
@@ -76,6 +81,8 @@ impl Before {
             close_dialog: app.close_asked(),
             quit_dialog: app.quit_asked(),
             closing: app.should_close(),
+            canvas: app.canvas_status(),
+            settings: app.canvas_settings(),
         }
     }
 }

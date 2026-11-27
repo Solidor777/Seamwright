@@ -21,6 +21,9 @@ use seamwright_cmd::{
 };
 use seamwright_doc::{ParamName, ParamType, ParamValues, Value};
 
+use crate::canvas::{
+    CANVAS_FILE, CANVAS_TAG, CanvasSettings, CanvasShared, CanvasUiMod, status_text,
+};
 use crate::dock::{Dock, LAYOUTS_FILE, LayoutProblem};
 use crate::gpu::{self, GpuHealth};
 use crate::icons::{ICON_FAMILY, install_fonts};
@@ -289,6 +292,10 @@ pub struct ShellApp {
     ui_registry: UiRegistry,
     /// Where the shell's own commands post what they ask of the window.
     bus: ShellBus,
+    /// What the canvas commands, the canvas views and the shell share.
+    canvas: CanvasShared,
+    /// The file the canvas settings are saved to. It stays untouched when it could not be read.
+    canvas_file: SettingsFile,
     /// The panel each show-or-hide command belongs to.
     toggles: BTreeMap<CommandId, PanelId>,
     /// The panes between the menu bar and the status bar, and their layouts.
@@ -427,10 +434,14 @@ impl ShellApp {
         let mut strings = Strings::new(tables, "en")?;
 
         let bus = ShellBus::default();
+        let canvas = CanvasShared::default();
         let extra: Vec<&dyn Mod> = config.mods.iter().map(|a_mod| a_mod.as_ref()).collect();
-        let (registry, toggles) = assemble_registry(&extra, &bus)?;
+        let (registry, toggles) = assemble_registry(&extra, &bus, &canvas)?;
         let registry = Arc::new(registry);
-        let mut ui_mods: Vec<Box<dyn UiMod>> = vec![Box::new(ShellUiMod)];
+        let mut ui_mods: Vec<Box<dyn UiMod>> = vec![
+            Box::new(ShellUiMod),
+            Box::new(CanvasUiMod::new(canvas.clone())),
+        ];
         ui_mods.extend(config.ui_mods);
         let ui_refs: Vec<&dyn UiMod> = ui_mods.iter().map(|a_mod| a_mod.as_ref()).collect();
         let ui_registry = UiRegistry::build(&registry, &ui_refs)?;
@@ -446,6 +457,18 @@ impl ShellApp {
         strings.set_language(&preferences.language);
         preferences.keymap.apply(session.keymap_mut(), &registry);
         let status = unusable.map(|detail| Self::unusable_text(&strings, file.path(), &detail));
+
+        let mut canvas_file = SettingsFile::new(config.dirs.config.join(CANVAS_FILE), CANVAS_TAG);
+        let canvas_unusable = match canvas_file.load(CanvasSettings::from_json) {
+            SettingsLoad::Loaded(settings) => {
+                canvas.load_settings(settings);
+                None
+            }
+            SettingsLoad::Missing => None,
+            SettingsLoad::Unusable { message } => Some(message),
+        };
+        let canvas_unusable = canvas_unusable
+            .map(|detail| Self::unusable_text(&strings, canvas_file.path(), &detail));
 
         let layouts_path = config.dirs.config.join(LAYOUTS_FILE);
         let (dock, layout_messages) = Dock::load(layouts_path, &registry, &strings);
@@ -473,6 +496,7 @@ impl ShellApp {
 
         let status = status
             .into_iter()
+            .chain(canvas_unusable)
             .chain(layout_messages)
             .chain(recent_unusable)
             .chain(recovery_off)
@@ -485,6 +509,8 @@ impl ShellApp {
             applied_theme: None,
             ui_registry,
             bus,
+            canvas,
+            canvas_file,
             toggles,
             dock,
             status,
@@ -560,6 +586,7 @@ impl ShellApp {
         for request in self.bus.drain() {
             self.handle(&request);
         }
+        self.settle_canvas(ui.ctx());
         if self.poll_pick() {
             ui.ctx().request_repaint_after(PICK_POLL);
         }
@@ -568,6 +595,19 @@ impl ShellApp {
             ui.ctx().request_repaint();
         }
         self.autosave_tick(ui.ctx());
+    }
+
+    /// Writes the canvas settings when a command changed them, and asks for a frame when a
+    /// canvas command waits for the canvas to apply it.
+    fn settle_canvas(&self, ctx: &egui::Context) {
+        if let Some(settings) = self.canvas.take_changed_settings()
+            && let Err(error) = self.canvas_file.save(settings.to_json())
+        {
+            tracing::warn!(%error, "the canvas settings could not be saved");
+        }
+        if self.canvas.has_requests() {
+            ctx.request_repaint();
+        }
     }
 
     /// The session: the open documents, the keymap and the running tool.
@@ -718,9 +758,11 @@ impl ShellApp {
             tools.show(ui, |ui| self.tool_bar.show_options(ui, env, effects));
         }
         let message = self.status.as_deref();
+        let canvas_text = status_text(env.strings, env.units, &self.canvas);
         egui::Panel::bottom("status_bar").show(ui, |ui| {
             let prompt = |ui: &mut egui::Ui| self.tool_bar.show_prompt(ui, env, effects);
-            status::show(ui, env.strings, env.session, message, prompt);
+            let canvas = canvas_text.as_deref();
+            status::show(ui, env.strings, env.session, message, canvas, prompt);
         });
         egui::CentralPanel::default().show(ui, |ui| {
             self.dock.ui(ui, env, &self.ui_registry, effects);
@@ -1671,6 +1713,18 @@ impl ShellApp {
         let action = Action::Command(command.clone());
         bar.path_to(&action)
             .unwrap_or_else(|| panic!("no menu holds {command}"))
+    }
+
+    /// What the canvas drew in its last frame, or `None` before the first frame.
+    #[cfg(test)]
+    pub(crate) fn canvas_status(&self) -> Option<crate::canvas::CanvasStatus> {
+        self.canvas.status()
+    }
+
+    /// The canvas settings now.
+    #[cfg(test)]
+    pub(crate) fn canvas_settings(&self) -> CanvasSettings {
+        self.canvas.settings()
     }
 
     /// The panels that are not hidden, in layout order.

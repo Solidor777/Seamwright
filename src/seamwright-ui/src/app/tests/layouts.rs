@@ -69,9 +69,9 @@ fn hiding_a_panel_from_its_tab_menu_runs_its_toggle() {
 #[test]
 fn the_tab_menu_of_a_centre_panel_has_no_toggle() {
     let mut shell = Shell::start();
-    shell.secondary_click("Document");
+    shell.secondary_click("Pattern");
     assert!(shell.has("Reset Layout"));
-    assert!(!shell.has("Show or Hide Document"));
+    assert!(!shell.has("Show or Hide Pattern"));
     shell.click("Reset Layout");
     assert_eq!(shell.status(), "");
 }

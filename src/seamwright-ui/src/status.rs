@@ -47,12 +47,14 @@ pub(crate) fn document_text(strings: &Strings, session: &Session) -> Option<Stri
 /// Draws the status bar into `ui`: the running tool's prompt, then `message`, or the ready text
 /// when there is neither, and the text of the active document at the right edge.
 ///
+/// `canvas` is the text about the canvas, shown left of the document text when there is one.
 /// `tool_prompt` draws the prompt into the bar and returns whether a tool runs.
 pub(crate) fn show(
     ui: &mut egui::Ui,
     strings: &Strings,
     session: &Session,
     message: Option<&str>,
+    canvas: Option<&str>,
     tool_prompt: impl FnOnce(&mut egui::Ui) -> bool,
 ) {
     ui.horizontal(|ui| {
@@ -66,9 +68,14 @@ pub(crate) fn show(
             }
             None => {}
         }
-        if let Some(document) = document_text(strings, session) {
-            let right = egui::Layout::right_to_left(egui::Align::Center);
-            ui.with_layout(right, |ui| ui.label(document));
-        }
+        let right = egui::Layout::right_to_left(egui::Align::Center);
+        ui.with_layout(right, |ui| {
+            if let Some(document) = document_text(strings, session) {
+                ui.label(document);
+            }
+            if let Some(canvas) = canvas {
+                ui.label(canvas);
+            }
+        });
     });
 }

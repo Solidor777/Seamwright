@@ -5,6 +5,7 @@
 //! run headless. It may depend on every other library crate of the workspace.
 
 mod app;
+mod canvas;
 mod dirs;
 mod dock;
 mod document_area;
