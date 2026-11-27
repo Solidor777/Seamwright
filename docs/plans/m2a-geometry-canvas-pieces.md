@@ -2011,8 +2011,8 @@ fn canvas_settings_persist_across_restarts() {
   - **Click.** No modifier: the selection becomes the hit, or empty on empty canvas. Shift: toggles the hit; an added hit becomes primary. A box with Shift adds its objects.
   - **Double-click** on a point or segment selects its piece.
   - **Hover.** The hit under the pointer is drawn as `OverlayInput::hover`; the selection as `OverlayInput::selection`.
-  - **Right-click.** A secondary click on an object opens the shell's context menu for the object `pick_any` finds under it (locked objects included), without changing the selection. A locked target (itself, or through its piece or contour) gets an "Unlock" entry that runs `pattern.unlock { objects: [target] }`. A right-click on empty canvas opens no menu.
-  - Command `pattern.unlock` ("Unlock", parameter `objects`: `RefList` of the pattern kinds, required) clears `locked` on each listed object; one run is one undo step. It is registered by `PatternMod` and runs from the palette.
+  - **Right-click.** A secondary click on an object opens the shell's context menu for the object `pick_any` finds under it (locked objects included), without changing the selection. A locked target gets one entry that unlocks the object holding the lock: "Unlock" runs `pattern.unlock { objects: [target] }` when the target itself is locked; otherwise "Unlock Piece" or "Unlock Contour" runs it on the locked piece or contour that owns the target. A right-click on empty canvas opens no menu.
+  - Command `pattern.unlock` ("Unlock", parameter `objects`: `RefList` of the pattern kinds, required) clears `locked` on each listed object; one run is one undo step. It is registered by `PatternMod` as an internal command: its object list cannot be typed in the parameter prompt and a locked object cannot be selected, so the right-click menu is its only route; Part B's "Unlock All" covers the palette and keyboard.
   - Commands (none changes a document):
 
 | Id | Label | Shortcut |
