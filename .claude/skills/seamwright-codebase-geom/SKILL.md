@@ -29,6 +29,7 @@ description: Use before reading, planning, implementing or reviewing code under 
 - `CubicBez::tangent` at a collapsed end looks to the next distinct control point; `Curve::length` is quadrature of the speed (1e-9 mm), so `t_at_length` is an iterative solve that can return `NoConvergence`.
 - Curve intersection subdivides by parameter range with `range_box` because `Conic::split` changes the parametrisation; `Curve::intersect` of two overlapping curves is not supported. `Path::signed_area` scales its quadrature tolerance with the squared coordinate extent so far-away pieces terminate.
 - `ParamCurve::split` and `reversed` build values directly and do not revalidate, so a split at 0 or 1 can give a zero-length piece.
+- `offset_curve` fits cubics by Hermite interpolation and halves a span (to depth 16) until the distance to the original curve is within tolerance at 8 samples; where `|distance|` exceeds the radius of curvature the halving runs to full depth and the result cusps. `offset_path` trims inner corners with `Path::intersections` on the offset chains and snaps the cut ends to the crossing point.
 
 ## Tests
 
