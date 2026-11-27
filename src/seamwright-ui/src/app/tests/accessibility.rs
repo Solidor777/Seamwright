@@ -8,10 +8,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use egui_kittest::Harness;
+use glam::dvec2;
 use seamwright_cmd::{
     CommandDef, CommandId, Key, KeyChord, Mod, Modifiers, PanelId, Registrar, RegistryError,
 };
-use seamwright_doc::ParamValues;
+use seamwright_doc::{ParamValues, Value};
 
 use crate::fixtures::{INTERACTIVE, Shell, out_of_reach_under, scratch_dir, unnamed_under};
 use crate::{Icon, UiMod, UiRegistrar, UiRegistryError};
@@ -168,8 +169,12 @@ fn surfaces() -> Vec<Surface> {
             |s| s.has_in_menu("Reset Layout"),
         ),
         (
-            "document area context menu",
-            Shell::secondary_click_document_area,
+            "pattern canvas context menu",
+            |s| {
+                let size = [("width", Value::mm(100.0)), ("height", Value::mm(100.0))];
+                s.run_pattern("pattern.create_rectangle", &size);
+                s.canvas_right_click(dvec2(50.0, 50.0));
+            },
             |s| s.has_in_menu("Command Palette…"),
         ),
         (

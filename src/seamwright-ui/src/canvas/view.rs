@@ -8,22 +8,25 @@ use std::time::Duration;
 
 use egui::{Align, Event, Layout, PointerButton as EguiButton, Pos2, Rect, Sense, Ui, UiBuilder};
 use glam::{DVec2, dvec2};
+use seamwright_cmd::Selection;
 use seamwright_doc::{ObjectId, pattern::PatternGeometry};
 use seamwright_geom::Aabb;
 use seamwright_render::canvas::{
-    CanvasPalette, CanvasScene, DisplayOptions, SceneKey, Viewport, build_scene, grid_lines,
-    scene_key,
+    CanvasPalette, CanvasScene, DisplayOptions, OverlayInput, SceneKey, Viewport, build_overlay,
+    build_scene, grid_lines, scene_key, target_id,
 };
 
 use super::navigation::{ACTUAL_ZOOM, ZOOM_STEP, autopan_delta, wheel_factor, wheel_pan};
 use super::paint::{LabelText, Layers, paint_cpu, paint_gpu, paint_labels};
+use super::select::{Frame, SelectState, cycle, unlock_params};
 use super::settings::CanvasSettings;
 use super::shared::{Backend, CanvasMode, CanvasRequest, CanvasShared, CanvasStatus};
 use super::{CMD_ZOOM_FIT, CMD_ZOOM_SELECTION, command_id, zoom_percent_text, zoom_to_params};
-use crate::document_area::show_context_menu;
+use crate::document_area::show_context_menu_with;
 use crate::navigation::{PointerButton, WheelAction};
 use crate::shortcuts::{key_of, modifiers_of};
 use crate::{PanelContext, PanelView, Text};
+use seamwright_cmd::builtin::pattern::CMD_UNLOCK;
 
 /// The fraction of the canvas left empty around the pieces when the view fits them.
 const FIT_MARGIN: f64 = 0.05;
@@ -52,10 +55,14 @@ struct DocumentCache {
     generation: u64,
 }
 
-/// What the grid scene depends on.
+/// What the overlay scene depends on.
 #[derive(Clone, Debug, PartialEq)]
 struct OverlayKey {
-    /// The view the grid was built for.
+    /// The handle and revision of the geometry the highlights were built for.
+    geometry: Option<(u64, u64)>,
+    /// What the highlights show.
+    input: OverlayInput,
+    /// The view the overlay was built for.
     view: Viewport,
     /// Whether the grid is shown.
     show: bool,
@@ -67,7 +74,7 @@ struct OverlayKey {
     dark: bool,
 }
 
-/// The grid scene and what it was built for.
+/// The overlay scene (grid and highlights) and what it was built for.
 struct OverlayCache {
     /// What the scene was built for.
     key: OverlayKey,
@@ -97,8 +104,10 @@ pub(super) struct CanvasView {
     geometry: Option<((u64, u64), Arc<PatternGeometry>)>,
     /// The document scene.
     document: Option<DocumentCache>,
-    /// The grid scene.
+    /// The overlay scene.
     overlay: Option<OverlayCache>,
+    /// What the pointer has picked and is dragging.
+    select: SelectState,
     /// The generation the next rebuilt scene takes.
     generation: u64,
     /// Where the last pan step ended while a pan gesture is held.
@@ -121,6 +130,7 @@ impl CanvasView {
             geometry: None,
             document: None,
             overlay: None,
+            select: SelectState::default(),
             generation: 0,
             pan_from: None,
             logged: false,
@@ -176,7 +186,7 @@ impl CanvasView {
     }
 
     /// Applies the requests the commands posted since the last frame.
-    fn apply_requests(&mut self, cx: &PanelContext<'_>) {
+    fn apply_requests(&mut self, cx: &mut PanelContext<'_>) {
         let geometry = self.geometry();
         let centre = self.view.size / 2.0;
         for request in self.shared.take_requests() {
@@ -205,6 +215,20 @@ impl CanvasView {
                 CanvasRequest::ZoomTo(percent) => {
                     let factor = ACTUAL_ZOOM * percent / 100.0 / self.view.zoom;
                     self.view.zoom_about(centre, factor);
+                }
+                CanvasRequest::SelectNext | CanvasRequest::SelectPrevious => {
+                    let forward = request == CanvasRequest::SelectNext;
+                    let selection = cx
+                        .session()
+                        .active_document()
+                        .map(|open| open.selection().ids().to_vec())
+                        .unwrap_or_default();
+                    let chosen = geometry
+                        .as_ref()
+                        .and_then(|geometry| cycle(geometry, self.mode, &selection, forward));
+                    if let Some(id) = chosen {
+                        cx.set_selection(Selection::from_ids([id]));
+                    }
                 }
                 CanvasRequest::SetMode(mode) => self.mode = mode,
                 _ => {}
@@ -297,9 +321,83 @@ impl CanvasView {
         }
     }
 
+    /// Reads this frame's pointer events for selection and queues the selection they ask for.
+    fn select(
+        &mut self,
+        ui: &Ui,
+        cx: &mut PanelContext<'_>,
+        rect: Rect,
+        response: &egui::Response,
+    ) {
+        let events = ui.input(|input| input.events.clone());
+        let time = ui.input(|input| input.time);
+        let geometry = self.geometry();
+        let selection = cx
+            .session()
+            .active_document()
+            .map(|open| open.selection().ids().to_vec())
+            .unwrap_or_default();
+        let pointer = response
+            .contains_pointer()
+            .then(|| ui.input(|input| input.pointer.hover_pos()))
+            .flatten();
+        let frame = Frame {
+            events: &events,
+            rect,
+            view: &self.view,
+            geometry: geometry.as_deref(),
+            mode: self.mode,
+            selection: &selection,
+            pointer,
+            active: cx.session().active_tool().is_none() && self.pan_from.is_none(),
+            time,
+        };
+        if let Some(ids) = self.select.update(&frame) {
+            cx.set_selection(Selection::from_ids(ids));
+        }
+    }
+
+    /// What the overlay shows: the selection, the hovered object and the box being dragged.
+    fn overlay_input(&self, cx: &PanelContext<'_>, rect: Rect) -> OverlayInput {
+        let selection = cx
+            .session()
+            .active_document()
+            .map(|open| open.selection().ids().to_vec())
+            .unwrap_or_default();
+        OverlayInput {
+            selection,
+            hover: self.select.hover,
+            show_handles: self.mode == CanvasMode::Points,
+            rubber_band: self.select.rubber_band(rect, &self.view),
+            ..OverlayInput::default()
+        }
+    }
+
+    /// Shows the context menu of the object the last right-click was on, with an Unlock entry when
+    /// the object is locked. A right-click on empty canvas opens no menu.
+    fn context_menu(&self, response: &egui::Response, cx: &mut PanelContext<'_>) {
+        let Some(target) = self.select.context else {
+            return;
+        };
+        let object = target_id(target);
+        let locked = self
+            .geometry()
+            .is_some_and(|geometry| geometry.is_locked(object));
+        show_context_menu_with(response, cx, |ui, cx| {
+            let unlock = command_id(CMD_UNLOCK);
+            if locked
+                && let Some(label) = cx.command_name(&unlock)
+                && ui.button(label).clicked()
+            {
+                cx.run_command(unlock, unlock_params(object), None);
+                ui.close();
+            }
+        });
+    }
+
     /// The layers to draw: the document scene and the grid, rebuilt when what they depend on
     /// changed.
-    fn layers(&mut self, settings: &CanvasSettings, dark: bool) -> Layers {
+    fn layers(&mut self, settings: &CanvasSettings, dark: bool, input: OverlayInput) -> Layers {
         let palette = palette_of(dark);
         let options = DisplayOptions {
             style: settings.piece_style,
@@ -330,6 +428,8 @@ impl CanvasView {
             });
         }
         let key = OverlayKey {
+            geometry: self.geometry.as_ref().map(|(key, _)| *key),
+            input,
             view: self.view,
             show: settings.show_grid,
             spacing: settings.grid_spacing,
@@ -337,17 +437,17 @@ impl CanvasView {
             dark,
         };
         if self.overlay.as_ref().is_none_or(|cache| cache.key != key) {
-            let origin = self.view.centre;
-            let lines = if key.show {
-                grid_lines(&self.view, key.spacing, key.auto, origin, &palette)
-            } else {
-                Vec::new()
+            let mut scene = match self.geometry() {
+                Some(geometry) => build_overlay(&geometry, &self.view, &key.input, &palette),
+                None => CanvasScene {
+                    origin: self.view.centre,
+                    ..CanvasScene::default()
+                },
             };
-            let scene = CanvasScene {
-                origin,
-                lines,
-                ..CanvasScene::default()
-            };
+            if key.show {
+                let grid = grid_lines(&self.view, key.spacing, key.auto, scene.origin, &palette);
+                scene.lines.splice(0..0, grid);
+            }
             self.generation += 1;
             self.overlay = Some(OverlayCache {
                 key,
@@ -412,8 +512,10 @@ impl PanelView for CanvasView {
         self.follow_document(cx, size);
         self.apply_requests(cx);
         self.navigate(ui, cx, rect, &response, &settings);
+        self.select(ui, cx, rect, &response);
 
-        let layers = self.layers(&settings, dark);
+        let overlay = self.overlay_input(cx, rect);
+        let layers = self.layers(&settings, dark, overlay);
         let painter = ui.painter_at(rect);
         let background = palette.background.0;
         painter.rect_filled(
@@ -465,9 +567,10 @@ impl PanelView for CanvasView {
             cursor,
             backend,
             drawn_pieces,
+            hover: self.select.hover,
         });
         self.zoom_field(ui, cx, rect);
-        show_context_menu(&response, cx);
+        self.context_menu(&response, cx);
     }
 }
 

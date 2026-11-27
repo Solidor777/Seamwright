@@ -9,7 +9,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use glam::DVec2;
-use seamwright_render::canvas::{PieceStyle, Viewport};
+use seamwright_render::canvas::{PickTarget, PieceStyle, Viewport};
 
 use super::settings::CanvasSettings;
 
@@ -45,6 +45,8 @@ pub(crate) struct CanvasStatus {
     pub(crate) backend: Backend,
     /// The number of pieces drawn.
     pub(crate) drawn_pieces: usize,
+    /// The object under the pointer, as the canvas draws its highlight.
+    pub(crate) hover: Option<PickTarget>,
 }
 
 /// One thing a canvas command asks of the canvas.
@@ -62,6 +64,10 @@ pub(crate) enum CanvasRequest {
     ZoomActual,
     /// Set the zoom to this percentage of the true size.
     ZoomTo(f64),
+    /// Select the next pickable object after the primary, wrapping at the end.
+    SelectNext,
+    /// Select the previous pickable object before the primary, wrapping at the start.
+    SelectPrevious,
     /// Choose what a click picks.
     SetMode(CanvasMode),
     /// Show or hide the grid.

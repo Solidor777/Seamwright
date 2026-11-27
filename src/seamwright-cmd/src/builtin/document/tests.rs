@@ -293,16 +293,19 @@ fn open_recovered_without_an_original_has_no_path() {
     assert!(s.active_document().unwrap().editor().is_modified());
 }
 
-/// The set-property and open-recovered commands, and no others, are internal.
+/// The set-property, open-recovered and unlock commands, and no others, are internal.
 #[test]
-fn only_the_two_editing_helpers_are_internal() {
+fn only_the_three_editing_helpers_are_internal() {
     let registry = builtin_registry().unwrap();
     let internal: Vec<String> = registry
         .commands()
         .filter(|c| c.internal)
         .map(|c| c.id.to_string())
         .collect();
-    assert_eq!(internal, [CMD_SET_PARAM, CMD_OPEN_RECOVERED]);
+    assert_eq!(
+        internal,
+        [CMD_SET_PARAM, CMD_OPEN_RECOVERED, "pattern.unlock"]
+    );
 }
 
 /// The built-in registry holds the document commands in order, their labels and the

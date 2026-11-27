@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The exit-test rows of the canvas commands.
 
-use seamwright_doc::Value;
+use glam::dvec2;
+use seamwright_cmd::Selection;
+use seamwright_doc::pattern::PatternGeometry;
+use seamwright_doc::{ObjectId, Value};
 
 use super::{Before, Case};
 use crate::canvas::{ACTUAL_ZOOM, CanvasMode, CanvasSettings};
@@ -48,6 +51,38 @@ fn selected_rectangle(shell: &mut Shell) {
     shell.run_command("canvas.zoom_actual");
 }
 
+/// The ids of the pieces of the active document, in id order.
+fn piece_ids(shell: &Shell) -> Vec<ObjectId> {
+    let open = shell.app().session().active_document().unwrap();
+    let geometry = PatternGeometry::build(open.editor().document());
+    geometry.pieces().iter().map(|piece| piece.id).collect()
+}
+
+/// Creates two rectangle pieces side by side, zooms to fit them and selects the piece at
+/// `index`.
+fn two_pieces_one_selected(shell: &mut Shell, index: usize) {
+    let size = [("width", Value::mm(100.0)), ("height", Value::mm(100.0))];
+    shell.run_pattern("pattern.create_rectangle", &size);
+    let far = [
+        ("width", Value::mm(100.0)),
+        ("height", Value::mm(100.0)),
+        ("corner", Value::Point(dvec2(200.0, 0.0))),
+    ];
+    shell.run_pattern("pattern.create_rectangle", &far);
+    shell.run_command("canvas.zoom_fit");
+    let chosen = piece_ids(shell)[index];
+    let session = shell.app_mut().session_mut();
+    let handle = session.active().unwrap();
+    session.set_selection(handle, Selection::from_ids([chosen]));
+    shell.step();
+}
+
+/// Whether the piece at `index` is the only selected object and the document is as in `before`.
+fn only_piece_selected(shell: &Shell, before: &Before, index: usize) -> bool {
+    let open = shell.app().session().active_document().unwrap();
+    open.selection().ids() == [piece_ids(shell)[index]] && document_unchanged(shell, before)
+}
+
 /// The rows of the canvas commands.
 pub(super) fn cases() -> Vec<Case> {
     vec![
@@ -69,6 +104,18 @@ pub(super) fn cases() -> Vec<Case> {
             .values(&[("Percent", "200")])
             .check(|shell, before| {
                 (zoom(shell) - 2.0 * ACTUAL_ZOOM).abs() < 1e-9 && document_unchanged(shell, before)
+            }),
+        Case::new("canvas.select_next")
+            .setup(|shell, _| two_pieces_one_selected(shell, 0))
+            .check(|shell, before| only_piece_selected(shell, before, 1)),
+        Case::new("canvas.select_previous")
+            .setup(|shell, _| two_pieces_one_selected(shell, 1))
+            .check(|shell, before| only_piece_selected(shell, before, 0)),
+        Case::new("canvas.clear_selection")
+            .setup(|shell, _| two_pieces_one_selected(shell, 0))
+            .check(|shell, before| {
+                let open = shell.app().session().active_document().unwrap();
+                open.selection().is_empty() && document_unchanged(shell, before)
             }),
         Case::new("canvas.mode_pieces")
             .setup(|shell, _| shell.run_command("canvas.mode_points"))

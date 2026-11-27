@@ -26,7 +26,18 @@ impl PanelView for DocumentAreaView {
 
 /// Opens the context menu of the document area on a secondary click of `area`.
 pub(crate) fn show_context_menu(area: &egui::Response, cx: &mut PanelContext<'_>) {
+    show_context_menu_with(area, cx, |_, _| {});
+}
+
+/// Opens the context menu of the document area on a secondary click of `area`, with the entries
+/// that `extra` adds above the commands of `CONTEXT_COMMANDS`.
+pub(crate) fn show_context_menu_with(
+    area: &egui::Response,
+    cx: &mut PanelContext<'_>,
+    extra: impl FnOnce(&mut egui::Ui, &mut PanelContext<'_>),
+) {
     area.context_menu(|ui| {
+        extra(ui, cx);
         for id in CONTEXT_COMMANDS {
             let id = CommandId::parse(id).expect("the built-in command ids are qualified names");
             cx.command_menu_item(ui, &id);

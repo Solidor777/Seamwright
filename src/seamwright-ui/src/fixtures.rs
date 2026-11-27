@@ -1366,6 +1366,93 @@ impl Shell {
         });
     }
 
+    /// Sends one pointer button event at the screen position `pos`, then runs one frame.
+    fn canvas_button(
+        &mut self,
+        pos: egui::Pos2,
+        button: egui::PointerButton,
+        pressed: bool,
+        modifiers: Modifiers,
+    ) {
+        self.harness.event(Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers,
+        });
+        self.harness.step();
+    }
+
+    /// Clicks the primary button at the pattern point `at` in millimetres with `modifiers` held,
+    /// then runs frames until idle.
+    pub(crate) fn canvas_click_with(&mut self, at: DVec2, modifiers: Modifiers) {
+        let pos = self.canvas_screen_of(at);
+        self.harness.hover_at(pos);
+        self.harness.step();
+        self.canvas_button(pos, egui::PointerButton::Primary, true, modifiers);
+        self.canvas_button(pos, egui::PointerButton::Primary, false, modifiers);
+        self.step();
+    }
+
+    /// Clicks the primary button at the pattern point `at` in millimetres, then runs frames until
+    /// idle.
+    pub(crate) fn canvas_click(&mut self, at: DVec2) {
+        self.canvas_click_with(at, Modifiers::default());
+    }
+
+    /// Clicks the primary button twice in a row at the pattern point `at` in millimetres, with both
+    /// clicks in one frame so that no frame time separates them, then runs frames until idle.
+    pub(crate) fn canvas_double_click(&mut self, at: DVec2) {
+        let pos = self.canvas_screen_of(at);
+        self.harness.hover_at(pos);
+        self.harness.step();
+        let clicks = [true, false, true, false].map(|pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::default(),
+        });
+        self.harness.input_mut().events.extend(clicks);
+        self.step();
+    }
+
+    /// Clicks the secondary button at the pattern point `at` in millimetres, then runs frames until
+    /// idle.
+    pub(crate) fn canvas_right_click(&mut self, at: DVec2) {
+        let pos = self.canvas_screen_of(at);
+        self.harness.hover_at(pos);
+        self.harness.step();
+        let modifiers = Modifiers::default();
+        self.canvas_button(pos, egui::PointerButton::Secondary, true, modifiers);
+        self.canvas_button(pos, egui::PointerButton::Secondary, false, modifiers);
+        self.step();
+    }
+
+    /// Moves the pointer to the pattern point `at` in millimetres without pressing, then runs
+    /// frames until idle.
+    pub(crate) fn canvas_hover(&mut self, at: DVec2) {
+        let pos = self.canvas_screen_of(at);
+        self.harness.hover_at(pos);
+        self.step();
+    }
+
+    /// Drags the primary button from the pattern point `from` to `to` in millimetres with
+    /// `modifiers` held, in ten equal moves with one frame each, then runs frames until idle.
+    pub(crate) fn canvas_drag(&mut self, from: DVec2, to: DVec2, modifiers: Modifiers) {
+        let start = self.canvas_screen_of(from);
+        let end = self.canvas_screen_of(to);
+        self.harness.hover_at(start);
+        self.harness.step();
+        self.canvas_button(start, egui::PointerButton::Primary, true, modifiers);
+        for step in 1..=10 {
+            self.harness
+                .hover_at(start + (end - start) * (step as f32 / 10.0));
+            self.harness.step();
+        }
+        self.canvas_button(end, egui::PointerButton::Primary, false, modifiers);
+        self.step();
+    }
+
     /// Presses the middle button at the centre of the canvas, moves by `delta` logical pixels
     /// in ten equal moves with one frame each, and releases.
     pub(crate) fn canvas_pan_drag(&mut self, delta: egui::Vec2) {

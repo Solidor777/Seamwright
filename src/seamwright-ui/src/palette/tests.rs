@@ -177,6 +177,7 @@ fn enter_in_a_property_field_after_the_palette_closed_runs_no_entry() {
     shell.press("Mod+Shift+P");
     shell.primary_click_document_area();
     assert_eq!(shell.app().palette_labels(), None);
+    shell.select_all();
     shell.enter_value("Title", "Hem");
     assert_eq!(shell.app().session().documents().count(), 1);
     let ids = shell.select_all();

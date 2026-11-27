@@ -29,7 +29,7 @@ use crate::{
 };
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 /// The id of the command that creates a rectangle piece.
 pub const CMD_CREATE_RECTANGLE: &str = "pattern.create_rectangle";

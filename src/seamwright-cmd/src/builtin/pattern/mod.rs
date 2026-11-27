@@ -10,12 +10,14 @@ use seamwright_doc::pattern::{ERROR_KEYS, NAMESPACE, PatternError, SECTION_VERSI
 use crate::{MessageDef, Mod, Registrar, RegistryError};
 
 mod create;
+mod lock;
 pub mod ops;
 
 pub use create::{
     CMD_CREATE_CIRCLE, CMD_CREATE_ELLIPSE, CMD_CREATE_FREEHAND, CMD_CREATE_POLYGON,
     CMD_CREATE_RECTANGLE, CMD_CREATE_SPIRAL,
 };
+pub use lock::CMD_UNLOCK;
 
 /// The built-in mod of the pattern kinds and the pattern commands.
 ///
@@ -49,6 +51,7 @@ impl Mod for PatternMod {
                 PatternError::english(key).expect("every pattern error key has an English text");
             registrar.message(MessageDef::new(qualified, english))?;
         }
-        create::register(registrar)
+        create::register(registrar)?;
+        lock::register(registrar)
     }
 }
