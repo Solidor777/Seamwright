@@ -142,8 +142,8 @@ impl ToolBar {
     }
 
     /// Draws the editor of the parameter `name` of `tool`'s command, or else of `tool`'s values,
-    /// and the button that gives
-    /// its value to the tool. The button is greyed out while the value is not set.
+    /// and the button that gives its value to the tool. The button is greyed out while the value
+    /// is not set and the editor does not have focus.
     fn show_value(
         &mut self,
         ui: &mut egui::Ui,
