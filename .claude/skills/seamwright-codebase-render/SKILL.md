@@ -25,7 +25,7 @@ The render crate turns the assembled pattern geometry into data the canvas draws
 - Curves flatten at a tolerance tied to the zoom band, a quarter of a point at the band's largest zoom, so a scene stays valid inside its band.
 - A piece whose outline cannot be triangulated (a self-intersecting outline) keeps its lines and has no fill; the scene never fails.
 
-- A locked piece, a locked contour, anything either owns, and a locked guide are never picked or selected. Pick and selection read only `PatternGeometry`, which carries no lock flag for a point or a segment, so those two are not checked individually.
+- A locked piece, a locked contour, anything either owns, and a locked guide are never picked or selected. Known gap: `PatternGeometry` carries no lock flag for a single point or segment, so a locked point or segment of an unlocked contour can still be picked and selected. Whether to add the flag is not yet ruled; no test covers it.
 
 ## GPU renderer
 

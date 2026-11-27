@@ -163,6 +163,21 @@ pub(crate) fn rect_piece(tx: &mut Transaction<'_>, min: DVec2, size: DVec2) -> O
     polygon_piece(tx, &rect_corners(min, size))
 }
 
+/// Sets the internal shapes of `piece` to one rectangular contour with the role `role`, the corner
+/// `min` and the size `size` in millimetres, and returns the contour.
+fn rect_inner(
+    tx: &mut Transaction<'_>,
+    piece: ObjectId,
+    min: DVec2,
+    size: DVec2,
+    role: ContourRole,
+) -> ObjectId {
+    let inner = polygon_contour(tx, &rect_corners(min, size), role);
+    tx.set(piece, &name("internals"), Value::RefList(vec![inner]))
+        .unwrap();
+    inner
+}
+
 /// Adds a rectangular hole contour with the corner `min` and the size `size` in millimetres to
 /// `piece` and returns the contour.
 pub(crate) fn rect_hole(
@@ -171,10 +186,27 @@ pub(crate) fn rect_hole(
     min: DVec2,
     size: DVec2,
 ) -> ObjectId {
-    let hole = polygon_contour(tx, &rect_corners(min, size), ContourRole::Hole);
-    tx.set(piece, &name("internals"), Value::RefList(vec![hole]))
-        .unwrap();
-    hole
+    rect_inner(tx, piece, min, size, ContourRole::Hole)
+}
+
+/// Adds a closed rectangular internal contour with the corner `min` and the size `size` in
+/// millimetres to `piece` and returns the contour.
+pub(crate) fn rect_internal(
+    tx: &mut Transaction<'_>,
+    piece: ObjectId,
+    min: DVec2,
+    size: DVec2,
+) -> ObjectId {
+    rect_inner(tx, piece, min, size, ContourRole::Internal)
+}
+
+/// Inserts a guide line through `origin` in millimetres at `angle` radians and returns it.
+pub(crate) fn guide(tx: &mut Transaction<'_>, origin: DVec2, angle: f64) -> ObjectId {
+    let values = ParamValues::from([
+        (name("origin"), Value::Point(origin)),
+        (name("angle"), Value::rad(angle)),
+    ]);
+    tx.insert(&PatternKinds::new().guide, values).unwrap()
 }
 
 /// The total area in square millimetres of the fill triangles of `scene`.
