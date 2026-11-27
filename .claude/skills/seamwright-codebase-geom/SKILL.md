@@ -10,7 +10,7 @@ description: Use before reading, planning, implementing or reviewing code under 
 ## Seams
 
 - The crate depends on no workspace crate (only `glam` and `thiserror`). Every other engine crate may depend on it.
-- Every constructor returns `Result<_, GeomError>`; callers never receive a value that was built from non-finite or collapsed input.
+- Every constructor returns `Result<_, GeomError>` and refuses non-finite or collapsed input. `split`, `reversed` and `transformed` build values directly without that check (see the gotchas), so a value derived from a constructed one can be collapsed.
 - Every public item is re-exported at the crate root (`src/seamwright-geom/src/lib.rs`).
 
 ## Invariants
@@ -18,7 +18,8 @@ description: Use before reading, planning, implementing or reviewing code under 
 - Millimetres and radians, both `f64`; pattern space is y up.
 - Lengths and point-at-length use quadrature on the exact curve, never a polyline.
 - Flattening exists only for drawing, picking and triangulation.
-- No function panics on caller data: no `unwrap`, `expect` or unchecked indexing on it.
+- No function panics on caller data: no `unwrap`, `expect` or unchecked indexing on it. An index the code derived from the same slice is indexed directly; a `.get` with a silent fallback on such an index is not used, so a broken invariant panics instead of producing wrong output.
+- `fit_cubics` splits a span whose first and last points coincide (a closed ring with no or one corner) at its farthest point before fitting; one cubic cannot describe a loop.
 
 ## Gotchas
 
@@ -29,7 +30,7 @@ description: Use before reading, planning, implementing or reviewing code under 
 - `CubicBez::tangent` at a collapsed end looks to the next distinct control point; `Curve::length` is quadrature of the speed (1e-9 mm), so `t_at_length` is an iterative solve that can return `NoConvergence`.
 - Curve intersection subdivides by parameter range with `range_box` because `Conic::split` changes the parametrisation; `Curve::intersect` of two overlapping curves is not supported. `Path::signed_area` scales its quadrature tolerance with the squared coordinate extent so far-away pieces terminate.
 - `ParamCurve::split` and `reversed` build values directly and do not revalidate, so a split at 0 or 1 can give a zero-length piece.
-- `offset_curve` fits cubics by Hermite interpolation and halves a span (to depth 16) until the distance to the original curve is within tolerance at 8 samples; where `|distance|` exceeds the radius of curvature the halving runs to full depth and the result cusps. `offset_path` trims inner corners with `Path::intersections` on the offset chains and snaps the cut ends to the crossing point.
+- `offset_curve` fits cubics by Hermite interpolation and halves a span (to depth 16) until the distance to the original curve is within tolerance at 8 samples; where `|distance|` exceeds the radius of curvature the result may cusp. A circle offset past its radius is a smooth circle on the far side and fits without reaching depth 16. `offset_path` trims inner corners with `Path::intersections` on the offset chains and snaps the cut ends to the crossing point.
 
 ## Modules and sources
 

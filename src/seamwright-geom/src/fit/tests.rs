@@ -75,3 +75,23 @@ fn an_open_stroke_fits_within_tolerance() {
         assert!(path.closest(*p).distance <= 0.2 + 1e-9);
     }
 }
+
+/// A closed lobed ring without a corner fits within each requested tolerance.
+#[test]
+fn a_closed_lobed_ring_fits_within_tolerance() {
+    let s: Vec<DVec2> = (0..200)
+        .map(|i| {
+            let a = i as f64 * std::f64::consts::TAU / 200.0;
+            let radius = 50.0 + 20.0 * (5.0 * a).sin();
+            dvec2(radius * a.cos(), radius * a.sin())
+        })
+        .collect();
+    for tolerance in [0.05, 0.1, 0.5, 1.0] {
+        let fit = fit_cubics(&s, tolerance, true).unwrap();
+        assert_point_close(fit.last().unwrap().p3, fit[0].p0, 1e-12);
+        let path = Path::new(fit.into_iter().map(Curve::Cubic).collect(), true).unwrap();
+        for p in &s {
+            assert!(path.closest(*p).distance <= tolerance + 1e-9);
+        }
+    }
+}

@@ -71,9 +71,7 @@ fn straight(a: DVec2, b: DVec2, c: DVec2) -> Option<bool> {
 fn inside_ring(p: DVec2, ring: &[DVec2]) -> bool {
     let mut inside = false;
     for (i, &a) in ring.iter().enumerate() {
-        let Some(&b) = ring.get((i + 1) % ring.len()) else {
-            continue;
-        };
+        let b = ring[(i + 1) % ring.len()];
         if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) {
             inside = !inside;
         }
@@ -94,21 +92,15 @@ fn in_triangle(a: DVec2, b: DVec2, c: DVec2, p: DVec2) -> bool {
 fn dedupe(vertices: &[DVec2], ring: impl Iterator<Item = usize>) -> Vec<usize> {
     let mut out: Vec<usize> = Vec::new();
     for i in ring {
-        let Some(&p) = vertices.get(i) else { continue };
+        let p = vertices[i];
         let repeated = out
             .last()
-            .and_then(|&l| vertices.get(l))
-            .is_some_and(|q| q.distance(p) < LENGTH_TOLERANCE);
+            .is_some_and(|&l| vertices[l].distance(p) < LENGTH_TOLERANCE);
         if !repeated {
             out.push(i);
         }
     }
-    let wraps = out
-        .first()
-        .zip(out.last())
-        .and_then(|(&f, &l)| vertices.get(f).zip(vertices.get(l)))
-        .is_some_and(|(f, l)| out.len() > 1 && f.distance(*l) < LENGTH_TOLERANCE);
-    if wraps {
+    if out.len() > 1 && vertices[out[0]].distance(vertices[out[out.len() - 1]]) < LENGTH_TOLERANCE {
         out.pop();
     }
     out
@@ -118,31 +110,22 @@ fn dedupe(vertices: &[DVec2], ring: impl Iterator<Item = usize>) -> Vec<usize> {
 fn ring_area(vertices: &[DVec2], ring: &[usize]) -> f64 {
     ring.iter()
         .enumerate()
-        .filter_map(|(i, &a)| {
-            let b = ring.get((i + 1) % ring.len())?;
-            Some(cross(*vertices.get(a)?, *vertices.get(*b)?))
-        })
+        .map(|(i, &a)| cross(vertices[a], vertices[ring[(i + 1) % ring.len()]]))
         .sum()
 }
 
 /// The segment from ring entry `i` to the next, as positions.
-fn edge(vertices: &[DVec2], ring: &[usize], i: usize) -> Option<(DVec2, DVec2)> {
-    let a = vertices.get(*ring.get(i)?)?;
-    let b = vertices.get(*ring.get((i + 1) % ring.len())?)?;
-    Some((*a, *b))
+fn edge(vertices: &[DVec2], ring: &[usize], i: usize) -> (DVec2, DVec2) {
+    (vertices[ring[i]], vertices[ring[(i + 1) % ring.len()]])
 }
 
 /// Whether any ring crosses, touches or doubles back on itself or another ring.
 fn rings_intersect(vertices: &[DVec2], rings: &[Vec<usize>]) -> bool {
     for (ri, ring) in rings.iter().enumerate() {
         for i in 0..ring.len() {
-            let Some((a, b)) = edge(vertices, ring, i) else {
-                continue;
-            };
-            let next_pos = vertices.get(ring.get((i + 2) % ring.len()).copied().unwrap_or(0));
-            if let Some(&c) = next_pos
-                && straight(a, b, c) == Some(false)
-            {
+            let (a, b) = edge(vertices, ring, i);
+            let c = vertices[ring[(i + 2) % ring.len()]];
+            if straight(a, b, c) == Some(false) {
                 return true;
             }
             for (rj, other) in rings.iter().enumerate().skip(ri) {
@@ -152,9 +135,7 @@ fn rings_intersect(vertices: &[DVec2], rings: &[Vec<usize>]) -> bool {
                     if wraps_to_start {
                         continue;
                     }
-                    let Some((c, d)) = edge(vertices, other, j) else {
-                        continue;
-                    };
+                    let (c, d) = edge(vertices, other, j);
                     let boxes_overlap = a.x.min(b.x) <= c.x.max(d.x)
                         && c.x.min(d.x) <= a.x.max(b.x)
                         && a.y.min(b.y) <= c.y.max(d.y)
@@ -178,12 +159,10 @@ fn rings_intersect(vertices: &[DVec2], rings: &[Vec<usize>]) -> bool {
 /// with the smallest angle to the ray is.
 fn visible_vertex(vertices: &[DVec2], polygon: &[usize], m: DVec2) -> Result<usize, GeomError> {
     let n = polygon.len();
-    let pos = |k: usize| polygon.get(k % n).and_then(|&i| vertices.get(i)).copied();
+    let pos = |k: usize| vertices[polygon[k % n]];
     let mut hit: Option<(f64, usize)> = None;
     for k in 0..n {
-        let (Some(a), Some(b)) = (pos(k), pos(k + 1)) else {
-            continue;
-        };
+        let (a, b) = (pos(k), pos(k + 1));
         if a.y == b.y || m.y < a.y.min(b.y) || m.y > a.y.max(b.y) {
             continue;
         }
@@ -196,9 +175,7 @@ fn visible_vertex(vertices: &[DVec2], polygon: &[usize], m: DVec2) -> Result<usi
         reason: "hole_outside",
     };
     let (ix, edge_start) = hit.ok_or(outside.clone())?;
-    let (Some(a), Some(b)) = (pos(edge_start), pos(edge_start + 1)) else {
-        return Err(outside);
-    };
+    let (a, b) = (pos(edge_start), pos(edge_start + 1));
     let (p_at, p) = if a.x > b.x {
         (edge_start, a)
     } else {
@@ -210,9 +187,7 @@ fn visible_vertex(vertices: &[DVec2], polygon: &[usize], m: DVec2) -> Result<usi
     let hit_point = dvec2(ix, m.y);
     let mut best: Option<(usize, f64, f64)> = None;
     for k in 0..n {
-        let (Some(prev), Some(r), Some(next)) = (pos(k + n - 1), pos(k), pos(k + 1)) else {
-            continue;
-        };
+        let (prev, r, next) = (pos(k + n - 1), pos(k), pos(k + 1));
         if k == p_at || r == p || cross(r - prev, next - r) >= 0.0 {
             continue;
         }
@@ -237,29 +212,20 @@ fn bridge_holes(
 ) -> Result<Vec<usize>, GeomError> {
     let max_x = |ring: &Vec<usize>| {
         ring.iter()
-            .filter_map(|&i| vertices.get(i))
-            .fold(f64::NEG_INFINITY, |m, p| m.max(p.x))
+            .map(|&i| vertices[i].x)
+            .fold(f64::NEG_INFINITY, f64::max)
     };
     holes.sort_by(|a, b| max_x(b).total_cmp(&max_x(a)));
     for hole in holes {
-        let start = hole
-            .iter()
-            .enumerate()
-            .filter_map(|(k, &i)| vertices.get(i).map(|p| (k, p.x)))
-            .fold(None, |best: Option<(usize, f64)>, (k, x)| {
-                best.filter(|&(_, bx)| bx >= x).or(Some((k, x)))
-            })
-            .map_or(0, |(k, _)| k);
-        let Some(&m_index) = hole.get(start) else {
-            continue;
-        };
-        let Some(&m) = vertices.get(m_index) else {
-            continue;
-        };
-        let at = visible_vertex(vertices, &polygon, m)?;
-        let Some(&bridge_end) = polygon.get(at) else {
-            continue;
-        };
+        let mut start = 0;
+        for (k, &i) in hole.iter().enumerate() {
+            if vertices[i].x > vertices[hole[start]].x {
+                start = k;
+            }
+        }
+        let m_index = hole[start];
+        let at = visible_vertex(vertices, &polygon, vertices[m_index])?;
+        let bridge_end = polygon[at];
         let mut insert: Vec<usize> = hole
             .iter()
             .skip(start)
@@ -276,11 +242,9 @@ fn bridge_holes(
 /// Whether the polygon vertex at `k` turns clockwise or straight.
 fn is_reflex(vertices: &[DVec2], polygon: &[usize], k: usize) -> bool {
     let n = polygon.len();
-    let at = |i: usize| polygon.get(i % n).and_then(|&v| vertices.get(v)).copied();
-    match (at(k + n - 1), at(k), at(k + 1)) {
-        (Some(a), Some(b), Some(c)) => cross(b - a, c - b) <= 0.0,
-        _ => false,
-    }
+    let at = |i: usize| vertices[polygon[i % n]];
+    let (a, b, c) = (at(k + n - 1), at(k), at(k + 1));
+    cross(b - a, c - b) <= 0.0
 }
 
 /// Cuts `polygon`, a counter-clockwise ring that may repeat bridge vertices, into triangles.
@@ -302,15 +266,8 @@ fn clip_ears(vertices: &[DVec2], polygon: &mut Vec<usize>) -> Result<Vec<[usize;
         for offset in 0..n {
             let i = (cursor + offset) % n;
             let (ip, inx) = ((i + n - 1) % n, (i + 1) % n);
-            let ids = (polygon.get(ip), polygon.get(i), polygon.get(inx));
-            let (Some(&pi), Some(&ci), Some(&ni)) = ids else {
-                continue;
-            };
-            let (Some(&a), Some(&b), Some(&c)) =
-                (vertices.get(pi), vertices.get(ci), vertices.get(ni))
-            else {
-                continue;
-            };
+            let (pi, ci, ni) = (polygon[ip], polygon[i], polygon[inx]);
+            let (a, b, c) = (vertices[pi], vertices[ci], vertices[ni]);
             if straight(a, b, c) == Some(true) {
                 polygon.remove(i);
                 clipped = true;
@@ -321,9 +278,7 @@ fn clip_ears(vertices: &[DVec2], polygon: &mut Vec<usize>) -> Result<Vec<[usize;
                 continue;
             }
             let blocked = polygon.iter().enumerate().any(|(k, &v)| {
-                let Some(&p) = vertices.get(v) else {
-                    return false;
-                };
+                let p = vertices[v];
                 p != a
                     && p != b
                     && p != c
@@ -344,9 +299,7 @@ fn clip_ears(vertices: &[DVec2], polygon: &mut Vec<usize>) -> Result<Vec<[usize;
         }
     }
     if let [pi, ci, ni] = polygon.as_slice()
-        && let (Some(&a), Some(&b), Some(&c)) =
-            (vertices.get(*pi), vertices.get(*ci), vertices.get(*ni))
-        && orient(a, b, c) > 0.0
+        && orient(vertices[*pi], vertices[*ci], vertices[*ni]) > 0.0
     {
         triangles.push([*pi, *ci, *ni]);
     }
@@ -410,16 +363,9 @@ pub fn triangulate(rings: &[Vec<DVec2>]) -> Result<Triangulation, GeomError> {
             reason: "self_intersecting",
         });
     }
-    let outer_positions: Vec<DVec2> = cleaned
-        .first()
-        .map(|r| r.iter().filter_map(|&i| vertices.get(i).copied()).collect())
-        .unwrap_or_default();
+    let outer_positions: Vec<DVec2> = cleaned[0].iter().map(|&i| vertices[i]).collect();
     for hole in cleaned.iter().skip(1) {
-        let inside = hole
-            .first()
-            .and_then(|&i| vertices.get(i))
-            .is_some_and(|&p| inside_ring(p, &outer_positions));
-        if !inside {
+        if !inside_ring(vertices[hole[0]], &outer_positions) {
             return Err(GeomError::Triangulation {
                 reason: "hole_outside",
             });
@@ -431,9 +377,8 @@ pub fn triangulate(rings: &[Vec<DVec2>]) -> Result<Triangulation, GeomError> {
             ring.reverse();
         }
     }
-    let mut iter = cleaned.into_iter();
-    let outer = iter.next().unwrap_or_default();
-    let mut polygon = bridge_holes(&vertices, outer, iter.collect())?;
+    let outer = cleaned.remove(0);
+    let mut polygon = bridge_holes(&vertices, outer, cleaned)?;
     let triangles = clip_ears(&vertices, &mut polygon)?
         .into_iter()
         .map(|t| {

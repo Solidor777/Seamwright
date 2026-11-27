@@ -21,29 +21,20 @@ fn distance_to_segment(p: DVec2, a: DVec2, b: DVec2) -> f64 {
 fn douglas_peucker(points: &[DVec2], tolerance: f64) -> Vec<usize> {
     let n = points.len();
     let mut keep = vec![false; n];
-    if let (Some(first), Some(last)) = (keep.first_mut(), n.checked_sub(1)) {
-        *first = true;
-        if let Some(l) = keep.get_mut(last) {
-            *l = true;
-        }
-    }
-    let mut stack = vec![(0, n.saturating_sub(1))];
+    keep[0] = true;
+    keep[n - 1] = true;
+    let mut stack = vec![(0, n - 1)];
     while let Some((lo, hi)) = stack.pop() {
-        let (Some(&a), Some(&b)) = (points.get(lo), points.get(hi)) else {
-            continue;
-        };
+        let (a, b) = (points[lo], points[hi]);
         let mut worst: Option<(usize, f64)> = None;
-        for i in lo + 1..hi {
-            let Some(&p) = points.get(i) else { continue };
+        for (i, &p) in points.iter().enumerate().take(hi).skip(lo + 1) {
             let d = distance_to_segment(p, a, b);
             if d > tolerance && worst.is_none_or(|(_, w)| d > w) {
                 worst = Some((i, d));
             }
         }
         if let Some((i, _)) = worst {
-            if let Some(k) = keep.get_mut(i) {
-                *k = true;
-            }
+            keep[i] = true;
             stack.push((lo, i));
             stack.push((i, hi));
         }
@@ -79,11 +70,9 @@ pub(crate) fn simplify_indices(points: &[DVec2], tolerance: f64, closed: bool) -
         return douglas_peucker(points, tolerance);
     }
     let (i, j) = farthest_pair(points);
-    let first_arc: Vec<DVec2> = (i..=j).filter_map(|k| points.get(k).copied()).collect();
-    let second_arc: Vec<DVec2> = (j..=i + n)
-        .filter_map(|k| points.get(k % n).copied())
-        .collect();
-    let mut out: Vec<usize> = douglas_peucker(&first_arc, tolerance)
+    let first_arc = &points[i..=j];
+    let second_arc: Vec<DVec2> = (j..=i + n).map(|k| points[k % n]).collect();
+    let mut out: Vec<usize> = douglas_peucker(first_arc, tolerance)
         .into_iter()
         .map(|k| i + k)
         .collect();
@@ -113,7 +102,7 @@ pub(crate) fn simplify_indices(points: &[DVec2], tolerance: f64, closed: bool) -
 pub fn simplify_polyline(points: &[DVec2], tolerance: f64, closed: bool) -> Vec<DVec2> {
     simplify_indices(points, tolerance, closed)
         .into_iter()
-        .filter_map(|i| points.get(i).copied())
+        .map(|i| points[i])
         .collect()
 }
 
