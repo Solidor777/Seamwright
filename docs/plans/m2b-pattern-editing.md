@@ -384,6 +384,7 @@ fn an_open_internal_line_finishes_on_confirm() {
 | `pattern.invert_selection` | "Invert Selection" | Mod+I | | every unlocked piece that neither is selected nor owns a selected object |
 | `pattern.select_same` | "Select Same…" | | `param` (`Text`, max 64, required) | every unlocked object of the primary's kind whose value of `param` equals the primary's; no primary gives `NothingSelected`; a name the kind lacks gives `BadValue { object: primary, param: "param" }` |
 | `pattern.lock_selection` | "Lock Selected" | Mod+L | | sets `locked` on each selected object, then clears the selection |
+| `pattern.lock` | "Lock" | | `objects` (`RefList` of the pattern kinds, required) | sets `locked` on each listed object; the canvas right-click menu offers it as "Lock" for an unlocked target, beside Part A's "Unlock" for a locked one |
 | `pattern.lock_all` | "Lock All…" | | `category` (`Choice` `pieces`, `internals`, `guides`, required) | sets `locked` on every object of the category |
 | `pattern.unlock_all` | "Unlock All" | Mod+Shift+L | `category` (`Choice` `all`, `pieces`, `internals`, `guides`, `points`; default `all`) | clears `locked` on every object of the category (`internals` is contours with role internal or hole; `points` is points and segments) |
 
