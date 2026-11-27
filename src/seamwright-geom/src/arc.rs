@@ -2,6 +2,7 @@
 //! Circular arcs.
 
 use crate::aabb::Aabb;
+use crate::conic::Conic;
 use crate::curve_trait::{ParamCurve, clamp_param};
 use crate::error::GeomError;
 use crate::tolerance::{ANGLE_TOLERANCE, LENGTH_TOLERANCE};
@@ -157,6 +158,39 @@ impl CircleArc {
     /// ```
     pub fn length(&self) -> f64 {
         self.radius * self.sweep.abs()
+    }
+
+    /// The arc as conics, one per quarter turn or less, in millimetres.
+    ///
+    /// Algorithm: the sweep is divided into `n = ceil(|sweep| / (π/2))` equal pieces; each is a
+    /// conic with weight `cos(piece / 2)` whose middle control point is the intersection of the
+    /// end tangents (Piegl and Tiller 1997, The NURBS Book). A conic reproduces a circular arc
+    /// exactly, which a cubic cannot.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glam::DVec2;
+    /// use seamwright_geom::CircleArc;
+    ///
+    /// let arc = CircleArc::new(DVec2::ZERO, 10.0, 0.0, std::f64::consts::PI).unwrap();
+    /// assert_eq!(arc.to_conics().len(), 2);
+    /// ```
+    pub fn to_conics(&self) -> Vec<Conic> {
+        let pieces = (self.sweep.abs() / FRAC_PI_2).ceil().max(1.0);
+        let piece_sweep = self.sweep / pieces;
+        let half = 0.5 * piece_sweep;
+        (0..pieces as usize)
+            .map(|i| {
+                let a0 = self.start_angle + piece_sweep * i as f64;
+                Conic {
+                    p0: self.point_at_angle(a0),
+                    p1: self.centre + self.radius / half.cos() * DVec2::from_angle(a0 + half),
+                    p2: self.point_at_angle(a0 + piece_sweep),
+                    w: half.cos(),
+                }
+            })
+            .collect()
     }
 
     /// The point on the circle at `angle`, in millimetres.

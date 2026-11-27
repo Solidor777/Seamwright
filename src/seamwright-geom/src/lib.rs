@@ -7,16 +7,23 @@
 
 mod aabb;
 mod arc;
+mod conic;
+mod cubic;
+mod curve;
 mod curve_trait;
 mod error;
 #[cfg(test)]
 mod fixtures;
 mod line;
+mod quadrature;
 mod tolerance;
 mod transform;
 
 pub use aabb::Aabb;
 pub use arc::CircleArc;
+pub use conic::{Conic, ellipse};
+pub use cubic::CubicBez;
+pub use curve::{Curve, Nearest};
 pub use curve_trait::ParamCurve;
 pub use error::GeomError;
 pub use line::LineSeg;
