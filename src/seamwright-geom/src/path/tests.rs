@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests of paths.
+
+use crate::arc::CircleArc;
+use crate::curve::Curve;
+use crate::error::GeomError;
+use crate::fixtures::{assert_close, assert_point_close, ellipse_path, square};
+use crate::line::LineSeg;
+use crate::path::Path;
+use glam::{DVec2, dvec2};
+
+/// A gap between curves is reported at the earlier curve, and an empty path is refused.
+#[test]
+fn path_requires_contiguous_curves() {
+    let a = Curve::Line(LineSeg::new(dvec2(0.0, 0.0), dvec2(10.0, 0.0)).unwrap());
+    let b = Curve::Line(LineSeg::new(dvec2(10.0, 0.1), dvec2(10.0, 10.0)).unwrap());
+    assert_eq!(
+        Path::new(vec![a, b], false).unwrap_err(),
+        GeomError::Discontinuous { index: 0 }
+    );
+    assert_eq!(
+        Path::new(vec![], false).unwrap_err(),
+        GeomError::Degenerate {
+            what: "too_few_points"
+        }
+    );
+}
+
+/// A closed path whose last curve misses the first start is reported with the last index.
+#[test]
+fn an_open_loop_cannot_be_closed() {
+    let a = Curve::Line(LineSeg::new(dvec2(0.0, 0.0), dvec2(10.0, 0.0)).unwrap());
+    let b = Curve::Line(LineSeg::new(dvec2(10.0, 0.0), dvec2(10.0, 10.0)).unwrap());
+    assert_eq!(
+        Path::new(vec![a, b], true).unwrap_err(),
+        GeomError::Discontinuous { index: 1 }
+    );
+}
+
+/// Arc length crosses curve boundaries and rejects values outside the path.
+#[test]
+fn point_at_length_crosses_curve_boundaries() {
+    let s = square(100.0);
+    assert_close(s.length(), 400.0, 1e-12);
+    let p = s.point_at_length(250.0).unwrap();
+    assert_eq!(p.index, 2);
+    assert_point_close(p.point, dvec2(50.0, 100.0), 1e-9);
+    assert_point_close(p.tangent, dvec2(-1.0, 0.0), 1e-12);
+    assert_close(s.length_at(2, 0.5), 250.0, 1e-9);
+    assert!(s.point_at_length(400.5).is_err());
+    assert_eq!(s.point_at_length(100.0).unwrap().index, 1);
+    let end = s.point_at_length(400.0).unwrap();
+    assert_eq!((end.index, end.t), (3, 1.0));
+}
+
+/// The signed area follows orientation.
+#[test]
+fn signed_area_of_an_ellipse_and_a_square() {
+    assert_close(
+        ellipse_path().signed_area().unwrap(),
+        15707.963267948966,
+        1e-6,
+    );
+    assert_close(square(100.0).signed_area().unwrap(), 10000.0, 1e-9);
+    assert_close(
+        square(100.0).reversed().signed_area().unwrap(),
+        -10000.0,
+        1e-9,
+    );
+}
+
+/// Containment follows the exact outline, within the flattening tolerance.
+#[test]
+fn contains_follows_the_exact_outline() {
+    assert!(square(100.0).contains(dvec2(99.99, 50.0)));
+    assert!(!square(100.0).contains(dvec2(100.01, 50.0)));
+    assert!(ellipse_path().contains(dvec2(99.9, 0.0)));
+    assert!(!ellipse_path().contains(dvec2(0.0, 50.01)));
+}
+
+/// An open path contains nothing and has no area.
+#[test]
+fn an_open_path_has_no_inside() {
+    let line = Curve::Line(LineSeg::new(dvec2(0.0, 0.0), dvec2(10.0, 0.0)).unwrap());
+    let path = Path::new(vec![line], false).unwrap();
+    assert!(!path.contains(dvec2(5.0, 0.0)));
+    assert!(path.signed_area().is_none());
+}
+
+/// A path far from the origin still gets its area.
+#[test]
+fn area_far_from_the_origin_terminates_and_is_exact() {
+    let far = square(100.0).transformed(&glam::DAffine2::from_translation(dvec2(1.0e7, 1.0e7)));
+    assert_close(far.signed_area().unwrap(), 10000.0, 1e-3);
+}
+
+/// A figure-eight polygon crosses itself once, in its middle.
+#[test]
+fn a_figure_eight_reports_its_self_intersection() {
+    let p = [
+        dvec2(0.0, 0.0),
+        dvec2(100.0, 100.0),
+        dvec2(100.0, 0.0),
+        dvec2(0.0, 100.0),
+    ];
+    let path = Path::new(
+        (0..4)
+            .map(|i| Curve::Line(LineSeg::new(p[i], p[(i + 1) % 4]).unwrap()))
+            .collect(),
+        true,
+    )
+    .unwrap();
+    let x = path.self_intersections();
+    assert_eq!(x.len(), 1);
+    assert_point_close(x[0].point, dvec2(50.0, 50.0), 1e-6);
+    assert!(square(100.0).self_intersections().is_empty());
+}
+
+/// A line that only touches a circle counts once.
+#[test]
+fn a_tangent_touch_counts_once() {
+    let circle = Path::new(
+        CircleArc::new(DVec2::ZERO, 50.0, 0.0, std::f64::consts::TAU)
+            .unwrap()
+            .to_conics()
+            .into_iter()
+            .map(Curve::Conic)
+            .collect(),
+        true,
+    )
+    .unwrap();
+    let line = Path::new(
+        vec![Curve::Line(
+            LineSeg::new(dvec2(-100.0, 50.0), dvec2(100.0, 50.0)).unwrap(),
+        )],
+        false,
+    )
+    .unwrap();
+    let x = circle.intersections(&line);
+    assert_eq!(x.len(), 1);
+    assert_point_close(x[0].point, dvec2(0.0, 50.0), 1e-3);
+}
+
+/// A secant through an ellipse crosses twice.
+#[test]
+fn a_chord_through_an_ellipse_crosses_twice() {
+    let line = Path::new(
+        vec![Curve::Line(
+            LineSeg::new(dvec2(-150.0, 10.0), dvec2(150.0, 10.0)).unwrap(),
+        )],
+        false,
+    )
+    .unwrap();
+    let x = ellipse_path().intersections(&line);
+    assert_eq!(x.len(), 2);
+}

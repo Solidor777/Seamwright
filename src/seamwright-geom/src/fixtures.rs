@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Shared test helpers: tolerance-based comparisons and sample curves.
 
+use crate::conic::ellipse;
 use crate::cubic::CubicBez;
+use crate::curve::Curve;
+use crate::line::LineSeg;
+use crate::path::Path;
 use glam::{DVec2, dvec2};
 
 /// Asserts that `a` and `b` differ by at most `tol`.
@@ -40,4 +44,37 @@ pub(crate) fn asymmetric() -> CubicBez {
         dvec2(150.0, 50.0),
     )
     .unwrap()
+}
+
+/// A closed counter-clockwise square path with its corner at the origin and sides of `size`
+/// millimetres.
+pub(crate) fn square(size: f64) -> Path {
+    let p = [
+        dvec2(0.0, 0.0),
+        dvec2(size, 0.0),
+        dvec2(size, size),
+        dvec2(0.0, size),
+    ];
+    let sides = (0..4)
+        .map(|i| Curve::Line(LineSeg::new(p[i], p[(i + 1) % 4]).unwrap()))
+        .collect();
+    Path::new(sides, true).unwrap()
+}
+
+/// A closed path of the ellipse with semi-axes 100 mm and 50 mm centred on the origin.
+pub(crate) fn ellipse_path() -> Path {
+    let conics = ellipse(DVec2::ZERO, 100.0, 50.0, 0.0).unwrap();
+    Path::new(conics.iter().map(|c| Curve::Conic(*c)).collect(), true).unwrap()
+}
+
+/// The distance, in millimetres, from `p` to the nearest point of the polyline `points`.
+pub(crate) fn distance_to_polyline(p: DVec2, points: &[DVec2]) -> f64 {
+    points
+        .windows(2)
+        .map(|w| {
+            let d = w[1] - w[0];
+            let t = ((p - w[0]).dot(d) / d.length_squared()).clamp(0.0, 1.0);
+            p.distance(w[0] + t * d)
+        })
+        .fold(f64::INFINITY, f64::min)
 }
