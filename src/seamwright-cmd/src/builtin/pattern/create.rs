@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The commands that create a rectangle, ellipse or circle piece, with optional copies.
+//! The commands that create a rectangle, ellipse, circle, polygon, spiral or freehand piece.
 //!
-//! Copies are spaced along a direction by the piece's exact width along it plus an interval, so
-//! neighbours never overlap and are `interval` millimetres apart. Every created piece is selected,
-//! the last one primary, and one run is one undo step.
+//! The rectangle, ellipse and circle commands make optional copies, spaced along a direction by
+//! the piece's exact width along it plus an interval, so neighbours never overlap and are
+//! `interval` millimetres apart. Every created piece is selected, the last one primary, and one
+//! run is one undo step.
 
 use std::collections::BTreeSet;
 use std::f64::consts::{PI, TAU};
@@ -13,10 +14,15 @@ use seamwright_doc::pattern::{ContourRole, PatternError};
 use seamwright_doc::{
     ChoiceOption, ParamDef, ParamName, ParamSchema, ParamType, ParamValues, Unit, Value,
 };
-use seamwright_geom::{Curve, GeomError, LineSeg, Path, ellipse};
+use seamwright_geom::{
+    Curve, GeomError, LENGTH_TOLERANCE, LineSeg, ParamCurve, Path, archimedean_length,
+    archimedean_spiral, archimedean_turns_for_length, ellipse, fit_cubics, offset_curve,
+    reflection_across,
+};
 
 use crate::builtin::pattern::ops::{
-    ContourDesc, PieceDesc, check_pieces, extent_along, insert_piece, replica_offsets,
+    ContourDesc, EdgeDesc, NodeDesc, PieceDesc, check_pieces, extent_along, insert_piece,
+    replica_offsets,
 };
 use crate::{
     CommandContext, CommandDef, CommandError, CommandId, Registrar, RegistryError, Selection,
@@ -31,6 +37,64 @@ pub const CMD_CREATE_RECTANGLE: &str = "pattern.create_rectangle";
 pub const CMD_CREATE_ELLIPSE: &str = "pattern.create_ellipse";
 /// The id of the command that creates a circle piece.
 pub const CMD_CREATE_CIRCLE: &str = "pattern.create_circle";
+
+/// The id of the command that creates a polygon piece.
+pub const CMD_CREATE_POLYGON: &str = "pattern.create_polygon";
+/// The id of the command that creates a spiral piece.
+pub const CMD_CREATE_SPIRAL: &str = "pattern.create_spiral";
+/// The id of the command that creates a freehand piece.
+pub const CMD_CREATE_FREEHAND: &str = "pattern.create_freehand";
+
+/// The name of the polygon vertex list parameter, in millimetres.
+const VERTICES: &str = "vertices";
+/// The name of the polygon vertex kind list parameter.
+const KINDS: &str = "kinds";
+/// The name of the polygon handle list parameter, in millimetres.
+const HANDLES: &str = "handles";
+/// The name of the polygon mirror parameter.
+const MIRROR: &str = "mirror";
+/// The name of the spiral inner radius parameter, in millimetres.
+const INNER_RADIUS: &str = "inner_radius";
+/// The name of the spiral spacing parameter, in millimetres per turn.
+const PITCH: &str = "pitch";
+/// The name of the spiral edge length parameter, in millimetres.
+const LENGTH: &str = "length";
+/// The name of the parameter that says which spiral edge `length` measures.
+const LENGTH_OF: &str = "length_of";
+/// The name of the parameter that says which side of the spiral curve the strip lies on.
+const SIDE: &str = "side";
+/// The name of the spiral direction parameter.
+const CLOCKWISE: &str = "clockwise";
+/// The name of the freehand sample list parameter, in millimetres.
+const SAMPLES: &str = "samples";
+/// The name of the freehand fit tolerance parameter, in millimetres.
+const TOLERANCE: &str = "tolerance";
+/// The vertex kind that is a sharp corner.
+const KIND_CORNER: &str = "corner";
+/// The vertex kind that is a point on a spline.
+const KIND_CURVE: &str = "curve";
+/// The vertex kind that is a smooth node with a handle.
+const KIND_BEZIER: &str = "bezier";
+/// The mirror choice that draws no reflection.
+const MIRROR_NONE: &str = "none";
+/// The mirror choice that reflects across the line through the first and last vertex.
+const MIRROR_LOCAL: &str = "local";
+/// The mirror choice that reflects across the horizontal line through the first vertex.
+const MIRROR_X_AXIS: &str = "x_axis";
+/// The mirror choice that reflects across the vertical line through the first vertex.
+const MIRROR_Y_AXIS: &str = "y_axis";
+/// The choice that measures the spiral edge nearer the centre.
+const EDGE_INNER: &str = "inner";
+/// The choice that measures the spiral edge farther from the centre.
+const EDGE_OUTER: &str = "outer";
+/// The choice that puts the strip on the far side of the spiral curve from the centre.
+const SIDE_OUTSIDE: &str = "outside";
+/// The choice that puts the strip on the near side of the spiral curve to the centre.
+const SIDE_INSIDE: &str = "inside";
+/// The largest deviation of an offset spiral edge from the exact offset, in millimetres.
+const OFFSET_TOLERANCE_MM: f64 = 0.01;
+/// The most iterations the spiral length solver runs.
+const SOLVER_ITERATIONS: usize = 100;
 
 /// The name of the width parameter, in millimetres.
 const WIDTH: &str = "width";
@@ -128,16 +192,21 @@ fn replication_defs() -> Vec<ParamDef> {
             },
             Some(Value::rad(0.0)),
         ),
-        def(
-            NAME,
-            "Name",
-            ParamType::Text {
-                multiline: false,
-                max_chars: 64,
-            },
-            Some(Value::Text(String::new())),
-        ),
+        name_def(),
     ]
+}
+
+/// The piece name parameter, empty by default.
+fn name_def() -> ParamDef {
+    def(
+        NAME,
+        "Name",
+        ParamType::Text {
+            multiline: false,
+            max_chars: 64,
+        },
+        Some(Value::Text(String::new())),
+    )
 }
 
 /// The schema of a creation command: `leading` definitions, then the replication ones.
@@ -161,6 +230,60 @@ fn point(params: &ParamValues, name: &str) -> Result<DVec2, CommandError> {
         Some(Value::Point(point)) => Ok(*point),
         _ => Err(missing(name)),
     }
+}
+
+/// The text of the piece name parameter.
+fn name_of(params: &ParamValues) -> Result<&String, CommandError> {
+    match params.get(&pn(NAME)) {
+        Some(Value::Text(name)) => Ok(name),
+        _ => Err(missing(NAME)),
+    }
+}
+
+/// The id of the option chosen in the choice parameter `name`.
+fn choice<'a>(params: &'a ParamValues, name: &str) -> Result<&'a str, CommandError> {
+    match params.get(&pn(name)) {
+        Some(Value::Choice(id)) => Ok(id),
+        _ => Err(missing(name)),
+    }
+}
+
+/// The value of the required boolean parameter `name`.
+fn flag(params: &ParamValues, name: &str) -> Result<bool, CommandError> {
+    match params.get(&pn(name)) {
+        Some(Value::Bool(value)) => Ok(*value),
+        _ => Err(missing(name)),
+    }
+}
+
+/// The items of the required list parameter `name`.
+fn list<'a>(params: &'a ParamValues, name: &str) -> Result<&'a [Value], CommandError> {
+    match params.get(&pn(name)) {
+        Some(Value::List(items)) => Ok(items),
+        _ => Err(missing(name)),
+    }
+}
+
+/// The points of the required point-list parameter `name`, in millimetres.
+fn point_list(params: &ParamValues, name: &str) -> Result<Vec<DVec2>, CommandError> {
+    list(params, name)?
+        .iter()
+        .map(|item| match item {
+            Value::Point(point) => Ok(*point),
+            _ => Err(missing(name)),
+        })
+        .collect()
+}
+
+/// The option ids of the required choice-list parameter `name`.
+fn choice_list<'a>(params: &'a ParamValues, name: &str) -> Result<Vec<&'a str>, CommandError> {
+    list(params, name)?
+        .iter()
+        .map(|item| match item {
+            Value::Choice(id) => Ok(id.as_str()),
+            _ => Err(missing(name)),
+        })
+        .collect()
 }
 
 /// The error for a run that lacks the parameter `name` in the form its schema gives it.
@@ -189,9 +312,7 @@ fn create_pieces(
     };
     let interval = number(params, INTERVAL)?;
     let angle = number(params, ANGLE)?;
-    let Some(Value::Text(name)) = params.get(&pn(NAME)) else {
-        return Err(missing(NAME));
-    };
+    let name = name_of(params)?;
     let desc =
         ContourDesc::from_curves(ContourRole::Outline, true, &outline).map_err(geometry_refused)?;
     let path = Path::new(outline, true).map_err(geometry_refused)?;
@@ -285,9 +406,394 @@ fn create_circle(
     create_pieces(context, params, curves)
 }
 
-/// A choice option with the id `id`, labelled with the id's first letter capitalised.
+/// How a drawn polygon vertex shapes the outline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VertexKind {
+    /// A sharp corner between straight or curved edges.
+    Corner,
+    /// A point the spline of its edge passes through.
+    Curve,
+    /// A smooth node with an out-handle.
+    Bezier,
+}
+
+/// A drawn polygon vertex.
+#[derive(Debug, Clone, Copy)]
+struct Vertex {
+    /// The position in millimetres.
+    at: DVec2,
+    /// How the vertex shapes the outline.
+    kind: VertexKind,
+    /// The out-handle offset in millimetres; the in-handle is its negative. Read only for a
+    /// bezier vertex.
+    handle: DVec2,
+}
+
+/// The vertices of the polygon lists, where an empty `kinds` or `handles` list means every
+/// corner or every zero handle and any other list must match `vertices` in length.
+fn read_vertices(params: &ParamValues) -> Result<Vec<Vertex>, CommandError> {
+    let at = point_list(params, VERTICES)?;
+    let kinds = choice_list(params, KINDS)?;
+    let handles = point_list(params, HANDLES)?;
+    if !kinds.is_empty() && kinds.len() != at.len() {
+        return Err(PatternError::ListLengthMismatch { param: KINDS }.into());
+    }
+    if !handles.is_empty() && handles.len() != at.len() {
+        return Err(PatternError::ListLengthMismatch { param: HANDLES }.into());
+    }
+    Ok(at
+        .iter()
+        .enumerate()
+        .map(|(index, at)| Vertex {
+            at: *at,
+            kind: match kinds.get(index).copied() {
+                None | Some(KIND_CORNER) => VertexKind::Corner,
+                Some(KIND_CURVE) => VertexKind::Curve,
+                Some(_) => VertexKind::Bezier,
+            },
+            handle: handles.get(index).copied().unwrap_or(DVec2::ZERO),
+        })
+        .collect())
+}
+
+/// `vertices` with each vertex closer than `LENGTH_TOLERANCE` to the previous kept one dropped,
+/// and with trailing vertices that coincide with the first dropped too.
+fn merge_coincident(vertices: Vec<Vertex>) -> Vec<Vertex> {
+    let mut kept: Vec<Vertex> = Vec::with_capacity(vertices.len());
+    for vertex in vertices {
+        if kept
+            .last()
+            .is_none_or(|last| last.at.distance(vertex.at) >= LENGTH_TOLERANCE)
+        {
+            kept.push(vertex);
+        }
+    }
+    while kept.len() > 1
+        && let (Some(first), Some(last)) = (kept.first(), kept.last())
+        && first.at.distance(last.at) < LENGTH_TOLERANCE
+    {
+        kept.pop();
+    }
+    kept
+}
+
+/// `vertices` followed by their reflections in reverse order, across the axis `mode` names.
+///
+/// A reflection within `LENGTH_TOLERANCE` of its original is dropped. A reflected handle is
+/// negated as well as reflected: the reflected outline is travelled in the opposite direction, so
+/// the out-handle of a reflected node is the reflection of the original in-handle.
+fn mirrored(vertices: Vec<Vertex>, mode: &str) -> Result<Vec<Vertex>, GeomError> {
+    let (Some(first), Some(last)) = (vertices.first(), vertices.last()) else {
+        return Ok(vertices);
+    };
+    let direction = match mode {
+        MIRROR_NONE => return Ok(vertices),
+        MIRROR_LOCAL => last.at - first.at,
+        MIRROR_X_AXIS => DVec2::X,
+        MIRROR_Y_AXIS => DVec2::Y,
+        _ => return Ok(vertices),
+    };
+    let reflection = reflection_across(first.at, direction)?;
+    let reflected: Vec<Vertex> = vertices
+        .iter()
+        .rev()
+        .filter_map(|vertex| {
+            let at = reflection.transform_point2(vertex.at);
+            (at.distance(vertex.at) >= LENGTH_TOLERANCE).then(|| Vertex {
+                at,
+                kind: vertex.kind,
+                handle: -reflection.transform_vector2(vertex.handle),
+            })
+        })
+        .collect();
+    let mut all = vertices;
+    all.extend(reflected);
+    Ok(all)
+}
+
+/// The closed outline nodes of `vertices`.
+///
+/// The list is rotated to start at a vertex that is not a curve vertex. Each curve vertex becomes
+/// a via point of the spline on the edge it lies on. The edge between two nodes is a spline when
+/// it has via points, else a Bezier when either end is a bezier vertex, else a line; a corner end
+/// of a spline or Bezier edge has a zero handle, which is automatic for a spline.
+fn polygon_nodes(vertices: &[Vertex]) -> Result<Vec<NodeDesc>, CommandError> {
+    let start = vertices
+        .iter()
+        .position(|vertex| vertex.kind != VertexKind::Curve)
+        .ok_or(PatternError::OutOfRange { what: KINDS })?;
+    let mut anchors: Vec<(Vertex, Vec<DVec2>)> = Vec::new();
+    for vertex in vertices.iter().cycle().skip(start).take(vertices.len()) {
+        match (vertex.kind, anchors.last_mut()) {
+            (VertexKind::Curve, Some((_, vias))) => vias.push(vertex.at),
+            _ => anchors.push((*vertex, Vec::new())),
+        }
+    }
+    let ends = anchors.iter().cycle().skip(1);
+    Ok(anchors
+        .iter()
+        .zip(ends)
+        .map(|((from, vias), (to, _))| {
+            let start_handle = if from.kind == VertexKind::Bezier {
+                from.handle
+            } else {
+                DVec2::ZERO
+            };
+            let end_handle = if to.kind == VertexKind::Bezier {
+                -to.handle
+            } else {
+                DVec2::ZERO
+            };
+            let edge = if !vias.is_empty() {
+                EdgeDesc::Spline {
+                    via: vias.clone(),
+                    start_handle,
+                    end_handle,
+                }
+            } else if from.kind == VertexKind::Bezier || to.kind == VertexKind::Bezier {
+                EdgeDesc::Bezier {
+                    handle_start: start_handle,
+                    handle_end: end_handle,
+                }
+            } else {
+                EdgeDesc::Line
+            };
+            NodeDesc {
+                at: from.at,
+                smooth: from.kind == VertexKind::Bezier,
+                edge,
+            }
+        })
+        .collect())
+}
+
+/// The polygon command.
+fn create_polygon(
+    context: &mut CommandContext<'_>,
+    params: &ParamValues,
+) -> Result<(), CommandError> {
+    let vertices = merge_coincident(read_vertices(params)?);
+    if vertices.len() < 3 {
+        return Err(PatternError::TooFewPoints {
+            needed: 3,
+            found: vertices.len(),
+        }
+        .into());
+    }
+    let vertices = mirrored(vertices, choice(params, MIRROR)?).map_err(geometry_refused)?;
+    let outline = ContourDesc {
+        role: ContourRole::Outline,
+        closed: true,
+        nodes: polygon_nodes(&vertices)?,
+    };
+    create_piece(context, params, outline)
+}
+
+/// The total turn in radians of the tangent of an Archimedean spiral of pitch `pitch` (mm per
+/// turn) between the angle where its radius is `radius` mm and `angle` radians further on.
+fn spiral_turning(radius: f64, pitch: f64, angle: f64) -> f64 {
+    let phase = radius / (pitch / TAU);
+    angle + (phase + angle).atan() - phase.atan()
+}
+
+/// The angle in radians at which the edge at signed distance `offset` mm from the Archimedean
+/// spiral (inner radius `radius` mm, `pitch` mm per turn) has arc length `length` mm, positive
+/// `offset` being away from the centre.
+///
+/// Algorithm: the arc length of an offset curve is the length of the curve plus the offset times
+/// the total turning angle of the tangent (do Carmo, Differential Geometry of Curves and Surfaces,
+/// 1976, section 1-7), with the turning angle of an Archimedean spiral in closed form. Newton's
+/// method, safeguarded by a bracket so a step that leaves it bisects, solves the monotone
+/// equation; the plain spiral's angle for the same length is the starting guess.
+fn offset_edge_angle(radius: f64, pitch: f64, offset: f64, length: f64) -> Result<f64, GeomError> {
+    let b = pitch / TAU;
+    let phase = radius / b;
+    let value = |angle: f64| {
+        archimedean_length(radius, pitch, angle / TAU)
+            + offset * spiral_turning(radius, pitch, angle)
+            - length
+    };
+    let slope = |angle: f64| {
+        let p = phase + angle;
+        b * p.hypot(1.0) + offset * (1.0 + 1.0 / (1.0 + p * p))
+    };
+    let guess = archimedean_turns_for_length(radius, pitch, length)? * TAU;
+    let mut low = 0.0;
+    let mut high = guess;
+    let mut doublings = 0;
+    while value(high) < 0.0 {
+        low = high;
+        high *= 2.0;
+        doublings += 1;
+        if doublings > SOLVER_ITERATIONS {
+            return Err(GeomError::NoConvergence);
+        }
+    }
+    let mut angle = guess.clamp(low, high);
+    for _ in 0..SOLVER_ITERATIONS {
+        let residual = value(angle);
+        if residual < 0.0 {
+            low = angle;
+        } else {
+            high = angle;
+        }
+        let mut next = angle - residual / slope(angle);
+        if !(next > low && next < high) {
+            next = 0.5 * (low + high);
+        }
+        if (next - angle).abs() <= 1e-12 * angle.max(1.0) {
+            return Ok(next);
+        }
+        angle = next;
+    }
+    Err(GeomError::NoConvergence)
+}
+
+/// The spiral command.
+fn create_spiral(
+    context: &mut CommandContext<'_>,
+    params: &ParamValues,
+) -> Result<(), CommandError> {
+    let inner_radius = number(params, INNER_RADIUS)?;
+    let width = number(params, WIDTH)?;
+    let pitch = number(params, PITCH)?;
+    let length = number(params, LENGTH)?;
+    let measure_inner = choice(params, LENGTH_OF)? == EDGE_INNER;
+    let outside = choice(params, SIDE)? == SIDE_OUTSIDE;
+    let clockwise = flag(params, CLOCKWISE)?;
+    let centre = point(params, CENTRE)?;
+    if width >= pitch {
+        return Err(PatternError::SpiralOverlap.into());
+    }
+    if !outside && inner_radius < width {
+        return Err(PatternError::OutOfRange { what: INNER_RADIUS }.into());
+    }
+    let start_radius = if outside {
+        inner_radius
+    } else {
+        inner_radius + width
+    };
+    // The Archimedean curve is the inner edge for a strip outside it and the outer edge for a
+    // strip inside it; the other edge is its offset, away from the centre or toward it.
+    let measured_is_curve = measure_inner == outside;
+    let turns = if measured_is_curve {
+        archimedean_turns_for_length(start_radius, pitch, length)
+    } else {
+        let away = if outside { width } else { -width };
+        offset_edge_angle(start_radius, pitch, away, length).map(|angle| angle / TAU)
+    }
+    .map_err(geometry_refused)?;
+    let curves: Vec<Curve> = archimedean_spiral(centre, start_radius, pitch, turns, clockwise)
+        .map_err(geometry_refused)?
+        .into_iter()
+        .map(Curve::Cubic)
+        .collect();
+    // Positive distance is to the left of travel, where the centre lies for a counter-clockwise
+    // spiral.
+    let left_is_centre = !clockwise;
+    let toward_centre = if left_is_centre { width } else { -width };
+    let distance = if outside {
+        -toward_centre
+    } else {
+        toward_centre
+    };
+    let mut offset = Vec::new();
+    for curve in &curves {
+        offset
+            .extend(offset_curve(curve, distance, OFFSET_TOLERANCE_MM).map_err(geometry_refused)?);
+    }
+    let (inner, outer) = if outside {
+        (curves, offset)
+    } else {
+        (offset, curves)
+    };
+    let outline = spiral_outline(&inner, &outer).map_err(geometry_refused)?;
+    let outline =
+        ContourDesc::from_curves(ContourRole::Outline, true, &outline).map_err(geometry_refused)?;
+    create_piece(context, params, outline)
+}
+
+/// The closed chain of the spiral strip: `inner` forward, a straight end cap, `outer` backward
+/// and a straight start cap.
+fn spiral_outline(inner: &[Curve], outer: &[Curve]) -> Result<Vec<Curve>, GeomError> {
+    let (Some(inner_first), Some(inner_last), Some(outer_first), Some(outer_last)) =
+        (inner.first(), inner.last(), outer.first(), outer.last())
+    else {
+        return Err(GeomError::Degenerate {
+            what: "too_few_points",
+        });
+    };
+    let mut chain: Vec<Curve> = inner.to_vec();
+    chain.push(Curve::Line(LineSeg::new(
+        inner_last.end(),
+        outer_last.end(),
+    )?));
+    chain.extend(outer.iter().rev().map(ParamCurve::reversed));
+    chain.push(Curve::Line(LineSeg::new(
+        outer_first.start(),
+        inner_first.start(),
+    )?));
+    Ok(chain)
+}
+
+/// The freehand command.
+fn create_freehand(
+    context: &mut CommandContext<'_>,
+    params: &ParamValues,
+) -> Result<(), CommandError> {
+    let tolerance = number(params, TOLERANCE)?;
+    let mut kept: Vec<DVec2> = Vec::new();
+    for sample in point_list(params, SAMPLES)? {
+        if kept
+            .last()
+            .is_none_or(|last| last.distance(sample) >= tolerance / 10.0)
+        {
+            kept.push(sample);
+        }
+    }
+    if kept.len() < 3 {
+        return Err(PatternError::TooFewPoints {
+            needed: 3,
+            found: kept.len(),
+        }
+        .into());
+    }
+    let curves: Vec<Curve> = fit_cubics(&kept, tolerance, true)
+        .map_err(geometry_refused)?
+        .into_iter()
+        .map(Curve::Cubic)
+        .collect();
+    let outline =
+        ContourDesc::from_curves(ContourRole::Outline, true, &curves).map_err(geometry_refused)?;
+    create_piece(context, params, outline)
+}
+
+/// Inserts one piece with the closed outline `outline` and the name from `params`, checks it
+/// inside the edit, and selects it.
+fn create_piece(
+    context: &mut CommandContext<'_>,
+    params: &ParamValues,
+    outline: ContourDesc,
+) -> Result<(), CommandError> {
+    let piece = PieceDesc {
+        name: name_of(params)?.clone(),
+        outline,
+        internals: Vec::new(),
+    };
+    let created = context.edit_active(|tx| {
+        let id = insert_piece(tx, &piece)?;
+        check_pieces(tx.document(), &BTreeSet::from([id]))?;
+        Ok(id)
+    })?;
+    context.set_selection(Selection::from_ids(vec![created]));
+    Ok(())
+}
+
+/// A choice option with the id `id`, labelled with the id's underscores shown as spaces and its
+/// first letter capitalised.
 fn option(id: &str) -> ChoiceOption {
-    let mut chars = id.chars();
+    let spaced = id.replace('_', " ");
+    let mut chars = spaced.chars();
     let label = chars
         .next()
         .map(|first| first.to_uppercase().chain(chars).collect())
@@ -336,6 +842,122 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
                 size_def(SIZE, "Size"),
                 point_def(CENTRE, "Centre"),
             ]),
+        ),
+    )?;
+    register_freeform(registrar)
+}
+
+/// A list parameter of items of type `item`. A list that may be empty defaults to empty; any
+/// other list is required.
+fn list_def(name: &str, label: &str, item: ParamType, min_len: usize, max_len: usize) -> ParamDef {
+    let default = (min_len == 0).then(|| Value::List(Vec::new()));
+    let ty = ParamType::List {
+        item: Box::new(item),
+        min_len,
+        max_len,
+    };
+    def(name, label, ty, default)
+}
+
+/// A choice type over the option ids `ids`.
+fn choice_type(ids: &[&str]) -> ParamType {
+    ParamType::Choice {
+        options: ids.iter().map(|id| option(id)).collect(),
+    }
+}
+
+/// A number parameter in `unit` from `min` to `max` with the default `default`.
+fn number_def(name: &str, label: &str, unit: Unit, range: (f64, f64), default: f64) -> ParamDef {
+    let ty = ParamType::Number {
+        unit,
+        min: range.0,
+        max: range.1,
+    };
+    def(
+        name,
+        label,
+        ty,
+        Some(Value::Number {
+            value: default,
+            unit,
+        }),
+    )
+}
+
+/// Registers the polygon, spiral and freehand commands.
+fn register_freeform(registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+    let kinds = choice_type(&[KIND_CORNER, KIND_CURVE, KIND_BEZIER]);
+    let mirror = def(
+        MIRROR,
+        "Mirror",
+        choice_type(&[MIRROR_NONE, MIRROR_LOCAL, MIRROR_X_AXIS, MIRROR_Y_AXIS]),
+        Some(Value::Choice(MIRROR_NONE.to_owned())),
+    );
+    registrar.command(
+        CommandDef::new(id(CMD_CREATE_POLYGON), "New Polygon Piece…", create_polygon).with_params(
+            ParamSchema::new(vec![
+                list_def(VERTICES, "Vertices", ParamType::Point, 3, 10_000),
+                list_def(KINDS, "Kinds", kinds, 0, 10_000),
+                list_def(HANDLES, "Handles", ParamType::Point, 0, 10_000),
+                mirror,
+                name_def(),
+            ])
+            .expect("the polygon parameters have distinct names"),
+        ),
+    )?;
+    let edge = def(
+        LENGTH_OF,
+        "Length of",
+        choice_type(&[EDGE_INNER, EDGE_OUTER]),
+        Some(Value::Choice(EDGE_INNER.to_owned())),
+    );
+    let side = def(
+        SIDE,
+        "Side",
+        choice_type(&[SIDE_OUTSIDE, SIDE_INSIDE]),
+        Some(Value::Choice(SIDE_OUTSIDE.to_owned())),
+    );
+    let clockwise = def(
+        CLOCKWISE,
+        "Clockwise",
+        ParamType::Bool,
+        Some(Value::Bool(false)),
+    );
+    registrar.command(
+        CommandDef::new(id(CMD_CREATE_SPIRAL), "New Spiral Piece…", create_spiral).with_params(
+            ParamSchema::new(vec![
+                number_def(
+                    INNER_RADIUS,
+                    "Inner radius",
+                    Unit::Millimetre,
+                    (0.0, 1e5),
+                    20.0,
+                ),
+                size_def(WIDTH, "Width"),
+                size_def(PITCH, "Spacing between turns"),
+                size_def(LENGTH, "Length"),
+                edge,
+                side,
+                clockwise,
+                point_def(CENTRE, "Centre"),
+                name_def(),
+            ])
+            .expect("the spiral parameters have distinct names"),
+        ),
+    )?;
+    registrar.command(
+        CommandDef::new(
+            id(CMD_CREATE_FREEHAND),
+            "New Freehand Piece…",
+            create_freehand,
+        )
+        .with_params(
+            ParamSchema::new(vec![
+                list_def(SAMPLES, "Samples", ParamType::Point, 3, 100_000),
+                number_def(TOLERANCE, "Tolerance", Unit::Millimetre, (0.01, 50.0), 0.5),
+                name_def(),
+            ])
+            .expect("the freehand parameters have distinct names"),
         ),
     )
 }

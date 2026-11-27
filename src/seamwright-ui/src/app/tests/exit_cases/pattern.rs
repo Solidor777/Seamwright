@@ -33,5 +33,18 @@ pub(super) fn cases() -> Vec<Case> {
         Case::new("pattern.create_circle")
             .values(&[("Size", "100")])
             .check(one_piece_added),
+        Case::new("pattern.create_polygon")
+            .values(&[("Vertices", "0 0; 100 0; 50 80")])
+            .check(one_piece_added),
+        Case::new("pattern.create_spiral")
+            .values(&[
+                ("Width", "5"),
+                ("Spacing between turns", "10"),
+                ("Length", "300"),
+            ])
+            .check(one_piece_added),
+        Case::new("pattern.create_freehand")
+            .values(&[("Samples", "0 0; 100 0; 100 100; 0 100")])
+            .check(one_piece_added),
     ]
 }
