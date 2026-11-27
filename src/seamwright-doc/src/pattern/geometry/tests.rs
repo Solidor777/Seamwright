@@ -9,6 +9,7 @@ use crate::fixtures::{
 use crate::pattern::PatternKinds;
 use crate::{EditError, Editor, ParamValues, Transaction, Value};
 use glam::dvec2;
+use seamwright_geom::GeomError;
 
 /// Runs `build` as one edit on a fresh pattern document and returns the document with its result.
 fn doc_with<R>(build: impl FnOnce(&mut Transaction<'_>) -> R) -> (Document, R) {
@@ -225,4 +226,236 @@ fn holes_must_be_closed_and_shapes_outside_warn() {
     );
     assert!(g.contour(outside).is_some());
     assert_eq!(g.bounds(), Some(p.bounds));
+}
+
+/// Replaces the value of the parameter `param` of `id` in `doc` with `to`, bypassing the schema.
+fn corrupt(doc: &mut Document, id: ObjectId, param: &str, to: Value) {
+    let name = pn(param);
+    let from = doc.object(id).unwrap().value(&name).unwrap().clone();
+    assert!(doc.swap_value(id, &name, &from, &to));
+}
+
+/// An internal contour that an earlier piece owns is dropped alone: the later piece is kept and
+/// the contour is reported as owned twice under that piece.
+#[test]
+fn an_internal_contour_owned_elsewhere_is_dropped_alone() {
+    let (doc, first, second, shared) = doc_with3(|tx| {
+        let first = insert_rect_piece(tx, DVec2::ZERO, dvec2(100.0, 100.0), "A");
+        let shared =
+            insert_internal_rect(tx, first, dvec2(10.0, 10.0), dvec2(10.0, 10.0), "internal");
+        let second = insert_rect_piece(tx, dvec2(200.0, 0.0), dvec2(100.0, 100.0), "B");
+        tx.set(second, &pn("internals"), Value::RefList(vec![shared]))
+            .unwrap();
+        (first, second, shared)
+    });
+    let g = PatternGeometry::build(&doc);
+    assert_eq!(g.piece(first).unwrap().internals.len(), 1);
+    let kept = g.piece(second).unwrap();
+    assert!(kept.internals.is_empty());
+    assert_eq!(g.owner(shared).unwrap().piece, first);
+    let issues: Vec<_> = g.issues_for(second).collect();
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].object, shared);
+    assert_eq!(issues[0].error, PatternError::OwnedTwice(shared));
+    assert_eq!(issues[0].severity, Severity::Error);
+    assert_eq!(g.issues_for(first).count(), 0);
+}
+
+/// An outline contour with no segments leaves its piece out.
+#[test]
+fn an_empty_outline_is_reported() {
+    let (doc, piece, contour) = doc_with2(|tx| {
+        let kinds = PatternKinds::new();
+        let contour = tx.insert(&kinds.contour, ParamValues::new()).unwrap();
+        let piece = tx
+            .insert(
+                &kinds.piece,
+                ParamValues::from([(pn("outline"), Value::Ref(Some(contour)))]),
+            )
+            .unwrap();
+        (piece, contour)
+    });
+    let g = PatternGeometry::build(&doc);
+    assert!(g.piece(piece).is_none());
+    let issues: Vec<_> = g.issues_for(piece).collect();
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].object, piece);
+    assert_eq!(issues[0].error, PatternError::EmptyContour(contour));
+    assert_eq!(issues[0].severity, Severity::Error);
+}
+
+/// A piece whose outline contour has another role is left out.
+#[test]
+fn an_outline_with_another_role_is_reported() {
+    let (doc, piece, outline) = doc_with2(|tx| {
+        let piece = insert_rect_piece(tx, DVec2::ZERO, dvec2(10.0, 10.0), "P");
+        let outline = outline_of(tx, piece);
+        tx.set(outline, &pn("role"), Value::Choice("internal".to_owned()))
+            .unwrap();
+        (piece, outline)
+    });
+    let g = PatternGeometry::build(&doc);
+    assert!(g.piece(piece).is_none());
+    let issues: Vec<_> = g.issues_for(piece).collect();
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].error, PatternError::NotAnOutline(outline));
+    assert_eq!(issues[0].severity, Severity::Error);
+}
+
+/// A segment the geometry crate refuses leaves its piece out, with the refusal unchanged.
+#[test]
+fn a_refused_outline_segment_is_reported_with_the_geometry_error() {
+    let (doc, piece, first_segment) = doc_with2(|tx| {
+        let piece = insert_rect_piece(tx, DVec2::ZERO, dvec2(0.0, 10.0), "Flat");
+        let outline = outline_of(tx, piece);
+        (piece, segments_of(tx, outline)[0])
+    });
+    let g = PatternGeometry::build(&doc);
+    assert!(g.piece(piece).is_none());
+    let issues: Vec<_> = g.issues_for(piece).collect();
+    assert_eq!(issues.len(), 1);
+    assert_eq!(
+        issues[0].error,
+        PatternError::Geometry {
+            object: first_segment,
+            error: GeomError::Degenerate {
+                what: "zero_length"
+            },
+        }
+    );
+    assert_eq!(issues[0].severity, Severity::Error);
+}
+
+/// An internal contour with the role outline is left out alone, with a bad value on its role.
+#[test]
+fn an_internal_contour_with_the_outline_role_is_dropped_alone() {
+    let (doc, piece, contour) = doc_with2(|tx| {
+        let piece = insert_rect_piece(tx, DVec2::ZERO, dvec2(100.0, 100.0), "P");
+        let contour =
+            insert_internal_rect(tx, piece, dvec2(10.0, 10.0), dvec2(10.0, 10.0), "outline");
+        (piece, contour)
+    });
+    let g = PatternGeometry::build(&doc);
+    assert!(g.piece(piece).unwrap().internals.is_empty());
+    let issues: Vec<_> = g.issues_for(piece).collect();
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].object, contour);
+    assert_eq!(
+        issues[0].error,
+        PatternError::BadValue {
+            object: contour,
+            param: "role"
+        }
+    );
+    assert_eq!(issues[0].severity, Severity::Error);
+}
+
+/// A closed contour whose last segment ends away from the first start breaks at the last index.
+#[test]
+fn a_break_at_the_closing_segment_reports_the_last_index() {
+    let (doc, piece, outline) = doc_with2(|tx| {
+        let piece = insert_rect_piece(tx, DVec2::ZERO, dvec2(10.0, 10.0), "P");
+        let outline = outline_of(tx, piece);
+        let last = segments_of(tx, outline)[3];
+        let elsewhere = insert_point(tx, dvec2(-5.0, 5.0));
+        tx.set(last, &pn("end"), Value::Ref(Some(elsewhere)))
+            .unwrap();
+        (piece, outline)
+    });
+    let g = PatternGeometry::build(&doc);
+    assert!(g.piece(piece).is_none());
+    let issues: Vec<_> = g.issues_for(piece).collect();
+    assert_eq!(issues.len(), 1);
+    assert_eq!(
+        issues[0].error,
+        PatternError::BrokenChain {
+            contour: outline,
+            index: 3
+        }
+    );
+}
+
+/// A guide that cannot be read is an error owned by no piece; a readable guide is listed.
+#[test]
+fn an_unreadable_guide_is_an_issue_owned_by_no_piece() {
+    let (mut doc, (piece, good, bad)) = doc_with(|tx| {
+        let kinds = PatternKinds::new();
+        let piece = insert_rect_piece(tx, DVec2::ZERO, dvec2(10.0, 10.0), "P");
+        let good = tx
+            .insert(
+                &kinds.guide,
+                ParamValues::from([(pn("angle"), Value::rad(0.5))]),
+            )
+            .unwrap();
+        let bad = tx.insert(&kinds.guide, ParamValues::new()).unwrap();
+        (piece, good, bad)
+    });
+    corrupt(&mut doc, bad, "origin", Value::Bool(true));
+    let g = PatternGeometry::build(&doc);
+    assert_eq!(g.guides().len(), 1);
+    assert_eq!(g.guides()[0].id, good);
+    assert_close(g.guides()[0].angle, 0.5, 0.0);
+    assert!(g.piece(piece).is_some());
+    assert_eq!(g.issues().len(), 1);
+    assert_eq!(g.issues()[0].object, bad);
+    assert_eq!(
+        g.issues()[0].error,
+        PatternError::BadValue {
+            object: bad,
+            param: "origin"
+        }
+    );
+    assert_eq!(g.issues()[0].severity, Severity::Error);
+    assert_eq!(g.issues_for(piece).count(), 0);
+}
+
+/// A spline segment with one via point produces two curves; the next edge continues after them.
+#[test]
+fn a_spline_edge_covers_a_range_of_several_curves() {
+    let (doc, piece, spline, via) = {
+        let (doc, (piece, spline, via)) = doc_with(|tx| {
+            let piece = insert_rect_piece(tx, DVec2::ZERO, dvec2(10.0, 10.0), "P");
+            let outline = outline_of(tx, piece);
+            let spline = segments_of(tx, outline)[0];
+            let via = insert_point(tx, dvec2(5.0, -4.0));
+            tx.set(spline, &pn("shape"), Value::Choice("spline".to_owned()))
+                .unwrap();
+            tx.set(spline, &pn("via"), Value::RefList(vec![via]))
+                .unwrap();
+            (piece, spline, via)
+        });
+        (doc, piece, spline, via)
+    };
+    let g = PatternGeometry::build(&doc);
+    assert!(g.issues().is_empty());
+    let outline = &g.piece(piece).unwrap().outline;
+    assert_eq!(outline.edges[0].curves, 0..2);
+    assert_eq!(outline.edges[1].curves, 2..3);
+    assert_eq!(g.edge(spline).unwrap().via, vec![via]);
+    assert!(outline.edges[0].length > 10.0);
+    assert_eq!(g.owner(via).unwrap().segment, Some(spline));
+}
+
+/// A point holding a value of the wrong type leaves its piece out with a bad value on that point.
+#[test]
+fn a_wrong_typed_value_is_a_bad_value() {
+    let (mut doc, (piece, point)) = doc_with(|tx| {
+        let piece = insert_rect_piece(tx, DVec2::ZERO, dvec2(10.0, 10.0), "P");
+        let outline = outline_of(tx, piece);
+        (piece, first_vertex(tx, outline))
+    });
+    corrupt(&mut doc, point, "at", Value::Bool(true));
+    let g = PatternGeometry::build(&doc);
+    assert!(g.piece(piece).is_none());
+    let issues: Vec<_> = g.issues_for(piece).collect();
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].object, piece);
+    assert_eq!(
+        issues[0].error,
+        PatternError::BadValue {
+            object: point,
+            param: "at"
+        }
+    );
+    assert_eq!(issues[0].severity, Severity::Error);
 }
