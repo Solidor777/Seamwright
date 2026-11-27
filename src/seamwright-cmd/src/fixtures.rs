@@ -373,6 +373,17 @@ impl Mod for GeoMod {
                 Ok(())
             },
         ))?;
+        let failing_kind = marker_kind.clone();
+        registrar.command(CommandDef::new(
+            cmd("geo.add_marker_select_and_fail"),
+            "Add marker, select it and fail",
+            move |context, _params| {
+                let id =
+                    context.edit_active(|tx| Ok(tx.insert(&failing_kind, ParamValues::new())?))?;
+                context.set_selection(Selection::from_ids([id]));
+                Err(CommandError::Failed(msg("geo.refused")))
+            },
+        ))?;
         let x = ParamDef {
             name: pn("x"),
             label: "X".into(),

@@ -339,7 +339,8 @@ pub struct ParamDef {
 impl ParamDef {
     /// Checks `value` against this definition: its type, then its unit, then that a number is
     /// finite, then its range. A point, and a number or point given to the any-type, must be
-    /// finite too.
+    /// finite too. A list for a list type is checked for its length, then item by item against the
+    /// item type; the any-type accepts a list without looking at its items.
     ///
     /// The kinds of a reference's target are not checked here: that needs the document.
     ///
@@ -367,9 +368,6 @@ impl ParamDef {
             }
             (ParamType::Any, Value::Number { value, .. }) if !value.is_finite() => {
                 Err(SchemaError::NotFinite { name: name() })
-            }
-            (ParamType::Any, Value::List(items)) => {
-                items.iter().try_for_each(|item| self.check(item))
             }
             (
                 ParamType::List {

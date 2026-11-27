@@ -86,21 +86,21 @@ pub(super) struct Case {
     pub(super) command: String,
     /// Gets a fresh shell ready for the command.
     pub(super) setup: Setup,
-    /// Whether the command ran, given the snapshot taken after the setup.
-    pub(super) check: Check,
+    /// Whether the command ran, given the snapshot taken after the setup. `None` until a row sets
+    /// one.
+    check: Option<Check>,
     /// The typed text for each labelled parameter of the prompt the command opens, if it opens
     /// one.
     pub(super) values: Values,
 }
 
 impl Case {
-    /// A case of `command` with no setup, no prompt values and a check that always passes. A row
-    /// replaces the check.
+    /// A case of `command` with no setup, no prompt values and no check. A row sets the check.
     pub(super) fn new(command: &str) -> Case {
         Case {
             command: command.to_owned(),
             setup: |_, _| {},
-            check: |_, _| true,
+            check: None,
             values: &[],
         }
     }
@@ -119,8 +119,18 @@ impl Case {
 
     /// The case, with `check` as the sign that the command ran.
     pub(super) fn check(mut self, check: Check) -> Case {
-        self.check = check;
+        self.check = Some(check);
         self
+    }
+
+    /// Whether the case has a check.
+    pub(super) fn has_check(&self) -> bool {
+        self.check.is_some()
+    }
+
+    /// Whether the command ran, per the check. A case with no check never passes.
+    pub(super) fn passes(&self, shell: &Shell, before: &Before) -> bool {
+        self.check.is_some_and(|check| check(shell, before))
     }
 }
 
