@@ -104,6 +104,9 @@ pub struct Document {
     opaque: Vec<OpaqueSection>,
     /// The id the next inserted object gets. It never moves back, so an id is never reused.
     next_id: ObjectId,
+    /// The number of insert, set and remove operations applied so far, undo and redo included.
+    /// It is not part of the content.
+    revision: u64,
 }
 
 impl Default for Document {
@@ -112,6 +115,7 @@ impl Default for Document {
             objects: BTreeMap::new(),
             opaque: Vec::new(),
             next_id: ObjectId::FIRST,
+            revision: 0,
         }
     }
 }
@@ -202,6 +206,22 @@ impl Document {
         self.opaque.iter()
     }
 
+    /// The number of insert, set and remove operations applied to this document.
+    ///
+    /// It starts at 0 for a new or a loaded document and grows by 1 for every applied operation,
+    /// undo, redo and gesture cancellation included. An edit that fails leaves it as it was. It is
+    /// not part of `content()`, and a clone keeps it. A caller that caches something built from
+    /// the document rebuilds it when the revision differs from the one it built from.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// assert_eq!(seamwright_doc::Document::new().revision(), 0);
+    /// ```
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     /// What the document holds, for comparison: its objects and opaque sections.
     ///
     /// # Examples
@@ -229,7 +249,13 @@ impl Document {
             objects: objects.into_iter().map(|o| (o.id(), o)).collect(),
             opaque,
             next_id,
+            revision: 0,
         }
+    }
+
+    /// Sets the revision back to `revision`, after a set of operations was applied and reverted.
+    pub(crate) fn restore_revision(&mut self, revision: u64) {
+        self.revision = revision;
     }
 
     /// The id the next inserted object gets.
@@ -250,6 +276,7 @@ impl Document {
             return false;
         }
         self.objects.insert(object.id(), object);
+        self.revision += 1;
         true
     }
 
@@ -260,6 +287,7 @@ impl Document {
             return false;
         }
         self.objects.remove(&object.id());
+        self.revision += 1;
         true
     }
 
@@ -279,6 +307,7 @@ impl Document {
             return false;
         }
         object.replace_value(name, to.clone());
+        self.revision += 1;
         true
     }
 }

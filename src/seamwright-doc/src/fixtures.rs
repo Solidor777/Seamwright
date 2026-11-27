@@ -82,7 +82,7 @@ fn note_params() -> ParamSchema {
     .unwrap()
 }
 
-/// The parameters of the shape kind: one of every remaining value type.
+/// The parameters of the shape kind: one of every remaining value type, and a list of points.
 fn shape_params() -> ParamSchema {
     ParamSchema::new(vec![
         def("closed", ParamType::Bool, Value::Bool(false)),
@@ -127,6 +127,15 @@ fn shape_params() -> ParamSchema {
             Value::Path("".into()),
         ),
         def("mesh", ParamType::Blob, Value::Blob(Blob::new(Vec::new()))),
+        def(
+            "vertices",
+            ParamType::List {
+                item: Box::new(ParamType::Point),
+                min_len: 0,
+                max_len: 64,
+            },
+            Value::List(vec![]),
+        ),
     ])
     .unwrap()
 }

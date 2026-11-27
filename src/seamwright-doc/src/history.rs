@@ -90,11 +90,13 @@ impl Op {
 /// Applies `ops` in order. On the first one that does not fit, reverts the ones applied and
 /// returns false, so the document ends as it started.
 fn redo_all(ops: &[Op], document: &mut Document) -> bool {
+    let revision = document.revision();
     for (applied, op) in ops.iter().enumerate() {
         if !op.redo(document) {
             for done in ops.iter().take(applied).rev() {
                 done.undo(document);
             }
+            document.restore_revision(revision);
             return false;
         }
     }
@@ -104,11 +106,13 @@ fn redo_all(ops: &[Op], document: &mut Document) -> bool {
 /// Reverts `ops` from last to first. On the first one that does not fit, applies the reverted ones
 /// again and returns false, so the document ends as it started.
 pub(crate) fn undo_all(ops: &[Op], document: &mut Document) -> bool {
+    let revision = document.revision();
     for (reverted, op) in ops.iter().rev().enumerate() {
         if !op.undo(document) {
             for done in ops.iter().rev().take(reverted).rev() {
                 done.redo(document);
             }
+            document.restore_revision(revision);
             return false;
         }
     }

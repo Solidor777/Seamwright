@@ -156,6 +156,9 @@ pub enum Value {
     Path(PathBuf),
     /// Embedded bytes.
     Blob(Blob),
+    /// An ordered list of values. A parameter of list type holds only booleans, whole numbers,
+    /// numbers, choices and points.
+    List(Vec<Value>),
 }
 
 impl Value {
@@ -229,6 +232,7 @@ impl Value {
             Value::RefList(_) => "ref_list",
             Value::Path(_) => "path",
             Value::Blob(_) => "blob",
+            Value::List(_) => "list",
         }
     }
 }

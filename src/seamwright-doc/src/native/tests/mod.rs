@@ -205,6 +205,14 @@ pub(crate) fn sample_editor() -> Editor {
             Value::Path(PathBuf::from("patterns").join("front.seamwright")),
         ),
         (p("mesh"), Value::Blob(Blob::new(vec![0, 1, 2, 255]))),
+        (
+            p("vertices"),
+            Value::List(vec![
+                Value::Point(DVec2::new(0.0, 0.0)),
+                Value::Point(DVec2::new(100.0, 0.0)),
+                Value::Point(DVec2::new(0.0, 50.5)),
+            ]),
+        ),
     ]);
     editor
         .edit(&msg("geo.add"), None, |tx| {

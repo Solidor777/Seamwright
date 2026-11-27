@@ -32,6 +32,25 @@ fn objects_and_every_value_kind_round_trip() {
     assert_eq!(loaded.document.content(), editor.document().content());
 }
 
+/// A list is stored as one `list` member holding each item in its own encoding, and reads back
+/// equal.
+#[test]
+fn list_values_round_trip_through_the_native_format() {
+    let editor = sample_editor();
+    let bytes = native::write(editor.document(), None, &geo_catalog()).unwrap();
+    let section = json_of(&entries_of(&bytes)["sections/geo.json"]);
+    assert_eq!(
+        section["objects"][1]["values"]["vertices"],
+        serde_json::json!({"list": [
+            {"point_mm": [0.0, 0.0]},
+            {"point_mm": [100.0, 0.0]},
+            {"point_mm": [0.0, 50.5]},
+        ]})
+    );
+    let loaded = native::read(&bytes, &geo_catalog()).unwrap();
+    assert_eq!(loaded.document.content(), editor.document().content());
+}
+
 /// A reopened history undoes and redoes step for step like the one saved.
 #[test]
 fn history_round_trips_and_undo_works_after_load() {

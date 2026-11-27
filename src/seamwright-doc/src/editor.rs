@@ -211,6 +211,7 @@ impl Editor {
         gesture: Option<GestureId>,
         f: impl FnOnce(&mut Transaction<'_>) -> Result<R, E>,
     ) -> Result<R, E> {
+        let revision = self.document.revision();
         let mut transaction = Transaction {
             document: &mut self.document,
             catalog: &self.catalog,
@@ -230,6 +231,7 @@ impl Editor {
             Err(error) => {
                 let rolled_back = undo_all(&ops, document);
                 debug_assert!(rolled_back, "operations just applied revert cleanly");
+                document.restore_revision(revision);
                 Err(error)
             }
         }

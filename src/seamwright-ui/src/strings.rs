@@ -14,6 +14,7 @@ use seamwright_doc::{
 use serde_json::Value as Json;
 
 use crate::DisplayUnits;
+use crate::editors::list_text;
 use crate::units::display_number;
 
 #[cfg(test)]
@@ -125,6 +126,8 @@ define_texts! {
     FieldPointX => "field.point_x",
     /// The name of the y field of a point. Placeholder: `param`.
     FieldPointY => "field.point_y",
+    /// The hover text of a list field: how to type the items.
+    FieldListHint => "field.list_hint",
     /// The property panel when no object is selected.
     PropertiesNothingSelected => "properties.nothing_selected",
     /// The heading of the property panel for several objects. Placeholder: `count`.
@@ -856,9 +859,9 @@ impl Strings {
     }
 
     /// The text of one message argument. A number and a point are shown in `units`, a
-    /// reference as `#` and the object's id, and a list of references or embedded bytes by its
-    /// size.
-    fn argument(&self, value: &Value, units: &DisplayUnits) -> String {
+    /// reference as `#` and the object's id, a list of references or embedded bytes by its
+    /// size, and a list of values as its items separated by semicolons.
+    pub(crate) fn argument(&self, value: &Value, units: &DisplayUnits) -> String {
         match value {
             Value::Bool(true) => self.text(Text::ValueYes).to_owned(),
             Value::Bool(false) => self.text(Text::ValueNo).to_owned(),
@@ -879,6 +882,7 @@ impl Strings {
             Value::Blob(blob) => {
                 self.format(Text::FieldBytes, &[("count", &blob.len().to_string())])
             }
+            Value::List(items) => list_text(items, units, self),
         }
     }
 
