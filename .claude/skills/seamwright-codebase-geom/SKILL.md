@@ -5,7 +5,7 @@ description: Use before reading, planning, implementing or reviewing code under 
 
 # Seamwright codebase: the geometry crate
 
-`seamwright-geom` is the headless geometry base: errors, boxes, curves, transforms. Load `seamwright-codebase-core` first for the project-wide rules.
+`seamwright-geom` is the headless geometry base: errors, boxes, curves, paths, offsets, fitting, reduction and triangulation. Load `seamwright-codebase-core` first for the project-wide rules.
 
 ## Seams
 
@@ -31,6 +31,27 @@ description: Use before reading, planning, implementing or reviewing code under 
 - `ParamCurve::split` and `reversed` build values directly and do not revalidate, so a split at 0 or 1 can give a zero-length piece.
 - `offset_curve` fits cubics by Hermite interpolation and halves a span (to depth 16) until the distance to the original curve is within tolerance at 8 samples; where `|distance|` exceeds the radius of curvature the halving runs to full depth and the result cusps. `offset_path` trims inner corners with `Path::intersections` on the offset chains and snaps the cut ends to the crossing point.
 
+## Modules and sources
+
+| Module | Public items | Algorithm and source |
+|---|---|---|
+| `error`, `tolerance`, `aabb`, `transform` | `GeomError`, `LENGTH_TOLERANCE`, `ANGLE_TOLERANCE`, `Aabb`, `rotation_about`, `scale_about`, `reflection_across` | |
+| `line`, `arc`, `conic`, `cubic`, `curve_trait` | `LineSeg`, `CircleArc`, `Conic`, `ellipse`, `CubicBez`, `ParamCurve` | Circles and ellipses are rational quadratic conics; cubic split by de Casteljau |
+| `curve`, `quadrature`, `flatten`, `intersect` | `Curve`, `Nearest` | Gauss-Legendre quadrature for length; adaptive flattening; subdivision intersection |
+| `path` | `Path`, `PathPoint`, `PathNearest`, `Crossing` | Winding number containment |
+| `spline`, `spiral`, `offset` | `catmull_rom`, `archimedean_*`, `Join`, `offset_curve`, `offset_path` | Centripetal Catmull-Rom (Yuksel et al. 2011); Hermite-fitted offsets |
+| `fit` | `fit_cubics` | Schneider 1990 (Graphics Gems I): chord-length parameters, least-squares control lengths, Newton passes, split at the worst point |
+| `simplify` | `simplify_polyline` | Douglas and Peucker 1973 |
+| `reduce` | `ReduceTarget`, `ReducedChain`, `reduce_spline_vias`, `reduce_cubic_chain` | Greedy least-deviation elimination (Visvalingam and Whyatt 1993) |
+| `triangulate` | `Triangulation`, `triangulate` | Ear clipping with hole bridges (Eberly 2008) |
+
+## Fitting, reduction and triangulation gotchas
+
+- `fit_cubics` simplifies at a quarter of the tolerance only to find corners (turn over 60 degrees); the fit itself uses every merged input point. `fit_single` in `fit` is shared with `reduce`.
+- `reduce_*` measure each removal against the original input, never the previous result, and cache costs per candidate; a removal invalidates only the neighbouring candidates.
+- `reduce_spline_vias` stops (even for a ratio) when removing a via would put two coincident points side by side.
+- `triangulate` refuses any touching or crossing ring edges before clipping (`self_intersecting`); it does not check a hole lying inside another hole. A vertex on a straight line between its neighbours belongs to no triangle, so `vertices` can hold points no triangle uses.
+
 ## Tests
 
-Test bodies sit in `<stem>/tests.rs` beside each source file. The shared helpers `assert_close` and `assert_point_close` are in the test-only `fixtures` module.
+Test bodies sit in `<stem>/tests.rs` beside each source file. The shared helpers (`assert_close`, `assert_point_close`, `circle_samples`, `triangle_area_sum`) are in the test-only `fixtures` module.

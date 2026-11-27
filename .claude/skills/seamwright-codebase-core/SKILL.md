@@ -36,7 +36,7 @@ The architecture document's crate table is the plan. This table records what exi
 
 | Directory | Crate | State | Owning skill |
 |---|---|---|---|
-| `src/seamwright-geom/` | `seamwright-geom` | foundations | `seamwright-codebase-geom` |
+| `src/seamwright-geom/` | `seamwright-geom` | curves, paths, fitting, triangulation | `seamwright-codebase-geom` |
 | `src/seamwright-doc/` | `seamwright-doc` | document model, undo history, schema, messages, native format | `seamwright-codebase-doc` |
 | `src/seamwright-cmd/` | `seamwright-cmd` | registries, mod interface, session, built-in document mod | `seamwright-codebase-cmd` |
 | `src/seamwright-io/` | `seamwright-io` | skeleton | this skill |
