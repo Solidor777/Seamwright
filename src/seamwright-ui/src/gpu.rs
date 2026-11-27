@@ -14,6 +14,14 @@ use eframe::wgpu;
 #[cfg(test)]
 mod tests;
 
+/// The format of the window's colour target, kept in the render state's callback resources so a
+/// paint callback can create a renderer that draws into it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct GpuTarget {
+    /// The texture format of the window surface.
+    pub(crate) format: wgpu::TextureFormat,
+}
+
 /// Whether GPU drawing can be used. Every clone shares one flag, so a device callback on
 /// another thread turns it off for every reader.
 #[derive(Clone, Debug)]
@@ -60,6 +68,9 @@ pub(crate) fn attach(state: Option<&RenderState>) -> GpuHealth {
     let Some(state) = state else {
         return GpuHealth::unavailable();
     };
+    state.renderer.write().callback_resources.insert(GpuTarget {
+        format: state.target_format,
+    });
     let health = GpuHealth::available();
     let on_error = health.clone();
     state

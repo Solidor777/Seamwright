@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests of the canvas panel and the commands that move and configure its view.
+
+use seamwright_doc::Value;
+
+use super::assert_close;
+use crate::canvas::{ACTUAL_ZOOM, Backend};
+use crate::fixtures::{Shell, broken_and_good_pieces_file, scratch_dir, undo_len};
+
+/// The canvas replaces the document area in the centre and draws on the CPU when no GPU runs.
+#[test]
+fn the_canvas_is_the_central_panel() {
+    let shell = Shell::start();
+    assert!(shell.has("Pattern canvas"));
+    assert!(shell.has_panel("canvas.pattern"));
+    assert!(!shell.has_panel("shell.document"));
+    let status = shell.app().canvas_status().unwrap();
+    assert_eq!(status.backend, Backend::Cpu);
+}
+
+/// A new piece is drawn without a GPU.
+#[test]
+fn the_canvas_draws_on_the_cpu_without_a_gpu() {
+    let mut shell = Shell::start();
+    shell.run_pattern(
+        "pattern.create_rectangle",
+        &[("width", Value::mm(100.0)), ("height", Value::mm(50.0))],
+    );
+    let status = shell.app().canvas_status().unwrap();
+    assert_eq!((status.backend, status.drawn_pieces), (Backend::Cpu, 1));
+}
+
+/// A piece with a broken outline is left out and its neighbour is still drawn.
+#[test]
+fn the_canvas_draws_good_pieces_beside_a_broken_one() {
+    let shell = Shell::start_with_document(broken_and_good_pieces_file());
+    assert_eq!(shell.app().canvas_status().unwrap().drawn_pieces, 1);
+}
+
+/// Zoom commands move the view and leave the document's undo log alone.
+#[test]
+fn view_commands_change_the_view_without_an_undo_step() {
+    let mut shell = Shell::start();
+    shell.run_pattern(
+        "pattern.create_rectangle",
+        &[("width", Value::mm(100.0)), ("height", Value::mm(50.0))],
+    );
+    let before = shell.app().canvas_status().unwrap().view;
+    let undo = undo_len(&shell);
+    shell.press("Mod+Equals");
+    let zoomed = shell.app().canvas_status().unwrap().view.zoom;
+    assert_close(zoomed, before.zoom * 1.25, 1e-9);
+    shell.press("Mod+1");
+    let actual = shell.app().canvas_status().unwrap().view.zoom;
+    assert_close(actual, ACTUAL_ZOOM, 1e-12);
+    shell.press("Mod+0");
+    let fitted = shell.app().canvas_status().unwrap().view.zoom;
+    assert_close(fitted, before.zoom, 1e-9);
+    assert_eq!(undo_len(&shell), undo);
+}
+
+/// The grid and spacing settings are written to the config folder and read back at the next
+/// start.
+#[test]
+fn canvas_settings_persist_across_restarts() {
+    let root = scratch_dir();
+    let mut shell = Shell::start_at(&root, |config| config);
+    shell.run_command("canvas.toggle_grid");
+    shell.answer_command("canvas.set_grid_spacing", &[("Spacing", "25")]);
+    drop(shell);
+    let shell = Shell::start_at(&root, |config| config);
+    let settings = shell.app().canvas_settings();
+    assert!(!settings.show_grid);
+    assert_close(settings.grid_spacing, 25.0, 1e-12);
+}

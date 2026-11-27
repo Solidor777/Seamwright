@@ -20,10 +20,13 @@ use seamwright_cmd::{
     Registrar, RegistryError, Selection, Session, Tool, ToolDef, ToolError, ToolId, ToolInput,
     ToolStep,
 };
+use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::{
     ChoiceOption, Document, KindId, KindSchema, Message, Object, ObjectId, ParamDef, ParamName,
     ParamSchema, ParamType, ParamValues, QualifiedName, Unit, Value,
 };
+
+use seamwright_doc::native;
 
 use crate::{AppDirs, FileDialogs, PendingPick, PickReply, ShellApp, ShellConfig};
 
@@ -1067,15 +1070,14 @@ impl Shell {
         self.step();
     }
 
-    /// Presses and releases the secondary button at the centre of the node labelled "Document
-    /// area", whatever its role, then runs frames until idle.
+    /// Presses and releases the secondary button at the centre of the node labelled "Pattern canvas", whatever its role, then runs frames until idle.
     pub(crate) fn secondary_click_document_area(&mut self) {
         let middle = |rect: egui::Rect| rect.center();
         self.click_document_area(egui::PointerButton::Secondary, middle);
     }
 
     /// Presses and releases the primary button 20 logical pixels inside the top left corner of
-    /// the node labelled "Document area", which is clear of the command palette, then runs
+    /// the node labelled "Pattern canvas", which is clear of the command palette, then runs
     /// frames until idle.
     pub(crate) fn primary_click_document_area(&mut self) {
         let corner = |rect: egui::Rect| rect.left_top() + egui::vec2(20.0, 20.0);
@@ -1083,13 +1085,13 @@ impl Shell {
     }
 
     /// Presses and releases `pointer_button` at the point `at` picks from the rectangle of the
-    /// node labelled "Document area", whatever its role, then runs frames until idle.
+    /// node labelled "Pattern canvas", whatever its role, then runs frames until idle.
     fn click_document_area(
         &mut self,
         pointer_button: egui::PointerButton,
         at: fn(egui::Rect) -> egui::Pos2,
     ) {
-        let center = at(self.harness.get_by_label("Document area").rect());
+        let center = at(self.harness.get_by_label("Pattern canvas").rect());
         let button = |pressed| Event::PointerButton {
             pos: center,
             button: pointer_button,
@@ -1295,6 +1297,121 @@ impl Shell {
         self.click(combo);
         self.click(option);
     }
+
+    /// A shell whose active document is the native file `bytes`, opened through the file
+    /// picker of a shell that has file pickers.
+    pub(crate) fn start_with_document(bytes: Vec<u8>) -> Shell {
+        let (mut shell, dialogs) = Shell::start_with_dialogs();
+        let path = shell.root().join("opened.seamwright");
+        std::fs::write(&path, bytes).unwrap();
+        dialogs.answer_open(Some(path));
+        shell.press("Mod+O");
+        shell
+    }
+
+    /// Whether a pane shows the panel `id`.
+    pub(crate) fn has_panel(&self, id: &str) -> bool {
+        self.app()
+            .visible_panels()
+            .contains(&PanelId::parse(id).unwrap())
+    }
+
+    /// Runs the command `id`, which takes no parameter, on the session, then runs frames until
+    /// idle.
+    pub(crate) fn run_command(&mut self, id: &str) {
+        self.run(id, ParamValues::new());
+    }
+
+    /// Runs the command `command` with the parameters `params` on the session, then runs
+    /// frames until idle.
+    pub(crate) fn run_pattern(&mut self, command: &str, params: &[(&str, Value)]) {
+        let params = params
+            .iter()
+            .map(|(name, value)| (pn(name), value.clone()))
+            .collect();
+        self.run(command, params);
+    }
+
+    /// Runs the command `id` from the command palette, types `values` into the prompt it opens
+    /// and runs it.
+    pub(crate) fn answer_command(&mut self, id: &str, values: &[(&str, &str)]) {
+        let label = self.palette_label(id);
+        self.press("Mod+Shift+P");
+        self.type_text(&label);
+        self.press("Enter");
+        self.answer_prompt(values);
+    }
+
+    /// The position on screen of the pattern point `at` in millimetres, by the view the canvas
+    /// last reported.
+    fn canvas_screen_of(&self, at: DVec2) -> egui::Pos2 {
+        let view = self.app().canvas_status().unwrap().view;
+        let local = view.to_screen(at);
+        let origin = self.harness.get_by_label("Pattern canvas").rect().min;
+        origin + egui::vec2(local.x as f32, local.y as f32)
+    }
+
+    /// Moves the pointer over the pattern point `at` and scrolls the wheel by `lines` lines,
+    /// then runs frames until idle.
+    pub(crate) fn canvas_wheel(&mut self, at: DVec2, lines: f32) {
+        let pos = self.canvas_screen_of(at);
+        self.harness.hover_at(pos);
+        self.harness.step();
+        self.send(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, lines),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::default(),
+            source: egui::MouseWheelSource::Wheel,
+        });
+    }
+
+    /// Presses the middle button at the centre of the canvas, moves by `delta` logical pixels
+    /// in ten equal moves with one frame each, and releases.
+    pub(crate) fn canvas_pan_drag(&mut self, delta: egui::Vec2) {
+        let start = self.harness.get_by_label("Pattern canvas").rect().center();
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Middle,
+            pressed,
+            modifiers: Modifiers::default(),
+        };
+        self.harness.hover_at(start);
+        self.harness.step();
+        self.harness.event(button(start, true));
+        self.harness.step();
+        let mut at = start;
+        for _ in 0..10 {
+            at += delta / 10.0;
+            self.harness.hover_at(at);
+            self.harness.step();
+        }
+        self.harness.event(button(at, false));
+        self.step();
+    }
+}
+
+/// A native file of two pieces: a rectangle, and a second rectangle whose outline lists its
+/// segments out of order, so that its chain is broken.
+pub(crate) fn broken_and_good_pieces_file() -> Vec<u8> {
+    let mut shell = Shell::start();
+    let size = [("width", Value::mm(10.0)), ("height", Value::mm(10.0))];
+    shell.run_pattern("pattern.create_rectangle", &size);
+    shell.run_pattern("pattern.create_rectangle", &size);
+    let open = shell.app().session().active_document().unwrap();
+    let geometry = PatternGeometry::build(open.editor().document());
+    let outline = &geometry.pieces()[1].outline;
+    let s: Vec<ObjectId> = outline.edges.iter().map(|edge| edge.segment).collect();
+    let params = ParamValues::from([
+        (pn("objects"), Value::RefList(vec![outline.id])),
+        (pn("param"), Value::Text("segments".to_owned())),
+        (pn("value"), Value::RefList(vec![s[0], s[2], s[1], s[3]])),
+        (pn("component"), Value::Choice("whole".to_owned())),
+    ]);
+    shell.run("seamwright.set_param", params);
+    let open = shell.app().session().active_document().unwrap();
+    let editor = open.editor();
+    native::write(editor.document(), Some(editor.history()), editor.catalog()).unwrap()
 }
 
 /// The points the running `pad.trace` tool holds, in millimetres, read from its preview polyline.

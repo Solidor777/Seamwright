@@ -20,12 +20,16 @@ impl PanelView for DocumentAreaView {
         let size = ui.available_size();
         let area = ui.allocate_response(size, egui::Sense::click());
         let area = area.accessible_name(name);
-        area.context_menu(|ui| {
-            for id in CONTEXT_COMMANDS {
-                let id =
-                    CommandId::parse(id).expect("the built-in command ids are qualified names");
-                cx.command_menu_item(ui, &id);
-            }
-        });
+        show_context_menu(&area, cx);
     }
+}
+
+/// Opens the context menu of the document area on a secondary click of `area`.
+pub(crate) fn show_context_menu(area: &egui::Response, cx: &mut PanelContext<'_>) {
+    area.context_menu(|ui| {
+        for id in CONTEXT_COMMANDS {
+            let id = CommandId::parse(id).expect("the built-in command ids are qualified names");
+            cx.command_menu_item(ui, &id);
+        }
+    });
 }

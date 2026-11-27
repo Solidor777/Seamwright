@@ -8,6 +8,7 @@ use seamwright_cmd::{DockSide, Mod, PanelContent, PanelDef, Registrar, RegistryE
 
 use super::*;
 use crate::builtin_tables;
+use crate::canvas::CanvasShared;
 use crate::fixtures::{PadMod, ScratchDir, scratch_dir};
 use crate::shell_mod::{ShellBus, assemble_registry};
 
@@ -37,16 +38,16 @@ impl Mod for ExtraMod {
 }
 
 /// A mod with a panel in the middle of the window.
-struct CanvasMod;
+struct CentreMod;
 
-impl Mod for CanvasMod {
+impl Mod for CentreMod {
     fn namespace(&self) -> &str {
-        "canvas"
+        "centre"
     }
 
     fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
         registrar.section(1, None)?;
-        registrar.panel(empty_panel("canvas.view", "Canvas", DockSide::Center))
+        registrar.panel(empty_panel("centre.view", "Centre", DockSide::Center))
     }
 }
 
@@ -54,7 +55,9 @@ impl Mod for CanvasMod {
 fn registry_with(extra: &[&dyn Mod]) -> Registry {
     let mut mods: Vec<&dyn Mod> = vec![&PadMod];
     mods.extend(extra);
-    assemble_registry(&mods, &ShellBus::default()).unwrap().0
+    assemble_registry(&mods, &ShellBus::default(), &CanvasShared::default())
+        .unwrap()
+        .0
 }
 
 /// The English strings.
@@ -115,7 +118,7 @@ fn the_default_layout_orders_panels_left_centre_bottom_right() {
         [
             p("pad.notes"),
             p("extra.tree"),
-            p("shell.document"),
+            p("canvas.pattern"),
             p("extra.log"),
             p("shell.properties")
         ]
@@ -127,8 +130,8 @@ fn the_default_layout_orders_panels_left_centre_bottom_right() {
 /// The document host is in the layout only when no other panel asks for the centre.
 #[test]
 fn the_document_host_steps_aside_for_another_centre_panel() {
-    let dock = fresh_dock(&registry_with(&[&CanvasMod]));
-    assert!(dock.visible_panels().contains(&p("canvas.view")));
+    let dock = fresh_dock(&registry_with(&[&CentreMod]));
+    assert!(dock.visible_panels().contains(&p("centre.view")));
     assert!(!dock.visible_panels().contains(&p("shell.document")));
 }
 
@@ -141,8 +144,8 @@ fn toggling_hides_and_shows_a_panel_in_place() {
     assert!(!dock.is_visible(&p("pad.notes")));
     assert!(dock.toggle(&p("pad.notes")));
     assert_eq!(dock.visible_panels(), before);
-    assert!(!dock.toggle(&p("shell.document")));
-    assert!(dock.is_visible(&p("shell.document")));
+    assert!(!dock.toggle(&p("canvas.pattern")));
+    assert!(dock.is_visible(&p("canvas.pattern")));
     assert!(!dock.toggle(&p("ghost.panel")));
     assert_eq!(dock.visible_panels(), before);
 }
@@ -282,13 +285,13 @@ fn a_saved_tree_that_loops_or_dangles_is_not_used() {
 fn the_hidden_list_of_a_file_hides_only_side_panels() {
     let registry = registry_with(&[]);
     let (_scratch, path, mut layout) = saved_default(&registry);
-    layout["hidden"] = serde_json::json!(["shell.document", "ghost.panel", "pad.notes"]);
+    layout["hidden"] = serde_json::json!(["canvas.pattern", "ghost.panel", "pad.notes"]);
     write_layouts(&path, &layout);
     let (dock, messages) = Dock::load(path, &registry, &english());
     assert!(messages.is_empty(), "{messages:?}");
     assert_eq!(
         dock.visible_panels(),
-        [p("shell.document"), p("shell.properties")]
+        [p("canvas.pattern"), p("shell.properties")]
     );
 }
 
@@ -307,13 +310,13 @@ fn focus_moves_through_visible_panels_in_order() {
         seen,
         [
             p("pad.notes"),
-            p("shell.document"),
+            p("canvas.pattern"),
             p("shell.properties"),
             p("pad.notes")
         ]
     );
     dock.focus_next();
-    assert_eq!(dock.focused(), Some(&p("shell.document")));
+    assert_eq!(dock.focused(), Some(&p("canvas.pattern")));
     dock.toggle(&p("shell.properties"));
     dock.focus_next();
     assert_eq!(dock.focused(), Some(&p("pad.notes")));

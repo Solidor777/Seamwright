@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests of the pattern canvas: its panel, its view commands, its navigation and its settings.
+
+use glam::DVec2;
+
+mod navigation;
+mod view;
+
+/// Asserts that `a` and `b` differ by at most `tolerance`.
+fn assert_close(a: f64, b: f64, tolerance: f64) {
+    assert!((a - b).abs() <= tolerance, "{a} differs from {b}");
+}
+
+/// Asserts that every coordinate of `a` and `b` differs by at most `tolerance`.
+fn assert_point_close(a: DVec2, b: DVec2, tolerance: f64) {
+    assert!(a.abs_diff_eq(b, tolerance), "{a} differs from {b}");
+}

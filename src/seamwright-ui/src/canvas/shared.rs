@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! What the canvas commands, the canvas views and the shell share: the requests the commands
+//! post, the settings, and the last status a view reported.
+//!
+//! A command body gets only the session, so it cannot reach a view. It posts a request here
+//! instead. A request that changes a setting is applied at once, so it takes effect while no
+//! canvas is shown; a request that moves a view waits for the next canvas frame to take it.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use glam::DVec2;
+use seamwright_render::canvas::{PieceStyle, Viewport};
+
+use super::settings::CanvasSettings;
+
+/// What a click on the canvas picks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CanvasMode {
+    /// Whole pieces.
+    Pieces,
+    /// The points and handles of the pieces.
+    Points,
+}
+
+/// How the canvas is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Backend {
+    /// With the GPU, through a paint callback.
+    Gpu,
+    /// With the toolkit's own shapes.
+    Cpu,
+}
+
+/// What the canvas last drew.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CanvasStatus {
+    /// What a click picks.
+    pub(crate) mode: CanvasMode,
+    /// The part of the pattern plane the canvas shows.
+    pub(crate) view: Viewport,
+    /// The pattern position under the pointer in millimetres, or `None` when the pointer is not
+    /// over the canvas.
+    pub(crate) cursor: Option<DVec2>,
+    /// How the canvas was drawn.
+    pub(crate) backend: Backend,
+    /// The number of pieces drawn.
+    pub(crate) drawn_pieces: usize,
+}
+
+/// One thing a canvas command asks of the canvas.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum CanvasRequest {
+    /// Multiply the zoom by one step about the canvas centre.
+    ZoomIn,
+    /// Divide the zoom by one step about the canvas centre.
+    ZoomOut,
+    /// Fit every piece in the canvas.
+    ZoomFit,
+    /// Fit the selected objects in the canvas, or every piece when nothing is selected.
+    ZoomSelection,
+    /// Show lengths at their true size.
+    ZoomActual,
+    /// Set the zoom to this percentage of the true size.
+    ZoomTo(f64),
+    /// Choose what a click picks.
+    SetMode(CanvasMode),
+    /// Show or hide the grid.
+    ToggleGrid,
+    /// Make the grid spacing follow the zoom, or stop it.
+    ToggleGridAuto,
+    /// Show or hide the rulers.
+    ToggleRulers,
+    /// Show or hide the piece names.
+    ToggleNames,
+    /// Show or hide the segment lengths.
+    ToggleLengths,
+    /// Turn panning at the edges while dragging on or off.
+    ToggleAutopan,
+    /// Fill pieces in this style.
+    SetPieceStyle(PieceStyle),
+    /// Space the grid lines this many millimetres apart.
+    SetGridSpacing(f64),
+}
+
+/// What the lock of a `CanvasShared` guards.
+#[derive(Debug, Default)]
+struct Inner {
+    /// The requests that wait for a canvas frame, oldest first.
+    requests: Vec<CanvasRequest>,
+    /// The settings.
+    settings: CanvasSettings,
+    /// Whether the settings changed since the last `take_changed_settings`.
+    changed: bool,
+    /// What the canvas last drew, or `None` before the first frame.
+    status: Option<CanvasStatus>,
+}
+
+/// The state the canvas commands, the views and the shell share. Copies share one state.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CanvasShared(Arc<Mutex<Inner>>);
+
+impl CanvasShared {
+    /// The state. A lock poisoned by a panic elsewhere is still used: the state holds plain
+    /// values that a panic cannot leave half changed.
+    fn inner(&self) -> MutexGuard<'_, Inner> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Takes `request`: a change of setting is applied now, and any other request waits for
+    /// the next canvas frame.
+    pub(crate) fn post(&self, request: CanvasRequest) {
+        let mut guard = self.inner();
+        let inner = &mut *guard;
+        let settings = &mut inner.settings;
+        let before = settings.clone();
+        match request {
+            CanvasRequest::ToggleGrid => settings.show_grid = !settings.show_grid,
+            CanvasRequest::ToggleGridAuto => settings.grid_auto = !settings.grid_auto,
+            CanvasRequest::ToggleRulers => settings.show_rulers = !settings.show_rulers,
+            CanvasRequest::ToggleNames => settings.show_names = !settings.show_names,
+            CanvasRequest::ToggleLengths => settings.show_lengths = !settings.show_lengths,
+            CanvasRequest::ToggleAutopan => settings.autopan = !settings.autopan,
+            CanvasRequest::SetPieceStyle(style) => settings.piece_style = style,
+            CanvasRequest::SetGridSpacing(spacing) => settings.grid_spacing = spacing,
+            view_request => {
+                inner.requests.push(view_request);
+                return;
+            }
+        }
+        inner.changed |= inner.settings != before;
+    }
+
+    /// Removes and returns the requests that wait for a canvas frame, oldest first.
+    pub(crate) fn take_requests(&self) -> Vec<CanvasRequest> {
+        std::mem::take(&mut self.inner().requests)
+    }
+
+    /// Whether a request waits for a canvas frame.
+    pub(crate) fn has_requests(&self) -> bool {
+        !self.inner().requests.is_empty()
+    }
+
+    /// The settings now.
+    pub(crate) fn settings(&self) -> CanvasSettings {
+        self.inner().settings.clone()
+    }
+
+    /// Replaces the settings with ones read from the settings file. They are not marked as
+    /// changed, because the file already holds them.
+    pub(crate) fn load_settings(&self, settings: CanvasSettings) {
+        self.inner().settings = settings;
+    }
+
+    /// The settings, once, if they changed since the last call; `None` otherwise.
+    pub(crate) fn take_changed_settings(&self) -> Option<CanvasSettings> {
+        let mut inner = self.inner();
+        std::mem::take(&mut inner.changed).then(|| inner.settings.clone())
+    }
+
+    /// Records what the canvas drew in its last frame.
+    pub(crate) fn set_status(&self, status: CanvasStatus) {
+        self.inner().status = Some(status);
+    }
+
+    /// What the canvas drew in its last frame, or `None` before the first frame.
+    pub(crate) fn status(&self) -> Option<CanvasStatus> {
+        self.inner().status.clone()
+    }
+}

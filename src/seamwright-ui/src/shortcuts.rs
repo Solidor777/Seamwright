@@ -20,17 +20,22 @@ pub(crate) fn chord_from_key(
     platform: Platform,
 ) -> Option<KeyChord> {
     let key = key_of(key)?;
+    KeyChord::new(key, modifiers_of(modifiers, platform)).ok()
+}
+
+/// The chord modifiers that the toolkit's `modifiers` stand for on `platform`, by the rule
+/// `chord_from_key` states.
+pub(crate) fn modifiers_of(modifiers: egui::Modifiers, platform: Platform) -> Modifiers {
     let (command, control) = match platform {
         Platform::MacOs => (modifiers.mac_cmd, modifiers.ctrl),
         Platform::Windows | Platform::Linux => (modifiers.ctrl, false),
     };
-    let modifiers = Modifiers {
+    Modifiers {
         command,
         control,
         alt: modifiers.alt,
         shift: modifiers.shift,
-    };
-    KeyChord::new(key, modifiers).ok()
+    }
 }
 
 /// The chord that `event` is a press of, or `None` for any other event and for a repeat of a
@@ -70,7 +75,7 @@ pub(crate) fn plain(key: Key) -> KeyChord {
 }
 
 /// The keymap's name for the toolkit key `key`, or `None` when the keymap has none.
-fn key_of(key: egui::Key) -> Option<Key> {
+pub(crate) fn key_of(key: egui::Key) -> Option<Key> {
     use egui::Key as K;
     Some(match key {
         K::A => Key::A,

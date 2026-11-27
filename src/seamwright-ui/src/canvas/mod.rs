@@ -1,0 +1,444 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The pattern canvas: the central panel that draws the active document's pieces, the commands
+//! that move and configure its view, and the settings they keep.
+//!
+//! The canvas commands post requests to a `CanvasShared`; the canvas view applies them in its
+//! next frame. The view builds its drawing from the pattern geometry of the active document
+//! and shows it with a GPU paint callback, or with toolkit shapes when no GPU is usable.
+
+use std::sync::Arc;
+
+use seamwright_cmd::{
+    CommandContext, CommandDef, CommandError, CommandId, DockSide, KeyChord, Mod, PanelContent,
+    PanelDef, PanelId, Registrar, RegistryError,
+};
+use seamwright_doc::{
+    ChoiceOption, ParamDef, ParamName, ParamSchema, ParamType, ParamValues, SchemaError, Unit,
+    Value,
+};
+
+use crate::units::display_number;
+use crate::{DisplayUnits, Menu, Strings, Text, UiMod, UiRegistrar, UiRegistryError};
+
+mod navigation;
+mod paint;
+mod settings;
+mod shared;
+mod view;
+
+#[cfg(test)]
+mod tests;
+
+pub(crate) use navigation::ACTUAL_ZOOM;
+pub(crate) use settings::{CANVAS_FILE, CANVAS_TAG, CanvasSettings};
+#[cfg(test)]
+pub(crate) use shared::{Backend, CanvasStatus};
+pub(crate) use shared::{CanvasMode, CanvasRequest, CanvasShared};
+
+use settings::{PIECE_STYLES, style_from, style_id};
+use view::CanvasView;
+
+/// The id of the canvas panel.
+pub(crate) const PANEL_CANVAS: &str = "canvas.pattern";
+
+/// The id of the command that zooms in one step.
+pub(crate) const CMD_ZOOM_IN: &str = "canvas.zoom_in";
+
+/// The id of the command that zooms out one step.
+pub(crate) const CMD_ZOOM_OUT: &str = "canvas.zoom_out";
+
+/// The id of the command that fits every piece in the canvas.
+pub(crate) const CMD_ZOOM_FIT: &str = "canvas.zoom_fit";
+
+/// The id of the command that fits the selected objects in the canvas.
+pub(crate) const CMD_ZOOM_SELECTION: &str = "canvas.zoom_selection";
+
+/// The id of the command that shows lengths at their true size.
+pub(crate) const CMD_ZOOM_ACTUAL: &str = "canvas.zoom_actual";
+
+/// The id of the command that sets the zoom to a percentage.
+pub(crate) const CMD_ZOOM_TO: &str = "canvas.zoom_to";
+
+/// The id of the command that makes a click pick whole pieces.
+pub(crate) const CMD_MODE_PIECES: &str = "canvas.mode_pieces";
+
+/// The id of the command that makes a click pick points and handles.
+pub(crate) const CMD_MODE_POINTS: &str = "canvas.mode_points";
+
+/// The id of the command that shows or hides the grid.
+pub(crate) const CMD_TOGGLE_GRID: &str = "canvas.toggle_grid";
+
+/// The id of the command that makes the grid spacing follow the zoom, or stop doing so.
+pub(crate) const CMD_TOGGLE_GRID_AUTO: &str = "canvas.toggle_grid_auto";
+
+/// The id of the command that shows or hides the rulers.
+pub(crate) const CMD_TOGGLE_RULERS: &str = "canvas.toggle_rulers";
+
+/// The id of the command that shows or hides the piece names.
+pub(crate) const CMD_TOGGLE_NAMES: &str = "canvas.toggle_names";
+
+/// The id of the command that shows or hides the segment lengths.
+pub(crate) const CMD_TOGGLE_LENGTHS: &str = "canvas.toggle_lengths";
+
+/// The id of the command that turns panning at the edges while dragging on or off.
+pub(crate) const CMD_TOGGLE_AUTOPAN: &str = "canvas.toggle_autopan";
+
+/// The id of the command that sets how pieces are filled.
+pub(crate) const CMD_SET_PIECE_STYLE: &str = "canvas.set_piece_style";
+
+/// The id of the command that sets the distance between grid lines.
+pub(crate) const CMD_SET_GRID_SPACING: &str = "canvas.set_grid_spacing";
+
+/// The name of the zoom percentage parameter.
+const PARAM_PERCENT: &str = "percent";
+
+/// The name of the piece style parameter.
+const PARAM_STYLE: &str = "style";
+
+/// The name of the grid spacing parameter.
+const PARAM_SPACING: &str = "spacing";
+
+/// The smallest zoom percentage the zoom command takes.
+const MIN_PERCENT: f64 = 1.0;
+
+/// The largest zoom percentage the zoom command takes.
+const MAX_PERCENT: f64 = 100_000.0;
+
+/// The smallest grid spacing the spacing command takes, in millimetres.
+const MIN_SPACING_MM: f64 = 0.1;
+
+/// The largest grid spacing the spacing command takes, in millimetres.
+const MAX_SPACING_MM: f64 = 1000.0;
+
+/// One canvas command that takes no parameter: its id, English label, default shortcut and the
+/// request a run posts.
+type SimpleCommand = (
+    &'static str,
+    &'static str,
+    Option<&'static str>,
+    CanvasRequest,
+);
+
+/// The commands that take no parameter, in the order the View menu lists them. The three
+/// commands that take a parameter are registered separately.
+const SIMPLE_COMMANDS: [SimpleCommand; 13] = [
+    (
+        CMD_ZOOM_IN,
+        "Zoom In",
+        Some("Mod+Equals"),
+        CanvasRequest::ZoomIn,
+    ),
+    (
+        CMD_ZOOM_OUT,
+        "Zoom Out",
+        Some("Mod+Minus"),
+        CanvasRequest::ZoomOut,
+    ),
+    (
+        CMD_ZOOM_FIT,
+        "Zoom to Fit",
+        Some("Mod+0"),
+        CanvasRequest::ZoomFit,
+    ),
+    (
+        CMD_ZOOM_SELECTION,
+        "Zoom to Selection",
+        Some("Mod+Shift+0"),
+        CanvasRequest::ZoomSelection,
+    ),
+    (
+        CMD_ZOOM_ACTUAL,
+        "Actual Size",
+        Some("Mod+1"),
+        CanvasRequest::ZoomActual,
+    ),
+    (
+        CMD_MODE_PIECES,
+        "Select Pieces",
+        Some("V"),
+        CanvasRequest::SetMode(CanvasMode::Pieces),
+    ),
+    (
+        CMD_MODE_POINTS,
+        "Edit Points",
+        Some("D"),
+        CanvasRequest::SetMode(CanvasMode::Points),
+    ),
+    (
+        CMD_TOGGLE_GRID,
+        "Show Grid",
+        None,
+        CanvasRequest::ToggleGrid,
+    ),
+    (
+        CMD_TOGGLE_GRID_AUTO,
+        "Grid Follows Zoom",
+        None,
+        CanvasRequest::ToggleGridAuto,
+    ),
+    (
+        CMD_TOGGLE_RULERS,
+        "Show Rulers",
+        None,
+        CanvasRequest::ToggleRulers,
+    ),
+    (
+        CMD_TOGGLE_NAMES,
+        "Show Piece Names",
+        None,
+        CanvasRequest::ToggleNames,
+    ),
+    (
+        CMD_TOGGLE_LENGTHS,
+        "Show Segment Lengths",
+        None,
+        CanvasRequest::ToggleLengths,
+    ),
+    (
+        CMD_TOGGLE_AUTOPAN,
+        "Pan at Edges While Dragging",
+        None,
+        CanvasRequest::ToggleAutopan,
+    ),
+];
+
+/// Every canvas command in the order the View menu lists them.
+const MENU_ORDER: [&str; 16] = [
+    CMD_ZOOM_IN,
+    CMD_ZOOM_OUT,
+    CMD_ZOOM_FIT,
+    CMD_ZOOM_SELECTION,
+    CMD_ZOOM_ACTUAL,
+    CMD_ZOOM_TO,
+    CMD_MODE_PIECES,
+    CMD_MODE_POINTS,
+    CMD_TOGGLE_GRID,
+    CMD_TOGGLE_GRID_AUTO,
+    CMD_TOGGLE_RULERS,
+    CMD_TOGGLE_NAMES,
+    CMD_TOGGLE_LENGTHS,
+    CMD_TOGGLE_AUTOPAN,
+    CMD_SET_PIECE_STYLE,
+    CMD_SET_GRID_SPACING,
+];
+
+/// The command id `text`, one of the constants of this module.
+pub(crate) fn command_id(text: &str) -> CommandId {
+    CommandId::parse(text).expect("the id constants of this module are qualified names")
+}
+
+/// The parameter name `text`, one of the constants of this module.
+fn param_name(text: &str) -> ParamName {
+    ParamName::new(text).expect("the parameter name constants of this module are valid names")
+}
+
+/// The refusal for a required parameter that is missing or has the wrong type.
+fn missing(name: &str) -> CommandError {
+    CommandError::Params(SchemaError::MissingParam {
+        name: param_name(name),
+    })
+}
+
+/// A required parameter named `name` with the label `label` of type `ty`.
+fn required(name: &str, label: &str, ty: ParamType) -> ParamDef {
+    ParamDef {
+        name: param_name(name),
+        label: label.to_owned(),
+        ty,
+        default: None,
+    }
+}
+
+/// The schema of a command whose one parameter is `def`.
+fn single(def: ParamDef) -> ParamSchema {
+    ParamSchema::new(vec![def]).expect("one parameter cannot repeat a name")
+}
+
+/// The choice option for the piece style id `id`, labelled by the registry rule: the id with
+/// its first letter capitalised and underscores shown as spaces.
+fn style_option(id: &str) -> ChoiceOption {
+    let spaced = id.replace('_', " ");
+    let mut chars = spaced.chars();
+    let label = chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default();
+    ChoiceOption {
+        id: id.to_owned(),
+        label,
+    }
+}
+
+/// The text of a zoom of `zoom` points per millimetre as a percentage of the true size.
+pub(crate) fn zoom_percent_text(strings: &Strings, zoom: f64) -> String {
+    let percent = format!("{:.0}", zoom / ACTUAL_ZOOM * 100.0);
+    strings.format(Text::CanvasZoomPercent, &[("percent", percent.as_str())])
+}
+
+/// The status bar text about the canvas: the pattern position under the pointer and the zoom.
+/// `None` while the pointer is not over the canvas.
+pub(crate) fn status_text(
+    strings: &Strings,
+    units: &DisplayUnits,
+    shared: &CanvasShared,
+) -> Option<String> {
+    let status = shared.status()?;
+    let at = status.cursor?;
+    let x = display_number(units, Unit::Millimetre, at.x);
+    let y = display_number(units, Unit::Millimetre, at.y);
+    let place = strings.format(Text::StatusCursor, &[("x", x.as_str()), ("y", y.as_str())]);
+    Some(format!(
+        "{place}  {}",
+        zoom_percent_text(strings, status.view.zoom)
+    ))
+}
+
+/// The parameters of a run of the zoom command for `percent`.
+pub(crate) fn zoom_to_params(percent: f64) -> ParamValues {
+    let mut params = ParamValues::new();
+    params.insert(param_name(PARAM_PERCENT), Value::number(percent));
+    params
+}
+
+/// The engine mod of the namespace `canvas`: the view commands and the canvas panel.
+#[derive(Debug)]
+pub(crate) struct CanvasMod {
+    /// Where the commands post their requests.
+    shared: CanvasShared,
+}
+
+impl CanvasMod {
+    /// The mod whose commands post to `shared`.
+    pub(crate) fn new(shared: CanvasShared) -> CanvasMod {
+        CanvasMod { shared }
+    }
+
+    /// The command `id` labelled `label` that posts `request`.
+    fn command(&self, id: &str, label: &str, request: CanvasRequest) -> CommandDef {
+        let shared = self.shared.clone();
+        CommandDef::new(command_id(id), label, move |_context, _params| {
+            shared.post(request.clone());
+            Ok(())
+        })
+    }
+
+    /// The command that sets the zoom to a percentage of the true size.
+    fn zoom_to(&self) -> CommandDef {
+        let shared = self.shared.clone();
+        let run = move |_context: &mut CommandContext<'_>, params: &ParamValues| {
+            let Some(Value::Number { value, .. }) = params.get(&param_name(PARAM_PERCENT)) else {
+                return Err(missing(PARAM_PERCENT));
+            };
+            shared.post(CanvasRequest::ZoomTo(*value));
+            Ok(())
+        };
+        let ty = ParamType::Number {
+            unit: Unit::Dimensionless,
+            min: MIN_PERCENT,
+            max: MAX_PERCENT,
+        };
+        CommandDef::new(command_id(CMD_ZOOM_TO), "Zoom To…", run).with_params(single(required(
+            PARAM_PERCENT,
+            "Percent",
+            ty,
+        )))
+    }
+
+    /// The command that sets how pieces are filled.
+    fn set_piece_style(&self) -> CommandDef {
+        let shared = self.shared.clone();
+        let run = move |_context: &mut CommandContext<'_>, params: &ParamValues| {
+            let chosen = match params.get(&param_name(PARAM_STYLE)) {
+                Some(Value::Choice(id)) => style_from(id),
+                _ => None,
+            };
+            let style = chosen.ok_or_else(|| missing(PARAM_STYLE))?;
+            shared.post(CanvasRequest::SetPieceStyle(style));
+            Ok(())
+        };
+        let options = PIECE_STYLES
+            .into_iter()
+            .map(|style| style_option(style_id(style)))
+            .collect();
+        let ty = ParamType::Choice { options };
+        CommandDef::new(command_id(CMD_SET_PIECE_STYLE), "Piece Style…", run)
+            .with_params(single(required(PARAM_STYLE, "Style", ty)))
+    }
+
+    /// The command that sets the distance between grid lines.
+    fn set_grid_spacing(&self) -> CommandDef {
+        let shared = self.shared.clone();
+        let run = move |_context: &mut CommandContext<'_>, params: &ParamValues| {
+            let Some(Value::Number { value, .. }) = params.get(&param_name(PARAM_SPACING)) else {
+                return Err(missing(PARAM_SPACING));
+            };
+            shared.post(CanvasRequest::SetGridSpacing(*value));
+            Ok(())
+        };
+        let ty = ParamType::Number {
+            unit: Unit::Millimetre,
+            min: MIN_SPACING_MM,
+            max: MAX_SPACING_MM,
+        };
+        CommandDef::new(command_id(CMD_SET_GRID_SPACING), "Grid Spacing…", run)
+            .with_params(single(required(PARAM_SPACING, "Spacing", ty)))
+    }
+}
+
+impl Mod for CanvasMod {
+    fn namespace(&self) -> &str {
+        "canvas"
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        for (id, label, shortcut, request) in SIMPLE_COMMANDS {
+            let mut def = self.command(id, label, request);
+            if let Some(text) = shortcut {
+                let chord =
+                    KeyChord::parse(text).expect("the shortcuts of this module are chord text");
+                def = def.with_shortcut(chord);
+            }
+            registrar.command(def)?;
+        }
+        registrar.command(self.zoom_to())?;
+        registrar.command(self.set_piece_style())?;
+        registrar.command(self.set_grid_spacing())?;
+        let id = PanelId::parse(PANEL_CANVAS).expect("the panel id constant is a qualified name");
+        registrar.panel(PanelDef {
+            id,
+            label: "Pattern".to_owned(),
+            default_dock: DockSide::Center,
+            build: Arc::new(|_session| PanelContent { items: Vec::new() }),
+        })
+    }
+}
+
+/// The interface mod of the namespace `canvas`: the View menu entries and the canvas view.
+pub(crate) struct CanvasUiMod {
+    /// What the canvas views share with the commands.
+    shared: CanvasShared,
+}
+
+impl CanvasUiMod {
+    /// The interface mod whose views read and report through `shared`.
+    pub(crate) fn new(shared: CanvasShared) -> CanvasUiMod {
+        CanvasUiMod { shared }
+    }
+}
+
+impl UiMod for CanvasUiMod {
+    fn namespace(&self) -> &str {
+        "canvas"
+    }
+
+    fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+        for id in MENU_ORDER {
+            registrar.menu_item(Menu::View, &command_id(id))?;
+        }
+        let panel =
+            PanelId::parse(PANEL_CANVAS).expect("the panel id constant is a qualified name");
+        let shared = self.shared.clone();
+        let factory = Arc::new(move || Box::new(CanvasView::new(shared.clone())) as _);
+        registrar.panel_view(&panel, factory)
+    }
+}

@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The canvas settings: the grid, the labels and the piece style, kept in a settings file.
+//!
+//! The body of the file holds `grid_spacing` (millimetres), `grid_auto`, `show_grid`,
+//! `show_rulers`, `show_names`, `show_lengths`, `piece_style` and `autopan`. A field that is
+//! absent takes its default, so a file written by an older build stays readable.
+
+use seamwright_render::canvas::PieceStyle;
+use serde_json::{Map, Value as Json, json};
+
+#[cfg(test)]
+mod tests;
+
+/// The name of the canvas settings file in the config folder.
+pub(crate) const CANVAS_FILE: &str = "canvas.json";
+
+/// The `format` field of the canvas settings file.
+pub(crate) const CANVAS_TAG: &str = "seamwright-canvas";
+
+/// Every piece style, in the order the style choice lists them.
+pub(super) const PIECE_STYLES: [PieceStyle; 4] = [
+    PieceStyle::Opaque,
+    PieceStyle::Transparent,
+    PieceStyle::Monochrome,
+    PieceStyle::RandomColour,
+];
+
+/// The name of `style` in a settings file and in the style choice.
+pub(super) fn style_id(style: PieceStyle) -> &'static str {
+    match style {
+        PieceStyle::Opaque => "opaque",
+        PieceStyle::Transparent => "transparent",
+        PieceStyle::Monochrome => "monochrome",
+        PieceStyle::RandomColour => "random_colour",
+    }
+}
+
+/// The piece style named `id`.
+pub(super) fn style_from(id: &str) -> Option<PieceStyle> {
+    PIECE_STYLES
+        .into_iter()
+        .find(|style| style_id(*style) == id)
+}
+
+/// What the user chose to show on the canvas.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CanvasSettings {
+    /// The distance between grid lines, in millimetres.
+    pub(crate) grid_spacing: f64,
+    /// Whether the grid spacing grows and shrinks with the zoom.
+    pub(crate) grid_auto: bool,
+    /// Whether the grid is drawn.
+    pub(crate) show_grid: bool,
+    /// Whether the rulers are drawn.
+    pub(crate) show_rulers: bool,
+    /// Whether each piece shows its name.
+    pub(crate) show_names: bool,
+    /// Whether each segment shows its length.
+    pub(crate) show_lengths: bool,
+    /// How pieces are filled.
+    pub(crate) piece_style: PieceStyle,
+    /// Whether a drag near the edge of the canvas pans the view.
+    pub(crate) autopan: bool,
+}
+
+impl Default for CanvasSettings {
+    fn default() -> CanvasSettings {
+        CanvasSettings {
+            grid_spacing: 10.0,
+            grid_auto: true,
+            show_grid: true,
+            show_rulers: true,
+            show_names: true,
+            show_lengths: false,
+            piece_style: PieceStyle::Opaque,
+            autopan: true,
+        }
+    }
+}
+
+/// The refusal that names the field `field`.
+fn refused(field: &str) -> String {
+    format!("the `{field}` field is not a value it allows")
+}
+
+/// The flag `field` of `body`, or `default` when the field is absent.
+fn flag(body: &Map<String, Json>, field: &str, default: bool) -> Result<bool, String> {
+    match body.get(field) {
+        None => Ok(default),
+        Some(json) => json.as_bool().ok_or_else(|| refused(field)),
+    }
+}
+
+impl CanvasSettings {
+    /// The body of a settings file that holds these settings.
+    pub(crate) fn to_json(&self) -> Map<String, Json> {
+        let json = json!({
+            "grid_spacing": self.grid_spacing,
+            "grid_auto": self.grid_auto,
+            "show_grid": self.show_grid,
+            "show_rulers": self.show_rulers,
+            "show_names": self.show_names,
+            "show_lengths": self.show_lengths,
+            "piece_style": style_id(self.piece_style),
+            "autopan": self.autopan,
+        });
+        match json {
+            Json::Object(body) => body,
+            _ => Map::new(),
+        }
+    }
+
+    /// The settings in the body of a settings file. A field that is absent takes its default;
+    /// a field with a value outside its set is an error that names the field.
+    pub(crate) fn from_json(body: &Map<String, Json>) -> Result<CanvasSettings, String> {
+        let defaults = CanvasSettings::default();
+        let grid_spacing = match body.get("grid_spacing") {
+            None => defaults.grid_spacing,
+            Some(json) => json
+                .as_f64()
+                .filter(|spacing| spacing.is_finite() && *spacing > 0.0)
+                .ok_or_else(|| refused("grid_spacing"))?,
+        };
+        let piece_style = match body.get("piece_style") {
+            None => defaults.piece_style,
+            Some(json) => json
+                .as_str()
+                .and_then(style_from)
+                .ok_or_else(|| refused("piece_style"))?,
+        };
+        Ok(CanvasSettings {
+            grid_spacing,
+            grid_auto: flag(body, "grid_auto", defaults.grid_auto)?,
+            show_grid: flag(body, "show_grid", defaults.show_grid)?,
+            show_rulers: flag(body, "show_rulers", defaults.show_rulers)?,
+            show_names: flag(body, "show_names", defaults.show_names)?,
+            show_lengths: flag(body, "show_lengths", defaults.show_lengths)?,
+            piece_style,
+            autopan: flag(body, "autopan", defaults.autopan)?,
+        })
+    }
+}

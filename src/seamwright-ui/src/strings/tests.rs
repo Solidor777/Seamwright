@@ -12,6 +12,7 @@ use seamwright_doc::{
 };
 
 use super::*;
+use crate::canvas::CanvasShared;
 use crate::shell_mod::{CMD_TOGGLE_PANEL_PREFIX, ShellBus, assemble_registry};
 use crate::{AngleUnit, LengthUnit};
 
@@ -22,7 +23,9 @@ fn english() -> Strings {
 
 /// The registry the program starts with: the built-in mods and the shell mod.
 fn program_registry() -> Registry {
-    assemble_registry(&[], &ShellBus::default()).unwrap().0
+    assemble_registry(&[], &ShellBus::default(), &CanvasShared::default())
+        .unwrap()
+        .0
 }
 
 /// The table in `json`.

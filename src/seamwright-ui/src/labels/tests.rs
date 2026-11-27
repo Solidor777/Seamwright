@@ -8,11 +8,13 @@ use seamwright_doc::{Message, ParamValues};
 
 use super::*;
 use crate::builtin_tables;
+use crate::canvas::CanvasShared;
 use crate::shell_mod::{PANEL_PROPERTIES, ShellBus, assemble_registry};
 
 /// A session over the built-in mods and the shell mod, with one new document.
 fn labels_session() -> Session {
-    let (registry, _) = assemble_registry(&[], &ShellBus::default()).unwrap();
+    let (registry, _) =
+        assemble_registry(&[], &ShellBus::default(), &CanvasShared::default()).unwrap();
     let mut session = Session::new(Arc::new(registry));
     let new = CommandId::parse("seamwright.new").unwrap();
     session.run(&new, &ParamValues::new(), None).unwrap();

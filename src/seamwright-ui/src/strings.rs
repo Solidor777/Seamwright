@@ -157,6 +157,18 @@ define_texts! {
     PaletteLayout => "palette.layout",
     /// The accessible name of the document area.
     DocumentArea => "document.area",
+    /// The accessible name of the pattern canvas.
+    CanvasArea => "canvas.area",
+    /// The label of a piece that has no name.
+    CanvasUnnamedPiece => "canvas.unnamed_piece",
+    /// The zoom of the canvas as a percentage of the true size. Placeholder: `percent`.
+    CanvasZoomPercent => "canvas.zoom_percent",
+    /// The entry of the zoom field that fits every piece in the canvas.
+    CanvasFitAll => "canvas.fit_all",
+    /// The entry of the zoom field that fits the selection in the canvas.
+    CanvasFitSelection => "canvas.fit_selection",
+    /// The pattern position under the pointer. Placeholders: `x` and `y`, with their units.
+    StatusCursor => "status.cursor",
     /// The title of the preferences window.
     PrefsTitle => "prefs.title",
     /// The preferences page of the colour theme.

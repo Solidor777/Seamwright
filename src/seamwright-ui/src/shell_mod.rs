@@ -16,6 +16,8 @@ use seamwright_doc::{
     Message, ParamDef, ParamName, ParamSchema, ParamType, ParamValues, QualifiedName, Value,
 };
 
+use crate::canvas::{CanvasMod, CanvasShared};
+
 #[cfg(test)]
 mod tests;
 
@@ -118,19 +120,26 @@ pub(crate) fn toggle_panel_command(panel: &PanelId) -> CommandId {
 
 /// The registry the program runs on, and the panel each show-or-hide command belongs to.
 ///
-/// The registry holds the built-in mods, the shell mod and then `extra`. The shell mod can list
+/// The registry holds the built-in mods, the shell mod, the canvas mod and then `extra`. The shell mod can list
 /// the panels of the mods after it only once they have registered, so the registry is built
 /// twice: once to read the panels outside the centre, and again with one show-or-hide command
 /// for each.
 pub(crate) fn assemble_registry(
     extra: &[&dyn Mod],
     bus: &ShellBus,
+    canvas: &CanvasShared,
 ) -> Result<(Registry, BTreeMap<CommandId, PanelId>), RegistryError> {
     let builtin = builtin_mods();
+    let canvas_mod = CanvasMod::new(canvas.clone());
     let build = |shell: &ShellMod| {
         let before = builtin.iter().map(|a_mod| a_mod.as_ref());
         let shell: &dyn Mod = shell;
-        Registry::from_mods(before.chain([shell]).chain(extra.iter().copied()))
+        let canvas_mod: &dyn Mod = &canvas_mod;
+        Registry::from_mods(
+            before
+                .chain([shell, canvas_mod])
+                .chain(extra.iter().copied()),
+        )
     };
     let first = build(&ShellMod::new(bus.clone(), Vec::new()))?;
     let side_panels = first
