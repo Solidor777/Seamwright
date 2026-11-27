@@ -620,8 +620,11 @@ fn spiral_turning(radius: f64, pitch: f64, angle: f64) -> f64 {
 /// Algorithm: the arc length of an offset curve is the length of the curve plus the offset times
 /// the total turning angle of the tangent (do Carmo, Differential Geometry of Curves and Surfaces,
 /// 1976, section 1-7), with the turning angle of an Archimedean spiral in closed form. Newton's
-/// method, safeguarded by a bracket so a step that leaves it bisects, solves the monotone
-/// equation; the plain spiral's angle for the same length is the starting guess.
+/// method, safeguarded by a bracket so a step that leaves it bisects, solves the equation; the
+/// plain spiral's angle for the same length is the starting guess. The length grows with the
+/// angle except near an inner radius of about 0 mm, where an offset toward the centre exceeds the
+/// curve's radius of curvature and the edge briefly doubles back; there the formula counts that
+/// stretch as negative length, which shifts the edge length by about 0.01 % of the request.
 fn offset_edge_angle(radius: f64, pitch: f64, offset: f64, length: f64) -> Result<f64, GeomError> {
     let b = pitch / TAU;
     let phase = radius / b;
