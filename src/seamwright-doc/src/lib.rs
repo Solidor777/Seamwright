@@ -15,6 +15,7 @@ mod message;
 mod name;
 pub mod native;
 mod object;
+pub mod pattern;
 mod schema;
 mod value;
 

@@ -25,6 +25,8 @@ What other crates call (all re-exported at the crate root unless noted):
 
 What this crate calls: `seamwright-geom` (workspace), `glam` (`DVec2` for points), `serde_json` (JSON trees, built and read by hand), `zip` (the container), `thiserror`, `tracing`.
 
+The module `pattern` holds the sewing-pattern kinds and typed views; `seamwright-codebase-pattern` owns it.
+
 ## Invariants
 
 - Object ids come from a counter in the `Document` that never moves back. A file whose object id is at or past its stored counter is refused (`IdBeyondCounter`).
