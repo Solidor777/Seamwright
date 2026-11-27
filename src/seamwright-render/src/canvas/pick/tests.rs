@@ -2,12 +2,14 @@
 //! Tests for picking and box and lasso selection.
 
 use glam::{DVec2, dvec2};
-use seamwright_doc::pattern::PatternGeometry;
-use seamwright_doc::{ObjectId, ParamName, Value};
+use seamwright_doc::pattern::{ContourView, PatternGeometry, PatternKinds, PieceView, SegmentView};
+use seamwright_doc::{ObjectId, ParamName, ParamValues, Value};
 use seamwright_geom::Aabb;
 use std::f64::consts::FRAC_PI_4;
 
-use super::{HandleEnd, PickFilter, PickTarget, box_select, lasso_select, pick, pick_all};
+use super::{
+    HandleEnd, PickFilter, PickTarget, box_select, lasso_select, pick, pick_all, pick_any,
+};
 use crate::fixtures::{
     bezier_piece, geometry_and, guide, handle_position, rect_hole, rect_internal, rect_piece,
 };
@@ -409,4 +411,108 @@ fn a_concave_lasso_excludes_what_lies_in_its_notch() {
         ..PickFilter::default()
     };
     assert_eq!(lasso_select(&g, &lasso, &pieces), vec![a, c]);
+}
+
+/// A 100 mm square piece with the first vertex, the first segment and a via point on the second
+/// segment locked; returns the geometry and those three ids.
+fn locked_vertex_via_and_segment() -> (PatternGeometry, ObjectId, ObjectId, ObjectId) {
+    let (g, (vertex, segment, via)) = geometry_and(|tx| {
+        let p = rect_piece(tx, DVec2::ZERO, dvec2(100.0, 100.0));
+        let outline = PieceView::read(tx.document().object(p).unwrap())
+            .unwrap()
+            .outline;
+        let segments = ContourView::read(tx.document().object(outline).unwrap())
+            .unwrap()
+            .segments;
+        let first = SegmentView::read(tx.document().object(segments[0]).unwrap()).unwrap();
+        let via = tx
+            .insert(
+                &PatternKinds::new().point,
+                ParamValues::from([(pn("at"), Value::Point(dvec2(100.0, 50.0)))]),
+            )
+            .unwrap();
+        tx.set(
+            segments[1],
+            &pn("shape"),
+            Value::Choice("spline".to_owned()),
+        )
+        .unwrap();
+        tx.set(segments[1], &pn("via"), Value::RefList(vec![via]))
+            .unwrap();
+        for id in [first.start, segments[0], via] {
+            tx.set(id, &pn("locked"), Value::Bool(true)).unwrap();
+        }
+        (first.start, segments[0], via)
+    });
+    (g, vertex, segment, via)
+}
+
+/// A locked vertex, via point and segment are not hit; an unlocked neighbour still is.
+#[test]
+fn a_locked_point_or_segment_is_not_picked() {
+    let (g, vertex, segment, via) = locked_vertex_via_and_segment();
+    let hits = |at| pick_all(&g, at, 1.0, &all(), &[]);
+    assert!(!hits(dvec2(0.0, 0.0)).contains(&PickTarget::Point(vertex)));
+    assert!(!hits(dvec2(100.0, 50.0)).contains(&PickTarget::Point(via)));
+    assert!(
+        !hits(dvec2(50.0, 0.0))
+            .iter()
+            .any(|t| matches!(t, PickTarget::Segment { segment: s, .. } if *s == segment))
+    );
+    let corner = g.piece(g.pieces()[0].id).unwrap().outline.vertices()[1];
+    assert_eq!(
+        pick(&g, dvec2(100.0, 0.0), 1.0, &all(), &[]),
+        Some(PickTarget::Point(corner))
+    );
+    let side = hits(dvec2(100.0, 20.0));
+    assert!(side.iter().any(|t| matches!(t, PickTarget::Segment { .. })));
+}
+
+/// A box and a lasso over everything skip a locked vertex, via point and segment only.
+#[test]
+fn a_locked_point_or_segment_is_not_box_or_lasso_selected() {
+    let (g, vertex, segment, via) = locked_vertex_via_and_segment();
+    let rect = Aabb::from_points([dvec2(-10.0, -10.0), dvec2(110.0, 110.0)]).unwrap();
+    let region = [
+        dvec2(-10.0, -10.0),
+        dvec2(110.0, -10.0),
+        dvec2(110.0, 110.0),
+        dvec2(-10.0, 110.0),
+    ];
+    for selected in [
+        box_select(&g, rect, &all()),
+        lasso_select(&g, &region, &all()),
+    ] {
+        for locked in [vertex, segment, via] {
+            assert!(!selected.contains(&locked));
+        }
+        let outline = &g.pieces()[0].outline;
+        assert!(selected.contains(&outline.vertices()[1]));
+        assert!(selected.contains(&outline.edges[2].segment));
+    }
+}
+
+/// `pick_any` returns the locked piece and the locked point that `pick` misses.
+#[test]
+fn pick_any_finds_locked_objects() {
+    let (piece_geom, piece) = geometry_and(|tx| {
+        let p = rect_piece(tx, DVec2::ZERO, dvec2(100.0, 100.0));
+        tx.set(p, &pn("locked"), Value::Bool(true)).unwrap();
+        p
+    });
+    let centre = dvec2(50.0, 50.0);
+    assert_eq!(pick(&piece_geom, centre, 1.0, &all(), &[]), None);
+    assert_eq!(
+        pick_any(&piece_geom, centre, 1.0, &all(), &[]),
+        Some(PickTarget::Piece(piece))
+    );
+    let (g, vertex, _, _) = locked_vertex_via_and_segment();
+    assert!(!matches!(
+        pick(&g, dvec2(0.0, 0.0), 1.0, &all(), &[]),
+        Some(PickTarget::Point(_))
+    ));
+    assert_eq!(
+        pick_any(&g, dvec2(0.0, 0.0), 1.0, &all(), &[]),
+        Some(PickTarget::Point(vertex))
+    );
 }

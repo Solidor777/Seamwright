@@ -12,7 +12,7 @@ The render crate turns the assembled pattern geometry into data the canvas draws
 - **`build_scene`** (module `seamwright_render::canvas`): `PatternGeometry`, a `Viewport`, `DisplayOptions` and a `CanvasPalette` in; a `CanvasScene` of fill vertices, line instances, point instances and labels out. It is the only reader of `PatternGeometry` for drawing.
 - **`Viewport`**: the maths between pattern space (millimetres) and the canvas (points). `to_screen`, `to_world`, `zoom_about`, `pan_pixels`, `fit`, `visible` and `zoom_band` live here and nowhere else.
 - **`scene_key`**: what a scene depends on (document revision, zoom band, origin cell, display options). A caller rebuilds the scene only when the key changes.
-- **`pick_all` / `pick`**: the objects under a pointer position. Order is class (handles, points, segments, guides, contours, pieces), then distance, then higher id first. A handle is a hit only for a segment in `handles_of`. `box_select` and `lasso_select` return objects entirely inside the region (exact curve bounds for a box, points flattened at 0.1 mm with the even-odd rule for a lasso), ids ascending.
+- **`pick_all` / `pick` / `pick_any`**: the objects under a pointer position. Order is class (handles, points, segments, guides, contours, pieces), then distance, then higher id first. `pick_any` follows the same order and tie-break but also hits locked objects and returns the best one; the canvas uses it only to find the target of a right-click. A handle is a hit only for a segment in `handles_of`. `box_select` and `lasso_select` return objects entirely inside the region (exact curve bounds for a box, points flattened at 0.1 mm with the even-odd rule for a lasso), ids ascending.
 - **`build_overlay`**: selection and hover highlights, handles of selected Bezier and conic segments, the rubber band, preview lines and snap markers, as a `CanvasScene` with the same origin cell as the document scene.
 - **`gpu::CanvasRenderer`** (module `seamwright_render::canvas::gpu`): draws a `CanvasScene` with wgpu into a render pass the caller supplies. Two layers, `Layer::Document` then `Layer::Overlay`; `upload` replaces a layer's buffers (they grow, never shrink), `set_view` sets its `ViewUniform`, `paint` draws document fills, lines, points, then the overlay's. One WGSL file, `canvas.wgsl`, with a vertex and fragment entry point per primitive.
 - **`grid_lines`**: grid lines as `LineInstance` values, built per frame; they are not part of the document scene.
@@ -25,7 +25,7 @@ The render crate turns the assembled pattern geometry into data the canvas draws
 - Curves flatten at a tolerance tied to the zoom band, a quarter of a point at the band's largest zoom, so a scene stays valid inside its band.
 - A piece whose outline cannot be triangulated (a self-intersecting outline) keeps its lines and has no fill; the scene never fails.
 
-- A locked piece, a locked contour, anything either owns, and a locked guide are never picked or selected. Known gap: `PatternGeometry` carries no lock flag for a single point or segment, so a locked point or segment of an unlocked contour can still be picked and selected. Whether to add the flag is not yet ruled; no test covers it.
+- A locked object of any kind (piece, contour, segment, point, guide) and anything owned by a locked piece or contour is never picked, box selected or lasso selected. Every check reads `PatternGeometry::is_locked`; only `pick_any` skips it.
 
 ## GPU renderer
 
