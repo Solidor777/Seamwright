@@ -12,6 +12,7 @@ The pattern domain is the sewing-pattern model stored in the document, the comma
 - **Five kinds** (module `seamwright_doc::pattern`, not re-exported at the crate root): `pattern.point`, `pattern.segment`, `pattern.contour`, `pattern.piece` and `pattern.guide`. `kind_schemas` is their one definition; `PatternKinds` holds their ids. A mod registers them under the section `NAMESPACE` at `SECTION_VERSION`.
 - **Typed views** (`PointView`, `SegmentView`, `ContourView`, `PieceView`, `GuideView`): each has `read(&Object)` and returns `PatternError::WrongKind` for another kind or `PatternError::BadValue` for a value of the wrong type. Code reads pattern objects through views, never by parameter name.
 - **`segment_curves`**: the one place a segment's shape and handles become curves. Callers pass the resolved end points and via points. A geometry refusal comes back as the `GeomError` unchanged.
+- **`PatternGeometry::build`**: the one reader of a whole document. It assembles every `pattern.piece` in ascending id order into `PieceGeom`, `ContourGeom` and `EdgeGeom` values and reads the guides. Lookups: `piece`, `contour`, `edge`, `point`, `owner`, `issues_for`, `bounds`. An `EdgeGeom::curves` range indexes the contour `path` curves that segment produced.
 - **`PatternError`**: every pattern failure. `message` builds a `Message` keyed `pattern.error_<key>`; `ERROR_KEYS` lists the keys and `english` gives each one's text for `MessageDef` registration.
 
 ## Invariants
@@ -22,6 +23,10 @@ The pattern domain is the sewing-pattern model stored in the document, the comma
 - The pattern plane is y up. Lengths are millimetres and angles radians, both `f64`.
 
 ## Gotchas
+
+- **The build is lenient.** `PatternGeometry::build` never fails. A piece whose outline has a missing or wrong-kind object, a broken chain, no segments, an open outline, a non-outline role, a geometry refusal or an object another piece owns is left out of `pieces` with a `Severity::Error` issue whose object is the piece. An internal contour with the same faults, an open hole, or the role `outline` is left out of `internals` with an error issue whose object is the contour. `issues_for(piece)` yields both. Commands that touch a piece with an error issue refuse.
+- **Internals outside the outline are warnings.** A kept internal or hole contour with a point outside the outline (flattened at 0.01 mm, within 0.01 mm counts as on) gets `Severity::Warning` `OutsideOutline` and stays in `internals`.
+- **Ownership index.** `owner` maps the piece to `{piece, None, None}`, a contour, vertex point to `{piece, Some(contour), None}`, and a segment or a via point to `{.., segment: Some(segment)}`. Only kept objects are indexed. An object claimed by an earlier kept piece or contour is `OwnedTwice` for the later one, so a point shared by two contours is refused; segments of one contour may share points.
 
 - A zero spline handle means automatic: `segment_curves` passes `None` to `catmull_rom`. A line ignores handles, and a Bezier or conic uses them as given, zero included.
 - `PatternError` keys are message keys prefixed `error_`, so they never collide with a command id in the same namespace.

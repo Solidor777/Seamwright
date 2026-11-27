@@ -7,10 +7,12 @@
 //! y up, and every handle is an offset from its own end point.
 
 mod error;
+mod geometry;
 mod kinds;
 mod views;
 
 pub use error::{ERROR_KEYS, PatternError, PatternIssue, Severity};
+pub use geometry::{ContourGeom, EdgeGeom, Owner, PatternGeometry, PieceGeom};
 pub use kinds::{
     ContourRole, KIND_CONTOUR, KIND_GUIDE, KIND_PIECE, KIND_POINT, KIND_SEGMENT, NAMESPACE,
     PatternKinds, SECTION_VERSION, SegmentShape, kind_schemas,
