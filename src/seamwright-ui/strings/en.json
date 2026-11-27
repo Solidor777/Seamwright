@@ -33,6 +33,7 @@
     "field.mixed": "—",
     "field.point_x": "{param} X",
     "field.point_y": "{param} Y",
+    "field.list_hint": "Separate items with semicolons. A point is two numbers: x y.",
     "properties.nothing_selected": "Nothing selected",
     "properties.objects": "{count} objects",
     "properties.reset_to_default": "Reset to Default",

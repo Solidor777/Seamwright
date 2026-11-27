@@ -101,6 +101,18 @@ pub enum ParamType {
     },
     /// Embedded bytes.
     Blob,
+    /// An ordered list of items of one type, with a length limit.
+    ///
+    /// The item type is `Bool`, `Int`, `Number`, `Choice` or `Point`: no references, so a
+    /// list never names another object.
+    List {
+        /// The type of every item.
+        item: Box<ParamType>,
+        /// The fewest items allowed.
+        min_len: usize,
+        /// The most items allowed.
+        max_len: usize,
+    },
     /// Any value. The command that declares it checks the value against the target object's
     /// schema.
     Any,
@@ -121,6 +133,7 @@ impl ParamType {
             ParamType::RefList { .. } => "ref_list",
             ParamType::FilePath { .. } => "path",
             ParamType::Blob => "blob",
+            ParamType::List { .. } => "list",
             ParamType::Any => return None,
         })
     }
@@ -147,6 +160,22 @@ impl ParamType {
                     .then_some("duplicate_choice_id")
             }
             ParamType::Text { max_chars: 0, .. } => Some("zero_text_limit"),
+            ParamType::List { item, .. }
+                if !matches!(
+                    **item,
+                    ParamType::Bool
+                        | ParamType::Int { .. }
+                        | ParamType::Number { .. }
+                        | ParamType::Choice { .. }
+                        | ParamType::Point
+                ) =>
+            {
+                Some("invalid_list_item")
+            }
+            ParamType::List {
+                min_len, max_len, ..
+            } if min_len > max_len => Some("inverted_range"),
+            ParamType::List { item, .. } => item.definition_fault(),
             _ => None,
         }
     }
@@ -257,13 +286,25 @@ pub enum SchemaError {
         /// The parameter checked.
         name: ParamName,
     },
+    /// A list has fewer or more items than the parameter allows.
+    #[error("parameter `{name}` was given {found} items; the length must be {min} to {max}")]
+    ListLength {
+        /// The parameter checked.
+        name: ParamName,
+        /// The fewest items allowed.
+        min: usize,
+        /// The most items allowed.
+        max: usize,
+        /// The number of items given.
+        found: usize,
+    },
     /// A definition is malformed.
     #[error("the definition of parameter `{name}` is invalid: {reason}")]
     InvalidDefinition {
         /// The parameter defined.
         name: ParamName,
         /// One of `inverted_range`, `non_finite_bound`, `empty_choice_list`, `invalid_choice_id`,
-        /// `duplicate_choice_id`, `zero_text_limit`, `default_fails_check`.
+        /// `duplicate_choice_id`, `zero_text_limit`, `invalid_list_item`, `default_fails_check`.
         reason: &'static str,
     },
 }
@@ -326,6 +367,33 @@ impl ParamDef {
             }
             (ParamType::Any, Value::Number { value, .. }) if !value.is_finite() => {
                 Err(SchemaError::NotFinite { name: name() })
+            }
+            (ParamType::Any, Value::List(items)) => {
+                items.iter().try_for_each(|item| self.check(item))
+            }
+            (
+                ParamType::List {
+                    item,
+                    min_len,
+                    max_len,
+                },
+                Value::List(items),
+            ) => {
+                if items.len() < *min_len || items.len() > *max_len {
+                    return Err(SchemaError::ListLength {
+                        name: name(),
+                        min: *min_len,
+                        max: *max_len,
+                        found: items.len(),
+                    });
+                }
+                let item_def = ParamDef {
+                    name: name(),
+                    label: String::new(),
+                    ty: (**item).clone(),
+                    default: None,
+                };
+                items.iter().try_for_each(|value| item_def.check(value))
             }
             (ParamType::Any, _)
             | (ParamType::Bool, Value::Bool(_))
@@ -402,8 +470,8 @@ impl ParamDef {
         }
     }
 
-    /// The unit of the parameter's value: the number's unit, millimetres for a point, and
-    /// dimensionless for every other type.
+    /// The unit of the parameter's value: the number's unit, millimetres for a point, the item
+    /// type's unit for a list, and dimensionless for every other type.
     ///
     /// # Examples
     ///
@@ -422,6 +490,13 @@ impl ParamDef {
         match &self.ty {
             ParamType::Number { unit, .. } => *unit,
             ParamType::Point => Unit::Millimetre,
+            ParamType::List { item, .. } => ParamDef {
+                name: self.name.clone(),
+                label: String::new(),
+                ty: (**item).clone(),
+                default: None,
+            }
+            .unit(),
             _ => Unit::Dimensionless,
         }
     }

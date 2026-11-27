@@ -170,6 +170,13 @@ pub(super) fn value_to_json(
         }
         Value::Path(path) => json!({ "path": path.to_str().ok_or(Unwritable::NonUtf8Path)? }),
         Value::Blob(blob) => json!({ "blob": blob_name(blob) }),
+        Value::List(items) => {
+            let encoded = items
+                .iter()
+                .map(|item| value_to_json(item, blob_name))
+                .collect::<Result<Vec<_>, _>>()?;
+            json!({ "list": encoded })
+        }
     })
 }
 
@@ -318,6 +325,13 @@ pub(super) fn value_from_json(
                 .iter()
                 .enumerate()
                 .map(|(index, id)| as_object_id(id, &inner_at.index(index)))
+                .collect::<Result<_, _>>()?,
+        ),
+        "list" => Value::List(
+            as_array(inner, &inner_at)?
+                .iter()
+                .enumerate()
+                .map(|(index, item)| value_from_json(item, &inner_at.index(index), blobs))
                 .collect::<Result<_, _>>()?,
         ),
         "path" => Value::Path(as_str(inner, &inner_at)?.into()),

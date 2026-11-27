@@ -267,11 +267,143 @@ pub(crate) fn show_field(
             let change = text.map(|text| set(Value::Path(PathBuf::from(text))));
             (change, response.accessible_name(&name))
         }
+        ParamType::List { item, .. } => list_editor(ui, def, item, &name, value, env),
         ParamType::Ref { .. } | ParamType::RefList { .. } | ParamType::Blob | ParamType::Any => {
             (None, read_only(ui, &name, &def.ty, value, env))
         }
     });
     inner.inner
+}
+
+/// The text of one list item as the list field shows it: a number in its display unit without
+/// the unit suffix, a point as two such numbers separated by a space, a boolean as `true` or
+/// `false`, and a choice as its option id. Numbers use the shortest text that reads back as the
+/// same display value.
+fn list_item_text(item: &Value, units: &DisplayUnits, strings: &Strings) -> String {
+    match item {
+        Value::Bool(flag) => flag.to_string(),
+        Value::Int(int) => int.to_string(),
+        Value::Number { value, unit } => units.to_display(*unit, *value).to_string(),
+        Value::Choice(id) => id.clone(),
+        Value::Point(point) => {
+            let x = units.to_display(Unit::Millimetre, point.x);
+            let y = units.to_display(Unit::Millimetre, point.y);
+            format!("{x} {y}")
+        }
+        other => strings.argument(other, units),
+    }
+}
+
+/// The text of a list: its items in the form of `list_item_text`, separated by `; `.
+pub(crate) fn list_text(items: &[Value], units: &DisplayUnits, strings: &Strings) -> String {
+    let texts: Vec<String> = items
+        .iter()
+        .map(|item| list_item_text(item, units, strings))
+        .collect();
+    texts.join("; ")
+}
+
+/// The value of one list item typed as `text`, or `None` when the text is not of the item type
+/// `ty`. A number is read in the display unit and stored in the stored unit.
+fn parse_list_item(text: &str, ty: &ParamType, units: &DisplayUnits) -> Option<Value> {
+    match ty {
+        ParamType::Bool => match text {
+            "true" => Some(Value::Bool(true)),
+            "false" => Some(Value::Bool(false)),
+            _ => None,
+        },
+        ParamType::Int { .. } => text.parse().ok().map(Value::Int),
+        ParamType::Number { unit, .. } => {
+            let value = text.parse().ok()?;
+            Some(Value::Number {
+                value: units.from_display(*unit, value),
+                unit: *unit,
+            })
+        }
+        ParamType::Choice { .. } => Some(Value::Choice(text.to_owned())),
+        ParamType::Point => {
+            let mut numbers = text.split_whitespace();
+            let (x, y) = (numbers.next()?, numbers.next()?);
+            if numbers.next().is_some() {
+                return None;
+            }
+            let (x, y) = (x.parse().ok()?, y.parse().ok()?);
+            Some(Value::Point(DVec2::new(
+                units.from_display(Unit::Millimetre, x),
+                units.from_display(Unit::Millimetre, y),
+            )))
+        }
+        _ => None,
+    }
+}
+
+/// The list a user typed: items separated by `;`, each of the item type `ty`. Empty or blank text
+/// is the empty list. Returns `None` when any item is empty or does not parse.
+fn parse_list(text: &str, ty: &ParamType, units: &DisplayUnits) -> Option<Value> {
+    if text.trim().is_empty() {
+        return Some(Value::List(Vec::new()));
+    }
+    let items: Option<Vec<Value>> = text
+        .split(';')
+        .map(|part| parse_list_item(part.trim(), ty, units))
+        .collect();
+    items.map(Value::List)
+}
+
+/// The editor of a list parameter: a single-line text field of items separated by semicolons.
+///
+/// The text lives in temporary memory while the field has the focus, and stays there while it does
+/// not parse or fails the parameter's own check, so the field keeps showing it in the error
+/// colour. The field returns a list when the focus moves away from text that differs from the
+/// shown list and passes the check.
+fn list_editor(
+    ui: &mut Ui,
+    def: &ParamDef,
+    item: &ParamType,
+    name: &str,
+    value: &FieldValue,
+    env: &EditorEnv<'_>,
+) -> (Option<ParamChange>, Response) {
+    let (original, mixed) = match value {
+        FieldValue::Single(Value::List(items)) => (list_text(items, env.units, env.strings), false),
+        _ => (String::new(), true),
+    };
+    let valid =
+        |text: &str| parse_list(text, item, env.units).filter(|list| def.check(list).is_ok());
+    let id = ui.next_auto_id();
+    let mut text = ui
+        .data(|data| data.get_temp::<String>(id))
+        .unwrap_or_else(|| original.clone());
+    let invalid = text != original && valid(&text).is_none();
+    let mut edit = TextEdit::singleline(&mut text).id(id);
+    if mixed {
+        edit = edit.hint_text(env.strings.text(Text::FieldMixed));
+    }
+    if invalid {
+        edit = edit.text_color(ui.visuals().error_fg_color);
+    }
+    let response = ui
+        .add(edit)
+        .on_hover_text(env.strings.text(Text::FieldListHint))
+        .accessible_name(name);
+    if response.has_focus() {
+        ui.data_mut(|data| data.insert_temp(id, text));
+        return (None, response);
+    }
+    if text == original {
+        ui.data_mut(|data| data.remove_temp::<String>(id));
+        return (None, response);
+    }
+    match valid(&text) {
+        Some(list) => {
+            ui.data_mut(|data| data.remove_temp::<String>(id));
+            (response.lost_focus().then(|| set(list)), response)
+        }
+        None => {
+            ui.data_mut(|data| data.insert_temp(id, text));
+            (None, response)
+        }
+    }
 }
 
 /// A change that replaces the whole value, outside any drag.

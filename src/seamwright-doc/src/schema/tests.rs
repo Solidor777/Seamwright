@@ -390,3 +390,129 @@ fn section_debug_reports_whether_a_migration_is_present() {
     assert!(format!("{migrating:?}").contains("migrate: true"));
     assert_eq!(migrating.clone().version, 2);
 }
+
+/// A list of points with three to ten items, named `vertices`.
+fn vertices() -> ParamDef {
+    ParamDef {
+        name: n("vertices"),
+        label: "Vertices".into(),
+        ty: ParamType::List {
+            item: Box::new(ParamType::Point),
+            min_len: 3,
+            max_len: 10,
+        },
+        default: None,
+    }
+}
+
+/// Each item is checked under the parameter's name, and the length against its limits.
+#[test]
+fn list_params_check_each_item_and_the_length() {
+    let def = vertices();
+    let point = |x, y| Value::Point(glam::DVec2::new(x, y));
+    let tri = Value::List(vec![point(0.0, 0.0), point(1.0, 0.0), point(0.0, 1.0)]);
+    assert_eq!(def.check(&tri), Ok(()));
+    assert_eq!(
+        def.check(&Value::List(vec![point(0.0, 0.0)])),
+        Err(SchemaError::ListLength {
+            name: n("vertices"),
+            min: 3,
+            max: 10,
+            found: 1
+        })
+    );
+    let mixed = Value::List(vec![point(0.0, 0.0), Value::Bool(true), point(0.0, 1.0)]);
+    assert!(matches!(
+        def.check(&mixed),
+        Err(SchemaError::TypeMismatch { .. })
+    ));
+    let nan = Value::List(vec![point(f64::NAN, 0.0); 3]);
+    assert!(matches!(
+        def.check(&nan),
+        Err(SchemaError::NotFinite { .. })
+    ));
+    assert_eq!(Value::List(vec![]).type_name(), "list");
+    assert!(matches!(
+        def.check(&Value::Bool(true)),
+        Err(SchemaError::TypeMismatch {
+            expected: "list",
+            ..
+        })
+    ));
+}
+
+/// An item type that is a list, a reference or text is refused when the schema is built.
+#[test]
+fn list_definitions_refuse_nested_or_reference_items() {
+    let items = [
+        ParamType::List {
+            item: Box::new(ParamType::Bool),
+            min_len: 0,
+            max_len: 1,
+        },
+        ParamType::Ref {
+            kinds: vec![],
+            optional: true,
+        },
+        ParamType::Text {
+            multiline: false,
+            max_chars: 4,
+        },
+    ];
+    for item in items {
+        let def = ParamDef {
+            name: n("l"),
+            label: "L".into(),
+            ty: ParamType::List {
+                item: Box::new(item),
+                min_len: 0,
+                max_len: 4,
+            },
+            default: None,
+        };
+        assert_eq!(
+            ParamSchema::new(vec![def]).unwrap_err(),
+            SchemaError::InvalidDefinition {
+                name: n("l"),
+                reason: "invalid_list_item"
+            }
+        );
+    }
+}
+
+/// A list whose length limits are inverted is refused, and a list of lengths has the unit of its
+/// items.
+#[test]
+fn list_definitions_check_the_length_range_and_take_the_item_unit() {
+    let list = |min_len, max_len| ParamDef {
+        name: n("l"),
+        label: "L".into(),
+        ty: ParamType::List {
+            item: Box::new(ParamType::Number {
+                unit: Unit::Millimetre,
+                min: 0.0,
+                max: 1.0,
+            }),
+            min_len,
+            max_len,
+        },
+        default: None,
+    };
+    assert_eq!(
+        ParamSchema::new(vec![list(3, 2)]).unwrap_err(),
+        SchemaError::InvalidDefinition {
+            name: n("l"),
+            reason: "inverted_range"
+        }
+    );
+    assert_eq!(list(0, 2).unit(), Unit::Millimetre);
+    assert_eq!(
+        list(0, 2).check(&Value::List(vec![Value::mm(2.0)])),
+        Err(SchemaError::OutOfRange {
+            name: n("l"),
+            value: 2.0,
+            min: 0.0,
+            max: 1.0
+        })
+    );
+}

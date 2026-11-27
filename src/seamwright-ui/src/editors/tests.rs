@@ -278,3 +278,135 @@ fn a_read_only_row_keeps_its_value_text_and_has_the_parameter_name() {
         .expect("the label node keeps the value text");
     assert_eq!(node.accesskit_node().label().as_deref(), Some("Data"));
 }
+
+/// A list parameter named `vertices` whose items have the type `item`.
+fn list_def(item: ParamType) -> ParamDef {
+    ParamDef {
+        name: ParamName::new("vertices").unwrap(),
+        label: "Vertices".into(),
+        ty: ParamType::List {
+            item: Box::new(item),
+            min_len: 0,
+            max_len: 8,
+        },
+        default: None,
+    }
+}
+
+/// Draws `def` showing `value`, types `text` into it, presses Enter and returns the last change
+/// the field reported.
+fn type_into_field(
+    def: &ParamDef,
+    value: &FieldValue,
+    units: &DisplayUnits,
+    text: &str,
+) -> Option<ParamChange> {
+    let mut harness = field_harness(def.clone(), value.clone(), *units);
+    harness.run();
+    harness.get_by_label(&def.label).click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    if text.is_empty() {
+        harness.key_press(egui::Key::Backspace);
+    } else {
+        harness.event(egui::Event::Text(text.to_owned()));
+    }
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    harness.state().changes.last().cloned()
+}
+
+/// A list of points is typed in the display unit and stored in millimetres.
+#[test]
+fn a_list_field_parses_points_in_display_units() {
+    let def = list_def(ParamType::Point);
+    let units = DisplayUnits {
+        length: LengthUnit::Centimetre,
+        angle: AngleUnit::Degree,
+    };
+    let change = type_into_field(
+        &def,
+        &FieldValue::Single(Value::List(vec![])),
+        &units,
+        "1 2; 3 4",
+    );
+    assert_eq!(
+        change.map(|c| c.edit),
+        Some(ParamEdit::Set(Value::List(vec![
+            Value::Point(DVec2::new(10.0, 20.0)),
+            Value::Point(DVec2::new(30.0, 40.0)),
+        ])))
+    );
+}
+
+/// Text that does not parse as the item type, or has an empty item, writes nothing.
+#[test]
+fn a_malformed_list_writes_nothing() {
+    let def = list_def(ParamType::Point);
+    for text in ["1 2; 3", "1 2;; 3 4", "a b", "1 2 3"] {
+        let change = type_into_field(
+            &def,
+            &FieldValue::Single(Value::List(vec![])),
+            &DisplayUnits::default(),
+            text,
+        );
+        assert_eq!(change, None, "{text}");
+    }
+}
+
+/// A list that parses but fails the parameter's own check writes nothing.
+#[test]
+fn a_list_beyond_the_length_limit_writes_nothing() {
+    let def = list_def(ParamType::Bool);
+    let nine = ["true"; 9].join("; ");
+    let shown = FieldValue::Single(Value::List(vec![]));
+    let change = type_into_field(&def, &shown, &DisplayUnits::default(), &nine);
+    assert_eq!(change, None);
+}
+
+/// Booleans, numbers and choices are typed as their own text, and an empty text is an empty list.
+#[test]
+fn a_list_field_reads_other_item_types_and_an_empty_text() {
+    let units = DisplayUnits::default();
+    let shown = FieldValue::Single(Value::List(vec![Value::Bool(true)]));
+    let bools = type_into_field(&list_def(ParamType::Bool), &shown, &units, "false; true");
+    assert_eq!(
+        bools.map(|c| c.edit),
+        Some(ParamEdit::Set(Value::List(vec![
+            Value::Bool(false),
+            Value::Bool(true)
+        ])))
+    );
+    let empty = type_into_field(&list_def(ParamType::Bool), &shown, &units, "");
+    assert_eq!(
+        empty.map(|c| c.edit),
+        Some(ParamEdit::Set(Value::List(vec![])))
+    );
+    let lengths = ParamType::Number {
+        unit: Unit::Millimetre,
+        min: 0.0,
+        max: 1000.0,
+    };
+    let typed = type_into_field(&list_def(lengths), &shown, &units, "12.5; 3");
+    assert_eq!(
+        typed.map(|c| c.edit),
+        Some(ParamEdit::Set(Value::List(vec![
+            Value::mm(12.5),
+            Value::mm(3.0)
+        ])))
+    );
+}
+
+/// A list shows as its items in the display unit, and an untouched field reports no change.
+#[test]
+fn an_untouched_list_field_shows_its_text_and_reports_nothing() {
+    let def = list_def(ParamType::Point);
+    let value = Value::List(vec![
+        Value::Point(DVec2::new(1.5, 2.0)),
+        Value::Point(DVec2::new(3.0, 4.0)),
+    ]);
+    let mut harness = field_harness(def, FieldValue::Single(value), DisplayUnits::default());
+    harness.run();
+    assert!(harness.query_all_by_value("1.5 2; 3 4").next().is_some());
+    assert!(harness.state().changes.is_empty());
+}

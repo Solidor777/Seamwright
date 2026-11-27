@@ -444,3 +444,26 @@ fn redo_refuses_an_entry_that_does_not_match_the_document() {
     assert_eq!(mismatched.document().content(), document.content());
     assert_eq!(mismatched.history().redo_len(), 0);
 }
+
+/// The revision counts applied operations, undo and redo included, and a failed edit leaves it
+/// where it was.
+#[test]
+fn the_revision_counts_applied_operations_and_ignores_failed_edits() {
+    let mut editor = Editor::new(geo_catalog());
+    let r0 = editor.document().revision();
+    let id = add_note(&mut editor);
+    assert_eq!(editor.document().revision(), r0 + 1);
+    let failed: Result<(), EditError> = editor.edit(&msg("geo.resize"), None, |tx| {
+        tx.set(id, &p("width"), Value::mm(2.0))?;
+        Err(EditError::UnknownObject(id))
+    });
+    assert!(failed.is_err());
+    assert_eq!(editor.document().revision(), r0 + 1);
+    assert_eq!(editor.undo(), Ok(true));
+    assert_eq!(editor.document().revision(), r0 + 2);
+    assert_eq!(editor.redo(), Ok(true));
+    assert_eq!(editor.document().revision(), r0 + 3);
+    let before = editor.document().clone();
+    assert_eq!(before.revision(), editor.document().revision());
+    assert_eq!(Document::new().revision(), 0);
+}
