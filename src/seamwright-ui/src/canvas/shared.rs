@@ -43,7 +43,7 @@ pub(crate) struct CanvasStatus {
     pub(crate) cursor: Option<DVec2>,
     /// How the canvas was drawn.
     pub(crate) backend: Backend,
-    /// The number of pieces drawn.
+    /// The number of pieces the drawn document scene was built from.
     pub(crate) drawn_pieces: usize,
     /// The object under the pointer, as the canvas draws its highlight.
     pub(crate) hover: Option<PickTarget>,

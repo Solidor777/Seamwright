@@ -1439,6 +1439,19 @@ impl Shell {
     /// Drags the primary button from the pattern point `from` to `to` in millimetres with
     /// `modifiers` held, in ten equal moves with one frame each, then runs frames until idle.
     pub(crate) fn canvas_drag(&mut self, from: DVec2, to: DVec2, modifiers: Modifiers) {
+        self.canvas_drag_holding(from, to, modifiers, 0);
+    }
+
+    /// Drags like `canvas_drag`, then holds the button at `to` for `held` more frames before
+    /// the release. Both positions are converted to screen points by the view before the drag
+    /// starts, so a view that pans during the hold does not move them.
+    pub(crate) fn canvas_drag_holding(
+        &mut self,
+        from: DVec2,
+        to: DVec2,
+        modifiers: Modifiers,
+        held: usize,
+    ) {
         let start = self.canvas_screen_of(from);
         let end = self.canvas_screen_of(to);
         self.harness.hover_at(start);
@@ -1447,6 +1460,9 @@ impl Shell {
         for step in 1..=10 {
             self.harness
                 .hover_at(start + (end - start) * (step as f32 / 10.0));
+            self.harness.step();
+        }
+        for _ in 0..held {
             self.harness.step();
         }
         self.canvas_button(end, egui::PointerButton::Primary, false, modifiers);
