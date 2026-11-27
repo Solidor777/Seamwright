@@ -2725,8 +2725,10 @@ dependencies = [
 name = "seamwright-render"
 version = "0.0.0"
 dependencies = [
+ "glam",
  "seamwright-doc",
  "seamwright-geom",
+ "tracing",
 ]
 
 [[package]]

@@ -6,6 +6,7 @@
   "src/seamwright-doc/src/pattern/": "seamwright-codebase-pattern",
   "src/seamwright-cmd/src/builtin/pattern/": "seamwright-codebase-pattern",
   "src/seamwright-ui/src/canvas/": "seamwright-codebase-pattern",
+  "src/seamwright-render/": "seamwright-codebase-render",
   "src/seamwright-ui/": "seamwright-codebase-ui",
   "src/seamwright/": "seamwright-codebase-ui",
   "scripts/": "seamwright-codebase-core",
