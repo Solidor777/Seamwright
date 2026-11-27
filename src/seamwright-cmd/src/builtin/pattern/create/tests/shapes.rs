@@ -80,6 +80,33 @@ fn replication_spaces_copies_by_extent_plus_interval() {
 }
 
 #[test]
+fn replicated_copies_get_numbered_names() {
+    for (name, want) in [
+        ("Front", vec!["Front", "Front 2", "Front 3"]),
+        ("", vec!["", "", ""]),
+    ] {
+        let mut s = pattern_session();
+        run(
+            &mut s,
+            "pattern.create_rectangle",
+            &[
+                ("width", Value::mm(100.0)),
+                ("height", Value::mm(50.0)),
+                ("count", Value::Int(3)),
+                ("name", Value::Text(name.to_owned())),
+            ],
+        )
+        .unwrap();
+        let names: Vec<String> = geometry(&s)
+            .pieces()
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
+        assert_eq!(names, want);
+    }
+}
+
+#[test]
 fn ellipses_and_circles_are_exact_conics() {
     let mut s = pattern_session();
     run(

@@ -24,7 +24,7 @@ The pattern domain is the sewing-pattern model stored in the document, the comma
 - A handle is an offset from its own end point: `handle_start` from the segment's start, `handle_end` from its end. A conic's control point is `start + handle_start`.
 - The pattern plane is y up. Lengths are millimetres and angles radians, both `f64`.
 - **`check_pieces` goes last in every command**, inside the `edit_active` closure on `tx.document()`. Insertion never validates, so a piece the build would drop refuses with its `pattern.error_*` message and the run rolls back with no undo step.
-- **Replication.** Copy `k` of a created piece sits at `k × (extent + interval)` mm along the angle, where `extent` is `extent_along` of the outline (exact curve bounds of the outline rotated by the negative angle). All copies share the name; every created piece is selected, the last one primary.
+- **Replication.** Copy `k` of a created piece sits at `k × (extent + interval)` mm along the angle, where `extent` is `extent_along` of the outline (exact curve bounds of the outline rotated by the negative angle). Copy 0 keeps the `name` parameter and copy `k ≥ 1` is named `"<name> <k + 1>"` (`copy_name`); an empty name stays empty on every copy; every created piece is selected, the last one primary.
 
 ## Gotchas
 
