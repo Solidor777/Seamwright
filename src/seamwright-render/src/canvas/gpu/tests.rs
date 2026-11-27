@@ -49,7 +49,10 @@ fn block_on<F: Future>(f: F) -> F::Output {
         }
         POLLED_DEVICE.with(|d| {
             if let Some(device) = d.borrow().as_ref() {
-                let _ = device.poll(wgpu::PollType::Poll);
+                assert!(
+                    device.poll(wgpu::PollType::Poll).is_ok(),
+                    "device poll failed"
+                );
             }
         });
         std::thread::yield_now();
@@ -164,7 +167,7 @@ fn render_offscreen(scene: &CanvasScene, view: &Viewport, size: u32) -> Vec<u8> 
     readback
         .slice(..)
         .map_async(wgpu::MapMode::Read, move |result| {
-            let _ = sender.send(result);
+            assert!(sender.send(result).is_ok(), "the readback receiver is gone");
         });
     let polled = device.poll(wgpu::PollType::wait_indefinitely());
     assert!(polled.is_ok(), "device poll failed");
@@ -240,8 +243,10 @@ fn byte_packing_matches_the_shader_layout() {
 fn the_shaders_compile_on_the_device() {
     let (device, _queue) = test_device();
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let _renderer = CanvasRenderer::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb);
-    assert!(block_on(scope.pop()).is_none());
+    let renderer = CanvasRenderer::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let error = block_on(scope.pop());
+    assert!(error.is_none(), "validation error: {error:?}");
+    drop(renderer);
 }
 
 /// A filled square covers its pixels and leaves the background alone.

@@ -2,8 +2,9 @@
 //! The pattern mod: the pattern kinds, their error messages, the commands that create pieces and
 //! the tools that draw them.
 //!
-//! Every command builds its geometry through [`ops`] and ends with [`ops::check_pieces`], so a
-//! piece that would be left unusable refuses the command and records no undo step.
+//! Every creation command builds its geometry through [`ops`] and ends with
+//! [`ops::check_pieces`], so a piece that would be left unusable refuses the command and records
+//! no undo step. `pattern.unlock` changes only the `locked` flag and does not call it.
 
 use seamwright_doc::QualifiedName;
 use seamwright_doc::pattern::{ERROR_KEYS, NAMESPACE, PatternError, SECTION_VERSION, kind_schemas};

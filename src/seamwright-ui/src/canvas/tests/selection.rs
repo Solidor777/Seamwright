@@ -284,7 +284,7 @@ fn right_click_on_a_segment_of_a_locked_contour_unlocks_the_contour() {
 #[test]
 fn right_click_on_an_unlocked_piece_has_no_unlock_entry() {
     let mut shell = Shell::start();
-    let _ = two_pieces(&mut shell);
+    two_pieces(&mut shell);
     shell.canvas_right_click(dvec2(50.0, 50.0));
     assert!(shell.has_in_menu("New"));
     assert!(!shell.has_in_menu("Unlock"));
@@ -294,7 +294,7 @@ fn right_click_on_an_unlocked_piece_has_no_unlock_entry() {
 #[test]
 fn right_click_on_empty_canvas_opens_no_menu() {
     let mut shell = Shell::start();
-    let _ = two_pieces(&mut shell);
+    two_pieces(&mut shell);
     shell.canvas_right_click(dvec2(150.0, 50.0));
     assert!(!shell.has_in_menu("New"));
 }

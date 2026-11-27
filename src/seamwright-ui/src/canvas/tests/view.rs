@@ -107,6 +107,43 @@ fn canvas_settings_persist_across_restarts() {
     assert_close(settings.grid_spacing, 25.0, 1e-12);
 }
 
+/// Returning to a document shows it with the zoom and centre it had when the user left it.
+#[test]
+fn returning_to_a_document_keeps_its_view() {
+    let mut shell = Shell::start_with_document(broken_and_good_pieces_file());
+    shell.run_command("canvas.zoom_in");
+    shell.run_command("canvas.zoom_in");
+    let left = shell.app().canvas_status().unwrap().view;
+    let first = shell.app().session().active().unwrap();
+    shell.run_command("seamwright.new");
+    let other = shell.app().canvas_status().unwrap().view;
+    assert!(other.zoom < left.zoom);
+    shell.app_mut().session_mut().set_active(first);
+    shell.step();
+    let back = shell.app().canvas_status().unwrap().view;
+    assert_close(back.zoom, left.zoom, 1e-9);
+    assert_eq!(back.centre, left.centre);
+}
+
+/// A document first shown empty, drawn on, left and returned to is not fitted on return.
+#[test]
+fn returning_to_a_drawn_on_document_does_not_fit_it() {
+    let mut shell = Shell::start();
+    let first = shell.app().session().active().unwrap();
+    let before = shell.app().canvas_status().unwrap().view;
+    shell.run_pattern(
+        "pattern.create_rectangle",
+        &[("width", Value::mm(10.0)), ("height", Value::mm(10.0))],
+    );
+    shell.run_command("seamwright.new");
+    shell.app_mut().session_mut().set_active(first);
+    shell.step();
+    let back = shell.app().canvas_status().unwrap().view;
+    assert_eq!(shell.app().canvas_status().unwrap().drawn_pieces, 1);
+    assert_close(back.zoom, before.zoom, 1e-9);
+    assert_eq!(back.centre, before.centre);
+}
+
 /// Switching the active document draws that document's pieces, also when both documents have the
 /// same revision.
 #[test]
