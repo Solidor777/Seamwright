@@ -31,4 +31,5 @@ thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "tracing-log"] }
 trash = "5"
+wgpu = "30"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

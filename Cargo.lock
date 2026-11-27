@@ -2729,6 +2729,7 @@ dependencies = [
  "seamwright-doc",
  "seamwright-geom",
  "tracing",
+ "wgpu",
 ]
 
 [[package]]

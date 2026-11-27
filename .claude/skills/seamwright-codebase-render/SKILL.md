@@ -14,6 +14,7 @@ The render crate turns the assembled pattern geometry into data the canvas draws
 - **`scene_key`**: what a scene depends on (document revision, zoom band, origin cell, display options). A caller rebuilds the scene only when the key changes.
 - **`pick_all` / `pick`**: the objects under a pointer position. Order is class (handles, points, segments, guides, contours, pieces), then distance, then higher id first. A handle is a hit only for a segment in `handles_of`. `box_select` and `lasso_select` return objects entirely inside the region (exact curve bounds for a box, points flattened at 0.1 mm with the even-odd rule for a lasso), ids ascending.
 - **`build_overlay`**: selection and hover highlights, handles of selected Bezier and conic segments, the rubber band, preview lines and snap markers, as a `CanvasScene` with the same origin cell as the document scene.
+- **`gpu::CanvasRenderer`** (module `seamwright_render::canvas::gpu`): draws a `CanvasScene` with wgpu into a render pass the caller supplies. Two layers, `Layer::Document` then `Layer::Overlay`; `upload` replaces a layer's buffers (they grow, never shrink), `set_view` sets its `ViewUniform`, `paint` draws document fills, lines, points, then the overlay's. One WGSL file, `canvas.wgsl`, with a vertex and fragment entry point per primitive.
 - **`grid_lines`**: grid lines as `LineInstance` values, built per frame; they are not part of the document scene.
 
 ## Invariants
@@ -26,6 +27,15 @@ The render crate turns the assembled pattern geometry into data the canvas draws
 
 - A locked piece, a locked contour, anything either owns, and a locked guide are never picked or selected. Pick and selection read only `PatternGeometry`, which carries no lock flag for a point or a segment, so those two are not checked individually.
 
+## GPU renderer
+
+- Byte layouts (native endianness, no padding): fill vertex 12 bytes, line instance 24, point instance 20 (shape u32: disc 0, square 1, ring 2), `ViewUniform` 32 (scale, offset, viewport in physical pixels, pixels per point, one float of padding). `fill_bytes`, `line_bytes`, `point_bytes` pack them; the WGSL attribute locations must match.
+- `ViewUniform::new` maps a scene position to clip space as `q * scale + offset`; line widths and point radii are points, scaled by pixels per point in the shader.
+- Pipelines blend premultiplied alpha, one sample, no depth or stencil, for the target format given to `CanvasRenderer::new`.
+- Tests in `canvas/gpu/tests.rs` that need an adapter call `test_device`, which tries a normal adapter then the fallback (software) adapter and panics with "no GPU adapter; on Linux install the Mesa software Vulkan driver" when neither exists. `render_offscreen` draws to an `Rgba8UnormSrgb` texture cleared to white and reads it back; `block_on` polls the thread's device between polls.
+- Adapters in CI: Linux runners install the Mesa software Vulkan driver in a setup step of the `rust` job; Windows runners use the WARP software adapter (not confirmed on a runner); macOS uses Metal (not confirmed on a runner).
+- wgpu 30 differs from older documentation: `Device::push_error_scope` returns a guard whose `pop` is the future; `get_mapped_range` returns a `Result`; bind group layouts in a pipeline layout are `Option`s; vertex buffer layouts are `Option`s.
+
 ## Gotchas
 
 - The pattern plane is y up in millimetres; the canvas is y down in points. Only `Viewport` crosses between them.
@@ -35,5 +45,5 @@ The render crate turns the assembled pattern geometry into data the canvas draws
 
 ## Tests and fixtures
 
-- Tests sit beside each file: `canvas/viewport/tests.rs`, `canvas/style/tests.rs`, `canvas/scene/tests.rs`, `canvas/pick/tests.rs`, `canvas/overlay/tests.rs`.
+- Tests sit beside each file: `canvas/gpu/tests.rs`, `canvas/viewport/tests.rs`, `canvas/style/tests.rs`, `canvas/scene/tests.rs`, `canvas/pick/tests.rs`, `canvas/overlay/tests.rs`.
 - Fixtures are in the crate's private `fixtures` module: `geometry_of`, `geometry_and`, `bezier_piece`, `handle_position`, `rect_piece`, `rect_hole`, `polygon_piece`, `fill_area`, `assert_close` and `assert_point_close`.
