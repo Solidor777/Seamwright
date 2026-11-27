@@ -79,3 +79,7 @@
 - Check that the gate order in `scripts/gates.toml` matches the step order in `.github/workflows/ci.yml`, since the tier runner follows the manifest.
 - Add dependency-graph guards, feature guards and a per-configuration compile check when the workspace gains features or shipping targets.
 - Add link checking for the documentation site when one is built.
+
+## Geometry
+
+- Decide how `Curve::intersect` treats two exactly coincident curved curves, which today runs for minutes; settle it when paste in place or offset callers can produce such curves.
