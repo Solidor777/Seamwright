@@ -14,6 +14,8 @@ The pattern domain is the sewing-pattern model stored in the document, the comma
 - **`segment_curves`**: the one place a segment's shape and handles become curves. Callers pass the resolved end points and via points. A geometry refusal comes back as the `GeomError` unchanged.
 - **`PatternGeometry::build`**: the one reader of a whole document. It assembles every `pattern.piece` in ascending id order into `PieceGeom`, `ContourGeom` and `EdgeGeom` values and reads the guides. Lookups: `piece`, `contour`, `edge`, `point`, `owner`, `issues_for`, `bounds`. An `EdgeGeom::curves` range indexes the contour `path` curves that segment produced.
 - **`PatternError`**: every pattern failure. `message` builds a `Message` keyed `pattern.error_<key>`; `ERROR_KEYS` lists the keys and `english` gives each one's text for `MessageDef` registration.
+- **`PatternMod`** (module `seamwright_cmd::builtin::pattern`, namespace `pattern`, in `builtin_mods`): registers the section at `SECTION_VERSION`, every kind of `kind_schemas`, one `MessageDef` per `ERROR_KEYS` entry (`pattern.error_*`, English from `PatternError::english`) and the creation commands (`pattern.create_rectangle`, `pattern.create_ellipse`, `pattern.create_circle`).
+- **`ops`** (`builtin::pattern::ops`): the one way commands build and read geometry. `ContourDesc` and `PieceDesc` are plain data; `insert_contour` and `insert_piece` write them, `read_contour` and `read_piece` read them back, `ContourDesc::to_path` builds curves through `segment_curves`. `From<PatternError> for CommandError` lives there.
 
 ## Invariants
 
@@ -21,6 +23,8 @@ The pattern domain is the sewing-pattern model stored in the document, the comma
 - Each segment is owned by one contour, each contour by one piece, each piece by the document.
 - A handle is an offset from its own end point: `handle_start` from the segment's start, `handle_end` from its end. A conic's control point is `start + handle_start`.
 - The pattern plane is y up. Lengths are millimetres and angles radians, both `f64`.
+- **`check_pieces` goes last in every command**, inside the `edit_active` closure on `tx.document()`. Insertion never validates, so a piece the build would drop refuses with its `pattern.error_*` message and the run rolls back with no undo step.
+- **Replication.** Copy `k` of a created piece sits at `k × (extent + interval)` mm along the angle, where `extent` is `extent_along` of the outline (exact curve bounds of the outline rotated by the negative angle). All copies share the name; every created piece is selected, the last one primary.
 
 ## Gotchas
 
@@ -35,5 +39,6 @@ The pattern domain is the sewing-pattern model stored in the document, the comma
 
 ## Tests and fixtures
 
+- Command tests: `builtin/pattern/ops/tests.rs` and `builtin/pattern/create/tests/` (helpers `pattern_session`, `run`, `geometry`, `snapshot`, `undo` in its `mod.rs`). Exit-case rows: `seamwright-ui/src/app/tests/exit_cases/pattern.rs`.
 - Tests sit beside each file: `pattern/kinds/tests.rs`, `pattern/views/tests.rs`, `pattern/error/tests.rs`.
 - Fixtures are in the document crate's private `fixtures` module: `pattern_catalog`, `insert_point`, `insert_line`, `insert_rect_piece`, `segment_view`, `assert_close` and `assert_point_close`.

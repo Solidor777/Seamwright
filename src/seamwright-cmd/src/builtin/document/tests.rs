@@ -309,7 +309,7 @@ fn only_the_two_editing_helpers_are_internal() {
 /// set-property refusals as messages, and the native format.
 #[test]
 fn every_document_command_and_the_native_format_register_through_the_mod() {
-    let registry = builtin_registry().unwrap();
+    let registry = Registry::from_mods([&DocumentMod as &dyn Mod]).unwrap();
     let ids: Vec<String> = registry.commands().map(|c| c.id.to_string()).collect();
     assert_eq!(
         ids,
