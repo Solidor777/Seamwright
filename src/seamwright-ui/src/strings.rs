@@ -140,6 +140,8 @@ define_texts! {
     PromptCancel => "prompt.cancel",
     /// The button that fills a file path row from the system file picker.
     PromptBrowse => "prompt.browse",
+    /// The toggle between the fields of a proportional pair in a parameter prompt.
+    PromptKeepRatio => "prompt.keep_ratio",
     /// The line of a parameter prompt that names a required value left empty. Placeholder:
     /// `param`.
     PromptMissing => "prompt.missing",

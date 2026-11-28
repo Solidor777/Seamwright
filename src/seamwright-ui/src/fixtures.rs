@@ -1284,6 +1284,11 @@ impl Shell {
         self.click("Run");
     }
 
+    /// The number the drag field with the label `label` holds, or `None` when it holds none.
+    pub(crate) fn field_number(&self, label: &str) -> Option<f64> {
+        self.field(label).accesskit_node().numeric_value()
+    }
+
     /// Whether the checkbox with the label `label` is checked, or `None` while it is
     /// indeterminate.
     pub(crate) fn is_checked(&self, label: &str) -> Option<bool> {

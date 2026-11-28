@@ -304,7 +304,8 @@ pub enum SchemaError {
         /// The parameter defined.
         name: ParamName,
         /// One of `inverted_range`, `non_finite_bound`, `empty_choice_list`, `invalid_choice_id`,
-        /// `duplicate_choice_id`, `zero_text_limit`, `invalid_list_item`, `default_fails_check`.
+        /// `duplicate_choice_id`, `zero_text_limit`, `invalid_list_item`, `default_fails_check`,
+        /// `invalid_ratio_link`.
         reason: &'static str,
     },
 }
@@ -513,6 +514,8 @@ impl ParamDef {
 pub struct ParamSchema {
     /// The definitions, with unique names.
     defs: Vec<ParamDef>,
+    /// The proportional pairs of parameter names, in declaration order.
+    ratio_links: Vec<(ParamName, ParamName)>,
 }
 
 impl ParamSchema {
@@ -554,7 +557,72 @@ impl ParamSchema {
                 });
             }
         }
-        Ok(ParamSchema { defs })
+        Ok(ParamSchema {
+            defs,
+            ratio_links: Vec::new(),
+        })
+    }
+
+    /// Marks the parameters `a` and `b` as a proportional pair.
+    ///
+    /// Both must be defined here as number parameters of the same unit; otherwise the error is
+    /// `SchemaError::InvalidDefinition` for the first name that is not suitable (`a` when both
+    /// are) with the reason `invalid_ratio_link`. The link changes no check and no run: a command
+    /// still receives each value as given. An interface may use it to keep two fields in
+    /// proportion while a person edits them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_doc::{ParamDef, ParamName, ParamSchema, ParamType, Unit};
+    ///
+    /// let side = |name: &str| ParamDef {
+    ///     name: ParamName::new(name).unwrap(),
+    ///     label: name.into(),
+    ///     ty: ParamType::Number { unit: Unit::Millimetre, min: 0.0, max: 1000.0 },
+    ///     default: None,
+    /// };
+    /// let (width, height) = (ParamName::new("width").unwrap(), ParamName::new("height").unwrap());
+    /// let schema = ParamSchema::new(vec![side("width"), side("height")])
+    ///     .unwrap()
+    ///     .with_ratio_link(width.clone(), height.clone())
+    ///     .unwrap();
+    /// assert_eq!(schema.ratio_links(), &[(width, height)]);
+    /// ```
+    pub fn with_ratio_link(
+        mut self,
+        a: ParamName,
+        b: ParamName,
+    ) -> Result<ParamSchema, SchemaError> {
+        let number_unit = |name: &ParamName| match self.get(name).map(|def| &def.ty) {
+            Some(ParamType::Number { unit, .. }) => Some(*unit),
+            _ => None,
+        };
+        let (unit_a, unit_b) = (number_unit(&a), number_unit(&b));
+        let invalid = |name: ParamName| SchemaError::InvalidDefinition {
+            name,
+            reason: "invalid_ratio_link",
+        };
+        match (unit_a, unit_b) {
+            (None, _) => Err(invalid(a)),
+            (_, None) => Err(invalid(b)),
+            (Some(x), Some(y)) if x != y || a == b => Err(invalid(a)),
+            _ => {
+                self.ratio_links.push((a, b));
+                Ok(self)
+            }
+        }
+    }
+
+    /// The proportional pairs set by `with_ratio_link`, in the order they were added.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// assert!(seamwright_doc::ParamSchema::empty().ratio_links().is_empty());
+    /// ```
+    pub fn ratio_links(&self) -> &[(ParamName, ParamName)] {
+        &self.ratio_links
     }
 
     /// A schema with no parameters.

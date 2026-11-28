@@ -319,6 +319,30 @@ pub(crate) struct ParamPrompt {
     focus_first: bool,
     /// The picker opened by a browse button, with the index of the path parameter it fills.
     browsing: Option<(usize, PendingPick)>,
+    /// The two parameter indices of each proportional pair of the schema, in the order of
+    /// `ParamSchema::ratio_links`.
+    links: Vec<(usize, usize)>,
+    /// Whether each pair of `links` keeps its proportions while a field is edited. Every pair
+    /// starts off.
+    keep_ratio: Vec<bool>,
+}
+
+/// The value the partner field takes when its pair keeps proportions and the edited field goes
+/// from `old` to `new`: `other × new / old`. `None` leaves the partner as it is, when either
+/// value is not set or `old` is 0.
+fn scaled_partner(old: &FieldValue, other: &FieldValue, new: &Value) -> Option<Value> {
+    let (
+        FieldValue::Single(Value::Number { value: old, .. }),
+        FieldValue::Single(Value::Number { value: other, unit }),
+        Value::Number { value: new, .. },
+    ) = (old, other, new)
+    else {
+        return None;
+    };
+    (*old != 0.0).then(|| Value::Number {
+        value: other * new / old,
+        unit: *unit,
+    })
 }
 
 impl ParamPrompt {
@@ -329,7 +353,21 @@ impl ParamPrompt {
             let default = param.default.clone();
             default.map_or(FieldValue::Missing, FieldValue::Single)
         };
+        let index_of = |name: &ParamName| {
+            def.params
+                .defs()
+                .iter()
+                .position(|param| &param.name == name)
+        };
+        let links: Vec<(usize, usize)> = def
+            .params
+            .ratio_links()
+            .iter()
+            .filter_map(|(a, b)| Some((index_of(a)?, index_of(b)?)))
+            .collect();
         ParamPrompt {
+            keep_ratio: vec![false; links.len()],
+            links,
             command: def.id.clone(),
             schema: def.params.clone(),
             title,
@@ -396,6 +434,15 @@ impl ParamPrompt {
         let modal = egui::Modal::new(egui::Id::unique(PROMPT_ID)).show(ctx, |ui| {
             ui.heading(&self.title);
             for (index, param) in self.schema.defs().iter().enumerate() {
+                for (link, _) in self
+                    .links
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, (a, b))| index == *a.max(b))
+                {
+                    let keep = env.strings.text(Text::PromptKeepRatio);
+                    ui.checkbox(&mut self.keep_ratio[link], keep);
+                }
                 let name = env.strings.param_label(editor.owner, param);
                 let label = ui.label(&name);
                 let (change, response) = ui
@@ -451,6 +498,19 @@ impl ParamPrompt {
         self.focus_first = false;
         for (index, change) in edits {
             let value = edited(&self.values[index], &change.edit);
+            for (link, (a, b)) in self.links.iter().enumerate() {
+                let partner = match index {
+                    _ if !self.keep_ratio[link] => continue,
+                    _ if index == *a => *b,
+                    _ if index == *b => *a,
+                    _ => continue,
+                };
+                if let Some(scaled) =
+                    scaled_partner(&self.values[index], &self.values[partner], &value)
+                {
+                    self.values[partner] = FieldValue::Single(scaled);
+                }
+            }
             self.values[index] = FieldValue::Single(value);
         }
         if let Some((index, pick)) = self.browsing.take() {
