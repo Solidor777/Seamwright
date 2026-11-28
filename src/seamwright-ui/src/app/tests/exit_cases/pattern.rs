@@ -100,6 +100,31 @@ fn three_sleeves(shell: &mut Shell) {
     shell.run_command("canvas.clear_selection");
 }
 
+/// Creates three 10 mm squares with lower left corners at (0, 0), (30, 20) and (100, 5) and selects
+/// the three pieces.
+fn three_offset_squares(shell: &mut Shell) {
+    for (x, y) in [(0.0, 0.0), (30.0, 20.0), (100.0, 5.0)] {
+        let params = [
+            ("corner", Value::Point(glam::dvec2(x, y))),
+            ("width", Value::mm(10.0)),
+            ("height", Value::mm(10.0)),
+        ];
+        shell.run_pattern("pattern.create_rectangle", &params);
+    }
+    shell.run_command("pattern.select_all_pieces");
+}
+
+/// The lower left corners of the pieces of the active document, in id order.
+fn piece_corners(shell: &Shell) -> Vec<glam::DVec2> {
+    let open = shell.app().session().active_document().unwrap();
+    let geometry = PatternGeometry::build(open.editor().document());
+    geometry
+        .pieces()
+        .iter()
+        .map(|piece| piece_bounds(shell, piece.id).min)
+        .collect()
+}
+
 /// Selects the first piece of the active document.
 fn select_first_piece(shell: &mut Shell) {
     let first = PatternGeometry::build(
@@ -245,6 +270,22 @@ pub(super) fn cases() -> Vec<Case> {
                 one_step_and(shell, before, |shell, piece| {
                     (piece_rotation(shell, piece).abs() - std::f64::consts::PI).abs() < 1e-9
                 })
+            }),
+        Case::new("pattern.align")
+            .setup(|shell, _| three_offset_squares(shell))
+            .values(&[("Mode", "Left")])
+            .check(|shell, before| {
+                let corners = piece_corners(shell);
+                corners.iter().all(|corner| corner.x.abs() < 1e-9)
+                    && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
+            }),
+        Case::new("pattern.distribute")
+            .setup(|shell, _| three_offset_squares(shell))
+            .values(&[("Axis", "X")])
+            .check(|shell, before| {
+                let corners = piece_corners(shell);
+                (corners[1].x - 50.0).abs() < 1e-9
+                    && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
             }),
         Case::new("pattern.select_all_pieces")
             .setup(|shell, _| three_sleeves(shell))

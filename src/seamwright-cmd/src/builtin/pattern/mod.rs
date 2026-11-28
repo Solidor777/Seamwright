@@ -43,7 +43,7 @@ pub use tools::{
     TOOL_INTERNAL_RECTANGLE, TOOL_PASTE_HERE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON,
     TOOL_RECTANGLE,
 };
-pub use transform::{CMD_FLIP, CMD_MOVE, CMD_ROTATE, CMD_SCALE};
+pub use transform::{CMD_ALIGN, CMD_DISTRIBUTE, CMD_FLIP, CMD_MOVE, CMD_ROTATE, CMD_SCALE};
 
 /// The built-in mod of the pattern kinds and the pattern commands.
 ///

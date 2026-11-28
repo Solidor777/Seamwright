@@ -12,12 +12,12 @@ use egui::{
 };
 use glam::{DVec2, dvec2};
 use seamwright_cmd::builtin::pattern::{
-    CMD_CREATE_CIRCLE, CMD_CREATE_SPIRAL, TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE,
-    TOOL_INTERNAL_POLYGON, TOOL_INTERNAL_RECTANGLE, TOOL_PASTE_HERE, TOOL_PERPENDICULAR_LINE,
-    TOOL_POLYGON, TOOL_RECTANGLE,
+    CMD_CREATE_CIRCLE, CMD_CREATE_SPIRAL, CMD_MOVE, TOOL_ELLIPSE, TOOL_FREEHAND,
+    TOOL_INTERNAL_ELLIPSE, TOOL_INTERNAL_POLYGON, TOOL_INTERNAL_RECTANGLE, TOOL_PASTE_HERE,
+    TOOL_PERPENDICULAR_LINE, TOOL_POLYGON, TOOL_RECTANGLE,
 };
 use seamwright_cmd::{Action, PreviewShape, Selection, ToolId};
-use seamwright_doc::{ObjectId, pattern::PatternGeometry};
+use seamwright_doc::{ObjectId, ParamValues, Value, pattern::PatternGeometry};
 use seamwright_geom::Aabb;
 use seamwright_render::canvas::{
     CanvasPalette, CanvasScene, DisplayOptions, OverlayInput, SceneKey, Viewport, build_overlay,
@@ -34,7 +34,7 @@ use super::shared::{Backend, CanvasMode, CanvasRequest, CanvasShared, CanvasStat
 use super::tool_input::{ToolFrame, ToolState, constrain, pointer_pick};
 use super::transform_frame::{FrameInput, FrameState};
 use super::{
-    CMD_MODE_PIECES, CMD_MODE_POINTS, CMD_ZOOM_FIT, CMD_ZOOM_SELECTION, command_id,
+    CMD_MODE_PIECES, CMD_MODE_POINTS, CMD_ZOOM_FIT, CMD_ZOOM_SELECTION, command_id, param_name,
     zoom_percent_text, zoom_to_params,
 };
 use crate::document_area::show_context_menu_with;
@@ -353,6 +353,23 @@ impl CanvasView {
                     }
                 }
                 CanvasRequest::SetMode(mode) => self.mode = mode,
+                CanvasRequest::Nudge { direction, large } => {
+                    let settings = self.shared.settings();
+                    let step = if large {
+                        settings.nudge_large_step
+                    } else {
+                        settings.nudge_step
+                    };
+                    let selected = cx
+                        .session()
+                        .active_document()
+                        .is_some_and(|open| !open.selection().ids().is_empty());
+                    if selected {
+                        let mut params = ParamValues::new();
+                        params.insert(param_name("delta"), Value::Point(direction * step));
+                        cx.run_command(command_id(CMD_MOVE), params, None);
+                    }
+                }
                 _ => {}
             }
         }

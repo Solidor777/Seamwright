@@ -14,7 +14,7 @@ use seamwright_doc::pattern::{GuideView, PatternError, PatternGeometry, PatternK
 use seamwright_doc::{
     Document, ObjectId, ParamDef, ParamSchema, ParamType, ParamValues, Unit, Value,
 };
-use seamwright_geom::{reflection_across, rotation_about, scale_about};
+use seamwright_geom::{Aabb, reflection_across, rotation_about, scale_about};
 
 use super::create::{choice, choice_type, def, id, number, pn, point};
 use super::ops::{
@@ -33,6 +33,10 @@ pub const CMD_ROTATE: &str = "pattern.rotate";
 pub const CMD_SCALE: &str = "pattern.scale";
 /// The id of the command that mirrors objects across a line through a pivot.
 pub const CMD_FLIP: &str = "pattern.flip";
+/// The id of the command that lines objects up along one edge or centre line.
+pub const CMD_ALIGN: &str = "pattern.align";
+/// The id of the command that spaces objects evenly along an axis.
+pub const CMD_DISTRIBUTE: &str = "pattern.distribute";
 
 /// The name of the parameter that lists the objects to transform.
 const OBJECTS: &str = "objects";
@@ -50,6 +54,40 @@ const AXIS: &str = "axis";
 const PIVOT_MODE: &str = "pivot_mode";
 /// The name of the pivot position parameter, in millimetres.
 const PIVOT: &str = "pivot";
+
+/// The name of the alignment mode parameter.
+const MODE: &str = "mode";
+/// The name of the parameter that says what an alignment is measured against.
+const REFERENCE: &str = "reference";
+/// The name of the distribution axis parameter.
+const DISTRIBUTE_AXIS: &str = "axis";
+/// The name of the distribution mode parameter.
+const DISTRIBUTE_MODE: &str = "mode";
+
+/// The alignment mode that lines up left edges.
+const ALIGN_LEFT: &str = "left";
+/// The alignment mode that lines up centres on the vertical centre line.
+const ALIGN_CENTRE_X: &str = "centre_x";
+/// The alignment mode that lines up right edges.
+const ALIGN_RIGHT: &str = "right";
+/// The alignment mode that lines up top edges (greatest y).
+const ALIGN_TOP: &str = "top";
+/// The alignment mode that lines up centres on the horizontal centre line.
+const ALIGN_CENTRE_Y: &str = "centre_y";
+/// The alignment mode that lines up bottom edges (least y).
+const ALIGN_BOTTOM: &str = "bottom";
+/// The reference that aligns to the union bounds of every object.
+const REFERENCE_SELECTION: &str = "selection";
+/// The reference that aligns to the bounds of the primary object.
+const REFERENCE_PRIMARY: &str = "primary";
+/// The distribution axis along x.
+const AXIS_X: &str = "x";
+/// The distribution axis along y.
+const AXIS_Y: &str = "y";
+/// The distribution mode that spaces the bounds centres evenly.
+const DISTRIBUTE_CENTRES: &str = "centres";
+/// The distribution mode that makes the gaps between consecutive bounds equal.
+const DISTRIBUTE_GAPS: &str = "gaps";
 
 /// The pivot mode that uses the centre of the bounds of the objects.
 const CENTRE: &str = "centre";
@@ -121,6 +159,24 @@ fn active(cx: &CommandContext<'_>) -> Result<(Document, PatternGeometry), Comman
     Ok((document, geometry))
 }
 
+/// The pieces that own `points`, and the pieces among `objects`.
+fn touched_pieces(
+    geometry: &PatternGeometry,
+    points: &BTreeSet<ObjectId>,
+    objects: &[ObjectId],
+) -> BTreeSet<ObjectId> {
+    let mut touched: BTreeSet<ObjectId> = points
+        .iter()
+        .filter_map(|&point| geometry.owner(point).map(|owner| owner.piece))
+        .collect();
+    touched.extend(
+        objects
+            .iter()
+            .filter(|&&object| geometry.piece(object).is_some()),
+    );
+    touched
+}
+
 /// Applies the transform that `make` builds from the run's parameters, the geometry, the targets
 /// and the pivot, to every target as one recorded edit.
 fn run_transform(
@@ -139,15 +195,7 @@ fn run_transform(
         .filter(|guide| objects.contains(&guide.id))
         .cloned()
         .collect();
-    let mut touched: BTreeSet<ObjectId> = points
-        .iter()
-        .filter_map(|&point| geometry.owner(point).map(|owner| owner.piece))
-        .collect();
-    touched.extend(
-        objects
-            .iter()
-            .filter(|&&object| geometry.piece(object).is_some()),
-    );
+    let touched = touched_pieces(&geometry, &points, &objects);
     cx.edit_active(|tx| {
         transform_points(tx, &geometry, &points, &transform.affine)?;
         let origin = pn("origin");
@@ -221,6 +269,159 @@ fn run_flip(cx: &mut CommandContext<'_>, params: &ParamValues) -> Result<(), Com
     })
 }
 
+/// The objects of `objects` that have bounds, each with its bounds in millimetres, in the order
+/// given. A guide has no bounds and is left out.
+fn measured(geometry: &PatternGeometry, objects: &[ObjectId]) -> Vec<(ObjectId, Aabb)> {
+    objects
+        .iter()
+        .filter_map(|&object| objects_bounds(geometry, &[object]).map(|bounds| (object, bounds)))
+        .collect()
+}
+
+/// Translates each object by its own offset in millimetres as one recorded edit. A point that
+/// two objects share moves once, with the object that owns the most points.
+fn run_offsets(
+    cx: &mut CommandContext<'_>,
+    geometry: &PatternGeometry,
+    offsets: &[(ObjectId, DVec2)],
+) -> Result<(), CommandError> {
+    let mut owned: Vec<(BTreeSet<ObjectId>, DVec2)> = offsets
+        .iter()
+        .map(|&(object, offset)| (resolve_points(geometry, &[object]), offset))
+        .collect();
+    // An owner (a piece, a contour) is handled before the points inside it, so a selection that
+    // holds a piece and one of its own points moves the piece as a whole.
+    owned.sort_by_key(|(points, _)| std::cmp::Reverse(points.len()));
+    let mut moved = BTreeSet::new();
+    let mut steps = Vec::new();
+    for (mut points, offset) in owned {
+        points.retain(|point| !moved.contains(point));
+        moved.extend(points.iter().copied());
+        steps.push((points, DAffine2::from_translation(offset)));
+    }
+    let objects: Vec<ObjectId> = offsets.iter().map(|&(object, _)| object).collect();
+    let touched = touched_pieces(geometry, &moved, &objects);
+    cx.edit_active(|tx| {
+        for (points, affine) in &steps {
+            transform_points(tx, geometry, points, affine)?;
+        }
+        check_pieces(tx.document(), &touched)?;
+        Ok(())
+    })
+}
+
+/// The objects and bounds a run of align or distribute works on, after the lock check, with at
+/// least `needed` of them.
+fn measured_targets(
+    cx: &CommandContext<'_>,
+    params: &ParamValues,
+    needed: usize,
+) -> Result<(PatternGeometry, Vec<(ObjectId, Aabb)>), CommandError> {
+    let objects = targets(cx, params, OBJECTS)?;
+    let (document, geometry) = active(cx)?;
+    ensure_unlocked(&geometry, &document, &objects)?;
+    let boxed = measured(&geometry, &objects);
+    if boxed.len() < needed {
+        return Err(PatternError::TooFewPoints {
+            needed,
+            found: boxed.len(),
+        }
+        .into());
+    }
+    Ok((geometry, boxed))
+}
+
+/// Moves each object along one axis so that its edge or centre named by `mode` meets the
+/// reference's.
+fn run_align(cx: &mut CommandContext<'_>, params: &ParamValues) -> Result<(), CommandError> {
+    let mode = choice(params, MODE)?.to_owned();
+    let reference = choice(params, REFERENCE)?.to_owned();
+    let (geometry, boxed) = measured_targets(cx, params, 2)?;
+    let primary = cx
+        .session()
+        .active_document()
+        .and_then(|open| open.selection().primary())
+        .and_then(|id| boxed.iter().find(|(object, _)| *object == id))
+        .or_else(|| boxed.last())
+        .map(|(_, bounds)| *bounds);
+    let union = boxed.iter().map(|(_, bounds)| *bounds).reduce(Aabb::union);
+    let target = if reference == REFERENCE_PRIMARY {
+        primary
+    } else {
+        union
+    }
+    .ok_or(PatternError::NothingSelected)?;
+    let offsets: Vec<(ObjectId, DVec2)> = boxed
+        .iter()
+        .map(|&(object, bounds)| {
+            let offset = match mode.as_str() {
+                ALIGN_LEFT => DVec2::new(target.min.x - bounds.min.x, 0.0),
+                ALIGN_CENTRE_X => DVec2::new(target.centre().x - bounds.centre().x, 0.0),
+                ALIGN_RIGHT => DVec2::new(target.max.x - bounds.max.x, 0.0),
+                ALIGN_TOP => DVec2::new(0.0, target.max.y - bounds.max.y),
+                ALIGN_CENTRE_Y => DVec2::new(0.0, target.centre().y - bounds.centre().y),
+                _ => DVec2::new(0.0, target.min.y - bounds.min.y),
+            };
+            (object, offset)
+        })
+        .collect();
+    run_offsets(cx, &geometry, &offsets)
+}
+
+/// Spaces the objects along an axis, keeping the first and last (by bounds centre) in place.
+fn run_distribute(cx: &mut CommandContext<'_>, params: &ParamValues) -> Result<(), CommandError> {
+    let along_x = choice(params, DISTRIBUTE_AXIS)? == AXIS_X;
+    let gaps = choice(params, DISTRIBUTE_MODE)? == DISTRIBUTE_GAPS;
+    let (geometry, mut boxed) = measured_targets(cx, params, 3)?;
+    // An interval is the bounds on the axis: (least, greatest) in millimetres.
+    let interval = |bounds: &Aabb| {
+        if along_x {
+            (bounds.min.x, bounds.max.x)
+        } else {
+            (bounds.min.y, bounds.max.y)
+        }
+    };
+    boxed.sort_by(|a, b| {
+        let (a_lo, a_hi) = interval(&a.1);
+        let (b_lo, b_hi) = interval(&b.1);
+        (a_lo + a_hi).total_cmp(&(b_lo + b_hi)).then(a.0.cmp(&b.0))
+    });
+    let last = boxed.len() - 1;
+    let (first_lo, first_hi) = interval(&boxed[0].1);
+    let (last_lo, last_hi) = interval(&boxed[last].1);
+    let steps = last as f64;
+    let size_sum: f64 = boxed
+        .iter()
+        .map(|(_, b)| interval(b).1 - interval(b).0)
+        .sum();
+    let gap = ((last_hi - first_lo) - size_sum) / steps;
+    let mut cursor = first_hi + gap;
+    let mut offsets = Vec::new();
+    for (index, (object, bounds)) in boxed.iter().enumerate() {
+        if index == 0 || index == last {
+            continue;
+        }
+        let (lo, hi) = interval(bounds);
+        let shift = if gaps {
+            let shift = cursor - lo;
+            cursor += (hi - lo) + gap;
+            shift
+        } else {
+            let wanted = (first_lo + first_hi) / 2.0
+                + index as f64
+                    * (((last_lo + last_hi) / 2.0 - (first_lo + first_hi) / 2.0) / steps);
+            wanted - (lo + hi) / 2.0
+        };
+        let offset = if along_x {
+            DVec2::new(shift, 0.0)
+        } else {
+            DVec2::new(0.0, shift)
+        };
+        offsets.push((*object, offset));
+    }
+    run_offsets(cx, &geometry, &offsets)
+}
+
 /// The `objects` parameter: any pattern object, empty meaning the selection.
 fn objects_def() -> ParamDef {
     let kinds = PatternKinds::new();
@@ -285,6 +486,48 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
     let axis = def(AXIS, "Axis", choice_type(&[HORIZONTAL, VERTICAL]), None);
     registrar.command(
         CommandDef::new(id(CMD_FLIP), "Flip…", run_flip).with_params(schema(vec![axis], true)),
+    )?;
+    let align = vec![
+        def(
+            MODE,
+            "Mode",
+            choice_type(&[
+                ALIGN_LEFT,
+                ALIGN_CENTRE_X,
+                ALIGN_RIGHT,
+                ALIGN_TOP,
+                ALIGN_CENTRE_Y,
+                ALIGN_BOTTOM,
+            ]),
+            None,
+        ),
+        def(
+            REFERENCE,
+            "Reference",
+            choice_type(&[REFERENCE_SELECTION, REFERENCE_PRIMARY]),
+            Some(Value::Choice(REFERENCE_SELECTION.to_owned())),
+        ),
+    ];
+    registrar.command(
+        CommandDef::new(id(CMD_ALIGN), "Align…", run_align).with_params(schema(align, false)),
+    )?;
+    let distribute = vec![
+        def(
+            DISTRIBUTE_AXIS,
+            "Axis",
+            choice_type(&[AXIS_X, AXIS_Y]),
+            None,
+        ),
+        def(
+            DISTRIBUTE_MODE,
+            "Mode",
+            choice_type(&[DISTRIBUTE_CENTRES, DISTRIBUTE_GAPS]),
+            Some(Value::Choice(DISTRIBUTE_CENTRES.to_owned())),
+        ),
+    ];
+    registrar.command(
+        CommandDef::new(id(CMD_DISTRIBUTE), "Distribute…", run_distribute)
+            .with_params(schema(distribute, false)),
     )
 }
 

@@ -2,7 +2,8 @@
 //! The canvas settings: the grid, the labels and the piece style, kept in a settings file.
 //!
 //! The body of the file holds `grid_spacing` (millimetres), `grid_auto`, `show_grid`,
-//! `show_rulers`, `show_names`, `show_lengths`, `piece_style`, `autopan` and `lasso`. A field that is
+//! `show_rulers`, `show_names`, `show_lengths`, `piece_style`, `autopan`, `lasso`, `nudge_step` and
+//! `nudge_large_step` (both millimetres). A field that is
 //! absent takes its default, so a file written by an older build stays readable.
 
 use seamwright_render::canvas::PieceStyle;
@@ -64,6 +65,10 @@ pub(crate) struct CanvasSettings {
     /// Whether a drag from empty canvas draws a freehand loop that selects what it encloses,
     /// instead of a box.
     pub(crate) lasso: bool,
+    /// The distance one arrow-key press moves the selection, in millimetres.
+    pub(crate) nudge_step: f64,
+    /// The distance one Shift+arrow-key press moves the selection, in millimetres.
+    pub(crate) nudge_large_step: f64,
 }
 
 impl Default for CanvasSettings {
@@ -78,6 +83,8 @@ impl Default for CanvasSettings {
             piece_style: PieceStyle::Opaque,
             autopan: true,
             lasso: false,
+            nudge_step: 1.0,
+            nudge_large_step: 10.0,
         }
     }
 }
@@ -85,6 +92,17 @@ impl Default for CanvasSettings {
 /// The refusal that names the field `field`.
 fn refused(field: &str) -> String {
     format!("the `{field}` field is not a value it allows")
+}
+
+/// The positive finite number `field` of `body`, or `default` when the field is absent.
+fn length(body: &Map<String, Json>, field: &str, default: f64) -> Result<f64, String> {
+    match body.get(field) {
+        None => Ok(default),
+        Some(json) => json
+            .as_f64()
+            .filter(|value| value.is_finite() && *value > 0.0)
+            .ok_or_else(|| refused(field)),
+    }
 }
 
 /// The flag `field` of `body`, or `default` when the field is absent.
@@ -108,6 +126,8 @@ impl CanvasSettings {
             "piece_style": style_id(self.piece_style),
             "autopan": self.autopan,
             "lasso": self.lasso,
+            "nudge_step": self.nudge_step,
+            "nudge_large_step": self.nudge_large_step,
         });
         match json {
             Json::Object(body) => body,
@@ -143,6 +163,8 @@ impl CanvasSettings {
             piece_style,
             autopan: flag(body, "autopan", defaults.autopan)?,
             lasso: flag(body, "lasso", defaults.lasso)?,
+            nudge_step: length(body, "nudge_step", defaults.nudge_step)?,
+            nudge_large_step: length(body, "nudge_large_step", defaults.nudge_large_step)?,
         })
     }
 }

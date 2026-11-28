@@ -1325,6 +1325,23 @@ impl Shell {
             .contains(&PanelId::parse(id).unwrap())
     }
 
+    /// Shows the panel `id`: runs its toggle command when no pane shows it, then clicks its tab
+    /// so that it is the tab in front.
+    pub(crate) fn show_panel(&mut self, id: &str) {
+        let panel = PanelId::parse(id).unwrap();
+        if !self.has_panel(id) {
+            let toggle = crate::shell_mod::toggle_panel_command(&panel);
+            self.run_command(&toggle.to_string());
+        }
+        let session = self.app().session();
+        let label = session
+            .registry()
+            .panel(&panel)
+            .map(|def| self.app().strings().panel_label(def))
+            .unwrap();
+        self.click(&label);
+    }
+
     /// Runs the command `id`, which takes no parameter, on the session, then runs frames until
     /// idle.
     pub(crate) fn run_command(&mut self, id: &str) {

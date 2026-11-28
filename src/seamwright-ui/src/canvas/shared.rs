@@ -88,6 +88,21 @@ pub(crate) enum CanvasRequest {
     SetPieceStyle(PieceStyle),
     /// Space the grid lines this many millimetres apart.
     SetGridSpacing(f64),
+    /// Move the selection one step along `direction`, a unit vector on the pattern plane; the
+    /// large step when `large` is set.
+    Nudge {
+        /// The unit direction of the move.
+        direction: DVec2,
+        /// Whether the move is the large step.
+        large: bool,
+    },
+    /// Set the small and large nudge steps, both in millimetres.
+    SetNudgeSteps {
+        /// The small step in millimetres.
+        step: f64,
+        /// The large step in millimetres.
+        large: f64,
+    },
 }
 
 /// What the lock of a `CanvasShared` guards.
@@ -131,6 +146,10 @@ impl CanvasShared {
             CanvasRequest::ToggleLasso => settings.lasso = !settings.lasso,
             CanvasRequest::SetPieceStyle(style) => settings.piece_style = style,
             CanvasRequest::SetGridSpacing(spacing) => settings.grid_spacing = spacing,
+            CanvasRequest::SetNudgeSteps { step, large } => {
+                settings.nudge_step = step;
+                settings.nudge_large_step = large;
+            }
             view_request => {
                 inner.requests.push(view_request);
                 return;

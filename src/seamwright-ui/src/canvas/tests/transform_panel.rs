@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests of the nudge commands and the transform panel.
+
+use glam::{DVec2, dvec2};
+
+use super::assert_point_close;
+use crate::fixtures::{Shell, piece_bounds, shell_rect, undo_len};
+
+/// The arrow keys move the selection by the small step and Shift+arrow by the large step, one
+/// undo step per press.
+#[test]
+fn arrow_keys_nudge_by_the_configured_steps() {
+    let mut shell = Shell::start();
+    let piece = shell_rect(&mut shell, DVec2::ZERO, dvec2(100.0, 50.0));
+    shell.press("Right");
+    shell.press("Shift+Up");
+    assert_point_close(piece_bounds(&shell, piece).min, dvec2(1.0, 10.0), 1e-9);
+    assert_eq!(undo_len(&shell), 3);
+}
+
+/// Typed values in the transform panel move the selection to the anchor position and scale it
+/// about the anchor.
+#[test]
+fn typed_values_in_the_transform_panel_move_and_scale() {
+    let mut shell = Shell::start();
+    let piece = shell_rect(&mut shell, DVec2::ZERO, dvec2(100.0, 50.0));
+    shell.show_panel("canvas.transform");
+    shell.choose("Anchor", "Bottom left");
+    shell.enter_value("X", "20");
+    assert_point_close(piece_bounds(&shell, piece).min, dvec2(20.0, 0.0), 1e-9);
+    shell.enter_value("W", "200");
+    assert_point_close(piece_bounds(&shell, piece).max, dvec2(220.0, 100.0), 1e-9);
+}
