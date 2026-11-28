@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The pattern mod: the pattern kinds, their error messages, the commands that create pieces and
 //! add internal shapes, lines and holes to them, the commands that move, rotate, scale and flip
-//! objects, and the tools that draw pieces.
+//! objects, copy and paste pieces and internal shapes, and the tools that draw pieces.
 //!
 //! Every creation and internal-shape command builds its geometry through [`ops`] and ends with
 //! [`ops::check_pieces`], so a piece that would be left unusable refuses the command and records
@@ -13,6 +13,7 @@ use seamwright_doc::pattern::{ERROR_KEYS, NAMESPACE, PatternError, SECTION_VERSI
 
 use crate::{MessageDef, Mod, Registrar, RegistryError};
 
+mod clipboard;
 mod create;
 #[cfg(test)]
 mod fixtures;
@@ -23,6 +24,7 @@ mod select;
 mod tools;
 mod transform;
 
+pub use clipboard::{CMD_COPY, CMD_MIRROR_PASTE, CMD_PASTE};
 pub use create::{
     CMD_CREATE_CIRCLE, CMD_CREATE_ELLIPSE, CMD_CREATE_FREEHAND, CMD_CREATE_POLYGON,
     CMD_CREATE_RECTANGLE, CMD_CREATE_SPIRAL,
@@ -38,7 +40,8 @@ pub use select::{
 };
 pub use tools::{
     TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE, TOOL_INTERNAL_POLYGON,
-    TOOL_INTERNAL_RECTANGLE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON, TOOL_RECTANGLE,
+    TOOL_INTERNAL_RECTANGLE, TOOL_PASTE_HERE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON,
+    TOOL_RECTANGLE,
 };
 pub use transform::{CMD_FLIP, CMD_MOVE, CMD_ROTATE, CMD_SCALE};
 
@@ -74,6 +77,7 @@ impl Mod for PatternMod {
                 PatternError::english(key).expect("every pattern error key has an English text");
             registrar.message(MessageDef::new(qualified, english))?;
         }
+        clipboard::register(registrar)?;
         create::register(registrar)?;
         internals::register(registrar)?;
         lock::register(registrar)?;

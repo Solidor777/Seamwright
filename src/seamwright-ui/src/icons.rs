@@ -75,8 +75,11 @@ impl Icon {
     /// A combined ruler, for the perpendicular line tool.
     pub const RULER_COMBINED: Icon = Icon('\u{f546}');
 
+    /// A clipboard, for the paste tool.
+    pub const PASTE: Icon = Icon('\u{f0ea}');
+
     /// Every icon the interface ships.
-    pub const ALL: [Icon; 19] = [
+    pub const ALL: [Icon; 20] = [
         Icon::NEW,
         Icon::OPEN,
         Icon::SAVE,
@@ -96,6 +99,7 @@ impl Icon {
         Icon::SQUARE_PLUS,
         Icon::CIRCLE_PLUS,
         Icon::RULER_COMBINED,
+        Icon::PASTE,
     ];
 }
 

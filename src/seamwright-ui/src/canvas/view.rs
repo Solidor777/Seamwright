@@ -13,8 +13,8 @@ use egui::{
 use glam::{DVec2, dvec2};
 use seamwright_cmd::builtin::pattern::{
     CMD_CREATE_CIRCLE, CMD_CREATE_SPIRAL, TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE,
-    TOOL_INTERNAL_POLYGON, TOOL_INTERNAL_RECTANGLE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON,
-    TOOL_RECTANGLE,
+    TOOL_INTERNAL_POLYGON, TOOL_INTERNAL_RECTANGLE, TOOL_PASTE_HERE, TOOL_PERPENDICULAR_LINE,
+    TOOL_POLYGON, TOOL_RECTANGLE,
 };
 use seamwright_cmd::{Action, PreviewShape, Selection, ToolId};
 use seamwright_doc::{ObjectId, pattern::PatternGeometry};
@@ -75,8 +75,9 @@ enum StripAction {
 }
 
 /// The tool strip buttons from top to bottom: the two modes, the four piece tools, the three
-/// internal drawing tools, the perpendicular line tool, then the circle and spiral commands.
-const TOOL_STRIP: [(StripAction, Icon); 12] = [
+/// internal drawing tools, the perpendicular line tool, the paste tool, then the circle and spiral
+/// commands.
+const TOOL_STRIP: [(StripAction, Icon); 13] = [
     (
         StripAction::Mode(CMD_MODE_PIECES, CanvasMode::Pieces),
         Icon::ARROW_POINTER,
@@ -99,6 +100,7 @@ const TOOL_STRIP: [(StripAction, Icon); 12] = [
         StripAction::Tool(TOOL_PERPENDICULAR_LINE),
         Icon::RULER_COMBINED,
     ),
+    (StripAction::Tool(TOOL_PASTE_HERE), Icon::PASTE),
     (StripAction::Command(CMD_CREATE_CIRCLE), Icon::CIRCLE_DOT),
     (StripAction::Command(CMD_CREATE_SPIRAL), Icon::HURRICANE),
 ];
