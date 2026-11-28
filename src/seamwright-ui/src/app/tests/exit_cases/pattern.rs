@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The exit-test rows of the pattern commands.
 
+use seamwright_cmd::Selection;
 use seamwright_doc::Value;
 use seamwright_doc::pattern::{ContourRole, PatternGeometry};
 
@@ -57,6 +58,24 @@ fn one_internal_added(shell: &Shell, before: &Before) -> bool {
         && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
 }
 
+/// Creates the big rectangle and selects its bottom segment.
+fn rectangle_with_bottom_selected(shell: &mut Shell) {
+    big_rectangle(shell);
+    let open = shell
+        .app()
+        .session()
+        .active_document()
+        .expect("a document is open");
+    let geometry = PatternGeometry::build(open.editor().document());
+    let bottom = geometry.pieces()[0].outline.edges[0].segment;
+    let handle = shell.app().session().active().expect("a document is open");
+    shell
+        .app_mut()
+        .session_mut()
+        .set_selection(handle, Selection::from_ids([bottom]));
+    shell.step();
+}
+
 /// The rows of the pattern commands.
 pub(super) fn cases() -> Vec<Case> {
     vec![
@@ -97,6 +116,9 @@ pub(super) fn cases() -> Vec<Case> {
         Case::new("pattern.add_internal_polygon")
             .setup(|shell, _| big_rectangle(shell))
             .values(&[("Vertices", "20 20; 60 20; 40 60")])
+            .check(one_internal_added),
+        Case::new("pattern.add_perpendicular_line")
+            .setup(|shell, _| rectangle_with_bottom_selected(shell))
             .check(one_internal_added),
         Case::new("pattern.set_contour_role")
             .setup(|shell, _| rectangle_with_internal(shell))

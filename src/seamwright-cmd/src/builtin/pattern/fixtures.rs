@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use glam::DVec2;
-use seamwright_doc::pattern::PatternGeometry;
+use seamwright_doc::pattern::{ContourGeom, PatternGeometry};
 use seamwright_doc::{Document, ObjectId, ParamName, ParamValues, Value};
 use seamwright_geom::Aabb;
 
@@ -111,6 +111,22 @@ pub(crate) fn internal_bounds(session: &Session, piece: ObjectId) -> Vec<Aabb> {
         .iter()
         .map(|contour| contour.path.bounds())
         .collect()
+}
+
+/// The segment object at `index` along the outline of `piece`.
+pub(crate) fn outline_segment(session: &Session, piece: ObjectId, index: usize) -> ObjectId {
+    geometry(session).piece(piece).unwrap().outline.edges[index].segment
+}
+
+/// The last internal contour of `piece`.
+pub(crate) fn last_internal(session: &Session, piece: ObjectId) -> ContourGeom {
+    geometry(session)
+        .piece(piece)
+        .unwrap()
+        .internals
+        .last()
+        .unwrap()
+        .clone()
 }
 
 /// Sets the locked flag of `id` through the document's own parameter command.

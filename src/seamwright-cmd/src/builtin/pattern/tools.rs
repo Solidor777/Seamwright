@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The drawing tools: polygon, rectangle, ellipse and freehand.
+//! The drawing tools: polygon, rectangle, ellipse and freehand pieces, the internal polygon,
+//! rectangle and ellipse tools that draw inside a piece, and the perpendicular line tool.
 //!
 //! A tool gathers pointer gestures in millimetres and ends by issuing the creation command with
 //! the parameters it gathered plus its own options. The canvas applies the Shift angle
@@ -10,14 +11,21 @@ use std::f64::consts::TAU;
 use std::sync::Arc;
 
 use glam::DVec2;
-use seamwright_doc::pattern::PatternError;
-use seamwright_doc::{Document, Message, ParamSchema, ParamValues, QualifiedName, Value};
+use seamwright_doc::pattern::{PatternError, PatternGeometry, PatternKinds};
+use seamwright_doc::{
+    Document, Message, ObjectId, ParamDef, ParamSchema, ParamValues, QualifiedName, Value,
+};
 use seamwright_geom::LENGTH_TOLERANCE;
 
 use crate::builtin::pattern::create::{
     CENTRE, CMD_CREATE_ELLIPSE, CMD_CREATE_FREEHAND, CMD_CREATE_POLYGON, CMD_CREATE_RECTANGLE,
     CORNER, HANDLES, HEIGHT, KIND_BEZIER, KIND_CORNER, KIND_CURVE, KINDS, SAMPLES, VERTICES, WIDTH,
     mirror_def, name_def, pn, replication_defs, size_def, tolerance_def,
+};
+use crate::builtin::pattern::internals::{
+    CLOSED, CMD_ADD_INTERNAL_ELLIPSE, CMD_ADD_INTERNAL_POLYGON, CMD_ADD_INTERNAL_RECTANGLE,
+    CMD_ADD_PERPENDICULAR_LINE, END_AT, HORIZONTAL_DISTANCE, HORIZONTAL_FROM, PIECE, SOURCE,
+    VERTICAL_DISTANCE, VERTICAL_FROM, closed_def, perpendicular_defs, role_def,
 };
 use crate::{
     CommandId, KeyChord, MessageDef, PickKind, PointerInput, Preview, PreviewShape, Prompt,
@@ -35,6 +43,14 @@ pub const TOOL_RECTANGLE: &str = "pattern.rectangle";
 pub const TOOL_ELLIPSE: &str = "pattern.ellipse";
 /// The id of the tool that draws a freehand piece.
 pub const TOOL_FREEHAND: &str = "pattern.freehand";
+/// The id of the tool that draws an internal polygon or internal line in a piece.
+pub const TOOL_INTERNAL_POLYGON: &str = "pattern.internal_polygon";
+/// The id of the tool that draws an internal rectangle in a piece.
+pub const TOOL_INTERNAL_RECTANGLE: &str = "pattern.internal_rectangle";
+/// The id of the tool that draws an internal ellipse in a piece.
+pub const TOOL_INTERNAL_ELLIPSE: &str = "pattern.internal_ellipse";
+/// The id of the tool that draws a line perpendicular to a point or a segment.
+pub const TOOL_PERPENDICULAR_LINE: &str = "pattern.perpendicular_line";
 
 /// The prompt of a polygon tool that holds no vertex.
 const PROMPT_POLYGON_FIRST: &str = "pattern.prompt_polygon_first";
@@ -46,6 +62,10 @@ const PROMPT_SHAPE_FIRST: &str = "pattern.prompt_shape_first";
 const PROMPT_SHAPE_SECOND: &str = "pattern.prompt_shape_second";
 /// The prompt of the freehand tool.
 const PROMPT_FREEHAND: &str = "pattern.prompt_freehand";
+/// The prompt of the perpendicular line tool that waits for its source.
+const PROMPT_PICK_SOURCE: &str = "pattern.prompt_pick_point_or_segment";
+/// The prompt of the perpendicular line tool that holds its source.
+const PROMPT_PICK_END: &str = "pattern.prompt_pick_end_segment";
 
 /// The polygon tool's typed values: the length of the next edge, in millimetres, greater than 0.
 fn polygon_values() -> ParamSchema {
@@ -63,8 +83,10 @@ const MIN_SHAPE_MM: f64 = 0.01;
 const ELLIPSE_PREVIEW_POINTS: usize = 64;
 /// The fewest samples a freehand stroke needs.
 const MIN_SAMPLES: usize = 3;
-/// The fewest vertices a polygon needs.
+/// The fewest vertices a closed polygon needs.
 const MIN_VERTICES: usize = 3;
+/// The fewest vertices an open line needs.
+const MIN_LINE_VERTICES: usize = 2;
 
 /// The refusal for a value outside its range, named `what`.
 fn out_of_range(what: &'static str) -> ToolError {
@@ -104,6 +126,65 @@ impl Kind {
     }
 }
 
+/// The piece an internal tool adds to. It is fixed by the first pointer input: the topmost
+/// unlocked piece whose outline holds the press.
+struct Target {
+    /// Whether the tool adds to a piece; a tool that creates pieces has no target.
+    internal: bool,
+    /// Whether the first pointer input has been seen.
+    chosen: bool,
+    /// The piece found under the first input, if any.
+    piece: Option<ObjectId>,
+}
+
+impl Target {
+    /// The target of a tool that creates pieces.
+    fn none() -> Target {
+        Target {
+            internal: false,
+            chosen: false,
+            piece: None,
+        }
+    }
+
+    /// The target of a tool that adds to a piece.
+    fn internal() -> Target {
+        Target {
+            internal: true,
+            ..Target::none()
+        }
+    }
+
+    /// Looks for the piece under `press`, in millimetres, unless the first input already did.
+    fn choose(&mut self, document: &Document, press: DVec2) {
+        if !self.internal || self.chosen {
+            return;
+        }
+        self.chosen = true;
+        let geometry = PatternGeometry::build(document);
+        self.piece = geometry
+            .pieces()
+            .iter()
+            .rev()
+            .find(|piece| !geometry.is_locked(piece.id) && piece.outline.path.contains(press))
+            .map(|piece| piece.id);
+    }
+
+    /// Forgets the piece, so the next pointer input chooses again.
+    fn reset(&mut self) {
+        self.chosen = false;
+        self.piece = None;
+    }
+
+    /// Names the piece in `params` when one was found; otherwise the command uses the piece that
+    /// owns the selection.
+    fn apply(&self, params: &mut ParamValues) {
+        if let Some(piece) = self.piece {
+            params.insert(pn(PIECE), Value::Ref(Some(piece)));
+        }
+    }
+}
+
 /// A vertex a polygon tool holds.
 #[derive(Debug, Clone, Copy)]
 struct Placed {
@@ -123,9 +204,22 @@ struct PolygonTool {
     vertices: Vec<Placed>,
     /// The typed length in millimetres of the next edge, until the next vertex uses it.
     length: Option<f64>,
+    /// Whether the outline closes; an open line needs two vertices and never closes by a click.
+    closed: bool,
+    /// The piece an internal polygon is added to.
+    target: Target,
 }
 
 impl PolygonTool {
+    /// The fewest vertices the tool finishes with.
+    fn min_vertices(&self) -> usize {
+        if self.closed {
+            MIN_VERTICES
+        } else {
+            MIN_LINE_VERTICES
+        }
+    }
+
     /// The step that ends the tool with the vertices placed.
     fn finish(&self) -> ToolStep {
         let mut params = self.options.clone();
@@ -137,6 +231,7 @@ impl PolygonTool {
             list(&|vertex| Value::Choice(vertex.kind.id().to_owned())),
         );
         params.insert(pn(HANDLES), list(&|vertex| Value::Point(vertex.handle)));
+        self.target.apply(&mut params);
         ToolStep::Finish(params)
     }
 
@@ -188,7 +283,7 @@ impl Tool for PolygonTool {
         } else {
             PROMPT_POLYGON_FIRST
         };
-        if self.vertices.len() >= MIN_VERTICES {
+        if self.vertices.len() >= self.min_vertices() {
             accepts.push(PickKind::Confirm);
         }
         Prompt {
@@ -212,10 +307,14 @@ impl Tool for PolygonTool {
         Preview { shapes }
     }
 
-    fn input(&mut self, _document: &Document, input: ToolInput) -> Result<ToolStep, ToolError> {
+    fn input(&mut self, document: &Document, input: ToolInput) -> Result<ToolStep, ToolError> {
         match input {
             ToolInput::Pointer(pointer) => {
-                let closes = self.length.is_none()
+                if self.vertices.is_empty() {
+                    self.target.choose(document, pointer.press);
+                }
+                let closes = self.closed
+                    && self.length.is_none()
                     && self.vertices.len() >= MIN_VERTICES
                     && is_click(&pointer)
                     && self
@@ -242,6 +341,9 @@ impl Tool for PolygonTool {
             ToolInput::Back => {
                 self.vertices.pop();
                 self.length = None;
+                if self.vertices.is_empty() {
+                    self.target.reset();
+                }
                 Ok(ToolStep::Continue)
             }
             ToolInput::Confirm => Ok(self.finish()),
@@ -269,6 +371,8 @@ struct ShapeTool {
     options: ParamValues,
     /// The first corner in millimetres, once a click stored it.
     first: Option<DVec2>,
+    /// The piece an internal shape is added to.
+    target: Target,
 }
 
 impl ShapeTool {
@@ -287,6 +391,34 @@ impl ShapeTool {
             (first, first + delta)
         };
         (a.min(b), a.max(b))
+    }
+}
+
+impl ShapeTool {
+    /// Sets the placement parameters of an internal shape whose bounding box runs from `low` to
+    /// `high`, in millimetres: the distances from the left and the top of the outline's exact
+    /// bounds, so the command recreates the drawn shape. Refuses with `NoPiece` when no piece
+    /// lay under the first input.
+    fn place_inside(
+        &self,
+        document: &Document,
+        params: &mut ParamValues,
+        low: DVec2,
+        high: DVec2,
+    ) -> Result<(), ToolError> {
+        let geometry = PatternGeometry::build(document);
+        let piece = self
+            .target
+            .piece
+            .and_then(|piece| geometry.piece(piece))
+            .ok_or_else(|| ToolError::Rejected(PatternError::NoPiece.message()))?;
+        let outline = piece.outline.path.bounds();
+        self.target.apply(params);
+        params.insert(pn(HORIZONTAL_FROM), Value::Choice("left".to_owned()));
+        params.insert(pn(HORIZONTAL_DISTANCE), Value::mm(low.x - outline.min.x));
+        params.insert(pn(VERTICAL_FROM), Value::Choice("top".to_owned()));
+        params.insert(pn(VERTICAL_DISTANCE), Value::mm(outline.max.y - high.y));
+        Ok(())
     }
 }
 
@@ -336,10 +468,13 @@ impl Tool for ShapeTool {
         }
     }
 
-    fn input(&mut self, _document: &Document, input: ToolInput) -> Result<ToolStep, ToolError> {
+    fn input(&mut self, document: &Document, input: ToolInput) -> Result<ToolStep, ToolError> {
         let ToolInput::Pointer(pointer) = input else {
             return Err(ToolError::UnexpectedInput);
         };
+        if self.first.is_none() {
+            self.target.choose(document, pointer.press);
+        }
         let (first, second) = match (self.first.take(), pointer.dragged) {
             (None, true) => (pointer.press, pointer.release),
             (None, false) => {
@@ -357,11 +492,15 @@ impl Tool for ShapeTool {
         let mut params = self.options.clone();
         params.insert(pn(WIDTH), Value::mm(size.x));
         params.insert(pn(HEIGHT), Value::mm(size.y));
-        let (name, at) = match self.shape {
-            Shape::Rectangle => (CORNER, low),
-            Shape::Ellipse => (CENTRE, (low + high) / 2.0),
-        };
-        params.insert(pn(name), Value::Point(at));
+        if self.target.internal {
+            self.place_inside(document, &mut params, low, high)?;
+        } else {
+            let (name, at) = match self.shape {
+                Shape::Rectangle => (CORNER, low),
+                Shape::Ellipse => (CENTRE, (low + high) / 2.0),
+            };
+            params.insert(pn(name), Value::Point(at));
+        }
         Ok(ToolStep::Finish(params))
     }
 }
@@ -405,6 +544,65 @@ impl Tool for FreehandTool {
     }
 }
 
+/// The perpendicular line tool: a point or segment is the source, then an end segment or a
+/// confirmation finishes the line.
+struct PerpendicularTool {
+    /// The options the tool started with, passed on to the command.
+    options: ParamValues,
+    /// The point or segment the line starts from, once picked.
+    source: Option<ObjectId>,
+}
+
+impl Tool for PerpendicularTool {
+    fn prompt(&self) -> Prompt {
+        let kinds = PatternKinds::new();
+        if self.source.is_none() {
+            Prompt {
+                message: prompt_message(PROMPT_PICK_SOURCE),
+                accepts: vec![PickKind::Object {
+                    kinds: vec![kinds.point, kinds.segment],
+                }],
+            }
+        } else {
+            Prompt {
+                message: prompt_message(PROMPT_PICK_END),
+                accepts: vec![
+                    PickKind::Object {
+                        kinds: vec![kinds.segment],
+                    },
+                    PickKind::Confirm,
+                ],
+            }
+        }
+    }
+
+    fn preview(&self, _document: &Document, _cursor_mm: DVec2) -> Preview {
+        Preview::default()
+    }
+
+    fn input(&mut self, _document: &Document, input: ToolInput) -> Result<ToolStep, ToolError> {
+        let Some(source) = self.source else {
+            return match input {
+                ToolInput::Object(id) => {
+                    self.source = Some(id);
+                    Ok(ToolStep::Continue)
+                }
+                _ => Err(ToolError::UnexpectedInput),
+            };
+        };
+        let mut params = self.options.clone();
+        params.insert(pn(SOURCE), Value::Ref(Some(source)));
+        match input {
+            ToolInput::Object(end) => {
+                params.insert(pn(END_AT), Value::Ref(Some(end)));
+            }
+            ToolInput::Confirm => {}
+            _ => return Err(ToolError::UnexpectedInput),
+        }
+        Ok(ToolStep::Finish(params))
+    }
+}
+
 /// The tool id `text`, one of the constants of this module.
 fn tool_id(text: &str) -> ToolId {
     ToolId::parse(text).expect("the tool id constants of this module are qualified names")
@@ -420,16 +618,29 @@ fn shortcut(text: &str) -> Option<KeyChord> {
     Some(KeyChord::parse(text).expect("the shortcuts of this module are chord text"))
 }
 
-/// The tool options made of the replication parameters named `names`.
-fn shape_options(names: &[&str]) -> ParamSchema {
-    let defs = replication_defs()
-        .into_iter()
-        .filter(|def| names.contains(&def.name.as_str()))
-        .collect();
-    ParamSchema::new(defs).expect("the replication parameters have distinct names")
+/// The tool options made of the definitions `leading` followed by the replication parameters
+/// named `names`.
+fn shape_options(leading: Vec<ParamDef>, names: &[&str]) -> ParamSchema {
+    let mut defs = leading;
+    defs.extend(
+        replication_defs()
+            .into_iter()
+            .filter(|def| names.contains(&def.name.as_str())),
+    );
+    ParamSchema::new(defs).expect("the shape options have distinct names")
 }
 
-/// Registers the prompt messages and the four drawing tools.
+/// The options of the perpendicular line tool: every parameter of its command except the two
+/// objects the tool picks.
+fn perpendicular_options() -> ParamSchema {
+    let defs = perpendicular_defs()
+        .into_iter()
+        .filter(|def| def.name.as_str() != SOURCE && def.name.as_str() != END_AT)
+        .collect();
+    ParamSchema::new(defs).expect("the perpendicular line options have distinct names")
+}
+
+/// Registers the prompt messages and the drawing tools.
 pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
     let prompts = [
         (PROMPT_POLYGON_FIRST, "Click to place the first point."),
@@ -443,28 +654,58 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         ),
         (PROMPT_SHAPE_SECOND, "Click the opposite corner."),
         (PROMPT_FREEHAND, "Drag to draw the outline."),
+        (PROMPT_PICK_SOURCE, "Pick a point or a segment."),
+        (
+            PROMPT_PICK_END,
+            "Pick the edge to end at, or press Enter to stop at the length or outline.",
+        ),
     ];
     for (key, english) in prompts {
         let qualified = QualifiedName::parse(key).expect("the prompt keys are qualified names");
         registrar.message(MessageDef::new(qualified, english))?;
     }
-    let polygon_options = ParamSchema::new(vec![mirror_def(), name_def()])
-        .expect("the polygon options have distinct names");
-    registrar.tool(ToolDef {
-        id: tool_id(TOOL_POLYGON),
-        label: "Polygon Piece".to_owned(),
-        default_shortcut: shortcut("P"),
-        options: polygon_options,
-        values: polygon_values(),
-        command: command_id(CMD_CREATE_POLYGON),
-        create: Arc::new(|options| {
-            Box::new(PolygonTool {
-                options: options.clone(),
-                vertices: Vec::new(),
-                length: None,
-            })
-        }),
-    })?;
+    let polygons = [
+        (
+            TOOL_POLYGON,
+            "Polygon Piece",
+            "P",
+            CMD_CREATE_POLYGON,
+            vec![mirror_def(), name_def()],
+            false,
+        ),
+        (
+            TOOL_INTERNAL_POLYGON,
+            "Internal Polygon",
+            "Shift+P",
+            CMD_ADD_INTERNAL_POLYGON,
+            vec![closed_def(), mirror_def(), role_def(false)],
+            true,
+        ),
+    ];
+    for (id, label, chord, command, options, internal) in polygons {
+        registrar.tool(ToolDef {
+            id: tool_id(id),
+            label: label.to_owned(),
+            default_shortcut: shortcut(chord),
+            options: ParamSchema::new(options).expect("the polygon options have distinct names"),
+            values: polygon_values(),
+            command: command_id(command),
+            create: Arc::new(move |options| {
+                let closed = options.get(&pn(CLOSED)) != Some(&Value::Bool(false));
+                Box::new(PolygonTool {
+                    options: options.clone(),
+                    vertices: Vec::new(),
+                    length: None,
+                    closed,
+                    target: if internal {
+                        Target::internal()
+                    } else {
+                        Target::none()
+                    },
+                })
+            }),
+        })?;
+    }
     let shapes = [
         (
             TOOL_RECTANGLE,
@@ -472,6 +713,8 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
             "R",
             CMD_CREATE_RECTANGLE,
             Shape::Rectangle,
+            shape_options(Vec::new(), &["count", "interval", "angle", "name"]),
+            false,
         ),
         (
             TOOL_ELLIPSE,
@@ -479,14 +722,34 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
             "E",
             CMD_CREATE_ELLIPSE,
             Shape::Ellipse,
+            shape_options(Vec::new(), &["count", "interval", "angle", "name"]),
+            false,
+        ),
+        (
+            TOOL_INTERNAL_RECTANGLE,
+            "Internal Rectangle",
+            "Shift+R",
+            CMD_ADD_INTERNAL_RECTANGLE,
+            Shape::Rectangle,
+            shape_options(vec![role_def(false)], &["count", "interval", "angle"]),
+            true,
+        ),
+        (
+            TOOL_INTERNAL_ELLIPSE,
+            "Internal Ellipse",
+            "Shift+E",
+            CMD_ADD_INTERNAL_ELLIPSE,
+            Shape::Ellipse,
+            shape_options(vec![role_def(false)], &["count", "interval", "angle"]),
+            true,
         ),
     ];
-    for (id, label, chord, command, shape) in shapes {
+    for (id, label, chord, command, shape, options, internal) in shapes {
         registrar.tool(ToolDef {
             id: tool_id(id),
             label: label.to_owned(),
             default_shortcut: shortcut(chord),
-            options: shape_options(&["count", "interval", "angle", "name"]),
+            options,
             values: ParamSchema::empty(),
             command: command_id(command),
             create: Arc::new(move |options| {
@@ -494,6 +757,11 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
                     shape,
                     options: options.clone(),
                     first: None,
+                    target: if internal {
+                        Target::internal()
+                    } else {
+                        Target::none()
+                    },
                 })
             }),
         })?;
@@ -510,6 +778,20 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         create: Arc::new(|options| {
             Box::new(FreehandTool {
                 options: options.clone(),
+            })
+        }),
+    })?;
+    registrar.tool(ToolDef {
+        id: tool_id(TOOL_PERPENDICULAR_LINE),
+        label: "Perpendicular Line".to_owned(),
+        default_shortcut: None,
+        options: perpendicular_options(),
+        values: ParamSchema::empty(),
+        command: command_id(CMD_ADD_PERPENDICULAR_LINE),
+        create: Arc::new(|options| {
+            Box::new(PerpendicularTool {
+                options: options.clone(),
+                source: None,
             })
         }),
     })
