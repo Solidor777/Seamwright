@@ -10,17 +10,18 @@
 
 use std::f64::consts::PI;
 
-use egui::{Event, Key, PointerButton, Pos2, Rect};
+use egui::{Event, Pos2, Rect};
 use glam::DVec2;
 use seamwright_cmd::builtin::pattern::ops::objects_bounds;
 use seamwright_cmd::builtin::pattern::{CMD_ROTATE, CMD_SCALE};
 use seamwright_doc::pattern::PatternGeometry;
-use seamwright_doc::{GestureId, ObjectId, Value};
+use seamwright_doc::{ObjectId, Value};
 use seamwright_geom::Aabb;
 use seamwright_render::canvas::{Marker, OverlayInput, PointShape, Viewport};
 
 use super::drag::{Effect, params};
-use super::select::{CLICK_SLOP_POINTS, world_of};
+use super::hold::{Hold, PressGate, read_events};
+use super::select::world_of;
 use super::shared::CanvasMode;
 
 /// How far above the top edge of the box the rotate handle sits, in screen points.
@@ -162,16 +163,10 @@ pub(super) struct FrameOutput {
     pub(super) grabbed: bool,
 }
 
-/// A held primary button that went down on a part of the frame.
-struct Hold {
+/// What a press on a part of the frame took, and what its gesture has done so far.
+struct Grab {
     /// The part that took the press.
     grip: Grip,
-    /// Where the button went down, on screen.
-    start: Pos2,
-    /// Where the pointer is now, on screen.
-    current: Pos2,
-    /// Whether the pointer has moved beyond the click slop.
-    moved: bool,
     /// The pivot at the press, in millimetres. It stays fixed for the whole gesture.
     pivot: DVec2,
     /// The pointer position of the last scale step, in millimetres.
@@ -184,10 +179,6 @@ struct Hold {
     applied_turn: f64,
     /// The pieces the gesture transforms.
     pieces: Vec<ObjectId>,
-    /// The gesture of the drag, once it has started.
-    gesture: Option<GestureId>,
-    /// Whether Escape ended the gesture. The button stays held until its release.
-    cancelled: bool,
 }
 
 /// What the canvas remembers between frames about the transform frame.
@@ -198,7 +189,7 @@ pub(super) struct FrameState {
     /// The selection the pivot belongs to.
     selection: Vec<ObjectId>,
     /// The held primary button, if it went down on a part of the frame.
-    hold: Option<Hold>,
+    hold: Option<Hold<Grab>>,
 }
 
 impl FrameState {
@@ -222,7 +213,7 @@ impl FrameState {
         let pivot = self
             .hold
             .as_ref()
-            .map(|hold| hold.pivot)
+            .map(|hold| hold.data.pivot)
             .or(self.pivot)
             .unwrap_or_else(|| bounds.centre());
         let layout = Layout {
@@ -255,79 +246,36 @@ impl FrameState {
             return output;
         };
         let tolerance = GRIP_HIT_POINTS / input.view.zoom;
-        let mut released = false;
-        for event in input.events {
-            match event {
-                Event::PointerButton {
-                    pos,
-                    button: PointerButton::Primary,
-                    pressed: true,
-                    modifiers,
-                } if input.active
-                    && input.pointer.is_some()
-                    && input.rect.contains(*pos)
-                    && !input.tool_running
-                    && !modifiers.alt =>
-                {
-                    let at = world_of(input.view, input.rect, *pos);
-                    if let Some(grip) = grip_at(&layout, at, tolerance) {
-                        output.grabbed = true;
-                        self.hold = Some(Hold {
-                            grip,
-                            start: *pos,
-                            current: *pos,
-                            moved: false,
-                            pivot: layout.pivot,
-                            previous: at,
-                            last_angle: (at - layout.pivot).to_angle(),
-                            total_turn: 0.0,
-                            applied_turn: 0.0,
-                            pieces: pieces.clone(),
-                            gesture: None,
-                            cancelled: false,
-                        });
-                    }
-                }
-                Event::PointerMoved(pos) => {
-                    if let Some(hold) = &mut self.hold {
-                        hold.current = *pos;
-                        hold.moved |= (*pos - hold.start).length() >= CLICK_SLOP_POINTS;
-                    }
-                }
-                Event::PointerButton {
-                    pos,
-                    button: PointerButton::Primary,
-                    pressed: false,
-                    ..
-                } => {
-                    if let Some(hold) = &mut self.hold {
-                        hold.current = *pos;
-                        hold.moved |= (*pos - hold.start).length() >= CLICK_SLOP_POINTS;
-                        released = true;
-                    }
-                }
-                Event::Key {
-                    key: Key::Escape,
-                    pressed: true,
-                    ..
-                } => {
-                    if let Some(hold) = &mut self.hold
-                        && !hold.cancelled
-                    {
-                        hold.cancelled = true;
-                        if let Some(gesture) = hold.gesture {
-                            output.effects.push(Effect::Cancel(gesture));
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
+        let gate = PressGate {
+            rect: input.rect,
+            pointer: input.pointer,
+            active: input.active,
+            tool_running: input.tool_running,
+        };
+        let released = read_events(
+            &mut self.hold,
+            input.events,
+            &gate,
+            &mut output.effects,
+            |pos| {
+                let at = world_of(input.view, input.rect, pos);
+                let grip = grip_at(&layout, at, tolerance)?;
+                Some(Grab {
+                    grip,
+                    pivot: layout.pivot,
+                    previous: at,
+                    last_angle: (at - layout.pivot).to_angle(),
+                    total_turn: 0.0,
+                    applied_turn: 0.0,
+                    pieces: pieces.clone(),
+                })
+            },
+        );
         if let Some(hold) = &mut self.hold {
             output.grabbed = true;
-            if hold.moved && !hold.cancelled {
+            if hold.is_running() {
                 let cursor = world_of(input.view, input.rect, hold.current);
-                match hold.grip {
+                match hold.data.grip {
                     Grip::Pivot => self.pivot = Some(cursor),
                     Grip::Scale { x, y } => {
                         hold.scale_step(cursor, (x, y), input.shift, &mut output.effects)
@@ -387,12 +335,7 @@ impl FrameState {
     }
 }
 
-impl Hold {
-    /// The gesture of this hold, started on first use.
-    fn gesture(&mut self) -> GestureId {
-        *self.gesture.get_or_insert_with(GestureId::fresh)
-    }
-
+impl Hold<Grab> {
     /// Queues the scale that follows the pointer from its last step to `cursor`, about the
     /// pivot. A side of the box scales its axis only; Shift gives a corner one factor for both
     /// axes. An axis whose pointer crossed the pivot waits until the pointer is back on its side.
@@ -404,13 +347,13 @@ impl Hold {
         effects: &mut Vec<Effect>,
     ) {
         let mut factors = DVec2::ONE;
-        let mut next = self.previous;
+        let mut next = self.data.previous;
         for (axis, side) in [(0, sides.0), (1, sides.1)] {
             if side == 0 {
                 continue;
             }
-            let before = self.previous[axis] - self.pivot[axis];
-            let after = cursor[axis] - self.pivot[axis];
+            let before = self.data.previous[axis] - self.data.pivot[axis];
+            let after = cursor[axis] - self.data.pivot[axis];
             if before.abs() > MIN_LEVER_MM && after * before > 0.0 {
                 factors[axis] = (after / before).clamp(SCALE_LIMITS.0, SCALE_LIMITS.1);
                 next[axis] = cursor[axis];
@@ -425,7 +368,7 @@ impl Hold {
             factors = DVec2::splat(both);
             next = cursor;
         }
-        self.previous = next;
+        self.data.previous = next;
         if factors == DVec2::ONE {
             return;
         }
@@ -433,11 +376,11 @@ impl Hold {
         effects.push(Effect::Run {
             command: CMD_SCALE,
             params: params(&[
-                ("objects", Value::RefList(self.pieces.clone())),
+                ("objects", Value::RefList(self.data.pieces.clone())),
                 ("x", Value::number(factors.x)),
                 ("y", Value::number(factors.y)),
                 ("pivot_mode", Value::Choice("point".to_owned())),
-                ("pivot", Value::Point(self.pivot)),
+                ("pivot", Value::Point(self.data.pivot)),
             ]),
             gesture,
         });
@@ -446,31 +389,31 @@ impl Hold {
     /// Queues the rotation that brings the pieces to the pointer's direction from the pivot. With
     /// Shift the total turn since the press snaps to `ROTATE_SNAP`.
     fn rotate_step(&mut self, cursor: DVec2, shift: bool, effects: &mut Vec<Effect>) {
-        let offset = cursor - self.pivot;
+        let offset = cursor - self.data.pivot;
         if offset == DVec2::ZERO {
             return;
         }
         let angle = offset.to_angle();
-        self.total_turn += wrapped(angle - self.last_angle);
-        self.last_angle = angle;
+        self.data.total_turn += wrapped(angle - self.data.last_angle);
+        self.data.last_angle = angle;
         let target = if shift {
-            (self.total_turn / ROTATE_SNAP).round() * ROTATE_SNAP
+            (self.data.total_turn / ROTATE_SNAP).round() * ROTATE_SNAP
         } else {
-            self.total_turn
+            self.data.total_turn
         };
-        let delta = target - self.applied_turn;
+        let delta = target - self.data.applied_turn;
         if delta == 0.0 {
             return;
         }
-        self.applied_turn = target;
+        self.data.applied_turn = target;
         let gesture = self.gesture();
         effects.push(Effect::Run {
             command: CMD_ROTATE,
             params: params(&[
-                ("objects", Value::RefList(self.pieces.clone())),
+                ("objects", Value::RefList(self.data.pieces.clone())),
                 ("angle", Value::rad(delta)),
                 ("pivot_mode", Value::Choice("point".to_owned())),
-                ("pivot", Value::Point(self.pivot)),
+                ("pivot", Value::Point(self.data.pivot)),
             ]),
             gesture,
         });

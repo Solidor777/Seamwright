@@ -142,27 +142,30 @@ fn align_left_to_the_selection_and_to_the_primary() {
     assert_close(bounds(&s, a).max.y, 40.0, 1e-9);
 }
 
-/// Distribute spaces centres evenly, then makes the gaps equal, and refuses two objects.
+/// Distribute spaces centres evenly, and in gaps mode makes the gaps equal even when the outer
+/// objects differ in width, and refuses two objects.
 #[test]
 fn distribute_centres_and_gaps() {
     let mut s = pattern_session();
     let a = rect(&mut s, dvec2(0.0, 0.0), dvec2(10.0, 10.0));
     let b = rect(&mut s, dvec2(15.0, 0.0), dvec2(30.0, 10.0));
-    let c = rect(&mut s, dvec2(90.0, 0.0), dvec2(10.0, 10.0));
+    let c = rect(&mut s, dvec2(90.0, 0.0), dvec2(30.0, 10.0));
     set_selected(&mut s, &[a, b, c]);
+    let gaps = [
+        ("axis", Value::Choice("x".into())),
+        ("mode", Value::Choice("gaps".into())),
+    ];
+    run(&mut s, "pattern.distribute", &gaps).unwrap();
+    assert_close(bounds(&s, b).min.x, 35.0, 1e-9);
+    assert_close(bounds(&s, b).min.x - bounds(&s, a).max.x, 25.0, 1e-9);
+    assert_close(bounds(&s, c).min.x - bounds(&s, b).max.x, 25.0, 1e-9);
     run(
         &mut s,
         "pattern.distribute",
         &[("axis", Value::Choice("x".into()))],
     )
     .unwrap();
-    assert_close(bounds(&s, b).centre().x, 50.0, 1e-9);
-    let params = [
-        ("axis", Value::Choice("x".into())),
-        ("mode", Value::Choice("gaps".into())),
-    ];
-    run(&mut s, "pattern.distribute", &params).unwrap();
-    assert_close(bounds(&s, b).min.x - 10.0, 90.0 - bounds(&s, b).max.x, 1e-9);
+    assert_close(bounds(&s, b).centre().x, 55.0, 1e-9);
     set_selected(&mut s, &[a, b]);
     let refused = run(
         &mut s,

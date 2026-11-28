@@ -22,6 +22,7 @@ use crate::units::display_number;
 use crate::{DisplayUnits, Menu, Strings, Text, UiMod, UiRegistrar, UiRegistryError};
 
 mod drag;
+mod hold;
 mod navigation;
 mod overlap;
 mod paint;
