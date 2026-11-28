@@ -255,6 +255,8 @@ fn mods_register_in_order_and_resolve_by_id() {
             "geo.add_marker",
             "geo.add_marker_and_select",
             "geo.add_marker_select_and_fail",
+            "geo.add_marker_and_copy",
+            "geo.copy_a_marker_and_fail",
             "geo.move_marker"
         ]
     );

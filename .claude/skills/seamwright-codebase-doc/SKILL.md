@@ -18,6 +18,7 @@ What other crates call (all re-exported at the crate root unless noted):
 | Declare what a mod stores | `Catalog`, `SectionSchema`, `SectionMigration`, `KindSchema`, `ParamSchema`, `ParamDef`, `ParamType`, `CatalogError`, `SchemaError` |
 | Values and names | `Value`, `Unit`, `Blob`, `ParamValues`, `Namespace`, `QualifiedName`, `KindId`, `ParamName`, `NameError` |
 | User-visible text | `Message` (a key plus named arguments) |
+| Move objects between documents | `Fragment`, `FragmentObject`, `Transaction::insert_fragment`, `FRAGMENT_FORMAT_TAG`, `FRAGMENT_FORMAT_VERSION`, `MAX_FRAGMENT_BYTES` |
 | Files, any format | `Loaded`, `LoadWarning`, `HistoryDiscardReason`, `ReadError`, `ReadErrorKind`, `Location`, `WriteError` |
 | The native format | module `native`: `read`, `write`, `FILE_EXTENSION`, `FORMAT_TAG`, `FORMAT_VERSION`, `MAX_ENTRIES`, `MAX_ENTRY_BYTES`, `MAX_TOTAL_BYTES` |
 
@@ -42,6 +43,7 @@ The module `pattern` holds the sewing-pattern kinds and typed views; `seamwright
 
 ## Gotchas
 
+- **Fragments.** `Fragment::extract` takes the roots and every object reachable through `Ref` and `RefList` values (an unknown root or target is `EditError::UnknownObject`). `to_json` and `from_json` reuse the native value encoding and section-entry object form; `from_json` checks in a fixed order (size, JSON, shape, tag, version, kinds, schema, duplicate ids, dangling references) and locates each fault by JSON pointer under the entry name `fragment`. The text form carries no blobs: a blob or a non-Unicode path makes text that `from_json` refuses. `Transaction::insert_fragment` inserts in dependency order, rewrites references through the returned old-to-new map, and a cycle or an outside reference is `EditError::RefTarget`. The helpers it shares with the native reader are `pub(crate)` in `native::values` and `native::sections` (`checked_values` is the one schema check).
 - **Gestures.** Edits with the same `GestureId`, with nothing recorded between them, merge into one undo step. `Editor::undo` and `Editor::redo` clear the open gesture. `Editor::mark_saved` does not.
 - **Modified flag.** `Editor::is_modified` compares the saved position with `History::position`. When the undo limit drops the oldest step, the history keeps that step's number as its base (`base_seq`), so the flag keeps its meaning. Read `History::trim` and `History::drop_all` before changing either.
 - **`ReadError` is boxed inside.** `ReadError::location` is a `Box<Location>`, to keep `Result` small. Field access reads through the box; building one needs `Box::new`.

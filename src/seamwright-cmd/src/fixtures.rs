@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use glam::DVec2;
 use seamwright_doc::{
-    Document, KindId, KindSchema, Location, Message, ParamDef, ParamName, ParamSchema, ParamType,
-    ParamValues, QualifiedName, ReadError, ReadErrorKind, Unit, Value,
+    Document, Fragment, KindId, KindSchema, Location, Message, ParamDef, ParamName, ParamSchema,
+    ParamType, ParamValues, QualifiedName, ReadError, ReadErrorKind, Unit, Value,
 };
 
 use crate::{
@@ -211,6 +211,22 @@ impl Tool for TraceTool {
     }
 }
 
+/// Inserts an object of the kind `kind` into the active document and asks for a fragment of it to
+/// become the clipboard.
+fn add_and_copy(context: &mut CommandContext<'_>, kind: &KindId) -> Result<(), CommandError> {
+    let id = context.edit_active(|tx| Ok(tx.insert(kind, ParamValues::new())?))?;
+    let fragment = context
+        .session()
+        .active_document()
+        .ok_or(CommandError::NoActiveDocument)
+        .and_then(|open| {
+            Fragment::extract(open.editor().document(), &[id])
+                .map_err(|_| CommandError::Failed(msg("geo.refused")))
+        })?;
+    context.set_clipboard(fragment);
+    Ok(())
+}
+
 /// A mod of text notes, segments and markers, with commands that succeed, fail, and are
 /// disabled, and a tool that draws a segment.
 pub(crate) struct GeoMod;
@@ -382,6 +398,21 @@ impl Mod for GeoMod {
                 let id =
                     context.edit_active(|tx| Ok(tx.insert(&failing_kind, ParamValues::new())?))?;
                 context.set_selection(Selection::from_ids([id]));
+                Err(CommandError::Failed(msg("geo.refused")))
+            },
+        ))?;
+        let copying_kind = marker_kind.clone();
+        registrar.command(CommandDef::new(
+            cmd("geo.add_marker_and_copy"),
+            "Add marker and copy it",
+            move |context, _params| add_and_copy(context, &copying_kind),
+        ))?;
+        let copying_kind = marker_kind.clone();
+        registrar.command(CommandDef::new(
+            cmd("geo.copy_a_marker_and_fail"),
+            "Copy a marker and fail",
+            move |context, _params| {
+                add_and_copy(context, &copying_kind)?;
                 Err(CommandError::Failed(msg("geo.refused")))
             },
         ))?;
