@@ -40,6 +40,7 @@ fn settings_round_trip_through_json() {
             show_rulers: false,
             show_names: false,
             show_lengths: true,
+            show_reference_outline: false,
             piece_style: style,
             autopan: false,
             lasso: true,

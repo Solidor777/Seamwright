@@ -2,8 +2,8 @@
 //! The canvas settings: the grid, the labels and the piece style, kept in a settings file.
 //!
 //! The body of the file holds `grid_spacing` (millimetres), `grid_auto`, `show_grid`,
-//! `show_rulers`, `show_names`, `show_lengths`, `piece_style`, `autopan`, `lasso`, `nudge_step` and
-//! `nudge_large_step` (both millimetres). A field that is
+//! `show_rulers`, `show_names`, `show_lengths`, `show_reference_outline`, `piece_style`, `autopan`,
+//! `lasso`, `nudge_step` and `nudge_large_step` (both millimetres). A field that is
 //! absent takes its default, so a file written by an older build stays readable.
 
 use seamwright_render::canvas::PieceStyle;
@@ -58,6 +58,9 @@ pub(crate) struct CanvasSettings {
     pub(crate) show_names: bool,
     /// Whether each segment shows its length.
     pub(crate) show_lengths: bool,
+    /// Whether a point or handle drag draws the outlines of the dragged pieces as they were when
+    /// the drag started.
+    pub(crate) show_reference_outline: bool,
     /// How pieces are filled.
     pub(crate) piece_style: PieceStyle,
     /// Whether a drag near the edge of the canvas pans the view.
@@ -80,6 +83,7 @@ impl Default for CanvasSettings {
             show_rulers: true,
             show_names: true,
             show_lengths: false,
+            show_reference_outline: true,
             piece_style: PieceStyle::Opaque,
             autopan: true,
             lasso: false,
@@ -123,6 +127,7 @@ impl CanvasSettings {
             "show_rulers": self.show_rulers,
             "show_names": self.show_names,
             "show_lengths": self.show_lengths,
+            "show_reference_outline": self.show_reference_outline,
             "piece_style": style_id(self.piece_style),
             "autopan": self.autopan,
             "lasso": self.lasso,
@@ -160,6 +165,11 @@ impl CanvasSettings {
             show_rulers: flag(body, "show_rulers", defaults.show_rulers)?,
             show_names: flag(body, "show_names", defaults.show_names)?,
             show_lengths: flag(body, "show_lengths", defaults.show_lengths)?,
+            show_reference_outline: flag(
+                body,
+                "show_reference_outline",
+                defaults.show_reference_outline,
+            )?,
             piece_style,
             autopan: flag(body, "autopan", defaults.autopan)?,
             lasso: flag(body, "lasso", defaults.lasso)?,

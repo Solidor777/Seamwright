@@ -1543,6 +1543,41 @@ impl Shell {
         self.step();
     }
 
+    /// Makes `ids` the selection of the active document, then runs frames until idle. Fails the
+    /// test when no document is active.
+    pub(crate) fn select(&mut self, ids: &[ObjectId]) {
+        let session = self.app_mut().session_mut();
+        let handle = session.active().expect("a document is active");
+        session.set_selection(handle, Selection::from_ids(ids.iter().copied()));
+        self.step();
+    }
+
+    /// Drags the primary button from the pattern point `from` to `to` in millimetres in ten equal
+    /// moves with one frame each, calls `inspect` while the button is still held at `to`, then
+    /// releases and runs frames until idle. Returns what `inspect` returned.
+    pub(crate) fn canvas_drag_inspect<R>(
+        &mut self,
+        from: DVec2,
+        to: DVec2,
+        inspect: impl FnOnce(&Shell) -> R,
+    ) -> R {
+        let start = self.canvas_screen_of(from);
+        let end = self.canvas_screen_of(to);
+        let modifiers = Modifiers::default();
+        self.harness.hover_at(start);
+        self.harness.step();
+        self.canvas_button(start, egui::PointerButton::Primary, true, modifiers);
+        for step in 1..=10 {
+            self.harness
+                .hover_at(start + (end - start) * (step as f32 / 10.0));
+            self.harness.step();
+        }
+        let seen = inspect(self);
+        self.canvas_button(end, egui::PointerButton::Primary, false, modifiers);
+        self.step();
+        seen
+    }
+
     /// Drags the primary button from the pattern point `from` to `to` in millimetres in ten equal
     /// moves with one frame each, calls `before_release` while the button is still held at `to`,
     /// moves the pointer halfway back and on to `to` again, then releases and runs frames until
@@ -1759,6 +1794,73 @@ pub(crate) fn active_document(shell: &Shell) -> Document {
 pub(crate) fn redo_len(shell: &Shell) -> usize {
     let open = shell.app().session().active_document().unwrap();
     open.editor().history().redo_len()
+}
+
+/// Creates a closed piece of three vertices whose first segment is a cubic Bezier from (0, 0) to
+/// (100, 0) with handles, in the active document, and returns the piece and that segment.
+pub(crate) fn shell_bezier_triangle(shell: &mut Shell) -> (ObjectId, ObjectId) {
+    let points = Value::List(
+        [(0.0, 0.0), (100.0, 0.0), (50.0, -80.0)]
+            .iter()
+            .map(|(x, y)| Value::Point(glam::dvec2(*x, *y)))
+            .collect(),
+    );
+    let handles = Value::List(
+        [(20.0, 40.0), (20.0, -40.0), (0.0, 0.0)]
+            .iter()
+            .map(|(x, y)| Value::Point(glam::dvec2(*x, *y)))
+            .collect(),
+    );
+    let kinds = Value::List(
+        ["bezier", "bezier", "corner"]
+            .iter()
+            .map(|id| Value::Choice((*id).to_owned()))
+            .collect(),
+    );
+    let params = [("vertices", points), ("kinds", kinds), ("handles", handles)];
+    shell.run_pattern("pattern.create_polygon", &params);
+    let geometry = pattern_geometry(shell);
+    let piece = geometry
+        .pieces()
+        .iter()
+        .map(|piece| piece.id)
+        .max()
+        .unwrap();
+    let segment = geometry.piece(piece).unwrap().outline.edges[0].segment;
+    (piece, segment)
+}
+
+/// The position in millimetres of the start handle of the Bezier segment `segment`.
+pub(crate) fn handle_world(shell: &Shell, segment: ObjectId) -> DVec2 {
+    let geometry = pattern_geometry(shell);
+    let contour = geometry
+        .contour(geometry.owner(segment).unwrap().contour.unwrap())
+        .unwrap();
+    let edge = geometry.edge(segment).unwrap();
+    match &contour.path.curves()[edge.curves.start] {
+        seamwright_geom::Curve::Cubic(cubic) => cubic.p1,
+        other => panic!("the segment is not a Bezier: {other:?}"),
+    }
+}
+
+/// Whether the active document has the piece `piece`.
+pub(crate) fn piece_exists(shell: &Shell, piece: ObjectId) -> bool {
+    pattern_geometry(shell).piece(piece).is_some()
+}
+
+/// The number of vertices of the outline of `piece` in the active document.
+pub(crate) fn vertex_count(shell: &Shell, piece: ObjectId) -> usize {
+    pattern_geometry(shell)
+        .piece(piece)
+        .unwrap()
+        .outline
+        .vertices()
+        .len()
+}
+
+/// The number of lines in the overlay the canvas drew last. Fails the test before its first frame.
+pub(crate) fn canvas_overlay_lines(shell: &Shell) -> usize {
+    shell.app().canvas_status().unwrap().overlay_lines
 }
 
 /// The number of pieces in the active document. Fails the test when no document is active.

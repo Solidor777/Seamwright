@@ -100,6 +100,9 @@ pub(crate) const CMD_TOGGLE_NAMES: &str = "canvas.toggle_names";
 /// The id of the command that shows or hides the segment lengths.
 pub(crate) const CMD_TOGGLE_LENGTHS: &str = "canvas.toggle_lengths";
 
+/// The id of the command that shows or hides the original outline during a point drag.
+pub(crate) const CMD_TOGGLE_REFERENCE_OUTLINE: &str = "canvas.toggle_reference_outline";
+
 /// The id of the command that turns panning at the edges while dragging on or off.
 pub(crate) const CMD_TOGGLE_AUTOPAN: &str = "canvas.toggle_autopan";
 
@@ -186,7 +189,7 @@ type SimpleCommand = (
 
 /// The commands that take no parameter, in the order the View menu lists them. The three
 /// commands that take a parameter are registered separately.
-const SIMPLE_COMMANDS: [SimpleCommand; 24] = [
+const SIMPLE_COMMANDS: [SimpleCommand; 25] = [
     (
         CMD_ZOOM_IN,
         "Zoom In",
@@ -270,6 +273,12 @@ const SIMPLE_COMMANDS: [SimpleCommand; 24] = [
         "Show Segment Lengths",
         None,
         CanvasRequest::ToggleLengths,
+    ),
+    (
+        CMD_TOGGLE_REFERENCE_OUTLINE,
+        "Show Original Outline While Editing",
+        None,
+        CanvasRequest::ToggleReferenceOutline,
     ),
     (
         CMD_TOGGLE_AUTOPAN,
@@ -361,7 +370,7 @@ const SIMPLE_COMMANDS: [SimpleCommand; 24] = [
 const EDIT_ORDER: [&str; 3] = [CMD_SELECT_NEXT, CMD_SELECT_PREVIOUS, CMD_CLEAR_SELECTION];
 
 /// Every canvas command in the order the View menu lists them.
-const MENU_ORDER: [&str; 18] = [
+const MENU_ORDER: [&str; 19] = [
     CMD_ZOOM_IN,
     CMD_ZOOM_OUT,
     CMD_ZOOM_FIT,
@@ -375,6 +384,7 @@ const MENU_ORDER: [&str; 18] = [
     CMD_TOGGLE_RULERS,
     CMD_TOGGLE_NAMES,
     CMD_TOGGLE_LENGTHS,
+    CMD_TOGGLE_REFERENCE_OUTLINE,
     CMD_TOGGLE_AUTOPAN,
     CMD_TOGGLE_LASSO,
     CMD_SET_PIECE_STYLE,

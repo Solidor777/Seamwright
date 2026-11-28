@@ -59,6 +59,8 @@ pub const CMD_STRAIGHTEN_SEGMENT: &str = "pattern.straighten_segment";
 pub const CMD_CONVERT_POINT: &str = "pattern.convert_point";
 /// The id of the command that turns a Bezier or conic into a spline through new curve points.
 pub const CMD_CURVE_TO_CURVE_POINTS: &str = "pattern.curve_to_curve_points";
+/// The id of the command that sets one handle of a segment.
+pub const CMD_SET_HANDLE: &str = "pattern.set_handle";
 
 /// The name of the segment parameter.
 const SEGMENT: &str = "segment";
@@ -82,6 +84,10 @@ const LENGTH: &str = "length";
 const RATIO: &str = "ratio";
 /// The name of the position parameter of the curve point command, in millimetres.
 const AT: &str = "at";
+/// The name of the parameter that says which handle of a segment is set.
+const END: &str = "end";
+/// The name of the handle offset parameter, in millimetres.
+const OFFSET: &str = "offset";
 /// The name of the target kind parameter of the convert command.
 const TO: &str = "to";
 /// The name of the parameter that keeps the shape when a vertex becomes a curve point.
@@ -857,6 +863,104 @@ fn curve_to_curve_points(
     })
 }
 
+/// The segment that meets `segment` at its start vertex, or at its end vertex when `at_end` is set,
+/// when that vertex is smooth and the contour has another segment there.
+fn smooth_partner(
+    geometry: &PatternGeometry,
+    doc: &Document,
+    segment: ObjectId,
+    at_end: bool,
+) -> Result<Option<ObjectId>, CommandError> {
+    let owner = owner_of(geometry, segment)?;
+    let contour = geometry
+        .contour(contour_of(&owner)?)
+        .ok_or(PatternError::MissingObject(segment))?;
+    let edge = geometry
+        .edge(segment)
+        .ok_or(PatternError::MissingObject(segment))?;
+    let vertex = if at_end { edge.end } else { edge.start };
+    if !read_point(doc, vertex)?.smooth {
+        return Ok(None);
+    }
+    Ok(contour
+        .edges
+        .iter()
+        .find(|other| {
+            other.segment != segment
+                && if at_end {
+                    other.start == vertex
+                } else {
+                    other.end == vertex
+                }
+        })
+        .map(|other| other.segment))
+}
+
+/// The field and new value, in millimetres, that point the handle of `other` at the vertex it shares
+/// with the segment being edited along `direction` (a unit vector) and keep its reach: the length
+/// of the handle, or for a conic the distance of its control point from that vertex. `at_end` says
+/// that `other` starts at the vertex. A line has no handle, so it gives `None`.
+fn turned_handle(
+    other: &SegmentData,
+    at_end: bool,
+    direction: DVec2,
+) -> Option<(&'static str, DVec2)> {
+    match (other.view.shape, at_end) {
+        (SegmentShape::Line, _) => None,
+        (SegmentShape::Conic, false) => {
+            let reach = (other.start + other.view.handle_start - other.end).length();
+            Some(("handle_start", other.end + direction * reach - other.start))
+        }
+        (_, true) => Some(("handle_start", direction * other.view.handle_start.length())),
+        (_, false) => Some(("handle_end", direction * other.view.handle_end.length())),
+    }
+}
+
+/// The set handle command: the handle of `segment` at its `end` becomes `offset` mm from that end
+/// point. When the vertex there is smooth, the handle of the neighbouring segment at the same
+/// vertex turns to point the opposite way and keeps its reach (see `turned_handle`; a line has no
+/// handle). A line, and the end handle of a conic, give `ConvertFirst`; a spline
+/// stores the offset as its handle at that end, where zero means automatic.
+fn set_handle(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<(), CommandError> {
+    let geometry = active_geometry(context)?;
+    let segment = segment_arg(context, &geometry, params, SEGMENT)?;
+    let at_end = choice(params, END)? == FROM_END;
+    let offset = match params.get(&pn(OFFSET)) {
+        Some(Value::Point(offset)) => *offset,
+        _ => return Err(missing(OFFSET)),
+    };
+    let owner = owner_of(&geometry, segment)?;
+    let open = context
+        .session()
+        .active_document()
+        .ok_or(CommandError::NoActiveDocument)?;
+    let partner = smooth_partner(&geometry, open.editor().document(), segment, at_end)?;
+    let mut targets = vec![segment];
+    targets.extend(partner);
+    unlocked(context, &geometry, &targets)?;
+    context.edit_active(|tx| {
+        let shape = SegmentView::read(object(tx.document(), segment)?)?.shape;
+        if shape == SegmentShape::Line || (shape == SegmentShape::Conic && at_end) {
+            return Err(PatternError::ConvertFirst(segment).into());
+        }
+        let own = if at_end { "handle_end" } else { "handle_start" };
+        tx.set(segment, &pn(own), Value::Point(offset))?;
+        let direction = -offset.normalize_or_zero();
+        if let Some(partner) = partner
+            && direction != DVec2::ZERO
+        {
+            let other = SegmentData::read(tx.document(), partner)?;
+            if let Some((field, value)) = turned_handle(&other, at_end, direction)
+                && value != DVec2::ZERO
+            {
+                tx.set(partner, &pn(field), Value::Point(value))?;
+            }
+        }
+        check_pieces(tx.document(), &BTreeSet::from([owner.piece]))?;
+        Ok(())
+    })
+}
+
 /// The handle at the start of `data` that a smooth join may turn, in millimetres: a line's is a
 /// third of its chord, other shapes give their explicit handle, if any.
 fn start_handle(data: &SegmentData) -> Option<DVec2> {
@@ -1087,7 +1191,7 @@ fn schema(defs: Vec<ParamDef>) -> ParamSchema {
     ParamSchema::new(defs).expect("the point command parameters have distinct names")
 }
 
-/// Registers the seven point editing commands.
+/// Registers the eight point editing commands.
 pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
     let ends = [FROM_START, FROM_END];
     registrar.command(
@@ -1181,6 +1285,13 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         .with_params(schema(vec![
             segment_def(SEGMENT, "Segment"),
             count_def(MAX_CURVE_POINTS, 3),
+        ])),
+    )?;
+    registrar.command(
+        CommandDef::new(id(CMD_SET_HANDLE), "Set Handle…", set_handle).with_params(schema(vec![
+            segment_def(SEGMENT, "Segment"),
+            def(END, "End", choice_type(&[FROM_START, FROM_END]), None),
+            def(OFFSET, "Offset", ParamType::Point, None),
         ])),
     )
 }

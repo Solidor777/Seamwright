@@ -6,6 +6,7 @@ use glam::DVec2;
 mod clipboard;
 mod exit;
 mod navigation;
+mod points;
 mod selection;
 mod tools;
 mod transform;

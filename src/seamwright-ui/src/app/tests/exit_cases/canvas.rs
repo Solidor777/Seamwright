@@ -183,6 +183,13 @@ pub(super) fn cases() -> Vec<Case> {
             };
             settings_are(shell, before, expected)
         }),
+        Case::new("canvas.toggle_reference_outline").check(|shell, before| {
+            let expected = CanvasSettings {
+                show_reference_outline: !before.settings.show_reference_outline,
+                ..before.settings.clone()
+            };
+            settings_are(shell, before, expected)
+        }),
         Case::new("canvas.set_piece_style")
             .values(&[("Style", "Monochrome")])
             .check(|shell, before| {

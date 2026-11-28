@@ -126,7 +126,7 @@ fn dragging_from_a_piece_selects_it() {
     assert_eq!(selection(&shell), vec![a]);
 }
 
-/// In point mode a click picks a point, and a double-click on a segment selects its piece.
+/// In point mode a click picks a point, and a double-click on a point selects its piece.
 #[test]
 fn points_mode_selects_points_and_double_click_selects_the_piece() {
     let mut shell = Shell::start();
@@ -143,7 +143,7 @@ fn points_mode_selects_points_and_double_click_selects_the_piece() {
         .kind()
         .to_string();
     assert_eq!(kind, "pattern.point");
-    shell.canvas_double_click(dvec2(100.0, 50.0));
+    shell.canvas_double_click(dvec2(100.0, 100.0));
     assert_eq!(selection(&shell), vec![a]);
 }
 
