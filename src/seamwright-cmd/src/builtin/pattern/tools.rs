@@ -126,14 +126,16 @@ impl Kind {
     }
 }
 
-/// The piece an internal tool adds to. It is fixed by the first pointer input: the topmost
-/// unlocked piece whose outline holds the press.
+/// The piece an internal tool adds to: the topmost unlocked piece whose outline holds the press
+/// that starts the current attempt. It holds until `Target::reset`, which a tool calls when an
+/// attempt ends (`PolygonTool` when Back empties its vertices, `ShapeTool` whenever it holds no
+/// first corner).
 struct Target {
     /// Whether the tool adds to a piece; a tool that creates pieces has no target.
     internal: bool,
-    /// Whether the first pointer input has been seen.
+    /// Whether the current attempt has chosen its piece.
     chosen: bool,
-    /// The piece found under the first input, if any.
+    /// The piece found under the press that started the current attempt, if any.
     piece: Option<ObjectId>,
 }
 
@@ -155,7 +157,7 @@ impl Target {
         }
     }
 
-    /// Looks for the piece under `press`, in millimetres, unless the first input already did.
+    /// Looks for the piece under `press`, in millimetres, unless the current attempt already chose.
     fn choose(&mut self, document: &Document, press: DVec2) {
         if !self.internal || self.chosen {
             return;
