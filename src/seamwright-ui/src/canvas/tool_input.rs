@@ -17,6 +17,7 @@ use glam::DVec2;
 use seamwright_cmd::{Modifiers, PickKind, PointerInput, Prompt, ToolInput};
 use seamwright_doc::KindId;
 use seamwright_doc::pattern::{PatternGeometry, PatternKinds};
+use seamwright_render::canvas::snap::constrain_angle;
 use seamwright_render::canvas::{PickFilter, Viewport, pick, target_id};
 
 use super::select::{CLICK_SLOP_POINTS, tolerance_mm, world_of};
@@ -106,20 +107,11 @@ pub(super) fn pointer_pick(prompt: &Prompt) -> Option<(bool, Option<DVec2>)> {
     })
 }
 
-/// The point at the distance of `point` from `anchor` along the nearest multiple of 45 degrees to
-/// the direction from `anchor` to `point`, in millimetres.
-fn constrained(anchor: DVec2, point: DVec2) -> DVec2 {
-    let offset = point - anchor;
-    let steps = (offset.y.atan2(offset.x) / CONSTRAIN_STEP).round();
-    let angle = steps * CONSTRAIN_STEP;
-    anchor + DVec2::new(angle.cos(), angle.sin()) * offset.length()
-}
-
 /// `point` in millimetres, moved to the nearest 45 degree direction from `anchor` when Shift is
 /// held and the anchor is known.
 pub(super) fn constrain(anchor: Option<DVec2>, shift: bool, point: DVec2) -> DVec2 {
     match anchor {
-        Some(anchor) if shift => constrained(anchor, point),
+        Some(anchor) if shift => constrain_angle(anchor, point, CONSTRAIN_STEP),
         _ => point,
     }
 }

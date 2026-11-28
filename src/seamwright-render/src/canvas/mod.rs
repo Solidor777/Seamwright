@@ -10,6 +10,7 @@ pub mod gpu;
 mod overlay;
 mod pick;
 mod scene;
+pub mod snap;
 mod style;
 mod viewport;
 

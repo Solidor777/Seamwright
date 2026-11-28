@@ -6,7 +6,7 @@ use seamwright_doc::Value;
 use seamwright_doc::pattern::{ContourRole, PatternGeometry};
 
 use super::{Before, Case, click_menu, properties_toggle};
-use crate::fixtures::Shell;
+use crate::fixtures::{Shell, piece_bounds, piece_rotation};
 
 /// The number of pieces in the geometry of the active document, or zero with no document open.
 fn pieces(shell: &Shell) -> usize {
@@ -139,6 +139,26 @@ fn locked_and_cleared(shell: &Shell, before: &Before) -> bool {
         && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
 }
 
+/// The first piece of the active document.
+fn first_piece(shell: &Shell) -> seamwright_doc::ObjectId {
+    let open = shell
+        .app()
+        .session()
+        .active_document()
+        .expect("a document is open");
+    PatternGeometry::build(open.editor().document()).pieces()[0].id
+}
+
+/// Whether the command added one undo step and `changed` holds for the first piece.
+fn one_step_and(
+    shell: &Shell,
+    before: &Before,
+    changed: impl FnOnce(&Shell, seamwright_doc::ObjectId) -> bool,
+) -> bool {
+    Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
+        && changed(shell, first_piece(shell))
+}
+
 /// The rows of the pattern commands.
 pub(super) fn cases() -> Vec<Case> {
     vec![
@@ -183,6 +203,38 @@ pub(super) fn cases() -> Vec<Case> {
         Case::new("pattern.add_perpendicular_line")
             .setup(|shell, _| rectangle_with_bottom_selected(shell))
             .check(one_internal_added),
+        Case::new("pattern.move")
+            .setup(|shell, _| big_rectangle(shell))
+            .values(&[("Delta X", "5"), ("Delta Y", "0")])
+            .check(|shell, before| {
+                one_step_and(shell, before, |shell, piece| {
+                    (piece_bounds(shell, piece).min.x - 5.0).abs() < 1e-9
+                })
+            }),
+        Case::new("pattern.rotate")
+            .setup(|shell, _| big_rectangle(shell))
+            .values(&[("Angle", "30")])
+            .check(|shell, before| {
+                one_step_and(shell, before, |shell, piece| {
+                    (piece_rotation(shell, piece) - 30f64.to_radians()).abs() < 1e-9
+                })
+            }),
+        Case::new("pattern.scale")
+            .setup(|shell, _| big_rectangle(shell))
+            .values(&[("X", "2"), ("Y", "2")])
+            .check(|shell, before| {
+                one_step_and(shell, before, |shell, piece| {
+                    (piece_bounds(shell, piece).size().x - 400.0).abs() < 1e-9
+                })
+            }),
+        Case::new("pattern.flip")
+            .setup(|shell, _| big_rectangle(shell))
+            .values(&[("Axis", "Horizontal")])
+            .check(|shell, before| {
+                one_step_and(shell, before, |shell, piece| {
+                    (piece_rotation(shell, piece).abs() - std::f64::consts::PI).abs() < 1e-9
+                })
+            }),
         Case::new("pattern.select_all_pieces")
             .setup(|shell, _| three_sleeves(shell))
             .check(|shell, before| selection_only(shell, before, 3)),

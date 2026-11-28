@@ -117,13 +117,13 @@ fn shift_box_adds_to_the_selection() {
     assert_eq!(selection(&shell), vec![b, a]);
 }
 
-/// A drag that starts on a piece changes nothing.
+/// A drag that starts on an unselected piece selects that piece alone and moves it.
 #[test]
-fn dragging_from_a_piece_does_not_select() {
+fn dragging_from_a_piece_selects_it() {
     let mut shell = Shell::start();
-    let (_, _) = two_pieces(&mut shell);
-    shell.canvas_drag(dvec2(50.0, 50.0), dvec2(250.0, 150.0), Modifiers::default());
-    assert!(selection(&shell).is_empty());
+    let (a, _) = two_pieces(&mut shell);
+    shell.canvas_drag(dvec2(50.0, 50.0), dvec2(150.0, 150.0), Modifiers::default());
+    assert_eq!(selection(&shell), vec![a]);
 }
 
 /// In point mode a click picks a point, and a double-click on a segment selects its piece.
