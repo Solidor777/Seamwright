@@ -17,7 +17,7 @@
 - **Measurement and walking change no document.** The measure and walk modes are canvas view state backed by headless functions in `seamwright_doc::pattern::measure` (rejected: measurement objects in the document, which belong to the points-of-measure milestone).
 - **Clipboard as document fragments.** The engine gains `Fragment` (a reference-closed set of objects with JSON text) and a session clipboard (Engine addition, Task 13). The shell copies fragments to the system clipboard as text and reads them back on paste (Shell addition, Task 15), so pieces paste between two running copies of Seamwright. Clipboard text from another program is refused with a status message and never pastes a stale fragment.
 - **Delete keeps every reference valid.** Deleting a piece takes everything it owns; deleting a vertex merges its two segments; deleting a curve point shortens its curve's list; deleting a segment opens or splits an internal line. An outline is never left with fewer than three vertices or an open chain: such a delete is refused.
-- **Spline splitting keeps tangents.** Splitting a spline segment gives the two halves explicit end handles taken from the original curve at the split point, so the shape changes by less than 0.1 mm on the test curve (an exact split would need the halves to be Beziers, losing their curve points).
+- **Spline splitting keeps the shape.** Splitting a spline segment gives the two halves explicit end handles taken from the original curve at the split point, and adds at most two curve points on each half next to the cut, placed on the original curve, so the shape changes by less than 0.1 mm on the test curve while the halves stay splines (an exact split would need the halves to be Beziers, losing their curve points). If measurement shows two added points per half cannot reach 0.1 mm, the bound is the measured figure, reported to the owner.
 
 **Tech Stack:** as Part A: Rust 2024 edition; `glam` 0.34; `wgpu` 30 (render crate only); egui, eframe and egui_kittest 0.37, egui_tiles 0.18; `serde_json` 1, `thiserror` 2, `tracing` 0.1, `zip` 9.
 
@@ -289,7 +289,7 @@ fn the_piece_comes_from_the_selection_and_locked_pieces_refuse() {
 | `pattern.internal_ellipse` | "Internal Ellipse" | Shift+E | `pattern.add_internal_ellipse` | `role`, `count`, `interval`, `angle` |
 | `pattern.perpendicular_line` | "Perpendicular Line" | | `pattern.add_perpendicular_line` | every parameter but `source` and `end_at` |
 
-    - The internal tools take their piece from the first pointer input: the unlocked piece whose outline contains `press` (the topmost), else the selection's piece, else they reject with `NoPiece`. The polygon tool with `closed = false` finishes on `Confirm` with 2 or more vertices; clicking the first vertex closes only when `closed` is true.
+    - The internal tools take their piece from the first pointer input: the unlocked piece whose outline contains `press` (the topmost), else the selection's piece, else they reject with `NoPiece`. Engine addition (owner ruling): a running tool reads the active document's selection as well as the document, through the same call that gives it the document; the selection is read-only to the tool. The polygon tool with `closed = false` finishes on `Confirm` with 2 or more vertices; clicking the first vertex closes only when `closed` is true.
     - The internal rectangle and ellipse tools finish with `horizontal_from = left`, `horizontal_distance = shape.min.x − outline.min.x`, `vertical_from = top`, `vertical_distance = outline.max.y − shape.max.y`, so the command recreates the drawn shape.
     - The perpendicular line tool's prompt is `PickKind::Object { kinds: [pattern.point, pattern.segment] }` with message `pattern.prompt_pick_point_or_segment` "Pick a point or a segment."; an object input stores `source` and the prompt becomes message `pattern.prompt_pick_end_segment` "Pick the edge to end at, or press Enter to stop at the length or outline." accepting `PickKind::Object { kinds: [pattern.segment] }` and `Confirm`; a segment input finishes with `source`, `end_at` and the options, `Confirm` finishes with `source` and the options.
   - Canvas: when the active prompt accepts `PickKind::Object { kinds }`, a primary click picks with a filter restricted to those kinds and sends `ToolInput::Object(id)`; a miss does nothing.
@@ -476,7 +476,7 @@ Documented helpers in `pattern/fixtures.rs`: `three_pieces`, `three_pieces_named
 | `pattern.scale` | "Scale…" | `objects`, `x`, `y` (dimensionless `0.001..=1000`, required), `pivot_mode`, `pivot` | `scale_about(pivot, x, y)` |
 | `pattern.flip` | "Flip…" | `objects`, `axis` (`Choice` `horizontal`, `vertical`, required), `pivot_mode`, `pivot` | `horizontal` mirrors x across the vertical line through the pivot; `vertical` mirrors y |
 
-  - Guides among the objects: `move` moves the origin; `rotate` rotates the origin about the pivot and adds `angle` to the guide angle (normalised to `[0, π)`); `scale` scales the origin; `flip` mirrors the origin and maps the angle to `π − angle` (normalised).
+  - Guides among the objects: `move` moves the origin; `rotate` rotates the origin about the pivot and adds `angle` to the guide angle (normalised to `[0, π)`); `scale` scales the origin; `flip` mirrors the origin and maps the angle to `π − angle` for a horizontal flip and `−angle` for a vertical flip (normalised).
   - Each command calls `ensure_unlocked` on its objects first, then `check_pieces` on every touched piece.
   - **Canvas drags.** In pieces mode, a primary drag starting on a piece or internal contour selects it first if unselected, then moves the selection: each frame runs `pattern.move { delta: frame delta }` with one `GestureId`. In points mode a drag on a point, via or segment moves those points the same way (a segment drag moves its end points and vias). Shift constrains the total offset with `constrain_angle(press, cursor, π/4)`. Escape during a drag calls `cancel_gesture` and ends it. A drag shorter than 4 points is a click.
   - **Transform frame.** In pieces mode with one or more pieces selected, the overlay draws the selection bounds with eight square scale handles, one round rotate handle 24 points above the top edge, and a pivot marker (a `Ring`) at the bounds centre. The pivot can be dragged (view state, reset when the selection changes). Dragging a corner handle runs `pattern.scale` each frame with the incremental factors about the pivot, an edge handle scales one axis; Shift keeps the factors equal. Dragging the rotate handle runs `pattern.rotate` each frame with the incremental angle about the pivot; Shift snaps the total angle to 15° steps. Handles are hit-tested before pieces.
@@ -632,10 +632,10 @@ fn constrain_angle_keeps_distance_and_snaps_direction() {
 
 | Id | Label | Shortcut | Delta |
 |---|---|---|---|
-| `canvas.nudge_left` / `canvas.nudge_right` | "Nudge Left" / "Nudge Right" | ArrowLeft / ArrowRight | `(∓nudge_step, 0)` |
+| `canvas.nudge_left` / `canvas.nudge_right` | "Nudge Left" / "Nudge Right" | ArrowLeft / Right | `(∓nudge_step, 0)` |
 | `canvas.nudge_up` / `canvas.nudge_down` | "Nudge Up" / "Nudge Down" | ArrowUp / ArrowDown | `(0, ±nudge_step)` |
-| `canvas.nudge_left_large` / `canvas.nudge_right_large` | "Nudge Left Far" / "Nudge Right Far" | Shift+ArrowLeft / Shift+ArrowRight | `(∓nudge_large_step, 0)` |
-| `canvas.nudge_up_large` / `canvas.nudge_down_large` | "Nudge Up Far" / "Nudge Down Far" | Shift+ArrowUp / Shift+ArrowDown | `(0, ±nudge_large_step)` |
+| `canvas.nudge_left_large` / `canvas.nudge_right_large` | "Nudge Left Far" / "Nudge Right Far" | Shift+ArrowLeft / Shift+Right | `(∓nudge_large_step, 0)` |
+| `canvas.nudge_up_large` / `canvas.nudge_down_large` | "Nudge Up Far" / "Nudge Down Far" | Shift+Up / Shift+ArrowDown | `(0, ±nudge_large_step)` |
 | `canvas.set_nudge_steps` | "Nudge Steps…" | | `step`, `large_step` (mm `0.001..=1000`, required); sets the settings |
 
   - Panel `canvas.transform` "Transform" (`DockSide::Right`), registered by `CanvasMod` with a view from `CanvasUiMod`. With a non-empty selection it shows: an anchor choice (`Text::TransformAnchor`, nine options `top_left` … `bottom_right` plus `centre`, panel state, default `centre`), fields X and Y (the anchor point of `objects_bounds`; for a single point its position), W and H (the bounds size; disabled for a single point), Angle (shows 0), and a lock-aspect toggle (`Text::TransformKeepRatio`, default on). Edits: X or Y runs `pattern.move` with the difference; W or H runs `pattern.scale` about the anchor with `new / old` (both factors equal when keep-ratio is on); Angle runs `pattern.rotate` about the anchor by the typed angle and the field returns to 0. A number drag passes one `GestureId`. Fields use `param_field` with millimetre and radian `ParamDef`s, so display units apply. With an empty selection the fields are disabled. Strings: `Text::TransformX` "X", `TransformY` "Y", `TransformWidth` "W", `TransformHeight` "H", `TransformAngle` "Angle", plus the anchor option labels.
@@ -678,8 +678,8 @@ fn distribute_centres_and_gaps() {
 fn arrow_keys_nudge_by_the_configured_steps() {
     let mut shell = Shell::start();
     let piece = shell_rect(&mut shell, DVec2::ZERO, dvec2(100.0, 50.0));
-    shell.press("ArrowRight");
-    shell.press("Shift+ArrowUp");
+    shell.press("Right");
+    shell.press("Shift+Up");
     assert_point_close(piece_bounds(&shell, piece).min, dvec2(1.0, 10.0), 1e-9);
     assert_eq!(undo_len(&shell), 3);
 }
@@ -728,7 +728,7 @@ fn typed_values_in_the_transform_panel_move_and_scale() {
 | `pattern.convert_point` | "Convert Point…" | `point`, `to` (`Choice` `corner`, `smooth`, `curve`, required), `keep_shape` (`Bool`, default true) |
 | `pattern.curve_to_curve_points` | "Bezier to Curve Points…" | `segment`, `count` (`Int` 1..=100, default 3) |
 
-  - **Splitting at a length** `s` in `(0, L)` (outside gives `OutOfRange { what: "length" }`): a new vertex at the point at length `s`, which becomes the end of the first part and the start of the second, both in the contour's segment list in order. Lines split into lines; Beziers and conics split exactly (`Curve::split` at `t_at_length`), handles from the halves' control points; the new vertex is smooth unless the segment is a line. A spline splits at the point: vias before it stay in the first part and vias after it in the second; the first part's `handle_end` and the second part's `handle_start` become the control offsets of the original cubic span split at that point (de Casteljau), and each outer end whose handle was automatic gets the original span's control offset, so the halves keep the original tangents.
+  - **Splitting at a length** `s` in `(0, L)` (outside gives `OutOfRange { what: "length" }`): a new vertex at the point at length `s`, which becomes the end of the first part and the start of the second, both in the contour's segment list in order. Lines split into lines; Beziers and conics split exactly (`Curve::split` at `t_at_length`), handles from the halves' control points; the new vertex is smooth unless the segment is a line. A spline splits at the point: vias before it stay in the first part and vias after it in the second; the first part's `handle_end` and the second part's `handle_start` become the control offsets of the original cubic span split at that point (de Casteljau), and each outer end whose handle was automatic gets the original span's control offset, so the halves keep the original tangents. The via next to the cut no longer has its original neighbour, so each half also gains up to two vias on the original curve between that via and the cut (at the fewest that bring the half within 0.1 mm of the original, sampled at 64 points per span), placed by length.
   - `add_point`: one split at `distance` from the chosen end.
   - `split_segment` split positions (lengths from the start; each must lie in `(0, L)`): `at_length` one at `length` (`from = end`: at `L − length`; `centre`: at `L/2 ± length/2`, two splits); `at_ratio` one at `ratio × L` (`end`: `(1 − ratio) × L`); `every_length` `count` parts of `length` from the start (`k × length`, k = 1..=count), from the end (`L − k × length`), or centred (`L/2 − count × length/2 + k × length`, k = 0..=count, keeping those strictly inside); `equal_parts` `count` equal parts (`k × L / count`, k = 1..count).
   - `add_point_at_intersection`: a vertex on `first` at each crossing with `second` (and on `second` too when `both`), splitting at the crossing's length; none gives `NoIntersection`.
@@ -1366,11 +1366,11 @@ In `seamwright-cmd` session tests: `the_clipboard_serial_counts_sets` and `a_fai
 |---|---|---|---|
 | `pattern.copy` | "Copy" | Mod+C | |
 | `pattern.paste` | "Paste" | Mod+V | `placement` (`Choice` `offset`, `at_point`; default `offset`), `at` (`Point`, default origin), `count`, `interval`, `angle` |
-| `pattern.mirror_paste` | "Mirror Paste" | Mod+Shift+V | the same, plus `axis` (`Choice` `vertical`, `horizontal`; default `vertical`) |
+| `pattern.mirror_paste` | "Mirror Paste" | Mod+Shift+V | the same, plus `axis` (`Choice` `horizontal`, `vertical`; default `horizontal`, named as in `pattern.flip`) |
 
   - `copy` takes the selected pieces; with none, the internal contours that are selected or own a selected object. It sets the clipboard to their fragment and records no undo step. Nothing suitable gives `NothingSelected`.
   - `paste` inserts the clipboard `count` times. Copy `k` is translated by the base offset plus `replica_offsets(extent, count, interval, angle)[k]`, where `extent` is the copied set's exact extent along `angle`; the base offset is `(10, −10)` mm for `offset` and, for `at_point`, the vector from the copied set's bounds centre to `at`. Pieces paste as new pieces. Contours paste into `target_piece` (each must pass `check_inside`). A root of another kind gives `WrongKind { object, expected: "piece" }`; an empty clipboard gives `ClipboardEmpty`. The new pieces or contours are selected.
-  - `mirror_paste` also reflects each copy across the vertical (`vertical`) or horizontal line through its own bounds centre, handles included.
+  - `mirror_paste` also reflects each copy through its own bounds centre, handles included, as `pattern.flip` does: `horizontal` mirrors x (across the vertical line), `vertical` mirrors y.
   - Tool `pattern.paste_here` "Paste Here": prompt `Pointer { stream: false, anchor: None }` with message `pattern.prompt_paste_here` "Click where the copy goes."; finishes `pattern.paste { placement: at_point, at: press }`. It appears in the tool strip with `Icon::PASTE` (`'\u{f0ea}'`, unverified, confirmed by the glyph test).
 
 - [ ] **Step 1: Write the failing tests:**
