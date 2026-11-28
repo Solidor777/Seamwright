@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use seamwright_doc::{
-    EditError, Editor, Fragment, GestureId, LoadWarning, Message, ParamSchema, ParamValues,
-    ReadError, SchemaError, Transaction, WriteError,
+    Document, EditError, Editor, Fragment, GestureId, LoadWarning, Message, ParamSchema,
+    ParamValues, ReadError, SchemaError, Transaction, WriteError,
 };
 
 use crate::{CommandId, DocumentHandle, KeyChord, Selection, Session};
@@ -21,6 +21,11 @@ pub type EnabledFn = Arc<dyn Fn(&Session) -> bool + Send + Sync>;
 /// The body of a command. It gets the parameters resolved against the command's schema.
 pub type RunFn =
     Arc<dyn Fn(&mut CommandContext<'_>, &ParamValues) -> Result<(), CommandError> + Send + Sync>;
+
+/// Proposes values for some parameters of a command from the open document, the selection and the
+/// values typed so far, or `None` when it has no proposal. A parameter prompt shows a button that
+/// calls it and puts the returned values in their fields.
+pub type SuggestFn = fn(&Document, &Selection, &ParamValues) -> Option<ParamValues>;
 
 /// The definition of one command.
 ///
@@ -53,6 +58,8 @@ pub struct CommandDef {
     /// the keymap editor leave an internal command out, since its parameters are ones a user
     /// cannot type.
     pub internal: bool,
+    /// Proposes parameter values for the parameter prompt, when the command has a proposal.
+    pub suggest: Option<SuggestFn>,
 }
 
 impl CommandDef {
@@ -84,6 +91,7 @@ impl CommandDef {
             enabled: Arc::new(|_| true),
             run: Arc::new(run),
             internal: false,
+            suggest: None,
         }
     }
 
@@ -102,6 +110,24 @@ impl CommandDef {
     /// ```
     pub fn internal(mut self) -> CommandDef {
         self.internal = true;
+        self
+    }
+
+    /// Sets the function that proposes parameter values for the parameter prompt.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    ///
+    /// let id = CommandId::parse("notes.clear").unwrap();
+    /// let clear = CommandDef::new(id, "Clear notes", |_, _| Ok(()));
+    /// assert!(clear.suggest.is_none());
+    /// let clear = clear.with_suggest(|_, _, _| None);
+    /// assert!(clear.suggest.is_some());
+    /// ```
+    pub fn with_suggest(mut self, suggest: SuggestFn) -> CommandDef {
+        self.suggest = Some(suggest);
         self
     }
 

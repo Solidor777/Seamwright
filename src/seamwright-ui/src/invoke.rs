@@ -12,7 +12,7 @@ use std::task::Poll;
 
 use egui::{Context, Response};
 use glam::DVec2;
-use seamwright_cmd::{CommandDef, CommandId, DocumentHandle, Session};
+use seamwright_cmd::{CommandDef, CommandId, DocumentHandle, Session, SuggestFn};
 use seamwright_doc::{ParamDef, ParamName, ParamSchema, ParamType, ParamValues, Value};
 
 use crate::editors::show_field;
@@ -325,6 +325,8 @@ pub(crate) struct ParamPrompt {
     /// Whether each pair of `links` keeps its proportions while a field is edited. Every pair
     /// starts off.
     keep_ratio: Vec<bool>,
+    /// The command's function that proposes parameter values, when it has one.
+    suggest: Option<SuggestFn>,
 }
 
 /// The value the partner field takes when its pair keeps proportions and the edited field goes
@@ -375,6 +377,38 @@ impl ParamPrompt {
             problem: None,
             focus_first: true,
             browsing: None,
+            suggest: def.suggest,
+        }
+    }
+
+    /// Replaces the fields the command's suggestion function returns, from the active document,
+    /// its selection and the values the fields hold now. Does nothing without a suggestion.
+    fn apply_suggestion(&mut self, session: &Session) {
+        let (Some(suggest), Some(open)) = (self.suggest, session.active_document()) else {
+            return;
+        };
+        let current: ParamValues = self
+            .schema
+            .defs()
+            .iter()
+            .zip(&self.values)
+            .filter_map(|(param, value)| match value {
+                FieldValue::Single(value) => Some((param.name.clone(), value.clone())),
+                _ => None,
+            })
+            .collect();
+        let Some(proposed) = suggest(open.editor().document(), open.selection(), &current) else {
+            return;
+        };
+        for (name, value) in proposed {
+            if let Some(index) = self
+                .schema
+                .defs()
+                .iter()
+                .position(|param| param.name == name)
+            {
+                self.values[index] = FieldValue::Single(value);
+            }
         }
     }
 
@@ -429,7 +463,7 @@ impl ParamPrompt {
         };
         let mut edits: Vec<(usize, ParamChange)> = Vec::new();
         let mut multiline_focus = false;
-        let (mut run, mut cancel) = (false, false);
+        let (mut run, mut cancel, mut suggest) = (false, false, false);
         let mut focus_wanted = self.focus_first;
         let modal = egui::Modal::new(egui::Id::unique(PROMPT_ID)).show(ctx, |ui| {
             ui.heading(&self.title);
@@ -490,6 +524,9 @@ impl ParamPrompt {
             ui.horizontal(|ui| {
                 run = ui.button(env.strings.text(Text::PromptRun)).clicked();
                 cancel = ui.button(env.strings.text(Text::PromptCancel)).clicked();
+                if self.suggest.is_some() {
+                    suggest = ui.button(env.strings.text(Text::PromptSuggest)).clicked();
+                }
             });
         });
         let closed = modal.should_close() && !modal.backdrop_response.clicked();
@@ -512,6 +549,9 @@ impl ParamPrompt {
                 }
             }
             self.values[index] = FieldValue::Single(value);
+        }
+        if suggest {
+            self.apply_suggestion(env.session);
         }
         if let Some((index, pick)) = self.browsing.take() {
             match pick.poll() {

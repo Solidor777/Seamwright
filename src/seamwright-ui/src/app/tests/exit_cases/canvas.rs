@@ -134,6 +134,10 @@ pub(super) fn cases() -> Vec<Case> {
             let mode = shell.app().canvas_status().map(|status| status.mode);
             mode == Some(CanvasMode::Points) && document_unchanged(shell, before)
         }),
+        Case::new("canvas.mode_curvature").check(|shell, before| {
+            let mode = shell.app().canvas_status().map(|status| status.mode);
+            mode == Some(CanvasMode::Curvature) && document_unchanged(shell, before)
+        }),
         Case::new("canvas.toggle_grid").check(|shell, before| {
             let expected = CanvasSettings {
                 show_grid: !before.settings.show_grid,

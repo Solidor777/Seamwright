@@ -75,11 +75,14 @@ impl Icon {
     /// A combined ruler, for the perpendicular line tool.
     pub const RULER_COMBINED: Icon = Icon('\u{f546}');
 
+    /// A circle with one half outlined, for the round corner tool.
+    pub const CIRCLE_HALF_STROKE: Icon = Icon('\u{f042}');
+
     /// A clipboard, for the paste tool.
     pub const PASTE: Icon = Icon('\u{f0ea}');
 
     /// Every icon the interface ships.
-    pub const ALL: [Icon; 20] = [
+    pub const ALL: [Icon; 21] = [
         Icon::NEW,
         Icon::OPEN,
         Icon::SAVE,
@@ -100,6 +103,7 @@ impl Icon {
         Icon::CIRCLE_PLUS,
         Icon::RULER_COMBINED,
         Icon::PASTE,
+        Icon::CIRCLE_HALF_STROKE,
     ];
 }
 

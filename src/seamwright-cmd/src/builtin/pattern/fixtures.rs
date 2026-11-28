@@ -9,7 +9,7 @@ use seamwright_doc::pattern::{
     ContourGeom, ContourRole, GuideView, PatternGeometry, PatternKinds, SegmentView,
 };
 use seamwright_doc::{Document, Message, ObjectId, ParamName, ParamValues, Value};
-use seamwright_geom::Aabb;
+use seamwright_geom::{Aabb, Path};
 
 use super::ops::{ContourDesc, EdgeDesc, NodeDesc, PieceDesc, insert_piece};
 use crate::builtin::{CMD_SET_PARAM, CMD_UNDO, builtin_registry};
@@ -254,15 +254,21 @@ pub(crate) fn bezier_triangle(session: &mut Session) -> (ObjectId, ObjectId) {
         },
         internals: Vec::new(),
     };
+    let piece = insert_desc(session, &desc);
+    (piece, outline_segment(session, piece, 0))
+}
+
+/// Inserts the piece `desc` in one edit, selects it and returns it.
+pub(crate) fn insert_desc(session: &mut Session, desc: &PieceDesc) -> ObjectId {
     let label = Message::parse("pattern.create_polygon").unwrap();
     let piece = session
         .active_document_mut()
         .unwrap()
         .editor_mut()
-        .edit(&label, None, |tx| insert_piece(tx, &desc))
+        .edit(&label, None, |tx| insert_piece(tx, desc))
         .unwrap();
     set_selected(session, &[piece]);
-    (piece, outline_segment(session, piece, 0))
+    piece
 }
 
 /// Creates a rectangle piece of `size` millimetres with its lower-left corner at `min`, which
@@ -347,4 +353,159 @@ pub(crate) fn point_at(session: &Session, point: ObjectId) -> DVec2 {
 /// The exact bounds of the object `id` in millimetres.
 pub(crate) fn bounds(session: &Session, id: ObjectId) -> Aabb {
     super::ops::objects_bounds(&geometry(session), &[id]).unwrap()
+}
+
+/// The primary selection of the active document, which a creation command leaves on its piece.
+pub(crate) fn selected_piece(session: &Session) -> ObjectId {
+    session
+        .active_document()
+        .unwrap()
+        .selection()
+        .primary()
+        .unwrap()
+}
+
+/// Creates a closed piece from the polygon vertices `vertices`, their `kinds` and their out-handles
+/// and returns the first segment of its outline.
+pub(crate) fn polygon_piece(
+    session: &mut Session,
+    vertices: &[(f64, f64)],
+    kinds: &[&str],
+    handles: &[(f64, f64)],
+) -> ObjectId {
+    let params = [
+        ("vertices", points(vertices)),
+        ("kinds", choices(kinds)),
+        ("handles", points(handles)),
+    ];
+    run(session, "pattern.create_polygon", &params).unwrap();
+    let piece = selected_piece(session);
+    first_segment(session, piece)
+}
+
+/// Creates a piece whose first segment is a cubic Bezier from (0, 0) to (100, 0) that bulges above
+/// the x axis, and returns that segment.
+pub(crate) fn bezier_piece_segment(session: &mut Session) -> ObjectId {
+    let vertices = [(0.0, 0.0), (100.0, 0.0), (100.0, -50.0), (0.0, -50.0)];
+    let kinds = ["bezier", "bezier", "corner", "corner"];
+    let handles = [(20.0, 40.0), (20.0, -40.0), (0.0, 0.0), (0.0, 0.0)];
+    polygon_piece(session, &vertices, &kinds, &handles)
+}
+
+/// Creates a 100 mm by 50 mm rectangle piece and returns its first segment, a 100 mm line from the
+/// lower-left corner.
+pub(crate) fn line_segment_piece(session: &mut Session) -> ObjectId {
+    let size = [("width", Value::mm(100.0)), ("height", Value::mm(50.0))];
+    run(session, "pattern.create_rectangle", &size).unwrap();
+    let piece = selected_piece(session);
+    first_segment(session, piece)
+}
+
+/// Creates a piece whose first segment is a conic from (0, 0) to (100, 0) with control point
+/// (50, 50) and weight 0.8, and returns that segment.
+pub(crate) fn conic_piece_segment(session: &mut Session) -> ObjectId {
+    let node = |x: f64, y: f64, edge: EdgeDesc| NodeDesc {
+        at: DVec2::new(x, y),
+        smooth: false,
+        edge,
+    };
+    let conic = EdgeDesc::Conic {
+        control: DVec2::new(50.0, 50.0),
+        weight: 0.8,
+    };
+    let desc = PieceDesc {
+        name: String::new(),
+        outline: ContourDesc {
+            role: ContourRole::Outline,
+            closed: true,
+            nodes: vec![
+                node(0.0, 0.0, conic),
+                node(100.0, 0.0, EdgeDesc::Line),
+                node(100.0, -50.0, EdgeDesc::Line),
+                node(0.0, -50.0, EdgeDesc::Line),
+            ],
+        },
+        internals: Vec::new(),
+    };
+    let piece = insert_desc(session, &desc);
+    first_segment(session, piece)
+}
+
+/// Creates a freehand circle piece of radius 50 mm fitted to 360 samples with a tolerance of
+/// 0.01 mm, which gives it many vertices, and returns the piece.
+pub(crate) fn dense_freehand_circle(session: &mut Session) -> ObjectId {
+    let samples: Vec<(f64, f64)> = (0..360)
+        .map(|i| {
+            let a = f64::from(i).to_radians();
+            (50.0 * a.cos(), 50.0 * a.sin())
+        })
+        .collect();
+    let params = [
+        ("samples", points(&samples)),
+        ("tolerance", Value::mm(0.01)),
+    ];
+    run(session, "pattern.create_freehand", &params).unwrap();
+    selected_piece(session)
+}
+
+/// The curves of the segment `segment` as an open path.
+pub(crate) fn segment_path(session: &Session, segment: ObjectId) -> Path {
+    let geometry = geometry(session);
+    let contour = geometry.owner(segment).unwrap().contour.unwrap();
+    let contour = geometry.contour(contour).unwrap();
+    let edge = geometry.edge(segment).unwrap();
+    Path::new(contour.path.curves()[edge.curves.clone()].to_vec(), false).unwrap()
+}
+
+/// The typed values of the segment `segment`.
+pub(crate) fn segment_view(session: &Session, segment: ObjectId) -> SegmentView {
+    let open = session.active_document().unwrap();
+    SegmentView::read(open.editor().document().object(segment).unwrap()).unwrap()
+}
+
+/// The outline of `piece` as a closed path.
+pub(crate) fn outline_path(session: &Session, piece: ObjectId) -> Path {
+    geometry(session).piece(piece).unwrap().outline.path.clone()
+}
+
+/// The number of vertices of the outline of `piece`.
+pub(crate) fn vertex_count_of(session: &Session, piece: ObjectId) -> usize {
+    geometry(session)
+        .piece(piece)
+        .unwrap()
+        .outline
+        .vertices()
+        .len()
+}
+
+/// The curve points of a gentle spline from (0, 0) to (100, 0), in millimetres.
+pub(crate) const GENTLE: [(f64, f64); 2] = [(30.0, 5.0), (70.0, 5.0)];
+
+/// The curve points of a medium spline from (0, 0) to (100, 0), in millimetres.
+pub(crate) const MEDIUM: [(f64, f64); 2] = [(30.0, 40.0), (70.0, 40.0)];
+
+/// The curve points of a tight spline from (0, 0) to (100, 0), in millimetres.
+pub(crate) const TIGHT: [(f64, f64); 5] = [
+    (20.0, 30.0),
+    (35.0, -25.0),
+    (50.0, 30.0),
+    (65.0, -25.0),
+    (80.0, 30.0),
+];
+
+/// Creates a closed piece whose first segment is the spline from (0, 0) to (100, 0) through the
+/// curve points `vias`, and returns that segment.
+pub(crate) fn spline_piece(session: &mut Session, vias: &[(f64, f64)]) -> ObjectId {
+    let mut vertices = vec![(0.0, 0.0)];
+    vertices.extend_from_slice(vias);
+    vertices.extend([(100.0, 0.0), (100.0, -50.0), (0.0, -50.0)]);
+    let mut kinds = vec!["corner"];
+    kinds.extend(vias.iter().map(|_| "curve"));
+    kinds.extend(["corner", "corner", "corner"]);
+    polygon_piece(session, &vertices, &kinds, &[])
+}
+
+/// Creates a closed piece whose first segment is the medium spline and returns that segment.
+pub(crate) fn spline_piece_segment(session: &mut Session) -> ObjectId {
+    spline_piece(session, &MEDIUM)
 }

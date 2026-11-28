@@ -24,6 +24,7 @@ use crate::builtin::pattern::create::{
     CORNER, HANDLES, HEIGHT, KIND_BEZIER, KIND_CORNER, KIND_CURVE, KINDS, SAMPLES, VERTICES, WIDTH,
     mirror_def, name_def, pn, replication_defs, size_def, tolerance_def,
 };
+use crate::builtin::pattern::curves::{CMD_SMOOTH_CORNER, curvature_def};
 use crate::builtin::pattern::internals::{
     CLOSED, CMD_ADD_INTERNAL_ELLIPSE, CMD_ADD_INTERNAL_POLYGON, CMD_ADD_INTERNAL_RECTANGLE,
     CMD_ADD_PERPENDICULAR_LINE, END_AT, HORIZONTAL_DISTANCE, HORIZONTAL_FROM, PIECE, SOURCE,
@@ -53,6 +54,8 @@ pub const TOOL_INTERNAL_RECTANGLE: &str = "pattern.internal_rectangle";
 pub const TOOL_INTERNAL_ELLIPSE: &str = "pattern.internal_ellipse";
 /// The id of the tool that draws a line perpendicular to a point or a segment.
 pub const TOOL_PERPENDICULAR_LINE: &str = "pattern.perpendicular_line";
+/// The id of the tool that rounds a corner.
+pub const TOOL_ROUND_CORNER: &str = "pattern.round_corner";
 /// The id of the tool that pastes the clipboard where the pointer clicks.
 pub const TOOL_PASTE_HERE: &str = "pattern.paste_here";
 
@@ -70,6 +73,12 @@ const PROMPT_FREEHAND: &str = "pattern.prompt_freehand";
 const PROMPT_PASTE_HERE: &str = "pattern.prompt_paste_here";
 /// The prompt of the perpendicular line tool that waits for its source.
 const PROMPT_PICK_SOURCE: &str = "pattern.prompt_pick_point_or_segment";
+/// The prompt of the round corner tool that waits for the corner.
+const PROMPT_PICK_CORNER: &str = "pattern.prompt_pick_corner";
+/// The prompt of the round corner tool that waits for the length.
+const PROMPT_ROUND_LENGTH: &str = "pattern.prompt_round_length";
+/// The name of the corner point parameter.
+const POINT: &str = "point";
 /// The prompt of the perpendicular line tool that holds its source.
 const PROMPT_PICK_END: &str = "pattern.prompt_pick_end_segment";
 
@@ -646,6 +655,88 @@ impl Tool for PerpendicularTool {
     }
 }
 
+/// The round corner tool: a corner point is picked, then a click or a typed number gives the
+/// rounding length.
+struct RoundCornerTool {
+    /// The options the tool started with, passed on to the command.
+    options: ParamValues,
+    /// The corner picked and its position in millimetres, once picked.
+    corner: Option<(ObjectId, DVec2)>,
+}
+
+impl RoundCornerTool {
+    /// The step that ends the tool with the rounding length `length` in millimetres.
+    fn finish(&self, corner: ObjectId, length: f64) -> Result<ToolStep, ToolError> {
+        if !length.is_finite() || length < LENGTH_TOLERANCE {
+            return Err(out_of_range(LENGTH));
+        }
+        let mut params = self.options.clone();
+        params.insert(pn(POINT), Value::Ref(Some(corner)));
+        params.insert(pn(LENGTH), Value::mm(length));
+        Ok(ToolStep::Finish(params))
+    }
+}
+
+impl Tool for RoundCornerTool {
+    fn prompt(&self) -> Prompt {
+        match self.corner {
+            None => Prompt {
+                message: prompt_message(PROMPT_PICK_CORNER),
+                accepts: vec![PickKind::Object {
+                    kinds: vec![PatternKinds::new().point],
+                }],
+            },
+            Some((_, at)) => Prompt {
+                message: prompt_message(PROMPT_ROUND_LENGTH),
+                accepts: vec![
+                    PickKind::Pointer {
+                        stream: false,
+                        anchor: Some(at),
+                    },
+                    PickKind::Value { name: pn(LENGTH) },
+                ],
+            },
+        }
+    }
+
+    fn preview(&self, _view: &ToolView<'_>, cursor_mm: DVec2) -> Preview {
+        match self.corner {
+            Some((_, at)) => Preview {
+                shapes: vec![PreviewShape::Polyline {
+                    points: vec![at, cursor_mm],
+                    closed: false,
+                }],
+            },
+            None => Preview::default(),
+        }
+    }
+
+    fn input(&mut self, view: &ToolView<'_>, input: ToolInput) -> Result<ToolStep, ToolError> {
+        let Some((corner, at)) = self.corner else {
+            let ToolInput::Object(id) = input else {
+                return Err(ToolError::UnexpectedInput);
+            };
+            let Some(at) = PatternGeometry::build(view.document()).point(id) else {
+                let wrong = PatternError::WrongKind {
+                    object: id,
+                    expected: "point",
+                };
+                return Err(ToolError::Rejected(wrong.message()));
+            };
+            self.corner = Some((id, at));
+            return Ok(ToolStep::Continue);
+        };
+        match input {
+            ToolInput::Pointer(pointer) => self.finish(corner, at.distance(pointer.press)),
+            ToolInput::Value {
+                value: Value::Number { value, .. },
+                ..
+            } => self.finish(corner, value),
+            _ => Err(ToolError::UnexpectedInput),
+        }
+    }
+}
+
 /// The tool id `text`, one of the constants of this module.
 fn tool_id(text: &str) -> ToolId {
     ToolId::parse(text).expect("the tool id constants of this module are qualified names")
@@ -699,6 +790,8 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         (PROMPT_FREEHAND, "Drag to draw the outline."),
         (PROMPT_PASTE_HERE, "Click where the copy goes."),
         (PROMPT_PICK_SOURCE, "Pick a point or a segment."),
+        (PROMPT_PICK_CORNER, "Pick a corner to round."),
+        (PROMPT_ROUND_LENGTH, "Click or type the rounding length."),
         (
             PROMPT_PICK_END,
             "Pick the edge to end at, or press Enter to stop at the length or outline.",
@@ -833,6 +926,22 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         values: ParamSchema::empty(),
         command: command_id(CMD_PASTE),
         create: Arc::new(|_| Box::new(PasteHereTool)),
+    })?;
+    registrar.tool(ToolDef {
+        id: tool_id(TOOL_ROUND_CORNER),
+        label: "Round Corner".to_owned(),
+        default_shortcut: None,
+        options: ParamSchema::new(vec![curvature_def()])
+            .expect("the round corner options have distinct names"),
+        values: ParamSchema::new(vec![size_def(LENGTH, "Length")])
+            .expect("the round corner values have distinct names"),
+        command: command_id(CMD_SMOOTH_CORNER),
+        create: Arc::new(|options| {
+            Box::new(RoundCornerTool {
+                options: options.clone(),
+                corner: None,
+            })
+        }),
     })?;
     registrar.tool(ToolDef {
         id: tool_id(TOOL_PERPENDICULAR_LINE),

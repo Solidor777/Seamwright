@@ -13,7 +13,7 @@ use egui::{Event, Pos2, Rect};
 use glam::DVec2;
 use std::collections::BTreeSet;
 
-use seamwright_cmd::builtin::pattern::{CMD_MOVE, CMD_SET_HANDLE};
+use seamwright_cmd::builtin::pattern::{CMD_BEND_SEGMENT, CMD_MOVE, CMD_SET_HANDLE};
 use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};
 use seamwright_render::canvas::snap::constrain_angle;
@@ -108,6 +108,8 @@ struct Pressed {
     applied: DVec2,
     /// The handle offset the document already holds, in millimetres, once a handle drag has run.
     handle_offset: Option<DVec2>,
+    /// The point in millimetres the segment was last bent through, once a bend has run.
+    bent_to: Option<DVec2>,
 }
 
 /// What the canvas remembers between frames about dragging objects.
@@ -147,6 +149,7 @@ impl DragState {
                 objects: Vec::new(),
                 applied: DVec2::ZERO,
                 handle_offset: None,
+                bent_to: None,
             })
         });
         if let Some(hold) = &mut self.hold
@@ -226,6 +229,29 @@ fn handle_step(
     });
 }
 
+/// Queues the `pattern.bend_segment` run that bends the pressed segment through the pointer, at the
+/// length fraction the press hit. A press on anything but a segment does nothing.
+fn bend_step(hold: &mut Hold<Pressed>, frame: &DragFrame<'_>, effects: &mut Vec<Effect>) {
+    let PickTarget::Segment { segment, t, .. } = hold.data.hit else {
+        return;
+    };
+    let gesture = hold.gesture();
+    let cursor = world_of(frame.view, frame.rect, hold.current);
+    if hold.data.bent_to == Some(cursor) {
+        return;
+    }
+    hold.data.bent_to = Some(cursor);
+    effects.push(Effect::Run {
+        command: CMD_BEND_SEGMENT,
+        params: params(&[
+            ("segment", Value::Ref(Some(segment))),
+            ("t", Value::number(t)),
+            ("to", Value::Point(cursor)),
+        ]),
+        gesture,
+    });
+}
+
 /// Queues the move that brings the objects to the pointer, or the handle change when the press
 /// was on a handle: the first step also starts the gesture, selects the pressed object when it is
 /// not selected and, in point mode, keeps the outlines of the pieces it changes in `reference`.
@@ -252,6 +278,10 @@ fn step(
     }
     if let PickTarget::Handle { segment, end } = hold.data.hit {
         handle_step(hold, frame, (segment, end), effects);
+        return;
+    }
+    if frame.mode == CanvasMode::Curvature {
+        bend_step(hold, frame, effects);
         return;
     }
     let gesture = hold.gesture();

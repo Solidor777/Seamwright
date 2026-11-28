@@ -20,6 +20,8 @@ pub(crate) enum CanvasMode {
     Pieces,
     /// The points and handles of the pieces.
     Points,
+    /// The segments of the pieces; a drag on a segment bends it.
+    Curvature,
 }
 
 /// How the canvas is drawn.
