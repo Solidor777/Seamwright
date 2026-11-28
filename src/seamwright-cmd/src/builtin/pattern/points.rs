@@ -14,8 +14,8 @@
 //! A cut of a Bezier or conic is exact (de Casteljau subdivision through `Curve::split`). A cut of a
 //! spline cannot be exact, because a Catmull-Rom spline is a chain of cubics whose inner tangents
 //! come from their neighbours: each half takes the control offsets of the cubic span that holds
-//! the cut as its handle at the cut, then gains curve points on the original curve until it is within
-//! `SPLIT_MARGIN_MM` of that curve in shape and length (see `refine_part`). Every cut of one command
+//! the cut as its handle at the cut, then gains curve points on the original curve until the samples
+//! `refine_part` checks and its length are within `SPLIT_MARGIN_MM` of that curve, or the command fails. Every cut of one command
 //! is measured against the original curve, and a via point turned into a corner is cut the same way.
 
 use std::collections::BTreeSet;
@@ -292,8 +292,8 @@ fn cut_curve(data: &SegmentData, index: usize, t: f64) -> Cut {
     }
 }
 
-/// Adds the curve points that keep every part of the spline `data`, cut at `cuts` (in order along
-/// it), within `SPLIT_MARGIN_MM` of the original curve, and gives each cut the refined parts on its
+/// Adds curve points to every part of the spline `data`, cut at `cuts` (in order along it), by
+/// `refine_part` against the original curve, and gives each cut the refined parts on its
 /// two sides. Every part is refined against the original curve of `data`. The new points are
 /// inserted into the document.
 fn refine_cuts(

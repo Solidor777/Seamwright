@@ -130,8 +130,8 @@ fn registered_gap(
 type Miss = (DVec2, f64, f64);
 
 /// The curve points and end handles of `part` after adding curve points on the stretch
-/// `part.range` of `original` until the part is within `SPLIT_MARGIN_MM` of that stretch in
-/// shape and in length.
+/// `part.range` of `original` until every sample the walk checks is within `SPLIT_MARGIN_MM` of
+/// that stretch and the part's length is within it of the stretch's, or an error.
 ///
 /// Algorithm: walk every span of the part (the stretch between two neighbouring points) with
 /// `SAMPLES_PER_SPAN` samples. A span runs between two points that lie on the original, so a sample
@@ -158,27 +158,10 @@ type Miss = (DVec2, f64, f64);
 /// end spans are pieces of the original's own cubics; that such a spline approaches the original
 /// in shape and length as the stretches shrink is assumed here, not proven.
 ///
-/// What is measured, all with the shipped margin, by splitting once with `pattern.add_point`,
-/// `split_segment`, equal parts or a via converted to a corner: 66 inputs on the test spline (nine
-/// end-handle shapes with 500, 2000 and 8000 mm handles, each at three cuts, and 39 random splines
-/// of 1 to 6 vias with explicit handles up to 100 mm) and 240 random cases of 1 to 7 vias with
-/// handles up to 400 mm (single cuts, 2 to 40 equal parts, a via to a corner, cuts near a via). All
-/// of them finished, and none returned `split_not_converged`. A 2000-sample check of each result
-/// stayed within 0.1004 mm in shape; one result, an 8000 mm start handle cut at 90%, measured
-/// 0.10017 mm, above the margin by less than the sample spacing (the walk checks
-/// `SAMPLES_PER_SPAN` samples per span, so a gap between samples can exceed the margin slightly).
-/// Run time grows faster than the number of points: in a release build the slowest of these took
-/// 2.7 s and 4.8 s (seven zigzag vias of 60 mm over 100 mm with large end handles, ending with 80
-/// and 93 points) and typical random cases 0.1 to 0.6 s; a debug build took up to 86 s on a
-/// spline with both handles at 8000 mm.
-///
-/// Errors: the walk returns a geometry error in two ways. A pass that can add nothing, because
-/// every position it needs lies within `LENGTH_TOLERANCE` (1e-6 mm, measured in space, not along
-/// the curve) of the part's start, its end or an existing point, reports `split_not_converged`;
-/// that includes a position at a different arc length that coincides in space, such as a self
-/// crossing, and spans shorter than `LENGTH_TOLERANCE`. A cut about 1e-6 mm from an existing via
-/// fails earlier, when the spline is built, with `coincident_points` (6 of 240 near-via cuts of
-/// that distance; cuts 1e-8 mm from a via snap to it, and cuts 1e-4 and 1e-2 mm from one passed).
+/// Errors: a pass that can add nothing, because every position it needs lies within
+/// `LENGTH_TOLERANCE` (in space, not along the curve) of the part's start, its end or an existing
+/// point, reports `split_not_converged`. Errors from the curve queries the walk calls (building the
+/// spline, length and parameter lookups) propagate unchanged.
 pub(super) fn refine_part(original: &Path, part: &Part<'_>) -> Result<Refined, PatternError> {
     let segment = part.segment;
     let (lo, hi) = part.range;
