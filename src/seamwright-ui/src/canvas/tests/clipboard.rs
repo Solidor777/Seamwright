@@ -4,12 +4,7 @@
 use glam::dvec2;
 
 use super::assert_point_close;
-use crate::fixtures::{Shell, pattern_geometry, piece_bounds, shell_rect};
-
-/// The number of pieces in the active document.
-fn piece_count(shell: &Shell) -> usize {
-    pattern_geometry(shell).pieces().len()
-}
+use crate::fixtures::{Shell, pattern_geometry, piece_bounds, piece_count, shell_rect};
 
 /// Mod+C copies the selected piece, and Mod+V in a new document pastes it there.
 #[test]

@@ -2,9 +2,11 @@
 //! Test fixtures shared by the interface crate's tests: a scratch folder, a small mod of
 //! notes and pins, and a wrapper that drives the shell through its accessibility tree.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::f64::consts::TAU;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -822,6 +824,8 @@ pub(crate) struct Shell {
     root: PathBuf,
     /// The scratch folder the shell made for itself, recycled after the harness is dropped.
     owned: Option<ScratchDir>,
+    /// The text of the latest copy-text output of any frame.
+    copied: Rc<RefCell<Option<String>>>,
 }
 
 impl Shell {
@@ -847,13 +851,28 @@ impl Shell {
     ) -> Shell {
         let config = ShellConfig::new(AppDirs::at(root)).with_mod(Box::new(PadMod));
         let app = ShellApp::new(configure(config)).unwrap();
+        let copied = Rc::new(RefCell::new(None));
+        let sink = Rc::clone(&copied);
         let harness = Harness::builder()
             .with_size(egui::vec2(1280.0, 800.0))
-            .build_ui_state(|ui, app: &mut ShellApp| app.frame(ui), app);
+            .build_ui_state(
+                move |ui, app: &mut ShellApp| {
+                    app.frame(ui);
+                    ui.ctx().output(|output| {
+                        for command in &output.commands {
+                            if let egui::OutputCommand::CopyText(text) = command {
+                                *sink.borrow_mut() = Some(text.clone());
+                            }
+                        }
+                    });
+                },
+                app,
+            );
         let mut shell = Shell {
             harness,
             root: root.to_path_buf(),
             owned: None,
+            copied,
         };
         shell.step();
         shell
@@ -1195,6 +1214,17 @@ impl Shell {
     pub(crate) fn send(&mut self, event: Event) {
         self.harness.event(event);
         self.step();
+    }
+
+    /// Sends `text` as a paste event of the system clipboard, then runs frames until idle.
+    pub(crate) fn paste_text(&mut self, text: &str) {
+        self.send(Event::Paste(text.to_owned()));
+    }
+
+    /// The text of the latest copy-text output the shell produced, or `None` when it has
+    /// produced none.
+    pub(crate) fn copied_text(&self) -> Option<String> {
+        self.copied.borrow().clone()
     }
 
     /// Types `text` into the widget that has the keyboard focus, then runs frames until idle.
@@ -1719,6 +1749,11 @@ pub(crate) fn active_document(shell: &Shell) -> Document {
 pub(crate) fn redo_len(shell: &Shell) -> usize {
     let open = shell.app().session().active_document().unwrap();
     open.editor().history().redo_len()
+}
+
+/// The number of pieces in the active document. Fails the test when no document is active.
+pub(crate) fn piece_count(shell: &Shell) -> usize {
+    pattern_geometry(shell).pieces().len()
 }
 
 /// The pattern geometry of the active document. Fails the test when no document is active.

@@ -344,6 +344,8 @@ define_texts! {
     StatusQuitCancelled => "status.quit_cancelled",
     /// The status line when a file picker is requested while another one is still open.
     StatusPickerOpen => "status.picker_open",
+    /// The status line when pasted clipboard text is not a pattern fragment.
+    StatusClipboardNotPattern => "status.clipboard_not_pattern",
     /// The title of the dialog that asks what to do with a document before closing it.
     /// Placeholder: `title`.
     CloseTitle => "close.title",
