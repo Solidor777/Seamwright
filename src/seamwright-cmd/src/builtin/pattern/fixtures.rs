@@ -329,6 +329,21 @@ pub(crate) fn vertex(session: &Session, piece: ObjectId, index: usize) -> Object
     geometry(session).piece(piece).unwrap().outline.vertices()[index]
 }
 
+/// The exact bounds in millimetres of the piece `piece`.
+pub(crate) fn bounds(session: &Session, piece: ObjectId) -> Aabb {
+    geometry(session).piece(piece).unwrap().bounds
+}
+
+/// The first segment of the outline of `piece`.
+pub(crate) fn first_segment(session: &Session, piece: ObjectId) -> ObjectId {
+    outline_segment(session, piece, 0)
+}
+
+/// The number of internal contours of `piece`.
+pub(crate) fn internals_len(session: &Session, piece: ObjectId) -> usize {
+    geometry(session).piece(piece).unwrap().internals.len()
+}
+
 /// The position in millimetres of the point `point`.
 pub(crate) fn point_at(session: &Session, point: ObjectId) -> DVec2 {
     geometry(session).point(point).unwrap()

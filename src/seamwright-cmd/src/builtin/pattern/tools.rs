@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The drawing tools: polygon, rectangle, ellipse and freehand pieces, the internal polygon,
-//! rectangle and ellipse tools that draw inside a piece, and the perpendicular line tool.
+//! rectangle and ellipse tools that draw inside a piece, the perpendicular line tool, and the tool
+//! that pastes the clipboard at a click.
 //!
 //! A tool gathers pointer gestures in millimetres and ends by issuing the creation command with
 //! the parameters it gathered plus its own options. The canvas applies the Shift angle
@@ -17,6 +18,7 @@ use seamwright_doc::{
 };
 use seamwright_geom::LENGTH_TOLERANCE;
 
+use crate::builtin::pattern::clipboard::CMD_PASTE;
 use crate::builtin::pattern::create::{
     CENTRE, CMD_CREATE_ELLIPSE, CMD_CREATE_FREEHAND, CMD_CREATE_POLYGON, CMD_CREATE_RECTANGLE,
     CORNER, HANDLES, HEIGHT, KIND_BEZIER, KIND_CORNER, KIND_CURVE, KINDS, SAMPLES, VERTICES, WIDTH,
@@ -51,6 +53,8 @@ pub const TOOL_INTERNAL_RECTANGLE: &str = "pattern.internal_rectangle";
 pub const TOOL_INTERNAL_ELLIPSE: &str = "pattern.internal_ellipse";
 /// The id of the tool that draws a line perpendicular to a point or a segment.
 pub const TOOL_PERPENDICULAR_LINE: &str = "pattern.perpendicular_line";
+/// The id of the tool that pastes the clipboard where the pointer clicks.
+pub const TOOL_PASTE_HERE: &str = "pattern.paste_here";
 
 /// The prompt of a polygon tool that holds no vertex.
 const PROMPT_POLYGON_FIRST: &str = "pattern.prompt_polygon_first";
@@ -62,6 +66,8 @@ const PROMPT_SHAPE_FIRST: &str = "pattern.prompt_shape_first";
 const PROMPT_SHAPE_SECOND: &str = "pattern.prompt_shape_second";
 /// The prompt of the freehand tool.
 const PROMPT_FREEHAND: &str = "pattern.prompt_freehand";
+/// The prompt of the paste tool.
+const PROMPT_PASTE_HERE: &str = "pattern.prompt_paste_here";
 /// The prompt of the perpendicular line tool that waits for its source.
 const PROMPT_PICK_SOURCE: &str = "pattern.prompt_pick_point_or_segment";
 /// The prompt of the perpendicular line tool that holds its source.
@@ -547,6 +553,35 @@ impl Tool for FreehandTool {
     }
 }
 
+/// The paste tool: one click finishes the paste with the first copy centred on the click.
+struct PasteHereTool;
+
+impl Tool for PasteHereTool {
+    fn prompt(&self) -> Prompt {
+        Prompt {
+            message: prompt_message(PROMPT_PASTE_HERE),
+            accepts: vec![PickKind::Pointer {
+                stream: false,
+                anchor: None,
+            }],
+        }
+    }
+
+    fn preview(&self, _document: &Document, _cursor_mm: DVec2) -> Preview {
+        Preview::default()
+    }
+
+    fn input(&mut self, _document: &Document, input: ToolInput) -> Result<ToolStep, ToolError> {
+        let ToolInput::Pointer(pointer) = input else {
+            return Err(ToolError::UnexpectedInput);
+        };
+        let mut params = ParamValues::new();
+        params.insert(pn("placement"), Value::Choice("at_point".to_owned()));
+        params.insert(pn("at"), Value::Point(pointer.press));
+        Ok(ToolStep::Finish(params))
+    }
+}
+
 /// The perpendicular line tool: a point or segment is the source, then an end segment or a
 /// confirmation finishes the line.
 struct PerpendicularTool {
@@ -657,6 +692,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         ),
         (PROMPT_SHAPE_SECOND, "Click the opposite corner."),
         (PROMPT_FREEHAND, "Drag to draw the outline."),
+        (PROMPT_PASTE_HERE, "Click where the copy goes."),
         (PROMPT_PICK_SOURCE, "Pick a point or a segment."),
         (
             PROMPT_PICK_END,
@@ -783,6 +819,15 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
                 options: options.clone(),
             })
         }),
+    })?;
+    registrar.tool(ToolDef {
+        id: tool_id(TOOL_PASTE_HERE),
+        label: "Paste Here".to_owned(),
+        default_shortcut: None,
+        options: ParamSchema::empty(),
+        values: ParamSchema::empty(),
+        command: command_id(CMD_PASTE),
+        create: Arc::new(|_| Box::new(PasteHereTool)),
     })?;
     registrar.tool(ToolDef {
         id: tool_id(TOOL_PERPENDICULAR_LINE),

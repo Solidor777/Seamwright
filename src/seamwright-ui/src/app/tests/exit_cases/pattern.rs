@@ -42,6 +42,17 @@ fn big_rectangle(shell: &mut Shell) {
     shell.run_pattern("pattern.create_rectangle", &size);
 }
 
+/// Creates the big rectangle and copies it.
+fn copied_rectangle(shell: &mut Shell) {
+    big_rectangle(shell);
+    shell.run_command("pattern.copy");
+}
+
+/// Whether the command added a second piece and one undo step.
+fn one_piece_pasted(shell: &Shell, before: &Before) -> bool {
+    pieces(shell) == 2 && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
+}
+
 /// Creates the big rectangle and adds a 20 mm by 10 mm internal rectangle, which becomes the
 /// selection. The properties panel is hidden: it shows the selected contour's own role field,
 /// which would share its label with the prompt's.
@@ -270,6 +281,18 @@ pub(super) fn cases() -> Vec<Case> {
                 !first_piece_locked(shell)
                     && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
             }),
+        Case::new("pattern.copy")
+            .setup(|shell, _| big_rectangle(shell))
+            .check(|shell, before| {
+                shell.app().session().clipboard_serial() == 1
+                    && Before::of(shell).undo_len == before.undo_len
+            }),
+        Case::new("pattern.paste")
+            .setup(|shell, _| copied_rectangle(shell))
+            .check(one_piece_pasted),
+        Case::new("pattern.mirror_paste")
+            .setup(|shell, _| copied_rectangle(shell))
+            .check(one_piece_pasted),
         Case::new("pattern.set_contour_role")
             .setup(|shell, _| rectangle_with_internal(shell))
             .values(&[("Role", "Hole")])

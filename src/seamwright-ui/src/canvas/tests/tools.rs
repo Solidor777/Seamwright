@@ -93,6 +93,7 @@ fn the_tool_strip_names_and_starts_its_tools() {
         "Internal Rectangle",
         "Internal Ellipse",
         "Perpendicular Line",
+        "Paste Here",
         "New Circle Piece…",
         "New Spiral Piece…",
     ] {
