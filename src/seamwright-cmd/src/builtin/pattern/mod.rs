@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The pattern mod: the pattern kinds, their error messages, the commands that create pieces and
-//! add internal shapes, lines and holes to them, and the tools that draw pieces.
+//! add internal shapes, lines and holes to them, the commands that move, rotate, scale and flip
+//! objects, and the tools that draw pieces.
 //!
 //! Every creation and internal-shape command builds its geometry through [`ops`] and ends with
 //! [`ops::check_pieces`], so a piece that would be left unusable refuses the command and records
-//! no undo step. The selection commands, `pattern.unlock` and the other lock commands change only
+//! no undo step. The transform commands do the same on every piece they touch. The selection commands, `pattern.unlock` and the other lock commands change only
 //! the selection or the `locked` flag and do not call it.
 
 use seamwright_doc::QualifiedName;
@@ -20,6 +21,7 @@ mod lock;
 pub mod ops;
 mod select;
 mod tools;
+mod transform;
 
 pub use create::{
     CMD_CREATE_CIRCLE, CMD_CREATE_ELLIPSE, CMD_CREATE_FREEHAND, CMD_CREATE_POLYGON,
@@ -38,6 +40,7 @@ pub use tools::{
     TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE, TOOL_INTERNAL_POLYGON,
     TOOL_INTERNAL_RECTANGLE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON, TOOL_RECTANGLE,
 };
+pub use transform::{CMD_FLIP, CMD_MOVE, CMD_ROTATE, CMD_SCALE};
 
 /// The built-in mod of the pattern kinds and the pattern commands.
 ///
@@ -75,6 +78,7 @@ impl Mod for PatternMod {
         internals::register(registrar)?;
         lock::register(registrar)?;
         select::register(registrar)?;
-        tools::register(registrar)
+        tools::register(registrar)?;
+        transform::register(registrar)
     }
 }

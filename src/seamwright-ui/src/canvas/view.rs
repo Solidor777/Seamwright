@@ -24,6 +24,7 @@ use seamwright_render::canvas::{
     build_scene, grid_lines, scene_key, target_id,
 };
 
+use super::drag::{self, DragFrame, DragState};
 use super::navigation::{ACTUAL_ZOOM, ZOOM_STEP, autopan_delta, wheel_factor, wheel_pan};
 use super::overlap::{OverlapList, OverlapOutcome, show as show_overlap};
 use super::paint::{LabelText, Layers, paint_cpu, paint_gpu, paint_labels};
@@ -31,6 +32,7 @@ use super::select::{Frame, SelectState, UnlockKind, cycle, objects_params, unloc
 use super::settings::CanvasSettings;
 use super::shared::{Backend, CanvasMode, CanvasRequest, CanvasShared, CanvasStatus};
 use super::tool_input::{ToolFrame, ToolState, constrain, pointer_pick};
+use super::transform_frame::{FrameInput, FrameState};
 use super::{
     CMD_MODE_PIECES, CMD_MODE_POINTS, CMD_ZOOM_FIT, CMD_ZOOM_SELECTION, command_id,
     zoom_percent_text, zoom_to_params,
@@ -199,6 +201,10 @@ pub(super) struct CanvasView {
     overlay: Option<OverlayCache>,
     /// What the pointer has picked and is dragging.
     select: SelectState,
+    /// What the pointer is dragging: objects moved by `pattern.move`.
+    drag: DragState,
+    /// The transform frame's handle gestures and pivot.
+    frame: FrameState,
     /// What the pointer is drawing with the running tool.
     tool: ToolState,
     /// Where the tool strip was drawn in the last frame.
@@ -227,6 +233,8 @@ impl CanvasView {
             document: None,
             overlay: None,
             select: SelectState::default(),
+            drag: DragState::default(),
+            frame: FrameState::default(),
             tool: ToolState::default(),
             strip: None,
             generation: 0,
@@ -450,7 +458,9 @@ impl CanvasView {
             .map(|open| open.selection().ids().to_vec())
             .unwrap_or_default();
         let pointer = self.pointer_over_canvas(ui, response);
-        let frame = Frame {
+        let tool_running = cx.session().active_tool().is_some();
+        let shift = ui.input(|input| input.modifiers.shift);
+        let grips = self.frame.update(&FrameInput {
             events: &events,
             rect,
             view: &self.view,
@@ -459,7 +469,34 @@ impl CanvasView {
             selection: &selection,
             pointer,
             active: self.pan_from.is_none(),
-            tool_running: cx.session().active_tool().is_some(),
+            tool_running,
+            shift,
+        });
+        let grabbed = grips.grabbed;
+        drag::apply(grips.effects, cx);
+        let moves = self.drag.update(&DragFrame {
+            events: &events,
+            rect,
+            view: &self.view,
+            geometry: geometry.as_deref(),
+            mode: self.mode,
+            selection: &selection,
+            pointer,
+            active: self.pan_from.is_none() && !grabbed,
+            tool_running,
+            shift,
+        });
+        drag::apply(moves, cx);
+        let frame = Frame {
+            events: &events,
+            rect,
+            view: &self.view,
+            geometry: geometry.as_deref(),
+            mode: self.mode,
+            selection: &selection,
+            pointer,
+            active: self.pan_from.is_none() && !grabbed,
+            tool_running,
             lasso: self.shared.settings().lasso,
             time,
         };
@@ -544,6 +581,11 @@ impl CanvasView {
         }
         if let Some(line) = self.tool.drag_line(rect, &self.view) {
             input.preview_lines.push((line, false));
+        }
+        if let Some(geometry) = self.geometry() {
+            let selected = input.selection.clone();
+            self.frame
+                .draw(&mut input, &geometry, &selected, self.mode, &self.view);
         }
         input
     }

@@ -267,6 +267,9 @@ impl SelectState {
                     ..
                 } => {
                     if let Some(press) = self.press.take() {
+                        if press.moved && press.hit.is_some() {
+                            continue;
+                        }
                         let current = selection_now(&result, frame.selection);
                         let double = !press.moved && self.is_double_click(*pos, frame.time);
                         result = Some(match press.hit {

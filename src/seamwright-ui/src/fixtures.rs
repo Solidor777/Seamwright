@@ -14,6 +14,7 @@ use egui::{Event, Key, Modifiers};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use glam::DVec2;
+use seamwright_cmd::builtin::pattern::ops::objects_bounds;
 use seamwright_cmd::{
     CommandDef, CommandError, CommandId, DockSide, Key as ChordKey, KeyChord, MessageDef, Mod,
     PanelContent, PanelDef, PanelId, PanelItem, PickKind, Platform, Preview, PreviewShape, Prompt,
@@ -25,6 +26,7 @@ use seamwright_doc::{
     ChoiceOption, Document, KindId, KindSchema, Message, Object, ObjectId, ParamDef, ParamName,
     ParamSchema, ParamType, ParamValues, QualifiedName, Unit, Value,
 };
+use seamwright_geom::Aabb;
 
 use seamwright_doc::native;
 
@@ -1476,6 +1478,89 @@ impl Shell {
         self.step();
     }
 
+    /// Drags the primary button from the pattern point `from` to `to` in millimetres in `steps`
+    /// equal moves with one frame each, then releases and runs frames until idle.
+    pub(crate) fn canvas_drag_steps(&mut self, from: DVec2, to: DVec2, steps: usize) {
+        let start = self.canvas_screen_of(from);
+        let end = self.canvas_screen_of(to);
+        let modifiers = Modifiers::default();
+        self.harness.hover_at(start);
+        self.harness.step();
+        self.canvas_button(start, egui::PointerButton::Primary, true, modifiers);
+        for step in 1..=steps {
+            self.harness
+                .hover_at(start + (end - start) * (step as f32 / steps as f32));
+            self.harness.step();
+        }
+        self.canvas_button(end, egui::PointerButton::Primary, false, modifiers);
+        self.step();
+    }
+
+    /// Drags the primary button from the pattern point `from` to `to` in millimetres in ten equal
+    /// moves with one frame each, calls `before_release` while the button is still held at `to`,
+    /// moves the pointer halfway back and on to `to` again, then releases and runs frames until
+    /// idle.
+    pub(crate) fn canvas_drag_then(
+        &mut self,
+        from: DVec2,
+        to: DVec2,
+        before_release: impl FnOnce(&mut Shell),
+    ) {
+        let start = self.canvas_screen_of(from);
+        let end = self.canvas_screen_of(to);
+        let modifiers = Modifiers::default();
+        self.harness.hover_at(start);
+        self.harness.step();
+        self.canvas_button(start, egui::PointerButton::Primary, true, modifiers);
+        for step in 1..=10 {
+            self.harness
+                .hover_at(start + (end - start) * (step as f32 / 10.0));
+            self.harness.step();
+        }
+        before_release(self);
+        self.harness.hover_at(start + (end - start) * 0.5);
+        self.harness.step();
+        self.harness.hover_at(end);
+        self.harness.step();
+        self.canvas_button(end, egui::PointerButton::Primary, false, modifiers);
+        self.step();
+    }
+
+    /// Drags the rotate handle of the selected pieces' transform frame so that the pointer turns
+    /// `radians` about the pivot, with `modifiers` held: presses on the handle, moves along the
+    /// arc in ten equal steps with one frame each and releases, then runs frames until idle.
+    pub(crate) fn canvas_drag_rotate_handle(&mut self, radians: f64, modifiers: Modifiers) {
+        let geometry = pattern_geometry(self);
+        let selection = self
+            .app()
+            .session()
+            .active_document()
+            .unwrap()
+            .selection()
+            .ids()
+            .to_vec();
+        let bounds = objects_bounds(&geometry, &selection).unwrap();
+        let zoom = self.app().canvas_status().unwrap().view.zoom;
+        let pivot = bounds.centre();
+        let arm = crate::canvas::rotate_handle(bounds, zoom) - pivot;
+        let start = self.canvas_screen_of(pivot + arm);
+        self.harness.hover_at(start);
+        self.harness.step();
+        self.harness.event(Event::ModifiersChanged(modifiers));
+        self.canvas_button(start, egui::PointerButton::Primary, true, modifiers);
+        let mut at = start;
+        for step in 1..=10 {
+            let turned = DVec2::from_angle(radians * f64::from(step) / 10.0).rotate(arm);
+            at = self.canvas_screen_of(pivot + turned);
+            self.harness.hover_at(at);
+            self.harness.step();
+        }
+        self.canvas_button(at, egui::PointerButton::Primary, false, modifiers);
+        self.harness
+            .event(Event::ModifiersChanged(Modifiers::default()));
+        self.step();
+    }
+
     /// Drags the primary button through the pattern points `path` in millimetres with `modifiers`
     /// held: presses at the first, moves to each next point in ten equal moves with one frame
     /// each, and releases at the last, then runs frames until idle.
@@ -1573,6 +1658,50 @@ pub(crate) fn value_of(shell: &Shell, id: ObjectId, param: &str) -> Value {
 pub(crate) fn undo_len(shell: &Shell) -> usize {
     let open = shell.app().session().active_document().unwrap();
     open.editor().history().undo_len()
+}
+
+/// Creates a rectangle piece with its lower-left corner at `corner` and the size `size`, both in
+/// millimetres, in the active document and returns its id. The creation selects the piece.
+pub(crate) fn shell_rect(shell: &mut Shell, corner: DVec2, size: DVec2) -> ObjectId {
+    let params = [
+        ("width", Value::mm(size.x)),
+        ("height", Value::mm(size.y)),
+        ("corner", Value::Point(corner)),
+    ];
+    shell.run_pattern("pattern.create_rectangle", &params);
+    *pattern_geometry(shell)
+        .pieces()
+        .iter()
+        .map(|piece| &piece.id)
+        .max()
+        .unwrap()
+}
+
+/// The bounds of the piece `piece` in the active document, in millimetres.
+pub(crate) fn piece_bounds(shell: &Shell, piece: ObjectId) -> Aabb {
+    objects_bounds(&pattern_geometry(shell), &[piece]).unwrap()
+}
+
+/// The angle in radians of the first edge of the outline of `piece`, from its start to its end.
+pub(crate) fn piece_rotation(shell: &Shell, piece: ObjectId) -> f64 {
+    let geometry = pattern_geometry(shell);
+    let outline = &geometry.piece(piece).unwrap().outline;
+    let edge = &outline.edges[0];
+    let start = geometry.point(edge.start).unwrap();
+    let end = geometry.point(edge.end).unwrap();
+    (end - start).to_angle()
+}
+
+/// A copy of the active document.
+pub(crate) fn active_document(shell: &Shell) -> Document {
+    let open = shell.app().session().active_document().unwrap();
+    open.editor().document().clone()
+}
+
+/// The number of steps the active document's redo history holds.
+pub(crate) fn redo_len(shell: &Shell) -> usize {
+    let open = shell.app().session().active_document().unwrap();
+    open.editor().history().redo_len()
 }
 
 /// The pattern geometry of the active document. Fails the test when no document is active.

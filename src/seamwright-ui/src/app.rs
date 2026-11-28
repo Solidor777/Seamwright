@@ -1273,6 +1273,9 @@ impl ShellApp {
             PanelEffect::CancelTool => {
                 self.session.cancel_tool();
             }
+            PanelEffect::CancelGesture(gesture) => {
+                self.session.cancel_gesture(gesture);
+            }
         }
     }
 

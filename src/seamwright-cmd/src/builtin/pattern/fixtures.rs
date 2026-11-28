@@ -5,10 +5,13 @@
 use std::sync::Arc;
 
 use glam::DVec2;
-use seamwright_doc::pattern::{ContourGeom, PatternGeometry};
-use seamwright_doc::{Document, ObjectId, ParamName, ParamValues, Value};
+use seamwright_doc::pattern::{
+    ContourGeom, ContourRole, GuideView, PatternGeometry, PatternKinds, SegmentView,
+};
+use seamwright_doc::{Document, Message, ObjectId, ParamName, ParamValues, Value};
 use seamwright_geom::Aabb;
 
+use super::ops::{ContourDesc, EdgeDesc, NodeDesc, PieceDesc, insert_piece};
 use crate::builtin::{CMD_SET_PARAM, CMD_UNDO, builtin_registry};
 use crate::{CommandError, CommandId, Selection, Session};
 
@@ -218,4 +221,115 @@ pub(crate) fn undo_len(session: &Session) -> usize {
         .editor()
         .history()
         .undo_len()
+}
+
+/// A parameter name from text.
+fn pn(text: &str) -> ParamName {
+    ParamName::new(text).unwrap()
+}
+
+/// Creates a selected triangle through (0, 0), (100, 0) and (30, 100) millimetres whose first
+/// segment is a Bezier with `handle_start` (10, 20) and `handle_end` (-10, 10), and returns the
+/// piece and that segment.
+pub(crate) fn bezier_triangle(session: &mut Session) -> (ObjectId, ObjectId) {
+    let node = |x: f64, y: f64, edge: EdgeDesc| NodeDesc {
+        at: DVec2::new(x, y),
+        smooth: false,
+        edge,
+    };
+    let bezier = EdgeDesc::Bezier {
+        handle_start: DVec2::new(10.0, 20.0),
+        handle_end: DVec2::new(-10.0, 10.0),
+    };
+    let desc = PieceDesc {
+        name: String::new(),
+        outline: ContourDesc {
+            role: ContourRole::Outline,
+            closed: true,
+            nodes: vec![
+                node(0.0, 0.0, bezier),
+                node(100.0, 0.0, EdgeDesc::Line),
+                node(30.0, 100.0, EdgeDesc::Line),
+            ],
+        },
+        internals: Vec::new(),
+    };
+    let label = Message::parse("pattern.create_polygon").unwrap();
+    let piece = session
+        .active_document_mut()
+        .unwrap()
+        .editor_mut()
+        .edit(&label, None, |tx| insert_piece(tx, &desc))
+        .unwrap();
+    set_selected(session, &[piece]);
+    (piece, outline_segment(session, piece, 0))
+}
+
+/// Creates a rectangle piece of `size` millimetres with its lower-left corner at `min`, which
+/// the command leaves selected, and returns it.
+pub(crate) fn rect(session: &mut Session, min: DVec2, size: DVec2) -> ObjectId {
+    let params = [
+        ("corner", Value::Point(min)),
+        ("width", Value::mm(size.x)),
+        ("height", Value::mm(size.y)),
+    ];
+    run(session, "pattern.create_rectangle", &params).unwrap();
+    session
+        .active_document()
+        .unwrap()
+        .selection()
+        .primary()
+        .unwrap()
+}
+
+/// The length in millimetres of the outline of `piece`.
+pub(crate) fn outline_length(session: &Session, piece: ObjectId) -> f64 {
+    geometry(session)
+        .piece(piece)
+        .unwrap()
+        .outline
+        .path
+        .length()
+}
+
+/// The `handle_start` offset in millimetres of the segment `segment`.
+pub(crate) fn handle_start(session: &Session, segment: ObjectId) -> DVec2 {
+    let object = snapshot(session);
+    SegmentView::read(object.object(segment).unwrap())
+        .unwrap()
+        .handle_start
+}
+
+/// Adds a guide through `origin` millimetres at `angle` radians and returns it.
+pub(crate) fn add_guide(session: &mut Session, origin: DVec2, angle: f64) -> ObjectId {
+    let kinds = PatternKinds::new();
+    let values = ParamValues::from([
+        (pn("origin"), Value::Point(origin)),
+        (pn("angle"), Value::rad(angle)),
+    ]);
+    let label = Message::parse("pattern.create_polygon").unwrap();
+    session
+        .active_document_mut()
+        .unwrap()
+        .editor_mut()
+        .edit(&label, None, |tx| tx.insert(&kinds.guide, values))
+        .unwrap()
+}
+
+/// The angle in radians of the guide `guide`.
+pub(crate) fn guide_angle(session: &Session, guide: ObjectId) -> f64 {
+    let document = snapshot(session);
+    GuideView::read(document.object(guide).unwrap())
+        .unwrap()
+        .angle
+}
+
+/// The vertex of the outline of `piece` at `index`, in outline order.
+pub(crate) fn vertex(session: &Session, piece: ObjectId, index: usize) -> ObjectId {
+    geometry(session).piece(piece).unwrap().outline.vertices()[index]
+}
+
+/// The position in millimetres of the point `point`.
+pub(crate) fn point_at(session: &Session, point: ObjectId) -> DVec2 {
+    geometry(session).point(point).unwrap()
 }

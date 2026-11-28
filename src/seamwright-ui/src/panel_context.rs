@@ -38,6 +38,8 @@ pub(crate) enum PanelEffect {
     ToolInput(ToolInput),
     /// Cancel the running tool.
     CancelTool,
+    /// Cancel a gesture: restore the document as it was before the gesture's first run.
+    CancelGesture(GestureId),
 }
 
 /// What every pane of one frame reads: the session and the user's settings.
@@ -354,6 +356,12 @@ impl<'a> PanelContext<'a> {
     /// ```
     pub fn cancel_tool(&mut self) {
         self.effects.push(PanelEffect::CancelTool);
+    }
+
+    /// Asks the shell to cancel `gesture` after the frame, restoring the document as it was
+    /// before the gesture's first run and leaving no redo step.
+    pub(crate) fn cancel_gesture(&mut self, gesture: GestureId) {
+        self.effects.push(PanelEffect::CancelGesture(gesture));
     }
 
     /// Draws the menu entry of `command`: its name, with its first shortcut at the right edge.

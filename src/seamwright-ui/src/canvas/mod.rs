@@ -20,6 +20,7 @@ use seamwright_doc::{
 use crate::units::display_number;
 use crate::{DisplayUnits, Menu, Strings, Text, UiMod, UiRegistrar, UiRegistryError};
 
+mod drag;
 mod navigation;
 mod overlap;
 mod paint;
@@ -27,6 +28,7 @@ mod select;
 mod settings;
 mod shared;
 mod tool_input;
+mod transform_frame;
 mod view;
 
 #[cfg(test)]
@@ -37,6 +39,8 @@ pub(crate) use settings::{CANVAS_FILE, CANVAS_TAG, CanvasSettings};
 #[cfg(test)]
 pub(crate) use shared::{Backend, CanvasStatus};
 pub(crate) use shared::{CanvasMode, CanvasRequest, CanvasShared};
+#[cfg(test)]
+pub(crate) use transform_frame::rotate_handle;
 
 use settings::{PIECE_STYLES, style_from, style_id};
 use view::CanvasView;
