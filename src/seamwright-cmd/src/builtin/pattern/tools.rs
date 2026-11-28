@@ -473,6 +473,7 @@ impl Tool for ShapeTool {
             return Err(ToolError::UnexpectedInput);
         };
         if self.first.is_none() {
+            self.target.reset();
             self.target.choose(document, pointer.press);
         }
         let (first, second) = match (self.first.take(), pointer.dragged) {

@@ -411,6 +411,192 @@ fn a_line_stops_at_the_chosen_end_segment() {
     assert_point_close(line.path.curves()[0].end(), dvec2(100.0, 70.0), 1e-9);
 }
 
+/// An open internal line through `pairs`, added to the piece; returns its geometry.
+fn open_line(
+    s: &mut crate::Session,
+    piece: ObjectId,
+    pairs: &[(f64, f64)],
+    kinds: &[&str],
+) -> seamwright_doc::pattern::ContourGeom {
+    let params = [
+        ("vertices", points(pairs)),
+        ("kinds", crate::builtin::pattern::fixtures::choices(kinds)),
+        ("closed", Value::Bool(false)),
+    ];
+    run(s, "pattern.add_internal_polygon", &params).unwrap();
+    last_internal(s, piece)
+}
+
+/// A vertex source takes the tangent of the segment that leaves it.
+#[test]
+fn a_vertex_source_uses_the_outgoing_segment() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    let corner = geometry(&s).piece(piece).unwrap().outline.edges[0].start;
+    let params = [
+        ("source", Value::Ref(Some(corner))),
+        ("length", Value::mm(30.0)),
+    ];
+    run(&mut s, "pattern.add_perpendicular_line", &params).unwrap();
+    let line = last_internal(&s, piece);
+    assert_point_close(line.path.curves()[0].start(), dvec2(0.0, 0.0), 1e-9);
+    assert_point_close(line.path.curves()[0].end(), dvec2(0.0, 30.0), 1e-9);
+}
+
+/// The last vertex of an open contour has no outgoing segment, so it takes the end tangent of the
+/// incoming one.
+#[test]
+fn the_last_vertex_of_an_open_contour_uses_the_incoming_segment() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    let line = open_line(
+        &mut s,
+        piece,
+        &[(50.0, 20.0), (150.0, 20.0)],
+        &["corner", "corner"],
+    );
+    let last = line.edges[0].end;
+    let params = [
+        ("source", Value::Ref(Some(last))),
+        ("length", Value::mm(30.0)),
+    ];
+    run(&mut s, "pattern.add_perpendicular_line", &params).unwrap();
+    let made = last_internal(&s, piece);
+    assert_point_close(made.path.curves()[0].start(), dvec2(150.0, 20.0), 1e-9);
+    assert_point_close(made.path.curves()[0].end(), dvec2(150.0, 50.0), 1e-9);
+}
+
+/// A curve point takes the tangent of the curve through it.
+#[test]
+fn a_curve_point_source_uses_the_curve_tangent() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    let line = open_line(
+        &mut s,
+        piece,
+        &[(50.0, 20.0), (100.0, 50.0), (150.0, 20.0)],
+        &["corner", "curve", "corner"],
+    );
+    let via = line.edges[0].via[0];
+    let params = [
+        ("source", Value::Ref(Some(via))),
+        ("length", Value::mm(30.0)),
+    ];
+    run(&mut s, "pattern.add_perpendicular_line", &params).unwrap();
+    let made = last_internal(&s, piece);
+    assert_point_close(made.path.curves()[0].start(), dvec2(100.0, 50.0), 1e-9);
+    assert_point_close(made.path.curves()[0].end(), dvec2(100.0, 80.0), 1e-6);
+}
+
+/// The y axis reference ignores the segment direction.
+#[test]
+fn y_axis_reference_ignores_the_segment_direction() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    let right = outline_segment(&s, piece, 1);
+    let params = [
+        ("source", Value::Ref(Some(right))),
+        ("reference", pick("y_axis")),
+        ("angle", Value::rad(0.0)),
+        ("length", Value::mm(40.0)),
+    ];
+    run(&mut s, "pattern.add_perpendicular_line", &params).unwrap();
+    let line = last_internal(&s, piece);
+    assert_point_close(line.path.curves()[0].start(), dvec2(200.0, 50.0), 1e-9);
+    assert_point_close(line.path.curves()[0].end(), dvec2(200.0, 90.0), 1e-9);
+}
+
+/// Reverse turns the line to the other side of the source.
+#[test]
+fn reverse_turns_the_line_around() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    let line = open_line(
+        &mut s,
+        piece,
+        &[(50.0, 50.0), (150.0, 50.0)],
+        &["corner", "corner"],
+    );
+    let source = Value::Ref(Some(line.edges[0].segment));
+    let params = [
+        ("source", source),
+        ("reverse", Value::Bool(true)),
+        ("length", Value::mm(30.0)),
+    ];
+    run(&mut s, "pattern.add_perpendicular_line", &params).unwrap();
+    let made = last_internal(&s, piece);
+    assert_point_close(made.path.curves()[0].end(), dvec2(100.0, 20.0), 1e-9);
+}
+
+/// Both sides with a fixed length runs that length to each side of the base point.
+#[test]
+fn both_sides_with_a_fixed_length_runs_to_each_side() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    let line = open_line(
+        &mut s,
+        piece,
+        &[(50.0, 50.0), (150.0, 50.0)],
+        &["corner", "corner"],
+    );
+    let params = [
+        ("source", Value::Ref(Some(line.edges[0].segment))),
+        ("both_sides", Value::Bool(true)),
+        ("length", Value::mm(30.0)),
+    ];
+    run(&mut s, "pattern.add_perpendicular_line", &params).unwrap();
+    let made = last_internal(&s, piece);
+    assert_point_close(made.path.curves()[0].start(), dvec2(100.0, 20.0), 1e-9);
+    assert_point_close(made.path.curves()[0].end(), dvec2(100.0, 80.0), 1e-9);
+}
+
+/// A segment of another piece cannot end the line.
+#[test]
+fn an_end_segment_of_another_piece_is_refused() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    let size = [("width", Value::mm(50.0)), ("height", Value::mm(50.0))];
+    let corner = ("corner", Value::Point(dvec2(300.0, 0.0)));
+    run(
+        &mut s,
+        "pattern.create_rectangle",
+        &[size[0].clone(), size[1].clone(), corner],
+    )
+    .unwrap();
+    let other = geometry(&s).pieces()[1].outline.edges[0].segment;
+    let params = [
+        ("source", Value::Ref(Some(outline_segment(&s, piece, 0)))),
+        ("end_at", Value::Ref(Some(other))),
+    ];
+    let err = run(&mut s, "pattern.add_perpendicular_line", &params).unwrap_err();
+    let expected = PatternError::BadValue {
+        object: other,
+        param: "end_at",
+    };
+    assert_eq!(err, CommandError::Failed(expected.message()));
+}
+
+/// The end segment wins over extending to the outline.
+#[test]
+fn the_end_segment_takes_precedence_over_the_outline() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    let across = open_line(
+        &mut s,
+        piece,
+        &[(0.0, 70.0), (200.0, 70.0)],
+        &["corner", "corner"],
+    );
+    let params = [
+        ("source", Value::Ref(Some(outline_segment(&s, piece, 0)))),
+        ("extend_to_outline", Value::Bool(true)),
+        ("end_at", Value::Ref(Some(across.edges[0].segment))),
+    ];
+    run(&mut s, "pattern.add_perpendicular_line", &params).unwrap();
+    let made = last_internal(&s, piece);
+    assert_point_close(made.path.curves()[0].end(), dvec2(100.0, 70.0), 1e-9);
+}
+
 /// A ray that meets nothing is refused and changes nothing; the run undoes and compares.
 #[test]
 fn a_perpendicular_line_runs_undoes_and_refuses_without_a_crossing() {
