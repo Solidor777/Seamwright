@@ -9,7 +9,7 @@
 
 use std::f64::consts::FRAC_PI_4;
 
-use egui::{Event, Key, PointerButton, Pos2, Rect};
+use egui::{Event, Pos2, Rect};
 use glam::DVec2;
 use seamwright_cmd::builtin::pattern::CMD_MOVE;
 use seamwright_doc::pattern::PatternGeometry;
@@ -18,7 +18,8 @@ use seamwright_render::canvas::snap::constrain_angle;
 use seamwright_render::canvas::{PickTarget, Viewport, pick, target_id};
 
 use super::command_id;
-use super::select::{CLICK_SLOP_POINTS, filter_for, tolerance_mm, world_of};
+use super::hold::{Hold, PressGate, read_events};
+use super::select::{filter_for, tolerance_mm, world_of};
 use super::shared::CanvasMode;
 use crate::PanelContext;
 
@@ -90,115 +91,57 @@ pub(super) struct DragFrame<'a> {
     pub(super) shift: bool,
 }
 
-/// A held primary button that went down on an object.
-struct Hold {
-    /// Where the button went down, on screen.
-    start: Pos2,
+/// What a press on an object took, and what its drag has done so far.
+struct Pressed {
     /// The pattern point under the press, in millimetres.
     start_world: DVec2,
-    /// Where the pointer is now, on screen.
-    current: Pos2,
     /// The object the press picked.
     hit: PickTarget,
-    /// Whether the pointer has moved beyond the click slop.
-    moved: bool,
-    /// The gesture of the drag, once it has started.
-    gesture: Option<GestureId>,
     /// The objects the drag moves, once it has started.
     objects: Vec<ObjectId>,
     /// The offset from the press that the document already holds, in millimetres.
     applied: DVec2,
-    /// Whether Escape ended the drag. The button stays held until its release.
-    cancelled: bool,
 }
 
 /// What the canvas remembers between frames about dragging objects.
 #[derive(Default)]
 pub(super) struct DragState {
     /// The held primary button, if it went down on an object.
-    hold: Option<Hold>,
+    hold: Option<Hold<Pressed>>,
 }
 
 impl DragState {
     /// Reads the events of `frame` and returns what they ask for, oldest first.
     pub(super) fn update(&mut self, frame: &DragFrame<'_>) -> Vec<Effect> {
         let mut effects = Vec::new();
-        let mut released = false;
-        for event in frame.events {
-            match event {
-                Event::PointerButton {
-                    pos,
-                    button: PointerButton::Primary,
-                    pressed: true,
-                    modifiers,
-                } if frame.active
-                    && frame.pointer.is_some()
-                    && frame.rect.contains(*pos)
-                    && !frame.tool_running
-                    && !modifiers.alt =>
-                {
-                    let at = world_of(frame.view, frame.rect, *pos);
-                    let hit = frame.geometry.and_then(|geometry| {
-                        pick(
-                            geometry,
-                            at,
-                            tolerance_mm(frame.view),
-                            &filter_for(frame.mode),
-                            &[],
-                        )
-                    });
-                    self.hold = hit.map(|hit| Hold {
-                        start: *pos,
-                        start_world: at,
-                        current: *pos,
-                        hit,
-                        moved: false,
-                        gesture: None,
-                        objects: Vec::new(),
-                        applied: DVec2::ZERO,
-                        cancelled: false,
-                    });
-                }
-                Event::PointerMoved(pos) => {
-                    if let Some(hold) = &mut self.hold {
-                        hold.current = *pos;
-                        hold.moved |= (*pos - hold.start).length() >= CLICK_SLOP_POINTS;
-                    }
-                }
-                Event::PointerButton {
-                    pos,
-                    button: PointerButton::Primary,
-                    pressed: false,
-                    ..
-                } => {
-                    if let Some(hold) = &mut self.hold {
-                        hold.current = *pos;
-                        hold.moved |= (*pos - hold.start).length() >= CLICK_SLOP_POINTS;
-                        released = true;
-                    }
-                }
-                Event::Key {
-                    key: Key::Escape,
-                    pressed: true,
-                    ..
-                } => {
-                    if let Some(hold) = &mut self.hold
-                        && !hold.cancelled
-                    {
-                        hold.cancelled = true;
-                        if let Some(gesture) = hold.gesture {
-                            effects.push(Effect::Cancel(gesture));
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
+        let gate = PressGate {
+            rect: frame.rect,
+            pointer: frame.pointer,
+            active: frame.active,
+            tool_running: frame.tool_running,
+        };
+        let released = read_events(&mut self.hold, frame.events, &gate, &mut effects, |pos| {
+            let at = world_of(frame.view, frame.rect, pos);
+            let hit = frame.geometry.and_then(|geometry| {
+                pick(
+                    geometry,
+                    at,
+                    tolerance_mm(frame.view),
+                    &filter_for(frame.mode),
+                    &[],
+                )
+            })?;
+            Some(Pressed {
+                start_world: at,
+                hit,
+                objects: Vec::new(),
+                applied: DVec2::ZERO,
+            })
+        });
         if let Some(hold) = &mut self.hold
-            && hold.moved
-            && !hold.cancelled
+            && hold.is_running()
         {
-            hold.step(frame, &mut effects);
+            step(hold, frame, &mut effects);
         }
         if released {
             self.hold = None;
@@ -207,43 +150,38 @@ impl DragState {
     }
 }
 
-impl Hold {
-    /// Queues the move that brings the objects to the pointer: the first step also starts the
-    /// gesture and selects the pressed object when it is not selected.
-    fn step(&mut self, frame: &DragFrame<'_>, effects: &mut Vec<Effect>) {
-        let gesture = match self.gesture {
-            Some(gesture) => gesture,
-            None => {
-                let pressed = target_id(self.hit);
-                self.objects = if frame.selection.contains(&pressed) {
-                    frame.selection.to_vec()
-                } else {
-                    effects.push(Effect::Select(vec![pressed]));
-                    vec![pressed]
-                };
-                let gesture = GestureId::fresh();
-                self.gesture = Some(gesture);
-                gesture
-            }
-        };
-        let cursor = world_of(frame.view, frame.rect, self.current);
-        let offset = if frame.shift {
-            constrain_angle(self.start_world, cursor, FRAC_PI_4) - self.start_world
+/// Queues the move that brings the objects to the pointer: the first step also starts the
+/// gesture and selects the pressed object when it is not selected.
+fn step(hold: &mut Hold<Pressed>, frame: &DragFrame<'_>, effects: &mut Vec<Effect>) {
+    let first = hold.gesture.is_none();
+    let gesture = hold.gesture();
+    if first {
+        let pressed = target_id(hold.data.hit);
+        hold.data.objects = if frame.selection.contains(&pressed) {
+            frame.selection.to_vec()
         } else {
-            cursor - self.start_world
+            effects.push(Effect::Select(vec![pressed]));
+            vec![pressed]
         };
-        let delta = offset - self.applied;
-        if delta == DVec2::ZERO {
-            return;
-        }
-        self.applied = offset;
-        effects.push(Effect::Run {
-            command: CMD_MOVE,
-            params: params(&[
-                ("objects", Value::RefList(self.objects.clone())),
-                ("delta", Value::Point(delta)),
-            ]),
-            gesture,
-        });
     }
+    let start = hold.data.start_world;
+    let cursor = world_of(frame.view, frame.rect, hold.current);
+    let offset = if frame.shift {
+        constrain_angle(start, cursor, FRAC_PI_4) - start
+    } else {
+        cursor - start
+    };
+    let delta = offset - hold.data.applied;
+    if delta == DVec2::ZERO {
+        return;
+    }
+    hold.data.applied = offset;
+    effects.push(Effect::Run {
+        command: CMD_MOVE,
+        params: params(&[
+            ("objects", Value::RefList(hold.data.objects.clone())),
+            ("delta", Value::Point(delta)),
+        ]),
+        gesture,
+    });
 }

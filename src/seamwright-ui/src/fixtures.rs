@@ -1632,6 +1632,16 @@ impl Shell {
         self.step();
     }
 
+    /// Drags like `canvas_drag_path` with `modifiers` held as keys for the whole drag, so that
+    /// the frame logic reads them as held, then lets the keys go and runs frames until idle.
+    pub(crate) fn canvas_drag_path_keys(&mut self, path: &[DVec2], modifiers: Modifiers) {
+        self.harness.event(Event::ModifiersChanged(modifiers));
+        self.canvas_drag_path(path, modifiers);
+        self.harness
+            .event(Event::ModifiersChanged(Modifiers::default()));
+        self.step();
+    }
+
     /// Presses the middle button at the centre of the canvas, moves by `delta` logical pixels
     /// in ten equal moves with one frame each, and releases.
     pub(crate) fn canvas_pan_drag(&mut self, delta: egui::Vec2) {
