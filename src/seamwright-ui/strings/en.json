@@ -151,6 +151,7 @@
     "quit.discard": "Quit Without Saving",
     "status.quit_cancelled": "Quit cancelled",
     "status.picker_open": "A file picker is already open",
+    "status.clipboard_not_pattern": "The clipboard holds no pattern pieces.",
     "close.title": "Save changes to {title} before closing?",
     "close.save": "Save and Close",
     "close.discard": "Close Without Saving",

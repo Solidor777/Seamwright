@@ -6,6 +6,7 @@
 
 mod app;
 mod canvas;
+mod clipboard;
 mod dirs;
 mod dock;
 mod document_area;

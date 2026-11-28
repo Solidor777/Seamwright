@@ -141,8 +141,20 @@ fn copy_cut_and_paste_events_reach_the_keymap() {
         .session_mut()
         .keymap_mut()
         .bind(KeyChord::parse("Mod+V").unwrap(), add);
+    let fragment = {
+        let document = shell
+            .app()
+            .session()
+            .active_document()
+            .unwrap()
+            .editor()
+            .document();
+        seamwright_doc::Fragment::extract(document, &[])
+            .unwrap()
+            .to_json()
+    };
     shell.send(egui::Event::Copy);
-    shell.send(egui::Event::Paste("text".into()));
+    shell.send(egui::Event::Paste(fragment));
     shell.send(egui::Event::Cut);
     let document = shell
         .app()

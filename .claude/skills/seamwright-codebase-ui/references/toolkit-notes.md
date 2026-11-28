@@ -45,6 +45,7 @@ For egui 0.37.0, eframe 0.37.0, egui_kittest 0.37.0 and kittest 0.5.0. Signature
 
 - `response.request_focus()`, `surrender_focus()`, `has_focus()`. `Memory::request_focus(id)`, `has_focus(id)`, `focused()`, `set_focus_lock_filter(id, EventFilter)`.
 - `ctx.egui_wants_keyboard_input()` is true while any widget has keyboard focus. `ctx.text_edit_focused()` is true only for a text field.
+- Copy text to the system clipboard with `ctx.copy_text(String)`, which queues `OutputCommand::CopyText` in `PlatformOutput::commands`; `ctx.output(|o| ..)` reads them inside a frame.
 - Events, read with `ctx.input(|i| ..)` from `i.events`: `Event::Key { key, physical_key, pressed, repeat, modifiers }`, `Copy`, `Cut`, `Paste(String)`, `Text(String)`, `ModifiersChanged`, `PointerMoved(Pos2)`, `PointerButton { pos, button, pressed, modifiers }`, `MouseWheel { unit, delta, phase, source, modifiers }`.
 - `Modifiers { alt, ctrl, shift, mac_cmd, command }`. `command` is Ctrl on Windows and Linux and Cmd on macOS.
 - `egui::Key::name()`, `symbol_or_name()`, `from_name()`. `egui::PointerButton::{Primary, Secondary, Middle, Extra1, Extra2}`.
