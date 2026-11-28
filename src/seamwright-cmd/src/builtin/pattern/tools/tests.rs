@@ -349,6 +349,45 @@ fn an_internal_shape_outside_every_piece_is_refused() {
     assert!(s.active_tool().is_some());
 }
 
+/// A refused press outside every piece does not fix the piece: the next drag inside a piece adds
+/// its shape there.
+#[test]
+fn an_internal_shape_retries_after_a_press_outside_every_piece() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    s.start_tool(&tool("pattern.internal_rectangle"), &ParamValues::new())
+        .unwrap();
+    let outside = drag(dvec2(500.0, 20.0), dvec2(540.0, 60.0), Modifiers::default());
+    assert!(matches!(s.tool_input(outside), Err(ToolError::Rejected(_))));
+    let inside = drag(dvec2(30.0, 20.0), dvec2(70.0, 60.0), Modifiers::default());
+    assert_eq!(s.tool_input(inside).unwrap(), ToolProgress::Finished);
+    assert_eq!(internal_bounds(&s, piece).len(), 1);
+}
+
+/// A refused zero-size attempt inside one piece does not keep that piece for the next attempt.
+#[test]
+fn an_internal_shape_after_a_refused_attempt_goes_to_the_piece_under_its_own_press() {
+    let mut s = pattern_session();
+    let first = piece_200x100(&mut s);
+    let size = [("width", Value::mm(50.0)), ("height", Value::mm(50.0))];
+    let corner = ("corner", Value::Point(dvec2(300.0, 0.0)));
+    run(
+        &mut s,
+        "pattern.create_rectangle",
+        &[size[0].clone(), size[1].clone(), corner],
+    )
+    .unwrap();
+    let second = pieces_of(&s).pieces()[1].id;
+    s.start_tool(&tool("pattern.internal_ellipse"), &ParamValues::new())
+        .unwrap();
+    let flat = drag(dvec2(10.0, 10.0), dvec2(60.0, 10.0), Modifiers::default());
+    assert!(matches!(s.tool_input(flat), Err(ToolError::Rejected(_))));
+    let shape = drag(dvec2(310.0, 10.0), dvec2(340.0, 30.0), Modifiers::default());
+    assert_eq!(s.tool_input(shape).unwrap(), ToolProgress::Finished);
+    assert_eq!(internal_bounds(&s, second).len(), 1);
+    assert!(internal_bounds(&s, first).is_empty());
+}
+
 /// An open internal line finishes on Confirm with two vertices, and a click on the first vertex
 /// does not close it.
 #[test]
