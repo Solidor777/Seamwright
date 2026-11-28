@@ -1018,7 +1018,9 @@ impl ShellApp {
     /// lacks.
     ///
     /// An unknown or disabled command is reported as not available. The parameters that lack a
-    /// default are the missing ones. With none missing the command runs. When the only one is a
+    /// default are the missing ones. With none missing and no suggestion function the command
+    /// runs; a command with a suggestion function always asks, since the suggestion is offered in
+    /// the prompt. When the only one is a
     /// file path and the program has file pickers, a picker opens without blocking the window and
     /// its answer, when it comes, is the path; cancelling it runs nothing. Otherwise a prompt asks
     /// for the missing values.
@@ -1039,7 +1041,7 @@ impl ShellApp {
             .iter()
             .filter(|param| param.default.is_none())
             .collect();
-        if missing.is_empty() {
+        if missing.is_empty() && def.suggest.is_none() {
             self.run_invoked(command, &ParamValues::new());
             return;
         }

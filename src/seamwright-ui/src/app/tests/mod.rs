@@ -8,4 +8,5 @@ mod layouts;
 mod lifecycle;
 mod menus;
 mod startup;
+mod suggest;
 mod toolbar;

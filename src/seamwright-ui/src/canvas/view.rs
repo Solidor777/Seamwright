@@ -15,7 +15,7 @@ use seamwright_cmd::builtin::pattern::{
     CMD_ADD_CURVE_POINT, CMD_ADD_POINT, CMD_CREATE_CIRCLE, CMD_CREATE_SPIRAL, CMD_MOVE,
     TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE, TOOL_INTERNAL_POLYGON,
     TOOL_INTERNAL_RECTANGLE, TOOL_PASTE_HERE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON,
-    TOOL_RECTANGLE,
+    TOOL_RECTANGLE, TOOL_ROUND_CORNER,
 };
 use seamwright_cmd::{Action, PreviewShape, Selection, ToolId};
 use seamwright_doc::{ObjectId, ParamValues, Value, pattern::PatternGeometry};
@@ -78,9 +78,9 @@ enum StripAction {
 }
 
 /// The tool strip buttons from top to bottom: the two modes, the four piece tools, the three
-/// internal drawing tools, the perpendicular line tool, the paste tool, then the circle and spiral
+/// internal drawing tools, the perpendicular line tool, the round corner tool, the paste tool, then the circle and spiral
 /// commands.
-const TOOL_STRIP: [(StripAction, Icon); 13] = [
+const TOOL_STRIP: [(StripAction, Icon); 14] = [
     (
         StripAction::Mode(CMD_MODE_PIECES, CanvasMode::Pieces),
         Icon::ARROW_POINTER,
@@ -102,6 +102,10 @@ const TOOL_STRIP: [(StripAction, Icon); 13] = [
     (
         StripAction::Tool(TOOL_PERPENDICULAR_LINE),
         Icon::RULER_COMBINED,
+    ),
+    (
+        StripAction::Tool(TOOL_ROUND_CORNER),
+        Icon::CIRCLE_HALF_STROKE,
     ),
     (StripAction::Tool(TOOL_PASTE_HERE), Icon::PASTE),
     (StripAction::Command(CMD_CREATE_CIRCLE), Icon::CIRCLE_DOT),
@@ -887,32 +891,26 @@ impl CanvasView {
         let mut strip = ui.new_child(
             UiBuilder::new()
                 .max_rect(area)
-                .layout(Layout::top_down(Align::Min)),
+                .layout(Layout::top_down(Align::Min).with_main_wrap(true)),
         );
         let family = egui::FontFamily::Name(ICON_FAMILY.into());
         let mut clicked = None;
-        let scroll = egui::ScrollArea::vertical().id_salt(("canvas_tool_strip", self.id));
         let group = strip
             .scope(|ui| {
-                scroll.show(ui, |ui| {
-                    for button in &buttons {
-                        let glyph = egui::RichText::new(button.icon.0).family(family.clone());
-                        let widget = egui::Button::new(glyph)
-                            .selected(button.selected)
-                            .min_size(vec2(TOOL_BUTTON_POINTS, TOOL_BUTTON_POINTS));
-                        let response = ui.add_enabled(button.enabled, widget);
-                        let response = response.accessible_name(&button.name);
-                        let response = response
-                            .on_hover_text(&button.tip)
-                            .on_disabled_hover_text(&button.tip);
-                        if response.gained_focus() {
-                            response.scroll_to_me(None);
-                        }
-                        if response.clicked() {
-                            clicked = Some(button.action);
-                        }
+                for button in &buttons {
+                    let glyph = egui::RichText::new(button.icon.0).family(family.clone());
+                    let widget = egui::Button::new(glyph)
+                        .selected(button.selected)
+                        .min_size(vec2(TOOL_BUTTON_POINTS, TOOL_BUTTON_POINTS));
+                    let response = ui.add_enabled(button.enabled, widget);
+                    let response = response.accessible_name(&button.name);
+                    let response = response
+                        .on_hover_text(&button.tip)
+                        .on_disabled_hover_text(&button.tip);
+                    if response.clicked() {
+                        clicked = Some(button.action);
                     }
-                });
+                }
             })
             .response;
         let name = cx.strings().text(Text::CanvasToolStrip).to_owned();

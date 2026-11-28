@@ -8,8 +8,8 @@ use seamwright_geom::ParamCurve;
 
 use super::{TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_POLYGON, TOOL_RECTANGLE};
 use crate::builtin::pattern::fixtures::{
-    geometry, internal_bounds, last_internal, outline_segment, pattern_session, piece_200x100, run,
-    set_selected,
+    geometry, internal_bounds, last_internal, outline_segment, pattern_session, piece_200x100,
+    point_at, run, set_selected, vertex,
 };
 use crate::{Modifiers, PointerInput, Session, ToolError, ToolId, ToolInput, ToolProgress};
 
@@ -538,5 +538,43 @@ fn the_perpendicular_tool_finishes_on_an_end_segment_or_confirm() {
         last_internal(&s, piece).path.curves()[0].end(),
         dvec2(100.0, 50.0),
         1e-9,
+    );
+}
+
+/// The round corner tool takes a corner, then a typed length or a click that sets the length.
+#[test]
+fn the_round_corner_tool_uses_the_typed_length() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    let corner = vertex(&s, piece, 1);
+    let start = || tool("pattern.round_corner");
+    s.start_tool(&start(), &ParamValues::new()).unwrap();
+    assert_eq!(
+        s.tool_input(click(dvec2(0.0, 0.0))),
+        Err(ToolError::UnexpectedInput)
+    );
+    s.tool_input(ToolInput::Object(corner)).unwrap();
+    let typed = ToolInput::Value {
+        name: pn("length"),
+        value: Value::mm(20.0),
+    };
+    assert_eq!(s.tool_input(typed).unwrap(), ToolProgress::Finished);
+    let built = geometry(&s);
+    let vertices = built.piece(piece).unwrap().outline.vertices();
+    assert_eq!(vertices.len(), 5);
+    let positions: Vec<DVec2> = vertices.iter().map(|v| point_at(&s, *v)).collect();
+    for expected in [dvec2(180.0, 0.0), dvec2(200.0, 20.0)] {
+        assert!(positions.iter().any(|p| p.distance(expected) < 1e-9));
+    }
+    s.start_tool(&start(), &ParamValues::new()).unwrap();
+    let corner = vertex(&s, piece, 0);
+    s.tool_input(ToolInput::Object(corner)).unwrap();
+    assert_eq!(
+        s.tool_input(click(dvec2(0.0, 15.0))).unwrap(),
+        ToolProgress::Finished
+    );
+    assert_eq!(
+        geometry(&s).piece(piece).unwrap().outline.vertices().len(),
+        6
     );
 }

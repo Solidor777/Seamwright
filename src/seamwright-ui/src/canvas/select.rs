@@ -35,7 +35,8 @@ const LASSO_SAMPLE_POINTS: f32 = 2.0;
 pub(super) const CLICK_SLOP_POINTS: f32 = 4.0;
 
 /// The kinds of object a click, a box and a hover reach in `mode`: pieces and internal contours
-/// in piece mode, points, segments and the handles of selected segments in point mode.
+/// in piece mode, points, segments and the handles of selected segments in point mode, segments
+/// in curvature mode.
 pub(super) fn filter_for(mode: CanvasMode) -> PickFilter {
     match mode {
         CanvasMode::Pieces => PickFilter {
@@ -47,6 +48,10 @@ pub(super) fn filter_for(mode: CanvasMode) -> PickFilter {
             points: true,
             segments: true,
             handles: true,
+            ..PickFilter::default()
+        },
+        CanvasMode::Curvature => PickFilter {
+            segments: true,
             ..PickFilter::default()
         },
     }
@@ -448,6 +453,16 @@ pub(super) fn cycle(
     forward: bool,
 ) -> Option<ObjectId> {
     let primary = selection.last().copied();
+    let of_primary = primary
+        .and_then(|id| geometry.owner(id))
+        .map(|owner| owner.piece);
+    let contours = || {
+        geometry
+            .pieces()
+            .iter()
+            .filter(|piece| of_primary.is_none_or(|owner| owner == piece.id))
+            .flat_map(|piece| std::iter::once(&piece.outline).chain(&piece.internals))
+    };
     let candidates: Vec<ObjectId> = match mode {
         CanvasMode::Pieces => geometry
             .pieces()
@@ -455,15 +470,16 @@ pub(super) fn cycle(
             .map(|piece| piece.id)
             .filter(|id| !geometry.is_locked(*id))
             .collect(),
+        CanvasMode::Curvature => {
+            let segments: BTreeSet<ObjectId> = contours()
+                .flat_map(|contour| &contour.edges)
+                .map(|edge| edge.segment)
+                .filter(|id| !geometry.is_locked(*id))
+                .collect();
+            segments.into_iter().collect()
+        }
         CanvasMode::Points => {
-            let of_primary = primary
-                .and_then(|id| geometry.owner(id))
-                .map(|owner| owner.piece);
-            let points: BTreeSet<ObjectId> = geometry
-                .pieces()
-                .iter()
-                .filter(|piece| of_primary.is_none_or(|owner| owner == piece.id))
-                .flat_map(|piece| std::iter::once(&piece.outline).chain(&piece.internals))
+            let points: BTreeSet<ObjectId> = contours()
                 .flat_map(|contour| &contour.edges)
                 .flat_map(|edge| {
                     [edge.start, edge.end]

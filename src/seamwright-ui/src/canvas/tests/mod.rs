@@ -4,6 +4,7 @@
 use glam::DVec2;
 
 mod clipboard;
+mod curves;
 mod exit;
 mod navigation;
 mod points;

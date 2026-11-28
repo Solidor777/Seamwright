@@ -126,20 +126,20 @@ const MAX_PARTS: i64 = 1000;
 const MAX_CURVE_POINTS: i64 = 100;
 
 /// A segment read from a document: its view, its end points and its curves.
-struct SegmentData {
+pub(super) struct SegmentData {
     /// The typed values of the segment.
-    view: SegmentView,
+    pub(super) view: SegmentView,
     /// The position of the start point, in millimetres.
-    start: DVec2,
+    pub(super) start: DVec2,
     /// The position of the end point, in millimetres.
-    end: DVec2,
+    pub(super) end: DVec2,
     /// The curves the segment draws: one except for a spline, which has one per via point plus one.
-    curves: Vec<Curve>,
+    pub(super) curves: Vec<Curve>,
 }
 
 impl SegmentData {
     /// Reads the segment `id` from `doc`.
-    fn read(doc: &Document, id: ObjectId) -> Result<SegmentData, CommandError> {
+    pub(super) fn read(doc: &Document, id: ObjectId) -> Result<SegmentData, CommandError> {
         let view = SegmentView::read(object(doc, id)?)?;
         let start = read_point(doc, view.start)?.at;
         let end = read_point(doc, view.end)?.at;
@@ -158,12 +158,12 @@ impl SegmentData {
     }
 
     /// The length of the segment in millimetres.
-    fn length(&self) -> f64 {
+    pub(super) fn length(&self) -> f64 {
         self.curves.iter().map(Curve::length).sum()
     }
 
     /// The segment as an open path.
-    fn path(&self) -> Result<Path, PatternError> {
+    pub(super) fn path(&self) -> Result<Path, PatternError> {
         Path::new(self.curves.clone(), false).map_err(|error| PatternError::Geometry {
             object: self.view.id,
             error,
@@ -198,7 +198,7 @@ struct Cut {
 
 /// The start and end handle offsets of `curve` in millimetres: the offset of the first control
 /// point from the start and of the last control point from the end. A line has none.
-fn offsets(curve: &Curve) -> (DVec2, DVec2) {
+pub(super) fn offsets(curve: &Curve) -> (DVec2, DVec2) {
     match curve {
         Curve::Line(_) => (DVec2::ZERO, DVec2::ZERO),
         Curve::Conic(c) => (c.p1 - c.p0, c.p1 - c.p2),
@@ -390,7 +390,7 @@ fn refine_cut(
 }
 
 /// Writes the shape values of the segment `id`.
-fn write_shape(
+pub(super) fn write_shape(
     tx: &mut Transaction<'_>,
     id: ObjectId,
     shape: SegmentShape,
@@ -447,7 +447,7 @@ fn apply_cut(
 /// Splits the segment `segment` of `contour` at `length` mm from its start with a new vertex,
 /// which is smooth unless the segment is a line. A length that is not inside the segment gives
 /// `OutOfRange`.
-fn split_segment(
+pub(super) fn split_segment(
     tx: &mut Transaction<'_>,
     contour: ObjectId,
     segment: ObjectId,
@@ -489,7 +489,7 @@ fn split_all(
 }
 
 /// The ids of the active selection, in order.
-fn selected(context: &CommandContext<'_>) -> Vec<ObjectId> {
+pub(super) fn selected(context: &CommandContext<'_>) -> Vec<ObjectId> {
     context
         .session()
         .active_document()
@@ -499,7 +499,7 @@ fn selected(context: &CommandContext<'_>) -> Vec<ObjectId> {
 
 /// The segment a command works on: the parameter `name` when it names one, else the selection's
 /// primary segment (the last selected segment), else `NothingSelected`.
-fn segment_arg(
+pub(super) fn segment_arg(
     context: &CommandContext<'_>,
     geometry: &PatternGeometry,
     params: &ParamValues,
@@ -524,7 +524,7 @@ fn segment_arg(
 
 /// The point a command works on: the parameter, else the selection's primary point (the last
 /// selected point).
-fn point_arg(
+pub(super) fn point_arg(
     context: &CommandContext<'_>,
     geometry: &PatternGeometry,
     params: &ParamValues,
@@ -566,21 +566,21 @@ fn segment_pair(
 }
 
 /// The owner record of `id` in `geometry`.
-fn owner_of(geometry: &PatternGeometry, id: ObjectId) -> Result<Owner, CommandError> {
+pub(super) fn owner_of(geometry: &PatternGeometry, id: ObjectId) -> Result<Owner, CommandError> {
     geometry
         .owner(id)
         .ok_or_else(|| PatternError::MissingObject(id).into())
 }
 
 /// The contour that `owner` names.
-fn contour_of(owner: &Owner) -> Result<ObjectId, CommandError> {
+pub(super) fn contour_of(owner: &Owner) -> Result<ObjectId, CommandError> {
     owner
         .contour
         .ok_or_else(|| PatternError::MissingObject(owner.piece).into())
 }
 
 /// Refuses with `Locked` when one of `ids` is locked or owned by a locked object.
-fn unlocked(
+pub(super) fn unlocked(
     context: &CommandContext<'_>,
     geometry: &PatternGeometry,
     ids: &[ObjectId],
@@ -983,7 +983,7 @@ fn end_handle(data: &SegmentData) -> Option<DVec2> {
 }
 
 /// The segments of `contour` that end and start at the vertex `point`, when it has both.
-fn joining(
+pub(super) fn joining(
     doc: &Document,
     contour: ObjectId,
     point: ObjectId,
@@ -1151,7 +1151,7 @@ fn convert_point(
 
 /// The optional reference parameter `name` to an object of `kind`; it defaults to no object,
 /// which means the selection's primary one.
-fn ref_def(name: &str, label: &str, kind: KindId) -> ParamDef {
+pub(super) fn ref_def(name: &str, label: &str, kind: KindId) -> ParamDef {
     let ty = ParamType::Ref {
         kinds: vec![kind],
         optional: true,
@@ -1160,7 +1160,7 @@ fn ref_def(name: &str, label: &str, kind: KindId) -> ParamDef {
 }
 
 /// The optional segment reference parameter `name`.
-fn segment_def(name: &str, label: &str) -> ParamDef {
+pub(super) fn segment_def(name: &str, label: &str) -> ParamDef {
     ref_def(name, label, PatternKinds::new().segment)
 }
 
@@ -1175,7 +1175,7 @@ fn distance_def() -> ParamDef {
 }
 
 /// A choice parameter `name` over `ids` that defaults to `default`.
-fn choice_def(name: &str, label: &str, ids: &[&str], default: &str) -> ParamDef {
+pub(super) fn choice_def(name: &str, label: &str, ids: &[&str], default: &str) -> ParamDef {
     let default = Some(Value::Choice(default.to_owned()));
     def(name, label, choice_type(ids), default)
 }
@@ -1187,7 +1187,7 @@ fn count_def(max: i64, default: i64) -> ParamDef {
 }
 
 /// The schema of `defs`; the names in each list are distinct.
-fn schema(defs: Vec<ParamDef>) -> ParamSchema {
+pub(super) fn schema(defs: Vec<ParamDef>) -> ParamSchema {
     ParamSchema::new(defs).expect("the point command parameters have distinct names")
 }
 

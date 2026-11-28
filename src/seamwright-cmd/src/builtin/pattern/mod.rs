@@ -16,6 +16,7 @@ use crate::{MessageDef, Mod, Registrar, RegistryError};
 
 mod clipboard;
 mod create;
+mod curves;
 #[cfg(test)]
 mod fixtures;
 mod internals;
@@ -31,6 +32,7 @@ pub use create::{
     CMD_CREATE_CIRCLE, CMD_CREATE_ELLIPSE, CMD_CREATE_FREEHAND, CMD_CREATE_POLYGON,
     CMD_CREATE_RECTANGLE, CMD_CREATE_SPIRAL,
 };
+pub use curves::{CMD_BEND_SEGMENT, CMD_REDUCE_POINTS, CMD_SCALE_CURVATURE, CMD_SMOOTH_CORNER};
 pub use internals::{
     CMD_ADD_INTERNAL_CIRCLE, CMD_ADD_INTERNAL_ELLIPSE, CMD_ADD_INTERNAL_POLYGON,
     CMD_ADD_INTERNAL_RECTANGLE, CMD_ADD_PERPENDICULAR_LINE, CMD_SET_CONTOUR_ROLE,
@@ -47,7 +49,7 @@ pub use select::{
 pub use tools::{
     TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE, TOOL_INTERNAL_POLYGON,
     TOOL_INTERNAL_RECTANGLE, TOOL_PASTE_HERE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON,
-    TOOL_RECTANGLE,
+    TOOL_RECTANGLE, TOOL_ROUND_CORNER,
 };
 pub use transform::{CMD_ALIGN, CMD_DISTRIBUTE, CMD_FLIP, CMD_MOVE, CMD_ROTATE, CMD_SCALE};
 
@@ -85,6 +87,7 @@ impl Mod for PatternMod {
         }
         clipboard::register(registrar)?;
         create::register(registrar)?;
+        curves::register(registrar)?;
         internals::register(registrar)?;
         lock::register(registrar)?;
         points::register(registrar)?;

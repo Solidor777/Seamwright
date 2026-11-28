@@ -76,6 +76,9 @@ pub(crate) const CMD_MODE_PIECES: &str = "canvas.mode_pieces";
 /// The id of the command that makes a click pick points and handles.
 pub(crate) const CMD_MODE_POINTS: &str = "canvas.mode_points";
 
+/// The id of the command that makes a drag on a segment bend it.
+pub(crate) const CMD_MODE_CURVATURE: &str = "canvas.mode_curvature";
+
 /// The id of the command that selects the next pickable object.
 pub(crate) const CMD_SELECT_NEXT: &str = "canvas.select_next";
 
@@ -189,7 +192,7 @@ type SimpleCommand = (
 
 /// The commands that take no parameter, in the order the View menu lists them. The three
 /// commands that take a parameter are registered separately.
-const SIMPLE_COMMANDS: [SimpleCommand; 25] = [
+const SIMPLE_COMMANDS: [SimpleCommand; 26] = [
     (
         CMD_ZOOM_IN,
         "Zoom In",
@@ -231,6 +234,12 @@ const SIMPLE_COMMANDS: [SimpleCommand; 25] = [
         "Edit Points",
         Some("D"),
         CanvasRequest::SetMode(CanvasMode::Points),
+    ),
+    (
+        CMD_MODE_CURVATURE,
+        "Edit Curvature",
+        Some("C"),
+        CanvasRequest::SetMode(CanvasMode::Curvature),
     ),
     (
         CMD_SELECT_NEXT,
@@ -370,7 +379,7 @@ const SIMPLE_COMMANDS: [SimpleCommand; 25] = [
 const EDIT_ORDER: [&str; 3] = [CMD_SELECT_NEXT, CMD_SELECT_PREVIOUS, CMD_CLEAR_SELECTION];
 
 /// Every canvas command in the order the View menu lists them.
-const MENU_ORDER: [&str; 19] = [
+const MENU_ORDER: [&str; 20] = [
     CMD_ZOOM_IN,
     CMD_ZOOM_OUT,
     CMD_ZOOM_FIT,
@@ -379,6 +388,7 @@ const MENU_ORDER: [&str; 19] = [
     CMD_ZOOM_TO,
     CMD_MODE_PIECES,
     CMD_MODE_POINTS,
+    CMD_MODE_CURVATURE,
     CMD_TOGGLE_GRID,
     CMD_TOGGLE_GRID_AUTO,
     CMD_TOGGLE_RULERS,

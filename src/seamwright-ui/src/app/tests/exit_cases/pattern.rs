@@ -127,6 +127,26 @@ fn rectangle_with_segment_selected(shell: &mut Shell) {
     select_and_hide_properties(shell, vec![bottom]);
 }
 
+/// The number of segments of the freehand circle `freehand_circle_selected` draws.
+const FREEHAND_EDGES: usize = 10;
+
+/// Draws a freehand circle of radius 50 mm fitted to 360 samples at 0.01 mm, which leaves it
+/// selected, and hides the properties panel.
+fn freehand_circle_selected(shell: &mut Shell) {
+    let samples: Vec<Value> = (0..360)
+        .map(|i| {
+            let angle = f64::from(i).to_radians();
+            Value::Point(dvec2(50.0 * angle.cos(), 50.0 * angle.sin()))
+        })
+        .collect();
+    let params = [
+        ("samples", Value::List(samples)),
+        ("tolerance", Value::mm(0.01)),
+    ];
+    shell.run_pattern("pattern.create_freehand", &params);
+    click_menu(shell, &properties_toggle());
+}
+
 /// Creates the 200 mm by 100 mm rectangle and selects its second vertex.
 fn rectangle_with_vertex_selected(shell: &mut Shell) {
     big_rectangle(shell);
@@ -520,6 +540,31 @@ pub(super) fn cases() -> Vec<Case> {
             .values(&[("End", "Start"), ("Offset X", "0"), ("Offset Y", "30")])
             .check(|shell, before| {
                 handle_start_of_first_segment(shell) == dvec2(0.0, 30.0)
+                    && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
+            }),
+        Case::new("pattern.bend_segment")
+            .setup(|shell, _| rectangle_with_segment_selected(shell))
+            .values(&[("Length fraction", "0.5"), ("To X", "100"), ("To Y", "-30")])
+            .check(|shell, before| {
+                outline_shapes(shell)[0] == SegmentShape::Bezier
+                    && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
+            }),
+        Case::new("pattern.scale_curvature")
+            .setup(|shell, _| bezier_with_segment_selected(shell))
+            .values(&[("Factor", "2")])
+            .check(|shell, before| {
+                handle_start_of_first_segment(shell) == dvec2(40.0, 80.0)
+                    && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
+            }),
+        Case::new("pattern.smooth_corner")
+            .setup(|shell, _| rectangle_with_vertex_selected(shell))
+            .values(&[("Length", "20")])
+            .check(|shell, before| outline_split(shell, before, 5)),
+        Case::new("pattern.reduce_points")
+            .setup(|shell, _| freehand_circle_selected(shell))
+            .values(&[("Mode", "By tolerance"), ("Tolerance", "0.2")])
+            .check(|shell, before| {
+                outline_shapes(shell).len() < FREEHAND_EDGES
                     && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
             }),
         Case::new("pattern.curve_to_curve_points")
