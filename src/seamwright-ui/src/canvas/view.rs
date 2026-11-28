@@ -25,8 +25,9 @@ use seamwright_render::canvas::{
 };
 
 use super::navigation::{ACTUAL_ZOOM, ZOOM_STEP, autopan_delta, wheel_factor, wheel_pan};
+use super::overlap::{OverlapList, OverlapOutcome, show as show_overlap};
 use super::paint::{LabelText, Layers, paint_cpu, paint_gpu, paint_labels};
-use super::select::{Frame, SelectState, UnlockKind, cycle, unlock_params, unlock_target};
+use super::select::{Frame, SelectState, UnlockKind, cycle, objects_params, unlock_target};
 use super::settings::CanvasSettings;
 use super::shared::{Backend, CanvasMode, CanvasRequest, CanvasShared, CanvasStatus};
 use super::tool_input::{ToolFrame, ToolState, constrain, pointer_pick};
@@ -39,7 +40,8 @@ use crate::icons::ICON_FAMILY;
 use crate::navigation::{PointerButton, WheelAction};
 use crate::shortcuts::{key_of, modifiers_of};
 use crate::{Icon, PanelContext, PanelView, Text, labels};
-use seamwright_cmd::builtin::pattern::CMD_UNLOCK;
+use seamwright_cmd::builtin::pattern::{CMD_LOCK, CMD_UNLOCK};
+use seamwright_render::canvas::PickTarget;
 
 /// The fraction of the canvas left empty around the pieces when the view fits them.
 const FIT_MARGIN: f64 = 0.05;
@@ -458,6 +460,7 @@ impl CanvasView {
             pointer,
             active: self.pan_from.is_none(),
             tool_running: cx.session().active_tool().is_some(),
+            lasso: self.shared.settings().lasso,
             time,
         };
         if let Some(ids) = self.select.update(&frame) {
@@ -561,6 +564,13 @@ impl CanvasView {
         show_context_menu_with(response, cx, |ui, cx| {
             let unlock = command_id(CMD_UNLOCK);
             let Some((holder, kind)) = held else {
+                let lock = command_id(CMD_LOCK);
+                if let Some(label) = cx.command_name(&lock)
+                    && ui.button(label).clicked()
+                {
+                    cx.run_command(lock, objects_params(target_id(target)), None);
+                    ui.close();
+                }
                 return;
             };
             let label = match kind {
@@ -573,10 +583,71 @@ impl CanvasView {
             if let Some(label) = label
                 && ui.button(label).clicked()
             {
-                cx.run_command(unlock, unlock_params(holder), None);
+                cx.run_command(unlock, objects_params(holder), None);
                 ui.close();
             }
         });
+    }
+
+    /// The text of an overlap list entry for `target`, or `None` for a kind the list does not
+    /// offer.
+    fn hit_label(
+        cx: &PanelContext<'_>,
+        geometry: &PatternGeometry,
+        target: PickTarget,
+    ) -> Option<String> {
+        let strings = cx.strings();
+        match target {
+            PickTarget::Piece(id) => {
+                let name = geometry.piece(id).map_or("", |piece| piece.name.as_str());
+                let name = if name.is_empty() {
+                    strings.text(Text::CanvasUnnamedPiece)
+                } else {
+                    name
+                };
+                Some(strings.format(Text::CanvasHitPiece, &[("name", name)]))
+            }
+            PickTarget::Contour(_) => Some(strings.text(Text::CanvasHitContour).to_owned()),
+            PickTarget::Point(_) => Some(strings.text(Text::CanvasHitPoint).to_owned()),
+            PickTarget::Segment { .. } => Some(strings.text(Text::CanvasHitSegment).to_owned()),
+            PickTarget::Handle { .. } | PickTarget::Guide(_) => None,
+        }
+    }
+
+    /// Shows the overlap list an Alt-click opened. Choosing an entry selects its object, or adds
+    /// it with Shift; Escape or a click elsewhere closes the list.
+    fn overlap_list(&mut self, ui: &Ui, cx: &mut PanelContext<'_>) {
+        let (Some(list), Some(geometry)) = (self.select.overlap.take(), self.geometry()) else {
+            return;
+        };
+        let hits: Vec<PickTarget> = list
+            .hits
+            .iter()
+            .copied()
+            .filter(|hit| Self::hit_label(cx, &geometry, *hit).is_some())
+            .collect();
+        let labels: Vec<String> = hits
+            .iter()
+            .filter_map(|hit| Self::hit_label(cx, &geometry, *hit))
+            .collect();
+        let list = OverlapList { hits, ..list };
+        match show_overlap(ui.ctx(), self.id, &list, &labels) {
+            OverlapOutcome::Open => self.select.overlap = Some(list),
+            OverlapOutcome::Closed => {}
+            OverlapOutcome::Chosen { object, add } => {
+                let mut ids = if add {
+                    cx.session()
+                        .active_document()
+                        .map(|open| open.selection().ids().to_vec())
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                ids.retain(|id| *id != object);
+                ids.push(object);
+                cx.set_selection(Selection::from_ids(ids));
+            }
+        }
     }
 
     /// The layers to draw: the document scene and the grid, rebuilt when what they depend on
@@ -871,6 +942,7 @@ impl PanelView for CanvasView {
         self.zoom_field(ui, cx, rect);
         self.tool_strip(ui, cx, rect);
         self.context_menu(&response, cx);
+        self.overlap_list(ui, cx);
     }
 }
 

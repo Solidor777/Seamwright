@@ -169,6 +169,13 @@ pub(super) fn cases() -> Vec<Case> {
             };
             settings_are(shell, before, expected)
         }),
+        Case::new("canvas.toggle_lasso").check(|shell, before| {
+            let expected = CanvasSettings {
+                lasso: !before.settings.lasso,
+                ..before.settings.clone()
+            };
+            settings_are(shell, before, expected)
+        }),
         Case::new("canvas.set_piece_style")
             .values(&[("Style", "Monochrome")])
             .check(|shell, before| {

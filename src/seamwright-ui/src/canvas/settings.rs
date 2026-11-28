@@ -2,7 +2,7 @@
 //! The canvas settings: the grid, the labels and the piece style, kept in a settings file.
 //!
 //! The body of the file holds `grid_spacing` (millimetres), `grid_auto`, `show_grid`,
-//! `show_rulers`, `show_names`, `show_lengths`, `piece_style` and `autopan`. A field that is
+//! `show_rulers`, `show_names`, `show_lengths`, `piece_style`, `autopan` and `lasso`. A field that is
 //! absent takes its default, so a file written by an older build stays readable.
 
 use seamwright_render::canvas::PieceStyle;
@@ -61,6 +61,9 @@ pub(crate) struct CanvasSettings {
     pub(crate) piece_style: PieceStyle,
     /// Whether a drag near the edge of the canvas pans the view.
     pub(crate) autopan: bool,
+    /// Whether a drag from empty canvas draws a freehand loop that selects what it encloses,
+    /// instead of a box.
+    pub(crate) lasso: bool,
 }
 
 impl Default for CanvasSettings {
@@ -74,6 +77,7 @@ impl Default for CanvasSettings {
             show_lengths: false,
             piece_style: PieceStyle::Opaque,
             autopan: true,
+            lasso: false,
         }
     }
 }
@@ -103,6 +107,7 @@ impl CanvasSettings {
             "show_lengths": self.show_lengths,
             "piece_style": style_id(self.piece_style),
             "autopan": self.autopan,
+            "lasso": self.lasso,
         });
         match json {
             Json::Object(body) => body,
@@ -137,6 +142,7 @@ impl CanvasSettings {
             show_lengths: flag(body, "show_lengths", defaults.show_lengths)?,
             piece_style,
             autopan: flag(body, "autopan", defaults.autopan)?,
+            lasso: flag(body, "lasso", defaults.lasso)?,
         })
     }
 }

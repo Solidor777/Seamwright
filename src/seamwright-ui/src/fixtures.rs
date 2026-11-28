@@ -1476,6 +1476,30 @@ impl Shell {
         self.step();
     }
 
+    /// Drags the primary button through the pattern points `path` in millimetres with `modifiers`
+    /// held: presses at the first, moves to each next point in ten equal moves with one frame
+    /// each, and releases at the last, then runs frames until idle.
+    pub(crate) fn canvas_drag_path(&mut self, path: &[DVec2], modifiers: Modifiers) {
+        let screen: Vec<egui::Pos2> = path.iter().map(|at| self.canvas_screen_of(*at)).collect();
+        let Some((&start, rest)) = screen.split_first() else {
+            return;
+        };
+        self.harness.hover_at(start);
+        self.harness.step();
+        self.canvas_button(start, egui::PointerButton::Primary, true, modifiers);
+        let mut from = start;
+        for &to in rest {
+            for step in 1..=10 {
+                self.harness
+                    .hover_at(from + (to - from) * (step as f32 / 10.0));
+                self.harness.step();
+            }
+            from = to;
+        }
+        self.canvas_button(from, egui::PointerButton::Primary, false, modifiers);
+        self.step();
+    }
+
     /// Presses the middle button at the centre of the canvas, moves by `delta` logical pixels
     /// in ten equal moves with one frame each, and releases.
     pub(crate) fn canvas_pan_drag(&mut self, delta: egui::Vec2) {

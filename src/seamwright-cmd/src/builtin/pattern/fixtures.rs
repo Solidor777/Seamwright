@@ -10,7 +10,7 @@ use seamwright_doc::{Document, ObjectId, ParamName, ParamValues, Value};
 use seamwright_geom::Aabb;
 
 use crate::builtin::{CMD_SET_PARAM, CMD_UNDO, builtin_registry};
-use crate::{CommandError, CommandId, Session};
+use crate::{CommandError, CommandId, Selection, Session};
 
 /// A session over the built-in registry with one new document active.
 pub(crate) fn pattern_session() -> Session {
@@ -137,4 +137,85 @@ pub(crate) fn lock(session: &mut Session, id: ObjectId) {
         ("value", Value::Bool(true)),
     ];
     run(session, CMD_SET_PARAM, &params).unwrap();
+}
+
+/// Creates three 10 mm squares named `names` and returns their piece ids in creation order.
+pub(crate) fn three_pieces_named(
+    session: &mut Session,
+    names: [&str; 3],
+) -> (ObjectId, ObjectId, ObjectId) {
+    let mut ids = Vec::new();
+    for name in names {
+        let params = [
+            ("width", Value::mm(10.0)),
+            ("height", Value::mm(10.0)),
+            ("name", Value::Text(name.to_owned())),
+        ];
+        run(session, "pattern.create_rectangle", &params).unwrap();
+        ids.push(
+            session
+                .active_document()
+                .unwrap()
+                .selection()
+                .primary()
+                .unwrap(),
+        );
+    }
+    (ids[0], ids[1], ids[2])
+}
+
+/// Creates three 10 mm squares and returns their piece ids in creation order.
+pub(crate) fn three_pieces(session: &mut Session) -> (ObjectId, ObjectId, ObjectId) {
+    three_pieces_named(session, ["A", "B", "C"])
+}
+
+/// The selected ids of the active document in ascending order.
+pub(crate) fn selected(session: &Session) -> Vec<ObjectId> {
+    let mut ids = session
+        .active_document()
+        .unwrap()
+        .selection()
+        .ids()
+        .to_vec();
+    ids.sort();
+    ids
+}
+
+/// Selects `ids` through the session; the last id is the primary. Every id must be unlocked.
+pub(crate) fn set_selected(session: &mut Session, ids: &[ObjectId]) {
+    let locked = geometry(session);
+    assert!(
+        ids.iter().all(|&id| !locked.is_locked(id)),
+        "set_selected is given a locked object"
+    );
+    set_selected_unchecked(session, ids);
+}
+
+/// Selects `ids` through the session, locked objects included; the last id is the primary.
+pub(crate) fn set_selected_unchecked(session: &mut Session, ids: &[ObjectId]) {
+    let handle = session.active().unwrap();
+    let selection = Selection::from_ids(ids.iter().copied());
+    assert!(session.set_selection(handle, selection));
+}
+
+/// Whether the locked flag of `id` is set on the object itself.
+pub(crate) fn piece_locked(session: &Session, id: ObjectId) -> bool {
+    session
+        .active_document()
+        .unwrap()
+        .editor()
+        .document()
+        .object(id)
+        .and_then(|object| object.value(&ParamName::new("locked").unwrap()))
+        .is_some_and(|value| *value == Value::Bool(true))
+}
+
+/// The number of undo steps of the active document.
+pub(crate) fn undo_len(session: &Session) -> usize {
+    session
+        .active_document()
+        .unwrap()
+        .editor()
+        .history()
+        .undo_len()
 }

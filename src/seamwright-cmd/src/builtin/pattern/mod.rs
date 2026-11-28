@@ -4,7 +4,8 @@
 //!
 //! Every creation and internal-shape command builds its geometry through [`ops`] and ends with
 //! [`ops::check_pieces`], so a piece that would be left unusable refuses the command and records
-//! no undo step. `pattern.unlock` changes only the `locked` flag and does not call it.
+//! no undo step. The selection commands, `pattern.unlock` and the other lock commands change only
+//! the selection or the `locked` flag and do not call it.
 
 use seamwright_doc::QualifiedName;
 use seamwright_doc::pattern::{ERROR_KEYS, NAMESPACE, PatternError, SECTION_VERSION, kind_schemas};
@@ -17,6 +18,7 @@ mod fixtures;
 mod internals;
 mod lock;
 pub mod ops;
+mod select;
 mod tools;
 
 pub use create::{
@@ -28,6 +30,10 @@ pub use internals::{
     CMD_ADD_INTERNAL_RECTANGLE, CMD_ADD_PERPENDICULAR_LINE, CMD_SET_CONTOUR_ROLE,
 };
 pub use lock::CMD_UNLOCK;
+pub use select::{
+    CMD_INVERT_SELECTION, CMD_LOCK, CMD_LOCK_ALL, CMD_LOCK_SELECTION, CMD_SELECT_ALL_PIECES,
+    CMD_SELECT_SAME, CMD_UNLOCK_ALL,
+};
 pub use tools::{
     TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE, TOOL_INTERNAL_POLYGON,
     TOOL_INTERNAL_RECTANGLE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON, TOOL_RECTANGLE,
@@ -68,6 +74,7 @@ impl Mod for PatternMod {
         create::register(registrar)?;
         internals::register(registrar)?;
         lock::register(registrar)?;
+        select::register(registrar)?;
         tools::register(registrar)
     }
 }
