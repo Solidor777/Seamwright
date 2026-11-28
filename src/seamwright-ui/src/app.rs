@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::task::Poll;
 use std::time::Duration;
 
+use seamwright_cmd::builtin::pattern::{CMD_DELETE, delete_asks_for_curves};
 use seamwright_cmd::builtin::{
     CMD_CLOSE, CMD_NEW, CMD_OPEN, CMD_OPEN_RECOVERED, CMD_SAVE, CMD_SAVE_AS,
 };
@@ -1033,6 +1034,11 @@ impl ShellApp {
             self.status = Some(self.strings.format(Text::StatusUnavailable, &args));
             return;
         };
+        if command.to_string() == CMD_DELETE && delete_asks_for_curves(&self.session) {
+            let title = self.command_name(command);
+            self.prompt = Some(ParamPrompt::only(def, title, &["curves"]));
+            return;
+        }
         let missing: Vec<_> = def
             .params
             .defs()

@@ -36,9 +36,8 @@ use crate::builtin::pattern::create::{
 use crate::builtin::pattern::ops::{
     active_geometry, check_pieces, ensure_unlocked, insert_point, object, read_point,
 };
-use crate::builtin::pattern::points::refine::{
-    Part, PartVia, Refined, SPLIT_MARGIN_MM, refine_part,
-};
+pub(super) use crate::builtin::pattern::points::refine::SPLIT_MARGIN_MM;
+use crate::builtin::pattern::points::refine::{Part, PartVia, refine_part};
 use crate::{CommandContext, CommandDef, CommandError, Registrar, RegistryError};
 
 mod refine;
@@ -120,20 +119,20 @@ const MAX_PARTS: i64 = 1000;
 const MAX_CURVE_POINTS: i64 = 100;
 
 /// A segment read from a document: its view, its end points and its curves.
-struct SegmentData {
+pub(super) struct SegmentData {
     /// The typed values of the segment.
-    view: SegmentView,
+    pub(super) view: SegmentView,
     /// The position of the start point, in millimetres.
-    start: DVec2,
+    pub(super) start: DVec2,
     /// The position of the end point, in millimetres.
-    end: DVec2,
+    pub(super) end: DVec2,
     /// The curves the segment draws: one except for a spline, which has one per via point plus one.
-    curves: Vec<Curve>,
+    pub(super) curves: Vec<Curve>,
 }
 
 impl SegmentData {
     /// Reads the segment `id` from `doc`.
-    fn read(doc: &Document, id: ObjectId) -> Result<SegmentData, CommandError> {
+    pub(super) fn read(doc: &Document, id: ObjectId) -> Result<SegmentData, CommandError> {
         let view = SegmentView::read(object(doc, id)?)?;
         let start = read_point(doc, view.start)?.at;
         let end = read_point(doc, view.end)?.at;
@@ -152,12 +151,12 @@ impl SegmentData {
     }
 
     /// The length of the segment in millimetres.
-    fn length(&self) -> f64 {
+    pub(super) fn length(&self) -> f64 {
         self.curves.iter().map(Curve::length).sum()
     }
 
     /// The segment as an open path.
-    fn path(&self) -> Result<Path, PatternError> {
+    pub(super) fn path(&self) -> Result<Path, PatternError> {
         Path::new(self.curves.clone(), false).map_err(|error| PatternError::Geometry {
             object: self.view.id,
             error,
@@ -192,7 +191,7 @@ struct Cut {
 
 /// The start and end handle offsets of `curve` in millimetres: the offset of the first control
 /// point from the start and of the last control point from the end. A line has none.
-fn offsets(curve: &Curve) -> (DVec2, DVec2) {
+pub(super) fn offsets(curve: &Curve) -> (DVec2, DVec2) {
     match curve {
         Curve::Line(_) => (DVec2::ZERO, DVec2::ZERO),
         Curve::Conic(c) => (c.p1 - c.p0, c.p1 - c.p2),
@@ -370,21 +369,54 @@ fn refine_cut(
     for (half, refined) in [(&mut cut.first, first_vias), (&mut cut.second, second_vias)] {
         half.handle_start = refined.handle_start;
         half.handle_end = refined.handle_end;
-        let Refined { vias, .. } = refined;
-        let mut ids = Vec::with_capacity(vias.len());
-        for (id, at) in vias {
-            ids.push(match id {
-                Some(id) => id,
-                None => insert_point(tx, &PatternKinds::new(), at, false)?,
-            });
-        }
-        half.via = ids;
+        half.via = insert_vias(tx, refined.vias)?;
     }
     Ok(())
 }
 
+/// The ids of `vias` in order, inserting a point object for each one that has none yet.
+fn insert_vias(
+    tx: &mut Transaction<'_>,
+    vias: Vec<PartVia>,
+) -> Result<Vec<ObjectId>, CommandError> {
+    let mut ids = Vec::with_capacity(vias.len());
+    for (id, at) in vias {
+        ids.push(match id {
+            Some(id) => id,
+            None => insert_point(tx, &PatternKinds::new(), at, false)?,
+        });
+    }
+    Ok(ids)
+}
+
+/// The curve points and end handles, in millimetres, of a spline from `start` to `end` that
+/// follows `original` within `SPLIT_MARGIN_MM` in shape and length. The spline starts from
+/// `vias` (existing curve points with their positions) and the handles `handles` (zero is
+/// automatic) and gains the fewest curve points the walk of `refine_part` needs, which are
+/// inserted into the document. `segment` is the spline's view; its id names refusals.
+pub(super) fn keep_curve(
+    tx: &mut Transaction<'_>,
+    original: &Path,
+    segment: &SegmentView,
+    ends: (DVec2, DVec2),
+    handles: (DVec2, DVec2),
+    vias: Vec<(ObjectId, DVec2)>,
+) -> Result<(Vec<ObjectId>, (DVec2, DVec2)), CommandError> {
+    let part = Part {
+        segment,
+        start: ends.0,
+        end: ends.1,
+        handle_start: handles.0,
+        handle_end: handles.1,
+        vias: vias.into_iter().map(|(id, at)| (Some(id), at)).collect(),
+    };
+    let refined = refine_part(original, &part, (0.0, original.length()), SPLIT_MARGIN_MM)?;
+    let ids = insert_vias(tx, refined.vias)?;
+    Ok((ids, (refined.handle_start, refined.handle_end)))
+}
+
 /// Writes the shape values of the segment `id`.
-fn write_shape(
+pub(super) fn write_shape(
     tx: &mut Transaction<'_>,
     id: ObjectId,
     shape: SegmentShape,
@@ -879,7 +911,7 @@ fn end_handle(data: &SegmentData) -> Option<DVec2> {
 }
 
 /// The segments of `contour` that end and start at the vertex `point`, when it has both.
-fn joining(
+pub(super) fn joining(
     doc: &Document,
     contour: ObjectId,
     point: ObjectId,

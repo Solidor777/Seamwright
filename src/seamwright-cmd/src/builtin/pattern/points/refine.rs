@@ -14,7 +14,7 @@ use seamwright_geom::{GeomError, LENGTH_TOLERANCE, Path};
 /// The largest distance, in millimetres, that a part of a split spline may lie from the original
 /// curve, and the largest difference between the length of a part and of the original curve it
 /// replaces.
-pub(super) const SPLIT_MARGIN_MM: f64 = 0.1;
+pub(in crate::builtin::pattern) const SPLIT_MARGIN_MM: f64 = 0.1;
 
 /// The samples taken along a part for each of its cubic spans.
 const SAMPLES_PER_SPAN: usize = 64;

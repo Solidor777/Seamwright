@@ -378,6 +378,23 @@ impl ParamPrompt {
         }
     }
 
+    /// A prompt for the parameters of `def` named in `names`, titled `title`, each starting from
+    /// its default. The command runs with these values only, so every other parameter takes its
+    /// default.
+    pub(crate) fn only(def: &CommandDef, title: String, names: &[&str]) -> ParamPrompt {
+        let kept: Vec<ParamDef> = def
+            .params
+            .defs()
+            .iter()
+            .filter(|param| names.contains(&param.name.as_str()))
+            .cloned()
+            .collect();
+        let schema = ParamSchema::new(kept).expect("a subset of a valid schema is valid");
+        let mut subset = def.clone();
+        subset.params = schema;
+        ParamPrompt::new(&subset, title)
+    }
+
     /// The command the prompt runs.
     pub(crate) fn command(&self) -> &CommandId {
         &self.command
