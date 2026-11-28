@@ -384,7 +384,7 @@ fn pn(text: &str) -> ParamName {
 }
 
 /// Inserts one point object at `at`.
-fn insert_point(
+pub(super) fn insert_point(
     tx: &mut Transaction<'_>,
     kinds: &PatternKinds,
     at: DVec2,
@@ -532,12 +532,15 @@ pub fn insert_piece(tx: &mut Transaction<'_>, desc: &PieceDesc) -> Result<Object
 }
 
 /// The object `id` of `doc`, or the error for a reference to nothing.
-fn object(doc: &Document, id: ObjectId) -> Result<&seamwright_doc::Object, PatternError> {
+pub(super) fn object(
+    doc: &Document,
+    id: ObjectId,
+) -> Result<&seamwright_doc::Object, PatternError> {
     doc.object(id).ok_or(PatternError::MissingObject(id))
 }
 
 /// The position and smooth flag of the point object `id`.
-fn read_point(doc: &Document, id: ObjectId) -> Result<PointView, PatternError> {
+pub(super) fn read_point(doc: &Document, id: ObjectId) -> Result<PointView, PatternError> {
     PointView::read(object(doc, id)?)
 }
 
@@ -759,6 +762,17 @@ pub fn extent_along(path: &Path, angle: f64) -> f64 {
         .bounds()
         .size()
         .x
+}
+
+/// The geometry of the active document.
+pub(super) fn active_geometry(
+    context: &CommandContext<'_>,
+) -> Result<PatternGeometry, CommandError> {
+    let open = context
+        .session()
+        .active_document()
+        .ok_or(CommandError::NoActiveDocument)?;
+    Ok(PatternGeometry::build(open.editor().document()))
 }
 
 /// The name of the parameter that names the piece a command works on.

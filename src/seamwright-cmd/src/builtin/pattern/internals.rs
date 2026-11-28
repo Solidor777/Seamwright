@@ -25,8 +25,9 @@ use crate::builtin::pattern::create::{
     pn, polygon_contour, rectangle_curves, size_by_def, size_def,
 };
 use crate::builtin::pattern::ops::{
-    ContourDesc, HorizontalFrom, Placement, VerticalFrom, check_inside, check_pieces,
-    ensure_unlocked, extent_along, insert_contour, place_inside, replica_offsets, target_piece,
+    ContourDesc, HorizontalFrom, Placement, VerticalFrom, active_geometry, check_inside,
+    check_pieces, ensure_unlocked, extent_along, insert_contour, place_inside, replica_offsets,
+    target_piece,
 };
 use crate::{CommandContext, CommandDef, CommandError, Registrar, RegistryError, Selection};
 
@@ -153,15 +154,6 @@ fn placement_of(params: &ParamValues) -> Result<Placement, CommandError> {
         vertical_from,
         vertical_distance: number(params, VERTICAL_DISTANCE)?,
     })
-}
-
-/// The geometry of the active document.
-fn active_geometry(context: &CommandContext<'_>) -> Result<PatternGeometry, CommandError> {
-    let open = context
-        .session()
-        .active_document()
-        .ok_or(CommandError::NoActiveDocument)?;
-    Ok(PatternGeometry::build(open.editor().document()))
 }
 
 /// Inserts `contours` as new internals of `piece`, checks them inside the edit, and selects them.

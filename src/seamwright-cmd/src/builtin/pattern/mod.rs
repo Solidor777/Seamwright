@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The pattern mod: the pattern kinds, their error messages, the commands that create pieces and
-//! add internal shapes, lines and holes to them, and the tools that draw pieces.
+//! The pattern mod: the pattern kinds, their error messages, the commands that create pieces, add
+//! internal shapes, lines and holes to them and edit their points, and the tools that draw pieces.
 //!
 //! Every creation and internal-shape command builds its geometry through [`ops`] and ends with
 //! [`ops::check_pieces`], so a piece that would be left unusable refuses the command and records
@@ -17,6 +17,7 @@ mod fixtures;
 mod internals;
 mod lock;
 pub mod ops;
+mod points;
 mod tools;
 
 pub use create::{
@@ -28,6 +29,10 @@ pub use internals::{
     CMD_ADD_INTERNAL_RECTANGLE, CMD_SET_CONTOUR_ROLE,
 };
 pub use lock::CMD_UNLOCK;
+pub use points::{
+    CMD_ADD_CURVE_POINT, CMD_ADD_POINT, CMD_ADD_POINT_AT_INTERSECTION, CMD_CONVERT_POINT,
+    CMD_CURVE_TO_CURVE_POINTS, CMD_SPLIT_SEGMENT, CMD_STRAIGHTEN_SEGMENT,
+};
 pub use tools::{TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_POLYGON, TOOL_RECTANGLE};
 
 /// The built-in mod of the pattern kinds and the pattern commands.
@@ -65,6 +70,7 @@ impl Mod for PatternMod {
         create::register(registrar)?;
         internals::register(registrar)?;
         lock::register(registrar)?;
+        points::register(registrar)?;
         tools::register(registrar)
     }
 }
