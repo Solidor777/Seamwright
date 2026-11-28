@@ -1398,9 +1398,14 @@ impl Shell {
         self.answer_prompt(values);
     }
 
+    /// The right edge on screen of the node labelled `label`, in points.
+    pub(crate) fn right_edge_of(&self, label: &str) -> f32 {
+        self.harness.get_by_label(label).rect().max.x
+    }
+
     /// The position on screen of the pattern point `at` in millimetres, by the view the canvas
     /// last reported.
-    fn canvas_screen_of(&self, at: DVec2) -> egui::Pos2 {
+    pub(crate) fn canvas_screen_of(&self, at: DVec2) -> egui::Pos2 {
         let view = self.app().canvas_status().unwrap().view;
         let local = view.to_screen(at);
         let origin = self.harness.get_by_label("Pattern canvas").rect().min;

@@ -54,6 +54,23 @@ fn drawing_the_first_piece_keeps_the_view() {
     assert_eq!(after.centre, before.centre);
 }
 
+/// Zoom Fit keeps the fitted pieces clear of the tool strip, on the left edge of the canvas.
+#[test]
+fn zoom_fit_keeps_pieces_clear_of_the_tool_strip() {
+    let mut shell = Shell::start();
+    shell.run_pattern(
+        "pattern.create_rectangle",
+        &[("width", Value::mm(600.0)), ("height", Value::mm(100.0))],
+    );
+    shell.run_command("canvas.zoom_fit");
+    let left = shell.canvas_screen_of(glam::dvec2(0.0, 50.0)).x;
+    let strip = shell.right_edge_of("Freehand Piece");
+    assert!(
+        left >= strip,
+        "piece starts at {left}, strip ends at {strip}"
+    );
+}
+
 /// A document opened with pieces is fitted on its first frame, so its zoom differs from the
 /// default view's.
 #[test]

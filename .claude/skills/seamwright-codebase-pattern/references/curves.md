@@ -12,7 +12,7 @@
 
 ## Scale curvature
 
-`factor` multiplies every handle of the segment (Bezier, conic) or the spline's via handles. The lock check includes the vias. A line is refused.
+`factor` scales the curvature: a Bezier's two handles are multiplied by it; a conic's control point moves to `M + factor (P1 - M)` with `M` the chord midpoint; each via of a spline moves so its distance from the chord line (start to end) is multiplied by it, and the spline's own handles are unchanged. The lock check includes the vias. A line is refused.
 
 ## Round a corner
 
@@ -22,8 +22,8 @@
 
 - Scope: explicit `segments` (locked target refuses), else the selection, else every unlocked piece; pieces and contours expand to their segments and locked segments inside an expanded scope are skipped.
 - Splines: `reduce_spline_vias`, locked vias always kept. Chains: runs of two or more Beziers joined at smooth, unlocked vertices go through `reduce_cubic_chain`; locked vertices are pinned; a run is linear (no wrap past the closing vertex). Nothing to remove is `Ok` with no undo step.
-- Targets: `mode` `ratio` (fraction removed) or `tolerance` (mm).
-- `CommandDef::suggest` (`SuggestFn`, `suggest_reduction`): plans at 0.2 mm and returns `{mode: ratio, ratio}` with `ratio = max(kept - 0.5, 0) / removable` summed over jobs, or `None` when nothing would be removed. The parameter prompt always opens for a command with a `suggest` function and shows "Suggest".
+- Targets: `mode` `ratio` (the share of the removable points that are kept, so a lower ratio removes more; each curve keeps `ceil(ratio x removable)`) or `tolerance` (mm).
+- `CommandDef::suggest` (`SuggestFn`, `suggest_reduction`): plans at 0.2 mm and returns `{mode: ratio, ratio}` with `ratio = max(kept - 0.5, 0) / removable` (`kept` is the count the tolerance keeps) summed over jobs, or `None` when nothing would be removed. The parameter prompt always opens for a command with a `suggest` function and shows "Suggest".
 
 ## Canvas
 
@@ -31,4 +31,4 @@ Mode `canvas.mode_curvature` ("Edit Curvature", shortcut C): `CanvasMode::Curvat
 
 ## Tests and fixtures
 
-`curves/tests.rs`; fixtures in `fixtures.rs` (`GENTLE`, `MEDIUM`, `TIGHT`, `spline_piece`, `spline_piece_segment` and the helpers `curves` tests use); `canvas/tests/curves.rs`; `app/tests/suggest.rs`. A choice option label must differ from every field label of its prompt, or the prompt fixtures find two nodes.
+`curves/tests.rs`; fixtures in `builtin/pattern/fixtures.rs` (`GENTLE`, `MEDIUM`, `TIGHT`, `spline_piece`, `spline_piece_segment` and the helpers `curves` tests use); `canvas/tests/curves.rs`; `app/tests/suggest.rs`. A choice option label must differ from every field label of its prompt, or the prompt fixtures find two nodes.
