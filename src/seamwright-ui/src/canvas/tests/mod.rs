@@ -8,6 +8,7 @@ mod navigation;
 mod selection;
 mod tools;
 mod transform;
+mod transform_panel;
 mod view;
 
 /// Asserts that `a` and `b` differ by at most `tolerance`.

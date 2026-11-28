@@ -7,7 +7,7 @@ use seamwright_doc::pattern::PatternError;
 
 use crate::CommandError;
 use crate::builtin::pattern::fixtures::{
-    add_guide, assert_close, assert_point_close, bezier_triangle, geometry, guide_angle,
+    add_guide, assert_close, assert_point_close, bezier_triangle, bounds, geometry, guide_angle,
     handle_start, lock, outline_length, pattern_session, point_at, rect, run, set_selected,
     set_selected_unchecked, snapshot, undo, vertex,
 };
@@ -118,4 +118,105 @@ fn transforms_refuse_a_selection_with_a_locked_piece() {
     let err = run(&mut s, "pattern.move", &delta).unwrap_err();
     assert_eq!(err, CommandError::Failed(PatternError::Locked(b).message()));
     assert_eq!(snapshot(&s).content(), before.content());
+}
+
+/// Align left to the selection and top to the primary object.
+#[test]
+fn align_left_to_the_selection_and_to_the_primary() {
+    let mut s = pattern_session();
+    let a = rect(&mut s, dvec2(10.0, 0.0), dvec2(10.0, 10.0));
+    let b = rect(&mut s, dvec2(40.0, 30.0), dvec2(20.0, 10.0));
+    set_selected(&mut s, &[a, b]);
+    run(
+        &mut s,
+        "pattern.align",
+        &[("mode", Value::Choice("left".into()))],
+    )
+    .unwrap();
+    assert_close(bounds(&s, b).min.x, 10.0, 1e-9);
+    let params = [
+        ("mode", Value::Choice("top".into())),
+        ("reference", Value::Choice("primary".into())),
+    ];
+    run(&mut s, "pattern.align", &params).unwrap();
+    assert_close(bounds(&s, a).max.y, 40.0, 1e-9);
+}
+
+/// Distribute spaces centres evenly, then makes the gaps equal, and refuses two objects.
+#[test]
+fn distribute_centres_and_gaps() {
+    let mut s = pattern_session();
+    let a = rect(&mut s, dvec2(0.0, 0.0), dvec2(10.0, 10.0));
+    let b = rect(&mut s, dvec2(15.0, 0.0), dvec2(30.0, 10.0));
+    let c = rect(&mut s, dvec2(90.0, 0.0), dvec2(10.0, 10.0));
+    set_selected(&mut s, &[a, b, c]);
+    run(
+        &mut s,
+        "pattern.distribute",
+        &[("axis", Value::Choice("x".into()))],
+    )
+    .unwrap();
+    assert_close(bounds(&s, b).centre().x, 50.0, 1e-9);
+    let params = [
+        ("axis", Value::Choice("x".into())),
+        ("mode", Value::Choice("gaps".into())),
+    ];
+    run(&mut s, "pattern.distribute", &params).unwrap();
+    assert_close(bounds(&s, b).min.x - 10.0, 90.0 - bounds(&s, b).max.x, 1e-9);
+    set_selected(&mut s, &[a, b]);
+    let refused = run(
+        &mut s,
+        "pattern.distribute",
+        &[("axis", Value::Choice("x".into()))],
+    );
+    assert!(matches!(refused, Err(CommandError::Failed(_))));
+}
+
+/// Aligning a selection that holds a piece and one of its own points moves the piece whole.
+#[test]
+fn align_moves_a_piece_and_its_own_point_once() {
+    let mut s = pattern_session();
+    let a = rect(&mut s, dvec2(10.0, 0.0), dvec2(10.0, 10.0));
+    let b = rect(&mut s, dvec2(40.0, 30.0), dvec2(20.0, 10.0));
+    let corner = vertex(&s, a, 0);
+    set_selected(&mut s, &[corner, a, b]);
+    run(
+        &mut s,
+        "pattern.align",
+        &[("mode", Value::Choice("left".into()))],
+    )
+    .unwrap();
+    assert_close(bounds(&s, a).size().x, 10.0, 1e-9);
+    assert_close(bounds(&s, b).min.x, 10.0, 1e-9);
+}
+
+/// Align and distribute run, undo and compare, and refuse a locked or too small selection with
+/// nothing changed.
+#[test]
+fn align_and_distribute_undo_and_refuse_bad_selections() {
+    let mut s = pattern_session();
+    let a = rect(&mut s, dvec2(0.0, 0.0), dvec2(10.0, 10.0));
+    let b = rect(&mut s, dvec2(15.0, 20.0), dvec2(30.0, 10.0));
+    let c = rect(&mut s, dvec2(90.0, 5.0), dvec2(10.0, 10.0));
+    set_selected(&mut s, &[a, b, c]);
+    let before = snapshot(&s);
+    let align = [("mode", Value::Choice("centre_y".into()))];
+    let distribute = [("axis", Value::Choice("y".into()))];
+    for (id, params) in [
+        ("pattern.align", &align),
+        ("pattern.distribute", &distribute),
+    ] {
+        run(&mut s, id, params).unwrap();
+        assert_ne!(snapshot(&s).content(), before.content(), "{id}");
+        undo(&mut s);
+        assert_eq!(snapshot(&s).content(), before.content(), "{id}");
+    }
+    set_selected(&mut s, &[a]);
+    assert!(run(&mut s, "pattern.align", &align).is_err());
+    set_selected(&mut s, &[a, b, c]);
+    lock(&mut s, b);
+    let locked = snapshot(&s);
+    assert!(run(&mut s, "pattern.align", &align).is_err());
+    assert!(run(&mut s, "pattern.distribute", &distribute).is_err());
+    assert_eq!(snapshot(&s).content(), locked.content());
 }

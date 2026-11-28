@@ -333,3 +333,8 @@ pub(crate) fn vertex(session: &Session, piece: ObjectId, index: usize) -> Object
 pub(crate) fn point_at(session: &Session, point: ObjectId) -> DVec2 {
     geometry(session).point(point).unwrap()
 }
+
+/// The exact bounds of the object `id` in millimetres.
+pub(crate) fn bounds(session: &Session, id: ObjectId) -> Aabb {
+    super::ops::objects_bounds(&geometry(session), &[id]).unwrap()
+}

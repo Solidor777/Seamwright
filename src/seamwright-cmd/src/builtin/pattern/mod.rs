@@ -40,7 +40,7 @@ pub use tools::{
     TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE, TOOL_INTERNAL_POLYGON,
     TOOL_INTERNAL_RECTANGLE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON, TOOL_RECTANGLE,
 };
-pub use transform::{CMD_FLIP, CMD_MOVE, CMD_ROTATE, CMD_SCALE};
+pub use transform::{CMD_ALIGN, CMD_DISTRIBUTE, CMD_FLIP, CMD_MOVE, CMD_ROTATE, CMD_SCALE};
 
 /// The built-in mod of the pattern kinds and the pattern commands.
 ///

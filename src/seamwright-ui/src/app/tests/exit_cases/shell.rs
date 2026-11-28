@@ -6,7 +6,7 @@ use seamwright_doc::Value;
 use super::{
     Before, Case, add_note, added, answer_save, click_menu, first_of_three_active, hide_notes,
     middle_document_is_active, new_document, notes_toggle, objects, only_panel_toggled,
-    properties_toggle,
+    properties_toggle, transform_toggle,
 };
 
 /// The rows of the shell's commands, in registry order.
@@ -92,6 +92,7 @@ pub(super) fn cases() -> Vec<Case> {
         Case::new("shell.focus_next_panel").check(|s, b| s.app().focused_panel() != b.focused),
         Case::new(&notes_toggle()).check(|s, b| only_panel_toggled(s, b, "pad.notes")),
         Case::new(&properties_toggle()).check(|s, b| only_panel_toggled(s, b, "shell.properties")),
+        Case::new(&transform_toggle()).check(|s, b| only_panel_toggled(s, b, "canvas.transform")),
         Case::new("pad.add_note").check(|s, b| added(s, b, "pad.note", None)),
         Case::new("pad.add_pin").check(|s, b| added(s, b, "pad.pin", None)),
         Case::new("pad.fail").check(|s, _| s.status().starts_with("Fail failed")),

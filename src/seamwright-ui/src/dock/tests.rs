@@ -120,7 +120,8 @@ fn the_default_layout_orders_panels_left_centre_bottom_right() {
             p("extra.tree"),
             p("canvas.pattern"),
             p("extra.log"),
-            p("shell.properties")
+            p("shell.properties"),
+            p("canvas.transform")
         ]
     );
     assert!(dock.same_tab_group(&p("pad.notes"), &p("extra.tree")));
@@ -291,7 +292,11 @@ fn the_hidden_list_of_a_file_hides_only_side_panels() {
     assert!(messages.is_empty(), "{messages:?}");
     assert_eq!(
         dock.visible_panels(),
-        [p("canvas.pattern"), p("shell.properties")]
+        [
+            p("canvas.pattern"),
+            p("shell.properties"),
+            p("canvas.transform")
+        ]
     );
 }
 
@@ -302,7 +307,7 @@ fn focus_moves_through_visible_panels_in_order() {
     let mut dock = fresh_dock(&registry_with(&[]));
     assert_eq!(dock.focused(), None);
     let mut seen = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..5 {
         dock.focus_next();
         seen.push(dock.focused().cloned().unwrap());
     }
@@ -312,12 +317,14 @@ fn focus_moves_through_visible_panels_in_order() {
             p("pad.notes"),
             p("canvas.pattern"),
             p("shell.properties"),
+            p("canvas.transform"),
             p("pad.notes")
         ]
     );
     dock.focus_next();
     assert_eq!(dock.focused(), Some(&p("canvas.pattern")));
     dock.toggle(&p("shell.properties"));
+    dock.toggle(&p("canvas.transform"));
     dock.focus_next();
     assert_eq!(dock.focused(), Some(&p("pad.notes")));
 }
