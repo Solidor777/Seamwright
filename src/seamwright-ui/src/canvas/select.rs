@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use egui::{Event, PointerButton, Pos2, Rect};
 use glam::{DVec2, dvec2};
-use seamwright_doc::pattern::PatternGeometry;
+use seamwright_doc::pattern::{PatternGeometry, SegmentShape};
 use seamwright_doc::{Document, ObjectId, ParamName, ParamValues, Value};
 use seamwright_geom::Aabb;
 use seamwright_render::canvas::{
@@ -35,7 +35,7 @@ const LASSO_SAMPLE_POINTS: f32 = 2.0;
 pub(super) const CLICK_SLOP_POINTS: f32 = 4.0;
 
 /// The kinds of object a click, a box and a hover reach in `mode`: pieces and internal contours
-/// in piece mode, points and segments in point mode.
+/// in piece mode, points, segments and the handles of selected segments in point mode.
 pub(super) fn filter_for(mode: CanvasMode) -> PickFilter {
     match mode {
         CanvasMode::Pieces => PickFilter {
@@ -46,6 +46,7 @@ pub(super) fn filter_for(mode: CanvasMode) -> PickFilter {
         CanvasMode::Points => PickFilter {
             points: true,
             segments: true,
+            handles: true,
             ..PickFilter::default()
         },
     }
@@ -147,9 +148,30 @@ struct Press {
     last_sample: Pos2,
 }
 
+/// A point edit that a click on a segment asks for in point mode.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum PointEdit {
+    /// Add a point on `segment` at `distance` millimetres from its start.
+    Insert {
+        /// The segment to split.
+        segment: ObjectId,
+        /// The length from the start of the segment, in millimetres.
+        distance: f64,
+    },
+    /// Add a curve point to `segment` where it passes closest to `at`.
+    CurvePoint {
+        /// The line or spline that gains the point.
+        segment: ObjectId,
+        /// The clicked position, in millimetres.
+        at: DVec2,
+    },
+}
+
 /// What the canvas remembers between frames about selecting.
 #[derive(Default)]
 pub(super) struct SelectState {
+    /// The point edits that clicks asked for and the view has not run yet, oldest first.
+    pub(super) edits: Vec<PointEdit>,
     /// The held primary button, if any.
     press: Option<Press>,
     /// The object under the pointer.
@@ -214,6 +236,14 @@ impl SelectState {
                 } if frame.active && frame.pointer.is_some() && frame.rect.contains(*pos) => {
                     let at = world_of(frame.view, frame.rect, *pos);
                     match button {
+                        PointerButton::Primary
+                            if !frame.tool_running
+                                && modifiers.alt
+                                && let Some(edit) = curve_point_edit(frame, at, tolerance) =>
+                        {
+                            self.edits.push(edit);
+                            self.overlap = None;
+                        }
                         PointerButton::Primary if !frame.tool_running && modifiers.alt => {
                             let hits = frame.geometry.map_or_else(Vec::new, |geometry| {
                                 pick_all(geometry, at, tolerance, &filter, &[])
@@ -222,9 +252,9 @@ impl SelectState {
                                 (!hits.is_empty()).then_some(OverlapList { at: *pos, hits });
                         }
                         PointerButton::Primary if !frame.tool_running => {
-                            let hit = frame
-                                .geometry
-                                .and_then(|geometry| pick(geometry, at, tolerance, &filter, &[]));
+                            let hit = frame.geometry.and_then(|geometry| {
+                                pick(geometry, at, tolerance, &filter, frame.selection)
+                            });
                             self.press = Some(Press {
                                 start: *pos,
                                 start_world: at,
@@ -273,10 +303,21 @@ impl SelectState {
                         let current = selection_now(&result, frame.selection);
                         let double = !press.moved && self.is_double_click(*pos, frame.time);
                         result = Some(match press.hit {
-                            Some(
-                                PickTarget::Point(id) | PickTarget::Segment { segment: id, .. },
-                            ) if double => {
+                            Some(PickTarget::Point(id)) if double => {
                                 owner_piece(frame.geometry, id).map_or(current, |piece| vec![piece])
+                            }
+                            Some(PickTarget::Segment { segment, t, .. }) if double => {
+                                let length = frame
+                                    .geometry
+                                    .and_then(|g| g.edge(segment))
+                                    .map(|e| e.length);
+                                if let Some(length) = length {
+                                    self.edits.push(PointEdit::Insert {
+                                        segment,
+                                        distance: t * length,
+                                    });
+                                }
+                                current
                             }
                             _ => self.finish(frame, &press, *pos, current),
                         });
@@ -288,7 +329,7 @@ impl SelectState {
         self.hover = match (self.press.as_ref(), frame.pointer, frame.geometry) {
             (None, Some(pos), Some(geometry)) if frame.active && !frame.tool_running => {
                 let at = world_of(frame.view, frame.rect, pos);
-                pick(geometry, at, tolerance, &filter, &[])
+                pick(geometry, at, tolerance, &filter, frame.selection)
             }
             _ => None,
         };
@@ -364,6 +405,22 @@ impl SelectState {
         polygon.push(to);
         Some(RubberBand::Lasso(polygon))
     }
+}
+
+/// The curve point edit an Alt-click at `at` (millimetres) asks for: in point mode, a click whose
+/// best hit is a line or a spline.
+fn curve_point_edit(frame: &Frame<'_>, at: DVec2, tolerance: f64) -> Option<PointEdit> {
+    if frame.mode != CanvasMode::Points {
+        return None;
+    }
+    let geometry = frame.geometry?;
+    let hit = pick(geometry, at, tolerance, &filter_for(frame.mode), &[])?;
+    let PickTarget::Segment { segment, .. } = hit else {
+        return None;
+    };
+    let shape = geometry.edge(segment)?.shape;
+    matches!(shape, SegmentShape::Line | SegmentShape::Spline)
+        .then_some(PointEdit::CurvePoint { segment, at })
 }
 
 /// The piece that owns the object `id`, when the geometry holds both.

@@ -12,9 +12,10 @@ use egui::{
 };
 use glam::{DVec2, dvec2};
 use seamwright_cmd::builtin::pattern::{
-    CMD_CREATE_CIRCLE, CMD_CREATE_SPIRAL, CMD_MOVE, TOOL_ELLIPSE, TOOL_FREEHAND,
-    TOOL_INTERNAL_ELLIPSE, TOOL_INTERNAL_POLYGON, TOOL_INTERNAL_RECTANGLE, TOOL_PASTE_HERE,
-    TOOL_PERPENDICULAR_LINE, TOOL_POLYGON, TOOL_RECTANGLE,
+    CMD_ADD_CURVE_POINT, CMD_ADD_POINT, CMD_CREATE_CIRCLE, CMD_CREATE_SPIRAL, CMD_MOVE,
+    TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE, TOOL_INTERNAL_POLYGON,
+    TOOL_INTERNAL_RECTANGLE, TOOL_PASTE_HERE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON,
+    TOOL_RECTANGLE,
 };
 use seamwright_cmd::{Action, PreviewShape, Selection, ToolId};
 use seamwright_doc::{ObjectId, ParamValues, Value, pattern::PatternGeometry};
@@ -28,7 +29,9 @@ use super::drag::{self, DragFrame, DragState};
 use super::navigation::{ACTUAL_ZOOM, ZOOM_STEP, autopan_delta, wheel_factor, wheel_pan};
 use super::overlap::{OverlapList, OverlapOutcome, show as show_overlap};
 use super::paint::{LabelText, Layers, paint_cpu, paint_gpu, paint_labels};
-use super::select::{Frame, SelectState, UnlockKind, cycle, objects_params, unlock_target};
+use super::select::{
+    Frame, PointEdit, SelectState, UnlockKind, cycle, objects_params, unlock_target,
+};
 use super::settings::CanvasSettings;
 use super::shared::{Backend, CanvasMode, CanvasRequest, CanvasShared, CanvasStatus};
 use super::tool_input::{ToolFrame, ToolState, constrain, pointer_pick};
@@ -524,6 +527,30 @@ impl CanvasView {
         }
     }
 
+    /// Runs the point edits that this frame's clicks asked for: adding a point on a segment, or a
+    /// curve point on a line or spline.
+    fn run_point_edits(&mut self, cx: &mut PanelContext<'_>) {
+        for edit in std::mem::take(&mut self.select.edits) {
+            let (command, params) = match edit {
+                PointEdit::Insert { segment, distance } => (
+                    CMD_ADD_POINT,
+                    drag::params(&[
+                        ("segment", Value::Ref(Some(segment))),
+                        ("distance", Value::mm(distance)),
+                    ]),
+                ),
+                PointEdit::CurvePoint { segment, at } => (
+                    CMD_ADD_CURVE_POINT,
+                    drag::params(&[
+                        ("segment", Value::Ref(Some(segment))),
+                        ("at", Value::Point(at)),
+                    ]),
+                ),
+            };
+            cx.run_command(command_id(command), params, None);
+        }
+    }
+
     /// The pointer position when the pointer is over the canvas and not over the tool strip.
     fn pointer_over_canvas(&self, ui: &Ui, response: &egui::Response) -> Option<Pos2> {
         let pointer = response
@@ -600,6 +627,11 @@ impl CanvasView {
         }
         if let Some(line) = self.tool.drag_line(rect, &self.view) {
             input.preview_lines.push((line, false));
+        }
+        if self.shared.settings().show_reference_outline {
+            for outline in self.drag.reference() {
+                input.preview_lines.push((outline.clone(), true));
+            }
         }
         if let Some(geometry) = self.geometry() {
             let selected = input.selection.clone();
@@ -945,6 +977,7 @@ impl PanelView for CanvasView {
         self.apply_requests(cx);
         self.navigate(ui, cx, rect, &response, &settings);
         self.select(ui, cx, rect, &response);
+        self.run_point_edits(cx);
         self.tool_gesture(ui, cx, rect, &response);
 
         let cursor = response.hover_pos().map(|pos| {
@@ -999,6 +1032,7 @@ impl PanelView for CanvasView {
             backend,
             drawn_pieces,
             hover: self.select.hover,
+            overlay_lines: layers.overlay.lines.len(),
         });
         self.zoom_field(ui, cx, rect);
         self.tool_strip(ui, cx, rect);

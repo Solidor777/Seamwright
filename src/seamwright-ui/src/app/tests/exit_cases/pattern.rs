@@ -3,7 +3,7 @@
 
 use glam::dvec2;
 use seamwright_cmd::Selection;
-use seamwright_doc::pattern::{ContourRole, PatternGeometry, PieceGeom, SegmentShape};
+use seamwright_doc::pattern::{ContourRole, PatternGeometry, PieceGeom, SegmentShape, SegmentView};
 use seamwright_doc::{ObjectId, Value};
 
 use super::{Before, Case, click_menu, properties_toggle};
@@ -157,6 +157,14 @@ fn spline_with_segment_selected(shell: &mut Shell) {
     shell.run_pattern("pattern.create_polygon", &params);
     let first = first_piece(shell).unwrap().outline.edges[0].segment;
     select_and_hide_properties(shell, vec![first]);
+}
+
+/// The start handle offset of the first outline segment of the first piece, in millimetres.
+fn handle_start_of_first_segment(shell: &Shell) -> glam::DVec2 {
+    let segment = first_piece(shell).unwrap().outline.edges[0].segment;
+    let open = shell.app().session().active_document().unwrap();
+    let object = open.editor().document().object(segment).unwrap();
+    SegmentView::read(object).unwrap().handle_start
 }
 
 /// Creates a piece whose first segment is a Bezier and selects that segment.
@@ -507,6 +515,13 @@ pub(super) fn cases() -> Vec<Case> {
             .setup(|shell, _| rectangle_with_vertex_selected(shell))
             .values(&[("To", "Curve")])
             .check(|shell, before| outline_split(shell, before, 3)),
+        Case::new("pattern.set_handle")
+            .setup(|shell, _| bezier_with_segment_selected(shell))
+            .values(&[("End", "Start"), ("Offset X", "0"), ("Offset Y", "30")])
+            .check(|shell, before| {
+                handle_start_of_first_segment(shell) == dvec2(0.0, 30.0)
+                    && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
+            }),
         Case::new("pattern.curve_to_curve_points")
             .setup(|shell, _| bezier_with_segment_selected(shell))
             .check(|shell, before| {

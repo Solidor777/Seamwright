@@ -12,6 +12,7 @@ use crate::builtin::pattern::fixtures::{
 use crate::{CommandError, Session};
 
 mod convert;
+mod handle;
 mod spline_split;
 mod split;
 
@@ -147,6 +148,13 @@ fn every_point_command_runs_undoes_and_compares() {
         ("pattern.curve_to_curve_points", |s| {
             vec![("segment", Value::Ref(Some(bezier_piece_segment(s))))]
         }),
+        ("pattern.set_handle", |s| {
+            vec![
+                ("segment", Value::Ref(Some(bezier_piece_segment(s)))),
+                ("end", Value::Choice("start".to_owned())),
+                ("offset", Value::Point(dvec2(0.0, 30.0))),
+            ]
+        }),
     ];
     for (id, setup) in cases {
         let mut s = pattern_session();
@@ -161,7 +169,7 @@ fn every_point_command_runs_undoes_and_compares() {
 /// Every command that edits a segment refuses a locked segment and changes nothing.
 #[test]
 fn locked_targets_refuse_every_point_command() {
-    let cases: [(&str, Vec<(&str, Value)>); 5] = [
+    let cases: [(&str, Vec<(&str, Value)>); 6] = [
         ("pattern.add_point", vec![("distance", Value::mm(30.0))]),
         ("pattern.split_segment", vec![]),
         (
@@ -170,12 +178,19 @@ fn locked_targets_refuse_every_point_command() {
         ),
         ("pattern.straighten_segment", vec![]),
         ("pattern.curve_to_curve_points", vec![]),
+        (
+            "pattern.set_handle",
+            vec![
+                ("end", Value::Choice("start".to_owned())),
+                ("offset", Value::Point(dvec2(0.0, 30.0))),
+            ],
+        ),
     ];
     for (id, extra) in cases {
         let mut s = pattern_session();
         let seg = if id == "pattern.straighten_segment" {
             spline_piece_segment(&mut s)
-        } else if id == "pattern.curve_to_curve_points" {
+        } else if id == "pattern.curve_to_curve_points" || id == "pattern.set_handle" {
             bezier_piece_segment(&mut s)
         } else {
             line_piece(&mut s).1
