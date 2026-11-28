@@ -64,18 +64,42 @@ fn mirror_paste_reflects_each_copy_in_place() {
     assert_point_close(handle_start(&s, copied_seg), dvec2(-h.x, h.y), 1e-9);
 }
 
-/// A horizontal mirror reflects y and keeps x.
+/// A vertical mirror reflects y and keeps x.
 #[test]
-fn a_horizontal_mirror_paste_reflects_the_handles_vertically() {
+fn a_vertical_mirror_paste_reflects_the_handles_in_y() {
     let mut s = pattern_session();
     let (_, seg) = bezier_triangle(&mut s);
     let h = handle_start(&s, seg);
     run(&mut s, "pattern.copy", &[]).unwrap();
-    let axis = [("axis", Value::Choice("horizontal".into()))];
+    let axis = [("axis", Value::Choice("vertical".into()))];
     run(&mut s, "pattern.mirror_paste", &axis).unwrap();
     let copy = selected(&s)[0];
     let copied_seg = first_segment(&s, copy);
     assert_point_close(handle_start(&s, copied_seg), dvec2(h.x, -h.y), 1e-9);
+}
+
+/// Flip and Mirror Paste with the same axis value reflect the handles the same way.
+#[test]
+fn flip_and_mirror_paste_reflect_the_same_way_for_each_axis() {
+    for axis in ["horizontal", "vertical"] {
+        let params = [("axis", Value::Choice(axis.into()))];
+        let mut pasted = pattern_session();
+        let (_, seg) = bezier_triangle(&mut pasted);
+        run(&mut pasted, "pattern.copy", &[]).unwrap();
+        run(&mut pasted, "pattern.mirror_paste", &params).unwrap();
+        let copy = selected(&pasted)[0];
+        let mirrored = handle_start(&pasted, first_segment(&pasted, copy));
+        let mut flipped = pattern_session();
+        let (_, seg_flipped) = bezier_triangle(&mut flipped);
+        run(&mut flipped, "pattern.flip", &params).unwrap();
+        let reflected = handle_start(&flipped, seg_flipped);
+        assert_ne!(
+            mirrored,
+            handle_start(&pasted, seg),
+            "{axis} reflects nothing"
+        );
+        assert_point_close(mirrored, reflected, 1e-9);
+    }
 }
 
 /// A copied internal shape pastes into the piece that owns the selection.

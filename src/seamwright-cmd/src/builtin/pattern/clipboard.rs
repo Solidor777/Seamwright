@@ -49,9 +49,9 @@ const AXIS: &str = "axis";
 const OFFSET: &str = "offset";
 /// The placement choice that centres the first copy on the `at` point.
 const AT_POINT: &str = "at_point";
-/// The axis choice that reflects across a vertical line.
+/// The axis choice that reflects y across a horizontal line through the centre of the bounds.
 const VERTICAL: &str = "vertical";
-/// The axis choice that reflects across a horizontal line.
+/// The axis choice that reflects x across a vertical line through the centre of the bounds.
 const HORIZONTAL: &str = "horizontal";
 /// The offset in millimetres of the first copy of the `offset` placement: right and down.
 const PASTE_OFFSET: DVec2 = DVec2::new(10.0, -10.0);
@@ -225,7 +225,11 @@ fn run_paste(
         for (roots, offset) in copies.iter().zip(offsets) {
             let mut affine = DAffine2::from_translation(base + offset);
             if let Some(axis) = &axis {
-                let direction = if axis == VERTICAL { DVec2::Y } else { DVec2::X };
+                let direction = if axis == HORIZONTAL {
+                    DVec2::Y
+                } else {
+                    DVec2::X
+                };
                 let mirror = reflection_across(bounds.centre(), direction)
                     .map_err(|_| PatternError::OutOfRange { what: "axis" })?;
                 affine *= mirror;
@@ -281,8 +285,8 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
     defs.push(def(
         AXIS,
         "Axis",
-        choice_type(&[VERTICAL, HORIZONTAL]),
-        Some(Value::Choice(VERTICAL.to_owned())),
+        choice_type(&[HORIZONTAL, VERTICAL]),
+        Some(Value::Choice(HORIZONTAL.to_owned())),
     ));
     let mirrored = ParamSchema::new(defs).expect("the mirror paste parameter names are distinct");
     registrar.command(
