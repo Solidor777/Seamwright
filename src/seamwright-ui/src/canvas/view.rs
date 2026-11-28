@@ -2,7 +2,7 @@
 //! The canvas panel view: it follows the active document, applies the view requests and the
 //! navigation gestures, builds and caches the scenes, and draws them.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -34,6 +34,7 @@ use super::select::{
 };
 use super::settings::CanvasSettings;
 use super::shared::{Backend, CanvasMode, CanvasRequest, CanvasShared, CanvasStatus};
+use super::snapping::{Feedback, Snapper, Source, mod_held};
 use super::tool_input::{ToolFrame, ToolState, constrain, pointer_pick};
 use super::transform_frame::{FrameInput, FrameState};
 use super::{
@@ -56,6 +57,9 @@ const ZOOM_CHOICES: [f64; 5] = [25.0, 50.0, 100.0, 200.0, 400.0];
 
 /// The time between frames while a drag pans at the edge, in milliseconds.
 const AUTOPAN_FRAME_MS: u64 = 16;
+
+/// The offset of the snap label from the snapped point, in points.
+const SNAP_LABEL_OFFSET: egui::Vec2 = vec2(10.0, -8.0);
 
 /// The distance of the zoom field from the corner of the canvas, in points.
 const ZOOM_FIELD_INSET: f32 = 8.0;
@@ -486,6 +490,9 @@ impl CanvasView {
         let pointer = self.pointer_over_canvas(ui, response);
         let tool_running = cx.session().active_tool().is_some();
         let shift = ui.input(|input| input.modifiers.shift);
+        let settings = self.shared.settings();
+        let held = mod_held(&events, ui.input(|input| input.modifiers.command));
+        let snap = Snapper::new(geometry.as_deref(), &self.view, &settings, held);
         let grips = self.frame.update(&FrameInput {
             events: &events,
             rect,
@@ -511,6 +518,7 @@ impl CanvasView {
             active: self.pan_from.is_none() && !grabbed,
             tool_running,
             shift,
+            snap,
         });
         drag::apply(moves, cx);
         let frame = Frame {
@@ -523,7 +531,7 @@ impl CanvasView {
             pointer,
             active: self.pan_from.is_none() && !grabbed,
             tool_running,
-            lasso: self.shared.settings().lasso,
+            lasso: settings.lasso,
             time,
         };
         if let Some(ids) = self.select.update(&frame) {
@@ -577,6 +585,8 @@ impl CanvasView {
         let events = ui.input(|input| input.events.clone());
         let prompt = cx.session().tool_prompt();
         let geometry = self.geometry();
+        let settings = self.shared.settings();
+        let held = mod_held(&events, ui.input(|input| input.modifiers.command));
         let frame = ToolFrame {
             events: &events,
             rect,
@@ -585,20 +595,50 @@ impl CanvasView {
             prompt: prompt.as_ref(),
             pointer: self.pointer_over_canvas(ui, response),
             active: self.pan_from.is_none(),
+            snap: Snapper::new(geometry.as_deref(), &self.view, &settings, held),
         };
         for input in self.tool.update(&frame) {
             cx.tool_input(input);
         }
     }
 
+    /// The snap that the pointer shows: for a running drag, the candidate for its grabbed point;
+    /// for a running tool that takes a pointer pick, the candidate for the pointer at `cursor`
+    /// (millimetres) after the Shift constraint. `None` when neither runs.
+    fn snap_feedback(
+        &self,
+        ui: &Ui,
+        cx: &PanelContext<'_>,
+        cursor: Option<DVec2>,
+    ) -> Option<Feedback> {
+        let geometry = self.geometry();
+        let events = ui.input(|input| input.events.clone());
+        let held = mod_held(&events, ui.input(|input| input.modifiers.command));
+        let settings = self.shared.settings();
+        let snapper = Snapper::new(geometry.as_deref(), &self.view, &settings, held);
+        if let Some((grabbed, exclude, source)) = self.drag.probe() {
+            let outcome = snapper.snap(grabbed, exclude);
+            return Some(Feedback { outcome, source });
+        }
+        let (_, anchor) = cx.session().tool_prompt().as_ref().and_then(pointer_pick)?;
+        let shift = ui.input(|state| state.modifiers.shift);
+        let raw = constrain(anchor, shift, cursor?);
+        let outcome = snapper.snap(raw, &BTreeSet::new());
+        Some(Feedback {
+            outcome,
+            source: Source::Cursor,
+        })
+    }
+
     /// What the overlay shows: the selection, the hovered object, the box being dragged, the
-    /// running tool's preview at `cursor` (millimetres) and the line the tool's drag draws.
+    /// running tool's preview at `cursor` (millimetres), the line the tool's drag draws and the
+    /// snap `feedback`.
     fn overlay_input(
         &self,
         ui: &Ui,
         cx: &PanelContext<'_>,
         rect: Rect,
-        cursor: Option<DVec2>,
+        (cursor, feedback): (Option<DVec2>, Option<&Feedback>),
     ) -> OverlayInput {
         let selection = cx
             .session()
@@ -619,8 +659,14 @@ impl CanvasView {
             .and_then(pointer_pick)
             .and_then(|(_, anchor)| anchor);
         let shift = ui.input(|state| state.modifiers.shift);
-        let preview =
-            cursor.and_then(|cursor| cx.session().tool_preview(constrain(anchor, shift, cursor)));
+        let tool_snap = feedback.filter(|feedback| feedback.source == Source::Cursor);
+        let preview = cursor.and_then(|cursor| {
+            let at = tool_snap.map_or_else(
+                || constrain(anchor, shift, cursor),
+                |feedback| feedback.outcome.point,
+            );
+            cx.session().tool_preview(at)
+        });
         for shape in preview.into_iter().flat_map(|preview| preview.shapes) {
             match shape {
                 PreviewShape::Point(at) => input.preview_points.push(at),
@@ -631,6 +677,9 @@ impl CanvasView {
         }
         if let Some(line) = self.tool.drag_line(rect, &self.view) {
             input.preview_lines.push((line, false));
+        }
+        if let Some(feedback) = feedback {
+            feedback.add_to(&mut input);
         }
         if self.shared.settings().show_reference_outline {
             for outline in self.drag.reference() {
@@ -983,7 +1032,8 @@ impl PanelView for CanvasView {
             self.view
                 .to_world(dvec2(f64::from(local.x), f64::from(local.y)))
         });
-        let overlay = self.overlay_input(ui, cx, rect, cursor);
+        let feedback = self.snap_feedback(ui, cx, cursor);
+        let overlay = self.overlay_input(ui, cx, rect, (cursor, feedback.as_ref()));
         let layers = self.layers(&settings, dark, overlay);
         let painter = ui.painter_at(rect);
         let background = palette.background.0;
@@ -1021,6 +1071,19 @@ impl PanelView for CanvasView {
             &palette,
             &text,
         );
+
+        if let Some((at, words)) = feedback.as_ref().and_then(|f| f.label(cx.strings())) {
+            let screen = self.view.to_screen(at);
+            let at = rect.min + vec2(screen.x as f32, screen.y as f32) + SNAP_LABEL_OFFSET;
+            let text = palette.text.0;
+            painter.with_clip_rect(rect).text(
+                at,
+                egui::Align2::LEFT_BOTTOM,
+                words,
+                egui::FontId::proportional(12.0),
+                egui::Color32::from_rgba_premultiplied(text[0], text[1], text[2], text[3]),
+            );
+        }
 
         let drawn_pieces = self.document.as_ref().map_or(0, |cache| cache.pieces);
         self.shared.set_status(CanvasStatus {

@@ -29,6 +29,7 @@ mod paint;
 mod select;
 mod settings;
 mod shared;
+mod snapping;
 mod tool_input;
 mod transform_frame;
 mod transform_panel;
@@ -112,6 +113,18 @@ pub(crate) const CMD_TOGGLE_AUTOPAN: &str = "canvas.toggle_autopan";
 /// The id of the command that turns lasso selection on or off.
 pub(crate) const CMD_TOGGLE_LASSO: &str = "canvas.toggle_lasso";
 
+/// The id of the command that turns snapping to the pattern's points and lines on or off.
+pub(crate) const CMD_TOGGLE_SNAP: &str = "canvas.toggle_snap";
+
+/// The id of the command that turns snapping to the grid on or off.
+pub(crate) const CMD_TOGGLE_GRID_SNAP: &str = "canvas.toggle_grid_snap";
+
+/// The id of the command that turns the alignment guides on or off.
+pub(crate) const CMD_TOGGLE_SMART_GUIDES: &str = "canvas.toggle_smart_guides";
+
+/// The id of the command that turns snapping to guides on or off.
+pub(crate) const CMD_TOGGLE_GUIDE_SNAP: &str = "canvas.toggle_guide_snap";
+
 /// The id of the command that sets how pieces are filled.
 pub(crate) const CMD_SET_PIECE_STYLE: &str = "canvas.set_piece_style";
 
@@ -192,7 +205,7 @@ type SimpleCommand = (
 
 /// The commands that take no parameter, in the order the View menu lists them. The three
 /// commands that take a parameter are registered separately.
-const SIMPLE_COMMANDS: [SimpleCommand; 26] = [
+const SIMPLE_COMMANDS: [SimpleCommand; 30] = [
     (
         CMD_ZOOM_IN,
         "Zoom In",
@@ -302,6 +315,30 @@ const SIMPLE_COMMANDS: [SimpleCommand; 26] = [
         CanvasRequest::ToggleLasso,
     ),
     (
+        CMD_TOGGLE_SNAP,
+        "Snap to Pattern",
+        None,
+        CanvasRequest::ToggleSnapGeometry,
+    ),
+    (
+        CMD_TOGGLE_GRID_SNAP,
+        "Snap to Grid",
+        None,
+        CanvasRequest::ToggleSnapGrid,
+    ),
+    (
+        CMD_TOGGLE_SMART_GUIDES,
+        "Smart Guides",
+        None,
+        CanvasRequest::ToggleSmartGuides,
+    ),
+    (
+        CMD_TOGGLE_GUIDE_SNAP,
+        "Snap to Guides",
+        None,
+        CanvasRequest::ToggleSnapGuides,
+    ),
+    (
         CMD_NUDGE_LEFT,
         "Nudge Left",
         Some("Left"),
@@ -379,7 +416,7 @@ const SIMPLE_COMMANDS: [SimpleCommand; 26] = [
 const EDIT_ORDER: [&str; 3] = [CMD_SELECT_NEXT, CMD_SELECT_PREVIOUS, CMD_CLEAR_SELECTION];
 
 /// Every canvas command in the order the View menu lists them.
-const MENU_ORDER: [&str; 20] = [
+const MENU_ORDER: [&str; 24] = [
     CMD_ZOOM_IN,
     CMD_ZOOM_OUT,
     CMD_ZOOM_FIT,
@@ -397,6 +434,10 @@ const MENU_ORDER: [&str; 20] = [
     CMD_TOGGLE_REFERENCE_OUTLINE,
     CMD_TOGGLE_AUTOPAN,
     CMD_TOGGLE_LASSO,
+    CMD_TOGGLE_SNAP,
+    CMD_TOGGLE_GRID_SNAP,
+    CMD_TOGGLE_SMART_GUIDES,
+    CMD_TOGGLE_GUIDE_SNAP,
     CMD_SET_PIECE_STYLE,
     CMD_SET_GRID_SPACING,
     CMD_SET_NUDGE_STEPS,

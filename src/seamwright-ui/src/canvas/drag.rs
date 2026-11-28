@@ -6,6 +6,10 @@
 //! A press on an object that is not selected selects that object first. The drag moves the
 //! selection when the pressed object belongs to it, else the pressed object alone. Shift
 //! constrains the total offset from the press to the nearest 45 degree direction.
+//!
+//! The grabbed point is the press position plus the offset. While the drag runs the canvas shows
+//! the snap candidate for it; the release moves the objects once more, in the same gesture, so
+//! the grabbed point lands on the candidate. Objects being dragged are never snapping targets.
 
 use std::f64::consts::FRAC_PI_4;
 
@@ -23,6 +27,7 @@ use super::command_id;
 use super::hold::{Hold, PressGate, read_events};
 use super::select::{filter_for, tolerance_mm, world_of};
 use super::shared::CanvasMode;
+use super::snapping::{Snapper, Source, excluded};
 use crate::PanelContext;
 
 /// The tolerance in millimetres at which the outlines kept for reference are flattened.
@@ -94,6 +99,8 @@ pub(super) struct DragFrame<'a> {
     pub(super) tool_running: bool,
     /// Whether Shift is held.
     pub(super) shift: bool,
+    /// Snaps the grabbed point.
+    pub(super) snap: Snapper<'a>,
 }
 
 /// What a press on an object took, and what its drag has done so far.
@@ -110,6 +117,12 @@ struct Pressed {
     handle_offset: Option<DVec2>,
     /// The point in millimetres the segment was last bent through, once a bend has run.
     bent_to: Option<DVec2>,
+    /// The objects and everything they own, which the grabbed point does not snap to. Empty
+    /// until the drag starts.
+    exclude: BTreeSet<ObjectId>,
+    /// The grabbed point in millimetres: the press position plus the offset, or the pointer for
+    /// a handle drag. `None` until the drag starts, and for a bend.
+    grabbed: Option<DVec2>,
 }
 
 /// What the canvas remembers between frames about dragging objects.
@@ -150,12 +163,17 @@ impl DragState {
                 applied: DVec2::ZERO,
                 handle_offset: None,
                 bent_to: None,
+                exclude: BTreeSet::new(),
+                grabbed: None,
             })
         });
         if let Some(hold) = &mut self.hold
             && hold.is_running()
         {
             step(hold, frame, &mut self.reference, &mut effects);
+            if released {
+                correct(hold, frame, &mut effects);
+            }
         }
         if released {
             self.hold = None;
@@ -164,6 +182,18 @@ impl DragState {
             self.reference.clear();
         }
         effects
+    }
+
+    /// The grabbed point of the running drag in millimetres, the objects the drag leaves out of
+    /// snapping and what is grabbed, or `None` when no drag runs or its grabbed point does not
+    /// snap.
+    pub(super) fn probe(&self) -> Option<(DVec2, &BTreeSet<ObjectId>, Source)> {
+        let hold = self.hold.as_ref().filter(|hold| hold.is_running())?;
+        let source = match hold.data.hit {
+            PickTarget::Piece(_) | PickTarget::Contour(_) => Source::Piece,
+            _ => Source::Point,
+        };
+        hold.data.grabbed.map(|at| (at, &hold.data.exclude, source))
     }
 
     /// The outlines of the pieces the running point or handle drag changes, as they were when it
@@ -191,11 +221,13 @@ fn outlines_of(geometry: &PatternGeometry, objects: &[ObjectId]) -> Vec<Vec<DVec
         .collect()
 }
 
-/// Queues the `pattern.set_handle` run that puts the handle `end` of `segment` under the pointer.
+/// Queues the `pattern.set_handle` run that puts the handle `end` of `segment` at the point
+/// `target` in millimetres.
 fn handle_step(
     hold: &mut Hold<Pressed>,
     frame: &DragFrame<'_>,
     (segment, end): (ObjectId, HandleEnd),
+    target: DVec2,
     effects: &mut Vec<Effect>,
 ) {
     let gesture = hold.gesture();
@@ -209,7 +241,7 @@ fn handle_step(
     let Some(anchor) = frame.geometry.and_then(|geometry| geometry.point(anchor)) else {
         return;
     };
-    let offset = world_of(frame.view, frame.rect, hold.current) - anchor;
+    let offset = target - anchor;
     if hold.data.handle_offset == Some(offset) {
         return;
     }
@@ -275,9 +307,14 @@ fn step(
         {
             *reference = outlines_of(geometry, &hold.data.objects);
         }
+        if let Some(geometry) = frame.geometry {
+            hold.data.exclude = excluded(geometry, &hold.data.objects);
+        }
     }
     if let PickTarget::Handle { segment, end } = hold.data.hit {
-        handle_step(hold, frame, (segment, end), effects);
+        let target = world_of(frame.view, frame.rect, hold.current);
+        hold.data.grabbed = Some(target);
+        handle_step(hold, frame, (segment, end), target, effects);
         return;
     }
     if frame.mode == CanvasMode::Curvature {
@@ -292,11 +329,39 @@ fn step(
     } else {
         cursor - start
     };
+    hold.data.grabbed = Some(start + offset);
     let delta = offset - hold.data.applied;
     if delta == DVec2::ZERO {
         return;
     }
     hold.data.applied = offset;
+    effects.push(Effect::Run {
+        command: CMD_MOVE,
+        params: params(&[
+            ("objects", Value::RefList(hold.data.objects.clone())),
+            ("delta", Value::Point(delta)),
+        ]),
+        gesture,
+    });
+}
+
+/// Queues the final correction of a released drag: the move, or the handle change, that brings the
+/// grabbed point onto its snap candidate. Nothing is queued when no candidate applies.
+fn correct(hold: &mut Hold<Pressed>, frame: &DragFrame<'_>, effects: &mut Vec<Effect>) {
+    let Some(grabbed) = hold.data.grabbed else {
+        return;
+    };
+    let snapped = frame.snap.snap(grabbed, &hold.data.exclude).point;
+    if snapped == grabbed {
+        return;
+    }
+    if let PickTarget::Handle { segment, end } = hold.data.hit {
+        handle_step(hold, frame, (segment, end), snapped, effects);
+        return;
+    }
+    let delta = snapped - grabbed;
+    hold.data.applied += delta;
+    let gesture = hold.gesture();
     effects.push(Effect::Run {
         command: CMD_MOVE,
         params: params(&[

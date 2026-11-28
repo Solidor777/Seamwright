@@ -187,6 +187,34 @@ pub(super) fn cases() -> Vec<Case> {
             };
             settings_are(shell, before, expected)
         }),
+        Case::new("canvas.toggle_snap").check(|shell, before| {
+            let expected = CanvasSettings {
+                snap_geometry: !before.settings.snap_geometry,
+                ..before.settings.clone()
+            };
+            settings_are(shell, before, expected)
+        }),
+        Case::new("canvas.toggle_grid_snap").check(|shell, before| {
+            let expected = CanvasSettings {
+                snap_grid: !before.settings.snap_grid,
+                ..before.settings.clone()
+            };
+            settings_are(shell, before, expected)
+        }),
+        Case::new("canvas.toggle_smart_guides").check(|shell, before| {
+            let expected = CanvasSettings {
+                smart_guides: !before.settings.smart_guides,
+                ..before.settings.clone()
+            };
+            settings_are(shell, before, expected)
+        }),
+        Case::new("canvas.toggle_guide_snap").check(|shell, before| {
+            let expected = CanvasSettings {
+                snap_guides: !before.settings.snap_guides,
+                ..before.settings.clone()
+            };
+            settings_are(shell, before, expected)
+        }),
         Case::new("canvas.toggle_reference_outline").check(|shell, before| {
             let expected = CanvasSettings {
                 show_reference_outline: !before.settings.show_reference_outline,

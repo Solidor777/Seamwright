@@ -90,6 +90,14 @@ pub(crate) enum CanvasRequest {
     ToggleAutopan,
     /// Turn lasso selection on or off.
     ToggleLasso,
+    /// Turn snapping to the pattern's points and lines on or off.
+    ToggleSnapGeometry,
+    /// Turn snapping to the grid on or off.
+    ToggleSnapGrid,
+    /// Turn the alignment guides on or off.
+    ToggleSmartGuides,
+    /// Turn snapping to guides on or off.
+    ToggleSnapGuides,
     /// Fill pieces in this style.
     SetPieceStyle(PieceStyle),
     /// Space the grid lines this many millimetres apart.
@@ -153,6 +161,10 @@ impl CanvasShared {
             }
             CanvasRequest::ToggleAutopan => settings.autopan = !settings.autopan,
             CanvasRequest::ToggleLasso => settings.lasso = !settings.lasso,
+            CanvasRequest::ToggleSnapGeometry => settings.snap_geometry = !settings.snap_geometry,
+            CanvasRequest::ToggleSnapGrid => settings.snap_grid = !settings.snap_grid,
+            CanvasRequest::ToggleSmartGuides => settings.smart_guides = !settings.smart_guides,
+            CanvasRequest::ToggleSnapGuides => settings.snap_guides = !settings.snap_guides,
             CanvasRequest::SetPieceStyle(style) => settings.piece_style = style,
             CanvasRequest::SetGridSpacing(spacing) => settings.grid_spacing = spacing,
             CanvasRequest::SetNudgeSteps { step, large } => {

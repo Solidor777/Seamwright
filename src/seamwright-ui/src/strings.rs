@@ -177,6 +177,31 @@ define_texts! {
     CanvasHitPoint => "canvas.hit_point",
     /// The overlap list entry for a segment.
     CanvasHitSegment => "canvas.hit_segment",
+    /// The label that names a snap: the grabbed item, then what it snaps to. Placeholders:
+    /// `source`, `target`.
+    SnapLabel => "canvas.snap_label",
+    /// The grabbed item of a snap when it is a point.
+    SnapSourcePoint => "canvas.snap_source_point",
+    /// The grabbed item of a snap when it is a piece.
+    SnapSourcePiece => "canvas.snap_source_piece",
+    /// The grabbed item of a snap when it is the pointer itself.
+    SnapSourceCursor => "canvas.snap_source_cursor",
+    /// The snap target: a vertex.
+    SnapVertex => "canvas.snap_vertex",
+    /// The snap target: a crossing of two segments.
+    SnapIntersection => "canvas.snap_intersection",
+    /// The snap target: the middle of a segment.
+    SnapMidpoint => "canvas.snap_midpoint",
+    /// The snap target: a curve point.
+    SnapCurvePoint => "canvas.snap_curve_point",
+    /// The snap target: a crossing of two guides.
+    SnapGuideCrossing => "canvas.snap_guide_crossing",
+    /// The snap target: a guide.
+    SnapGuide => "canvas.snap_guide",
+    /// The snap target: a point on a segment.
+    SnapOnSegment => "canvas.snap_on_segment",
+    /// The snap target: a grid node.
+    SnapGrid => "canvas.snap_grid",
     /// The label of a piece that has no name.
     CanvasUnnamedPiece => "canvas.unnamed_piece",
     /// The zoom of the canvas as a percentage of the true size. Placeholder: `percent`.
