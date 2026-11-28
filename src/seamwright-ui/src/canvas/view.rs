@@ -222,6 +222,9 @@ pub(super) struct CanvasView {
     tool: ToolState,
     /// Where the tool strip was drawn in the last frame.
     strip: Option<Rect>,
+    /// The width in points, from the left edge of the canvas, that the tool strip covered in the
+    /// last frame plus its inset; `None` before the first frame draws it.
+    strip_clearance: Option<f64>,
     /// The generation the next rebuilt scene takes.
     generation: u64,
     /// Where the last pan step ended while a pan gesture is held.
@@ -250,6 +253,7 @@ impl CanvasView {
             frame: FrameState::default(),
             tool: ToolState::default(),
             strip: None,
+            strip_clearance: None,
             generation: 0,
             pan_from: None,
             logged: false,
@@ -305,9 +309,9 @@ impl CanvasView {
             return;
         };
         let has_room = size.x >= 1.0 && size.y >= 1.0;
-        if !self.fitted && has_room {
+        if !self.fitted && has_room && self.strip_clearance.is_some() {
             if geometry.bounds().is_some() {
-                self.view.fit(geometry.bounds(), FIT_MARGIN);
+                self.fit(geometry.bounds());
             }
             self.fitted = true;
         } else if changed
@@ -316,6 +320,21 @@ impl CanvasView {
         {
             self.view.centre = bounds.centre();
         }
+    }
+
+    /// Fits `bounds` into the part of the canvas the tool strip leaves free, with `FIT_MARGIN` of
+    /// that part empty around it. No bounds gives the default view.
+    fn fit(&mut self, bounds: Option<Aabb>) {
+        let clearance = self.strip_clearance.unwrap_or(0.0);
+        let mut free = self.view;
+        free.size = dvec2((self.view.size.x - clearance).max(1.0), self.view.size.y);
+        free.fit(bounds, FIT_MARGIN);
+        self.view.zoom = free.zoom;
+        self.view.centre = if bounds.is_some() {
+            free.centre - dvec2(clearance / (2.0 * free.zoom), 0.0)
+        } else {
+            free.centre
+        };
     }
 
     /// Applies the requests the commands posted since the last frame.
@@ -328,7 +347,7 @@ impl CanvasView {
                 CanvasRequest::ZoomOut => self.view.zoom_about(centre, 1.0 / ZOOM_STEP),
                 CanvasRequest::ZoomFit => {
                     let bounds = geometry.as_ref().and_then(|geometry| geometry.bounds());
-                    self.view.fit(bounds, FIT_MARGIN);
+                    self.fit(bounds);
                 }
                 CanvasRequest::ZoomSelection => {
                     let selected = cx
@@ -340,7 +359,7 @@ impl CanvasView {
                         });
                     let bounds = selected
                         .or_else(|| geometry.as_ref().and_then(|geometry| geometry.bounds()));
-                    self.view.fit(bounds, FIT_MARGIN);
+                    self.fit(bounds);
                 }
                 CanvasRequest::ZoomActual => {
                     self.view.zoom_about(centre, ACTUAL_ZOOM / self.view.zoom);
@@ -968,6 +987,10 @@ impl CanvasView {
             node.set_label(name);
         });
         self.strip = Some(group.rect);
+        if self.strip_clearance.is_none() {
+            ui.ctx().request_repaint();
+        }
+        self.strip_clearance = Some(f64::from(group.rect.max.x - rect.min.x + TOOL_STRIP_INSET));
         match clicked {
             Some(StripAction::Mode(id, _) | StripAction::Command(id)) => {
                 cx.invoke(command_id(id));

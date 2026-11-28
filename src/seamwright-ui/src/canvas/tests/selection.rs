@@ -29,7 +29,6 @@ fn two_pieces(shell: &mut Shell) -> (ObjectId, ObjectId) {
     shell.run_pattern("pattern.create_rectangle", &far);
     shell.run_command("canvas.clear_selection");
     shell.run_command("canvas.zoom_fit");
-    shell.run_command("canvas.zoom_out");
     let ids = pieces(shell);
     (ids[0], ids[1])
 }
