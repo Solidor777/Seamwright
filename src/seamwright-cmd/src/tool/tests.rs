@@ -25,11 +25,11 @@ impl Tool for IdleTool {
         }
     }
 
-    fn preview(&self, _document: &Document, _cursor_mm: DVec2) -> Preview {
+    fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
         Preview::default()
     }
 
-    fn input(&mut self, _document: &Document, _input: ToolInput) -> Result<ToolStep, ToolError> {
+    fn input(&mut self, _view: &ToolView<'_>, _input: ToolInput) -> Result<ToolStep, ToolError> {
         Ok(ToolStep::Continue)
     }
 }

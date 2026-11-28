@@ -15,7 +15,7 @@ use crate::tool::ActiveTool;
 use crate::{
     Action, CommandContext, CommandDef, CommandError, CommandId, CommandStatus, Keymap,
     KeymapConflict, PanelContent, PanelId, Platform, Preview, Prompt, Registry, Selection,
-    ToolError, ToolId, ToolInput, ToolProgress, ToolStep,
+    ToolError, ToolId, ToolInput, ToolProgress, ToolStep, ToolView,
 };
 
 #[cfg(test)]
@@ -817,8 +817,9 @@ impl Session {
     /// assert!(session.tool_preview(DVec2::new(10.0, 20.0)).is_none());
     /// ```
     pub fn tool_preview(&self, cursor_mm: DVec2) -> Option<Preview> {
-        let document = self.active_document()?.editor().document();
-        Some(self.tool.as_ref()?.tool.preview(document, cursor_mm))
+        let open = self.active_document()?;
+        let view = ToolView::new(open.editor().document(), open.selection());
+        Some(self.tool.as_ref()?.tool.preview(&view, cursor_mm))
     }
 
     /// Gives the running tool one piece of input.
@@ -845,7 +846,9 @@ impl Session {
             Some(open) => {
                 let document = open.editor().document();
                 if active.tool.prompt().accepts(&input, document) {
-                    active.tool.input(document, input)
+                    active
+                        .tool
+                        .input(&ToolView::new(document, open.selection()), input)
                 } else {
                     Err(ToolError::UnexpectedInput)
                 }

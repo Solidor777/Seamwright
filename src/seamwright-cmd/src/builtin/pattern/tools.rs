@@ -31,7 +31,7 @@ use crate::builtin::pattern::internals::{
 };
 use crate::{
     CommandId, KeyChord, MessageDef, PickKind, PointerInput, Preview, PreviewShape, Prompt,
-    Registrar, RegistryError, Tool, ToolDef, ToolError, ToolId, ToolInput, ToolStep,
+    Registrar, RegistryError, Tool, ToolDef, ToolError, ToolId, ToolInput, ToolStep, ToolView,
 };
 
 #[cfg(test)]
@@ -133,7 +133,8 @@ impl Kind {
 }
 
 /// The piece an internal tool adds to: the topmost unlocked piece whose outline holds the press
-/// that starts the current attempt. It holds until `Target::reset`, which a tool calls when an
+/// that starts the current attempt, else the piece that owns the selection's primary object. It
+/// holds until `Target::reset`, which a tool calls when an
 /// attempt ends (`PolygonTool` when Back empties its vertices, `ShapeTool` whenever it holds no
 /// first corner).
 struct Target {
@@ -163,19 +164,24 @@ impl Target {
         }
     }
 
-    /// Looks for the piece under `press`, in millimetres, unless the current attempt already chose.
-    fn choose(&mut self, document: &Document, press: DVec2) {
+    /// Looks for the piece under `press`, in millimetres, else the piece that owns the primary
+    /// object of the selection, unless the current attempt already chose.
+    fn choose(&mut self, view: &ToolView<'_>, press: DVec2) {
         if !self.internal || self.chosen {
             return;
         }
         self.chosen = true;
-        let geometry = PatternGeometry::build(document);
+        let geometry = PatternGeometry::build(view.document());
         self.piece = geometry
             .pieces()
             .iter()
             .rev()
             .find(|piece| !geometry.is_locked(piece.id) && piece.outline.path.contains(press))
-            .map(|piece| piece.id);
+            .map(|piece| piece.id)
+            .or_else(|| {
+                let owner = geometry.owner(view.selection().primary()?)?;
+                Some(owner.piece)
+            });
     }
 
     /// Forgets the piece, so the next pointer input chooses again.
@@ -184,8 +190,7 @@ impl Target {
         self.piece = None;
     }
 
-    /// Names the piece in `params` when one was found; otherwise the command uses the piece that
-    /// owns the selection.
+    /// Names the piece in `params` when one was found; otherwise the command picks its own.
     fn apply(&self, params: &mut ParamValues) {
         if let Some(piece) = self.piece {
             params.insert(pn(PIECE), Value::Ref(Some(piece)));
@@ -300,7 +305,7 @@ impl Tool for PolygonTool {
         }
     }
 
-    fn preview(&self, _document: &Document, cursor_mm: DVec2) -> Preview {
+    fn preview(&self, _view: &ToolView<'_>, cursor_mm: DVec2) -> Preview {
         if self.vertices.is_empty() {
             return Preview::default();
         }
@@ -315,11 +320,11 @@ impl Tool for PolygonTool {
         Preview { shapes }
     }
 
-    fn input(&mut self, document: &Document, input: ToolInput) -> Result<ToolStep, ToolError> {
+    fn input(&mut self, view: &ToolView<'_>, input: ToolInput) -> Result<ToolStep, ToolError> {
         match input {
             ToolInput::Pointer(pointer) => {
                 if self.vertices.is_empty() {
-                    self.target.choose(document, pointer.press);
+                    self.target.choose(view, pointer.press);
                 }
                 let closes = self.closed
                     && self.length.is_none()
@@ -405,8 +410,8 @@ impl ShapeTool {
 impl ShapeTool {
     /// Sets the placement parameters of an internal shape whose bounding box runs from `low` to
     /// `high`, in millimetres: the distances from the left and the top of the outline's exact
-    /// bounds, so the command recreates the drawn shape. Refuses with `NoPiece` when no piece
-    /// lay under the first input.
+    /// bounds, so the command recreates the drawn shape. Refuses with `NoPiece` when the target
+    /// is empty.
     fn place_inside(
         &self,
         document: &Document,
@@ -446,7 +451,7 @@ impl Tool for ShapeTool {
         }
     }
 
-    fn preview(&self, _document: &Document, cursor_mm: DVec2) -> Preview {
+    fn preview(&self, _view: &ToolView<'_>, cursor_mm: DVec2) -> Preview {
         let Some(first) = self.first else {
             return Preview::default();
         };
@@ -476,13 +481,13 @@ impl Tool for ShapeTool {
         }
     }
 
-    fn input(&mut self, document: &Document, input: ToolInput) -> Result<ToolStep, ToolError> {
+    fn input(&mut self, view: &ToolView<'_>, input: ToolInput) -> Result<ToolStep, ToolError> {
         let ToolInput::Pointer(pointer) = input else {
             return Err(ToolError::UnexpectedInput);
         };
         if self.first.is_none() {
             self.target.reset();
-            self.target.choose(document, pointer.press);
+            self.target.choose(view, pointer.press);
         }
         let (first, second) = match (self.first.take(), pointer.dragged) {
             (None, true) => (pointer.press, pointer.release),
@@ -502,7 +507,7 @@ impl Tool for ShapeTool {
         params.insert(pn(WIDTH), Value::mm(size.x));
         params.insert(pn(HEIGHT), Value::mm(size.y));
         if self.target.internal {
-            self.place_inside(document, &mut params, low, high)?;
+            self.place_inside(view.document(), &mut params, low, high)?;
         } else {
             let (name, at) = match self.shape {
                 Shape::Rectangle => (CORNER, low),
@@ -531,11 +536,11 @@ impl Tool for FreehandTool {
         }
     }
 
-    fn preview(&self, _document: &Document, _cursor_mm: DVec2) -> Preview {
+    fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
         Preview::default()
     }
 
-    fn input(&mut self, _document: &Document, input: ToolInput) -> Result<ToolStep, ToolError> {
+    fn input(&mut self, _view: &ToolView<'_>, input: ToolInput) -> Result<ToolStep, ToolError> {
         let ToolInput::Pointer(pointer) = input else {
             return Err(ToolError::UnexpectedInput);
         };
@@ -567,11 +572,11 @@ impl Tool for PasteHereTool {
         }
     }
 
-    fn preview(&self, _document: &Document, _cursor_mm: DVec2) -> Preview {
+    fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
         Preview::default()
     }
 
-    fn input(&mut self, _document: &Document, input: ToolInput) -> Result<ToolStep, ToolError> {
+    fn input(&mut self, _view: &ToolView<'_>, input: ToolInput) -> Result<ToolStep, ToolError> {
         let ToolInput::Pointer(pointer) = input else {
             return Err(ToolError::UnexpectedInput);
         };
@@ -614,11 +619,11 @@ impl Tool for PerpendicularTool {
         }
     }
 
-    fn preview(&self, _document: &Document, _cursor_mm: DVec2) -> Preview {
+    fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
         Preview::default()
     }
 
-    fn input(&mut self, _document: &Document, input: ToolInput) -> Result<ToolStep, ToolError> {
+    fn input(&mut self, _view: &ToolView<'_>, input: ToolInput) -> Result<ToolStep, ToolError> {
         let Some(source) = self.source else {
             return match input {
                 ToolInput::Object(id) => {
