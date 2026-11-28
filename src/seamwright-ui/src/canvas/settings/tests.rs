@@ -46,6 +46,10 @@ fn settings_round_trip_through_json() {
             lasso: true,
             nudge_step: 0.5,
             nudge_large_step: 25.0,
+            snap_geometry: false,
+            snap_grid: true,
+            smart_guides: false,
+            snap_guides: false,
         };
         assert_eq!(CanvasSettings::from_json(&settings.to_json()), Ok(settings));
     }

@@ -9,6 +9,7 @@ mod exit;
 mod navigation;
 mod points;
 mod selection;
+mod snapping;
 mod tools;
 mod transform;
 mod transform_panel;

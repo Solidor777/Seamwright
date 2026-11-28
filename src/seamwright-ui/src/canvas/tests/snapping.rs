@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests of snapping on the canvas: tool clicks, dragged pieces, the Mod override and the toggles.
+
+use egui::Modifiers;
+use glam::dvec2;
+use seamwright_doc::Value;
+
+use crate::fixtures::{Shell, pattern_geometry, piece_bounds, shell_rect, undo_len};
+
+/// A polygon whose first click is 1 mm from a rectangle corner starts exactly on that corner.
+#[test]
+fn polygon_clicks_snap_to_existing_vertices() {
+    let mut shell = Shell::start();
+    shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(100.0, 50.0));
+    shell.press("P");
+    shell.canvas_click(dvec2(-1.0, -1.0));
+    shell.canvas_click(dvec2(50.0, -30.0));
+    shell.canvas_click(dvec2(30.0, -60.0));
+    shell.press("Enter");
+    let geometry = pattern_geometry(&shell);
+    let polygon = geometry
+        .pieces()
+        .iter()
+        .max_by_key(|piece| piece.id)
+        .unwrap();
+    let first = geometry.point(polygon.outline.vertices()[0]).unwrap();
+    assert_eq!(first, dvec2(0.0, 0.0));
+}
+
+/// Releasing a dragged piece with a corner 1 mm from another piece's corner makes the corners
+/// coincide, in the one undo step of the drag.
+#[test]
+fn a_dragged_piece_snaps_on_release() {
+    let mut shell = Shell::start();
+    let moved = shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(50.0, 50.0));
+    shell_rect(&mut shell, dvec2(200.0, 0.0), dvec2(50.0, 50.0));
+    let before = undo_len(&shell);
+    shell.canvas_drag(dvec2(50.0, 0.0), dvec2(201.0, 1.0), Modifiers::default());
+    let bounds = piece_bounds(&shell, moved);
+    assert_eq!(bounds.max, dvec2(200.0, 50.0));
+    assert_eq!(bounds.min, dvec2(150.0, 0.0));
+    assert_eq!(undo_len(&shell), before + 1);
+}
+
+/// Holding Mod during a drag leaves the release where the pointer is.
+#[test]
+fn mod_disables_snapping_for_one_drag() {
+    let mut shell = Shell::start();
+    let moved = shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(50.0, 50.0));
+    shell_rect(&mut shell, dvec2(200.0, 0.0), dvec2(50.0, 50.0));
+    shell.canvas_drag(dvec2(50.0, 0.0), dvec2(201.0, 1.0), Modifiers::COMMAND);
+    let bounds = piece_bounds(&shell, moved);
+    assert_eq!(bounds.max, dvec2(201.0, 51.0));
+}
+
+/// With snapping to the pattern and the smart guides off, a click stays where the pointer is.
+#[test]
+fn a_toggled_off_snap_leaves_a_click_where_it_is() {
+    let mut shell = Shell::start();
+    shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(100.0, 50.0));
+    shell.run_pattern("canvas.toggle_snap", &[]);
+    shell.run_pattern("canvas.toggle_smart_guides", &[]);
+    shell.press("P");
+    shell.canvas_click(dvec2(-1.0, -1.0));
+    shell.canvas_click(dvec2(50.0, -30.0));
+    shell.canvas_click(dvec2(30.0, -60.0));
+    shell.press("Enter");
+    let geometry = pattern_geometry(&shell);
+    let polygon = geometry
+        .pieces()
+        .iter()
+        .max_by_key(|piece| piece.id)
+        .unwrap();
+    let first = geometry.point(polygon.outline.vertices()[0]).unwrap();
+    assert!((first - dvec2(-1.0, -1.0)).length() < 1e-6, "{first}");
+}
+
+/// The four snap toggles flip their setting and record no undo step.
+#[test]
+fn snap_toggles_record_no_undo_step() {
+    let mut shell = Shell::start();
+    shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(100.0, 50.0));
+    let before = undo_len(&shell);
+    let settings = shell.app().canvas_settings();
+    for command in [
+        "canvas.toggle_snap",
+        "canvas.toggle_grid_snap",
+        "canvas.toggle_smart_guides",
+        "canvas.toggle_guide_snap",
+    ] {
+        shell.run_pattern(command, &[] as &[(&str, Value)]);
+    }
+    let after = shell.app().canvas_settings();
+    assert_eq!(after.snap_geometry, !settings.snap_geometry);
+    assert_eq!(after.snap_grid, !settings.snap_grid);
+    assert_eq!(after.smart_guides, !settings.smart_guides);
+    assert_eq!(after.snap_guides, !settings.snap_guides);
+    assert_eq!(undo_len(&shell), before);
+}
