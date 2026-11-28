@@ -11,12 +11,14 @@
 
 use std::collections::BTreeSet;
 
+use std::f64::consts::{FRAC_PI_2, TAU};
+
 use glam::{DAffine2, DVec2};
 use seamwright_doc::pattern::{
     ContourRole, PatternError, PatternGeometry, PatternKinds, PieceView,
 };
-use seamwright_doc::{ParamDef, ParamSchema, ParamType, ParamValues, Value};
-use seamwright_geom::{Curve, Path};
+use seamwright_doc::{ObjectId, ParamDef, ParamSchema, ParamType, ParamValues, Unit, Value};
+use seamwright_geom::{Curve, LineSeg, ParamCurve, Path};
 
 use crate::builtin::pattern::create::{
     ANGLE, COUNT, HANDLES, HEIGHT, INTERVAL, KIND_BEZIER, KIND_CORNER, KIND_CURVE, KINDS, SIZE,
@@ -25,8 +27,9 @@ use crate::builtin::pattern::create::{
     pn, polygon_contour, rectangle_curves, size_by_def, size_def,
 };
 use crate::builtin::pattern::ops::{
-    ContourDesc, HorizontalFrom, Placement, VerticalFrom, check_inside, check_pieces,
-    ensure_unlocked, extent_along, insert_contour, place_inside, replica_offsets, target_piece,
+    ContourDesc, EdgeDesc, HorizontalFrom, NodeDesc, Placement, VerticalFrom, check_inside,
+    check_pieces, ensure_unlocked, extent_along, insert_contour, place_inside, replica_offsets,
+    target_piece,
 };
 use crate::{CommandContext, CommandDef, CommandError, Registrar, RegistryError, Selection};
 
@@ -43,23 +46,55 @@ pub const CMD_ADD_INTERNAL_CIRCLE: &str = "pattern.add_internal_circle";
 pub const CMD_ADD_INTERNAL_POLYGON: &str = "pattern.add_internal_polygon";
 /// The id of the command that makes an internal contour a hole or a plain internal shape.
 pub const CMD_SET_CONTOUR_ROLE: &str = "pattern.set_contour_role";
+/// The id of the command that adds a line perpendicular to a point or a segment to a piece.
+pub const CMD_ADD_PERPENDICULAR_LINE: &str = "pattern.add_perpendicular_line";
 
 /// The name of the parameter that names the piece to add to.
-const PIECE: &str = "piece";
+pub(super) const PIECE: &str = "piece";
 /// The name of the parameter that names the contour whose role changes.
 const CONTOUR: &str = "contour";
 /// The name of the contour role parameter.
 const ROLE: &str = "role";
+/// The name of the parameter that names the point or segment a perpendicular line starts from.
+pub(super) const SOURCE: &str = "source";
+/// The name of the parameter that says what the perpendicular direction is measured from.
+const REFERENCE: &str = "reference";
+/// The name of the perpendicular line length parameter, in millimetres.
+const LENGTH: &str = "length";
+/// The name of the parameter that ends a perpendicular line at the piece outline.
+const EXTEND_TO_OUTLINE: &str = "extend_to_outline";
+/// The name of the parameter that names the segment a perpendicular line ends at.
+pub(super) const END_AT: &str = "end_at";
+/// The name of the parameter that grows a perpendicular line to both sides of its base point.
+const BOTH_SIDES: &str = "both_sides";
+/// The name of the parameter that turns a perpendicular line around.
+const REVERSE: &str = "reverse";
+/// The name of the parameter that puts the base point at the middle of a source segment.
+const AT_MIDDLE: &str = "at_middle";
+/// The name of the base point distance parameter, in millimetres from the segment start.
+const DISTANCE: &str = "distance";
+/// The reference choice that measures the angle from the tangent at the base point.
+const REFERENCE_LOCAL: &str = "local";
+/// The reference choice that measures the angle from the x axis.
+const REFERENCE_X_AXIS: &str = "x_axis";
+/// The reference choice that measures the angle from the y axis.
+const REFERENCE_Y_AXIS: &str = "y_axis";
+/// The least distance, in millimetres, beyond the base point at which a crossing ends a line.
+const CROSSING_MIN_MM: f64 = 1e-6;
+/// The longest perpendicular line, in millimetres.
+const LINE_LENGTH_MAX_MM: f64 = 1e6;
+/// The perpendicular line length that the parameter defaults to, in millimetres.
+const LINE_LENGTH_DEFAULT_MM: f64 = 50.0;
 /// The name of the parameter that says whether a polygon is closed.
-const CLOSED: &str = "closed";
+pub(super) const CLOSED: &str = "closed";
 /// The name of the parameter that says where the horizontal distance starts.
-const HORIZONTAL_FROM: &str = "horizontal_from";
+pub(super) const HORIZONTAL_FROM: &str = "horizontal_from";
 /// The name of the horizontal placement distance parameter, in millimetres.
-const HORIZONTAL_DISTANCE: &str = "horizontal_distance";
+pub(super) const HORIZONTAL_DISTANCE: &str = "horizontal_distance";
 /// The name of the parameter that says where the vertical distance starts.
-const VERTICAL_FROM: &str = "vertical_from";
+pub(super) const VERTICAL_FROM: &str = "vertical_from";
 /// The name of the vertical placement distance parameter, in millimetres.
-const VERTICAL_DISTANCE: &str = "vertical_distance";
+pub(super) const VERTICAL_DISTANCE: &str = "vertical_distance";
 /// The role choice of a plain internal shape or line.
 const ROLE_INTERNAL: &str = "internal";
 /// The role choice of a hole.
@@ -80,10 +115,15 @@ fn piece_def() -> ParamDef {
 }
 
 /// The role parameter. It defaults to a plain internal shape when `required` is false.
-fn role_def(required: bool) -> ParamDef {
+pub(super) fn role_def(required: bool) -> ParamDef {
     let ty = choice_type(&[ROLE_INTERNAL, ROLE_HOLE]);
     let default = (!required).then(|| Value::Choice(ROLE_INTERNAL.to_owned()));
     def(ROLE, "Role", ty, default)
+}
+
+/// The parameter that says whether an internal polygon is closed; it defaults to closed.
+pub(super) fn closed_def() -> ParamDef {
+    def(CLOSED, "Closed", ParamType::Bool, Some(Value::Bool(true)))
 }
 
 /// The four placement parameters: where each distance starts and how many millimetres it is.
@@ -330,7 +370,277 @@ fn set_contour_role(
     })
 }
 
-/// Registers the four internal shape commands and the role command.
+/// The flag parameter `name` with the default `default`.
+fn bool_def(name: &str, label: &str, default: bool) -> ParamDef {
+    def(name, label, ParamType::Bool, Some(Value::Bool(default)))
+}
+
+/// Every parameter of the perpendicular line command, in the order the command lists them.
+pub(super) fn perpendicular_defs() -> Vec<ParamDef> {
+    let kinds = PatternKinds::new();
+    let source = ParamType::Ref {
+        kinds: vec![kinds.point, kinds.segment.clone()],
+        optional: true,
+    };
+    let end_at = ParamType::Ref {
+        kinds: vec![kinds.segment],
+        optional: true,
+    };
+    vec![
+        def(SOURCE, "Source", source, Some(Value::Ref(None))),
+        number_def(ANGLE, "Angle", Unit::Radian, (-TAU, TAU), FRAC_PI_2),
+        def(
+            REFERENCE,
+            "Reference",
+            choice_type(&[REFERENCE_LOCAL, REFERENCE_X_AXIS, REFERENCE_Y_AXIS]),
+            Some(Value::Choice(REFERENCE_LOCAL.to_owned())),
+        ),
+        number_def(
+            LENGTH,
+            "Length",
+            Unit::Millimetre,
+            (0.01, LINE_LENGTH_MAX_MM),
+            LINE_LENGTH_DEFAULT_MM,
+        ),
+        bool_def(EXTEND_TO_OUTLINE, "Extend to outline", false),
+        def(END_AT, "End at", end_at, Some(Value::Ref(None))),
+        bool_def(BOTH_SIDES, "Both sides", false),
+        bool_def(REVERSE, "Reverse", false),
+        bool_def(AT_MIDDLE, "At middle", true),
+        number_def(
+            DISTANCE,
+            "Distance",
+            Unit::Millimetre,
+            (0.0, LINE_LENGTH_MAX_MM),
+            0.0,
+        ),
+    ]
+}
+
+/// Where a perpendicular line starts: the base point and the unit tangent of the source there,
+/// both in the pattern plane, and the piece that owns the source.
+struct Base {
+    /// The base point, in millimetres.
+    at: DVec2,
+    /// The unit tangent of the source at the base point.
+    tangent: DVec2,
+    /// The piece the line is added to.
+    piece: ObjectId,
+}
+
+/// The unit vector along `tangent`, or a refusal naming `source` when the curve has no tangent
+/// there.
+fn unit_tangent(tangent: Option<DVec2>, source: ObjectId) -> Result<DVec2, PatternError> {
+    tangent
+        .and_then(DVec2::try_normalize)
+        .ok_or(PatternError::BadValue {
+            object: source,
+            param: SOURCE,
+        })
+}
+
+/// The base point of a perpendicular line from the segment `source`: its middle, or the distance
+/// from its start, both measured along the segment.
+fn segment_base(
+    geometry: &PatternGeometry,
+    params: &ParamValues,
+    source: ObjectId,
+    contour: ObjectId,
+    piece: ObjectId,
+) -> Result<Base, CommandError> {
+    let edge = geometry
+        .edge(source)
+        .ok_or(PatternError::MissingObject(source))?;
+    let whole = geometry
+        .contour(contour)
+        .ok_or(PatternError::MissingObject(contour))?;
+    let curves = whole.path.curves()[edge.curves.clone()].to_vec();
+    let path = Path::new(curves, false).map_err(geometry_refused)?;
+    let along = if flag(params, AT_MIDDLE)? {
+        path.length() / 2.0
+    } else {
+        number(params, DISTANCE)?
+    };
+    if along > path.length() {
+        return Err(PatternError::OutOfRange { what: "length" }.into());
+    }
+    let at = path.point_at_length(along).map_err(geometry_refused)?;
+    Ok(Base {
+        at: at.point,
+        tangent: unit_tangent(Some(at.tangent), source)?,
+        piece,
+    })
+}
+
+/// The base point of a perpendicular line from the point `source`. The tangent of a vertex is the
+/// start tangent of the segment that leaves it, or the end tangent of the segment that reaches
+/// it when none leaves; the tangent of a via point is that of the curve through it.
+fn point_base(
+    geometry: &PatternGeometry,
+    source: ObjectId,
+    at: DVec2,
+    owner: seamwright_doc::pattern::Owner,
+) -> Result<Base, CommandError> {
+    let contour = owner
+        .contour
+        .and_then(|contour| geometry.contour(contour))
+        .ok_or(PatternError::NoPiece)?;
+    let curves = contour.path.curves();
+    let tangent = if let Some(segment) = owner.segment {
+        let edge = geometry
+            .edge(segment)
+            .ok_or(PatternError::MissingObject(segment))?;
+        let nearest = curves[edge.curves.clone()]
+            .iter()
+            .map(|curve| (curve, curve.closest(at)))
+            .min_by(|a, b| a.1.distance.total_cmp(&b.1.distance));
+        nearest.and_then(|(curve, near)| curve.tangent(near.t))
+    } else if let Some(edge) = contour.edges.iter().find(|edge| edge.start == source) {
+        curves[edge.curves.start].tangent(0.0)
+    } else {
+        let edge = contour.edges.iter().find(|edge| edge.end == source);
+        edge.and_then(|edge| curves[edge.curves.end - 1].tangent(1.0))
+    };
+    Ok(Base {
+        at,
+        tangent: unit_tangent(tangent, source)?,
+        piece: owner.piece,
+    })
+}
+
+/// The first crossing of the ray from `base` along `direction` with `target` that lies more than
+/// `CROSSING_MIN_MM` from `base`, in millimetres.
+fn first_crossing(base: DVec2, direction: DVec2, target: &Path) -> Result<DVec2, CommandError> {
+    let bounds = target.bounds();
+    let corners = [
+        bounds.min,
+        bounds.max,
+        DVec2::new(bounds.min.x, bounds.max.y),
+        DVec2::new(bounds.max.x, bounds.min.y),
+    ];
+    let reach = corners
+        .iter()
+        .map(|corner| corner.distance(base))
+        .fold(0.0, f64::max)
+        + 1.0;
+    let line = LineSeg::new(base, base + direction * reach).map_err(geometry_refused)?;
+    let ray = Path::new(vec![Curve::Line(line)], false).map_err(geometry_refused)?;
+    ray.intersections(target)
+        .into_iter()
+        .map(|crossing| (crossing.point - base).dot(direction))
+        .filter(|along| *along > CROSSING_MIN_MM)
+        .min_by(f64::total_cmp)
+        .map(|along| base + direction * along)
+        .ok_or_else(|| PatternError::NoIntersection.into())
+}
+
+/// The source of a perpendicular line: the `source` parameter, else the selection's primary.
+fn perpendicular_source(
+    context: &CommandContext<'_>,
+    params: &ParamValues,
+) -> Result<ObjectId, CommandError> {
+    if let Some(Value::Ref(Some(source))) = params.get(&pn(SOURCE)) {
+        return Ok(*source);
+    }
+    let primary = context
+        .session()
+        .active_document()
+        .and_then(|open| open.selection().primary());
+    Ok(primary.ok_or(PatternError::NothingSelected)?)
+}
+
+/// The path the free ends of a perpendicular line stop at: the curves of the `end_at` segment,
+/// else the piece outline when `extend_to_outline` is set, else none.
+fn stop_path(
+    geometry: &PatternGeometry,
+    params: &ParamValues,
+    base: &Base,
+) -> Result<Option<Path>, CommandError> {
+    if let Some(Value::Ref(Some(end_at))) = params.get(&pn(END_AT)) {
+        let wrong = PatternError::BadValue {
+            object: *end_at,
+            param: END_AT,
+        };
+        let owner = geometry.owner(*end_at).ok_or(wrong.clone())?;
+        let edge = geometry.edge(*end_at).ok_or(wrong.clone())?;
+        let contour = owner
+            .contour
+            .and_then(|contour| geometry.contour(contour))
+            .filter(|_| owner.piece == base.piece)
+            .ok_or(wrong)?;
+        let curves = contour.path.curves()[edge.curves.clone()].to_vec();
+        return Ok(Some(Path::new(curves, false).map_err(geometry_refused)?));
+    }
+    if flag(params, EXTEND_TO_OUTLINE)? {
+        let piece = geometry
+            .piece(base.piece)
+            .ok_or(PatternError::MissingObject(base.piece))?;
+        return Ok(Some(piece.outline.path.clone()));
+    }
+    Ok(None)
+}
+
+/// The perpendicular line command: adds an open internal line of two nodes, starting at the base
+/// point of a point or a segment and running along the source's tangent (or an axis) turned by
+/// `angle`.
+fn add_perpendicular_line(
+    context: &mut CommandContext<'_>,
+    params: &ParamValues,
+) -> Result<(), CommandError> {
+    let source = perpendicular_source(context, params)?;
+    let geometry = active_geometry(context)?;
+    let open = context
+        .session()
+        .active_document()
+        .ok_or(CommandError::NoActiveDocument)?;
+    ensure_unlocked(&geometry, open.editor().document(), &[source])?;
+    let owner = geometry.owner(source).ok_or(PatternError::NoPiece)?;
+    let base = if let Some(contour) = owner.contour.filter(|_| geometry.edge(source).is_some()) {
+        segment_base(&geometry, params, source, contour, owner.piece)?
+    } else if let Some(at) = geometry.point(source) {
+        point_base(&geometry, source, at, owner)?
+    } else {
+        return Err(PatternError::WrongKind {
+            object: source,
+            expected: "point or segment",
+        }
+        .into());
+    };
+    let turn = DVec2::from_angle(number(params, ANGLE)?);
+    let mut direction = match choice(params, REFERENCE)? {
+        REFERENCE_X_AXIS => turn.rotate(DVec2::X),
+        REFERENCE_Y_AXIS => turn.rotate(DVec2::Y),
+        _ => turn.rotate(base.tangent),
+    };
+    if flag(params, REVERSE)? {
+        direction = -direction;
+    }
+    let length = number(params, LENGTH)?;
+    let stop = stop_path(&geometry, params, &base)?;
+    let end_along = |way: DVec2| match &stop {
+        Some(path) => first_crossing(base.at, way, path),
+        None => Ok(base.at + way * length),
+    };
+    let end = end_along(direction)?;
+    let start = if flag(params, BOTH_SIDES)? {
+        end_along(-direction)?
+    } else {
+        base.at
+    };
+    let node = |at: DVec2| NodeDesc {
+        at,
+        smooth: false,
+        edge: EdgeDesc::Line,
+    };
+    let line = ContourDesc {
+        role: ContourRole::Internal,
+        closed: false,
+        nodes: vec![node(start), node(end)],
+    };
+    add_contours(context, base.piece, &[line])
+}
+
+/// Registers the four internal shape commands, the role command and the perpendicular line command.
 pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
     registrar.command(
         CommandDef::new(
@@ -363,7 +673,6 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         .with_params(shape_schema(vec![size_by_def(), size_def(SIZE, "Size")])),
     )?;
     let kinds = choice_type(&[KIND_CORNER, KIND_CURVE, KIND_BEZIER]);
-    let closed = def(CLOSED, "Closed", ParamType::Bool, Some(Value::Bool(true)));
     registrar.command(
         CommandDef::new(
             id(CMD_ADD_INTERNAL_POLYGON),
@@ -376,7 +685,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
                 list_def(KINDS, "Kinds", kinds, 0, 10_000),
                 list_def(HANDLES, "Handles", ParamType::Point, 0, 10_000),
                 mirror_def(),
-                closed,
+                closed_def(),
                 piece_def(),
                 role_def(false),
             ])
@@ -401,6 +710,17 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         .with_params(
             ParamSchema::new(vec![contour, role_def(true)])
                 .expect("the role parameters have distinct names"),
+        ),
+    )?;
+    registrar.command(
+        CommandDef::new(
+            id(CMD_ADD_PERPENDICULAR_LINE),
+            "Add Perpendicular Line…",
+            add_perpendicular_line,
+        )
+        .with_params(
+            ParamSchema::new(perpendicular_defs())
+                .expect("the perpendicular line parameters have distinct names"),
         ),
     )
 }

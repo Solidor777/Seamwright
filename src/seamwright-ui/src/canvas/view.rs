@@ -12,7 +12,9 @@ use egui::{
 };
 use glam::{DVec2, dvec2};
 use seamwright_cmd::builtin::pattern::{
-    CMD_CREATE_CIRCLE, CMD_CREATE_SPIRAL, TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_POLYGON, TOOL_RECTANGLE,
+    CMD_CREATE_CIRCLE, CMD_CREATE_SPIRAL, TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE,
+    TOOL_INTERNAL_POLYGON, TOOL_INTERNAL_RECTANGLE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON,
+    TOOL_RECTANGLE,
 };
 use seamwright_cmd::{Action, PreviewShape, Selection, ToolId};
 use seamwright_doc::{ObjectId, pattern::PatternGeometry};
@@ -68,9 +70,9 @@ enum StripAction {
     Command(&'static str),
 }
 
-/// The tool strip buttons from top to bottom: the two modes, the four tools, then the circle and
-/// spiral commands.
-const TOOL_STRIP: [(StripAction, Icon); 8] = [
+/// The tool strip buttons from top to bottom: the two modes, the four piece tools, the three
+/// internal drawing tools, the perpendicular line tool, then the circle and spiral commands.
+const TOOL_STRIP: [(StripAction, Icon); 12] = [
     (
         StripAction::Mode(CMD_MODE_PIECES, CanvasMode::Pieces),
         Icon::ARROW_POINTER,
@@ -83,6 +85,16 @@ const TOOL_STRIP: [(StripAction, Icon); 8] = [
     (StripAction::Tool(TOOL_RECTANGLE), Icon::SQUARE_FULL),
     (StripAction::Tool(TOOL_ELLIPSE), Icon::CIRCLE),
     (StripAction::Tool(TOOL_FREEHAND), Icon::SIGNATURE),
+    (StripAction::Tool(TOOL_INTERNAL_POLYGON), Icon::PEN_NIB),
+    (
+        StripAction::Tool(TOOL_INTERNAL_RECTANGLE),
+        Icon::SQUARE_PLUS,
+    ),
+    (StripAction::Tool(TOOL_INTERNAL_ELLIPSE), Icon::CIRCLE_PLUS),
+    (
+        StripAction::Tool(TOOL_PERPENDICULAR_LINE),
+        Icon::RULER_COMBINED,
+    ),
     (StripAction::Command(CMD_CREATE_CIRCLE), Icon::CIRCLE_DOT),
     (StripAction::Command(CMD_CREATE_SPIRAL), Icon::HURRICANE),
 ];
@@ -474,10 +486,12 @@ impl CanvasView {
     ) {
         let events = ui.input(|input| input.events.clone());
         let prompt = cx.session().tool_prompt();
+        let geometry = self.geometry();
         let frame = ToolFrame {
             events: &events,
             rect,
             view: &self.view,
+            geometry: geometry.as_deref(),
             prompt: prompt.as_ref(),
             pointer: self.pointer_over_canvas(ui, response),
             active: self.pan_from.is_none(),

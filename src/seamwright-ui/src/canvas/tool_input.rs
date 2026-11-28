@@ -7,11 +7,17 @@
 //! the last sample, so a stroke keeps its shape at every zoom. Shift constrains the pointer to
 //! the nearest 45 degree direction from the prompt's anchor; the tool applies every other
 //! modifier.
+//!
+//! While the prompt accepts an object pick instead, a primary click picks the nearest object of
+//! the asked kinds, whatever the canvas mode, and sends it as one object input; a click that
+//! finds nothing sends nothing.
 
 use egui::{Event, PointerButton, Pos2, Rect};
 use glam::DVec2;
 use seamwright_cmd::{Modifiers, PickKind, PointerInput, Prompt, ToolInput};
-use seamwright_render::canvas::Viewport;
+use seamwright_doc::KindId;
+use seamwright_doc::pattern::{PatternGeometry, PatternKinds};
+use seamwright_render::canvas::{PickFilter, Viewport, pick, target_id};
 
 use super::select::{CLICK_SLOP_POINTS, tolerance_mm, world_of};
 
@@ -29,6 +35,8 @@ pub(super) struct ToolFrame<'a> {
     pub(super) rect: Rect,
     /// The part of the pattern plane shown.
     pub(super) view: &'a Viewport,
+    /// The geometry of the shown document, which object picks read.
+    pub(super) geometry: Option<&'a PatternGeometry>,
     /// What the running tool asks for, or `None` when no tool runs.
     pub(super) prompt: Option<&'a Prompt>,
     /// The pointer position, when the pointer is over the canvas and nothing covers it.
@@ -62,6 +70,31 @@ struct Press {
 pub(super) struct ToolState {
     /// The held primary button, if any.
     press: Option<Press>,
+    /// Where the primary button went down while the prompt asks for an object, on screen.
+    object_press: Option<Pos2>,
+}
+
+/// The kinds of the first object pick of `prompt`, or `None` when the prompt takes no object.
+fn object_pick(prompt: &Prompt) -> Option<&[KindId]> {
+    prompt.accepts.iter().find_map(|pick| match pick {
+        PickKind::Object { kinds } => Some(kinds.as_slice()),
+        _ => None,
+    })
+}
+
+/// The filter that reaches the pattern kinds in `kinds`; an empty list reaches every kind.
+fn filter_of(kinds: &[KindId]) -> PickFilter {
+    let known = PatternKinds::new();
+    let any = kinds.is_empty();
+    let has = |kind: &KindId| any || kinds.contains(kind);
+    PickFilter {
+        pieces: has(&known.piece),
+        contours: has(&known.contour),
+        points: has(&known.point),
+        segments: has(&known.segment),
+        guides: has(&known.guide),
+        ..PickFilter::default()
+    }
 }
 
 /// The stream flag and the anchor of the first pointer pick of `prompt`, or `None` when the
@@ -99,8 +132,9 @@ impl ToolState {
     pub(super) fn update(&mut self, frame: &ToolFrame<'_>) -> Vec<ToolInput> {
         let Some((stream, anchor)) = frame.prompt.and_then(pointer_pick) else {
             self.press = None;
-            return Vec::new();
+            return self.object_inputs(frame);
         };
+        self.object_press = None;
         let mut inputs = Vec::new();
         for event in frame.events {
             match event {
@@ -146,6 +180,56 @@ impl ToolState {
                             ..Modifiers::default()
                         };
                         inputs.push(ToolInput::Pointer(finish(frame, press, *pos, modifiers)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        inputs
+    }
+
+    /// Reads the events of `frame` for an object pick: a primary press and release that stay
+    /// within the click slop pick at the release position. Nothing is sent for an empty spot.
+    fn object_inputs(&mut self, frame: &ToolFrame<'_>) -> Vec<ToolInput> {
+        let Some(kinds) = frame.prompt.and_then(object_pick) else {
+            self.object_press = None;
+            return Vec::new();
+        };
+        let mut inputs = Vec::new();
+        for event in frame.events {
+            match event {
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    ..
+                } if frame.active && frame.pointer.is_some() && frame.rect.contains(*pos) => {
+                    self.object_press = Some(*pos);
+                }
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    ..
+                } => {
+                    let Some(start) = self.object_press.take() else {
+                        continue;
+                    };
+                    if (*pos - start).length() >= CLICK_SLOP_POINTS {
+                        continue;
+                    }
+                    let at = world_of(frame.view, frame.rect, start);
+                    let hit = frame.geometry.and_then(|geometry| {
+                        pick(
+                            geometry,
+                            at,
+                            tolerance_mm(frame.view),
+                            &filter_of(kinds),
+                            &[],
+                        )
+                    });
+                    if let Some(hit) = hit {
+                        inputs.push(ToolInput::Object(target_id(hit)));
                     }
                 }
                 _ => {}

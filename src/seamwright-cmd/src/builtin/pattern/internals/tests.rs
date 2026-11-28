@@ -4,11 +4,11 @@
 use glam::dvec2;
 use seamwright_doc::pattern::{ContourRole, PatternError};
 use seamwright_doc::{ObjectId, Value};
-use seamwright_geom::Aabb;
+use seamwright_geom::{Aabb, ParamCurve};
 
 use crate::builtin::pattern::fixtures::{
-    assert_close, assert_point_close, geometry, internal_bounds, lock, pattern_session,
-    piece_200x100, points, run, snapshot, undo,
+    assert_close, assert_point_close, geometry, internal_bounds, last_internal, lock,
+    outline_segment, pattern_session, piece_200x100, points, run, snapshot, undo,
 };
 use crate::{CommandError, Selection};
 
@@ -323,4 +323,130 @@ fn new_contours_are_selected_and_an_open_polygon_is_an_internal_line() {
     assert_close(line.path.length(), 70.0, 1e-9);
     let selected: Vec<ObjectId> = s.active_document().unwrap().selection().ids().to_vec();
     assert_eq!(selected, vec![line.id]);
+}
+
+/// A perpendicular line from the middle of a segment runs along the rotated tangent.
+#[test]
+fn a_perpendicular_line_from_a_segment_middle() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    let bottom = outline_segment(&s, piece, 0);
+    let params = [
+        ("source", Value::Ref(Some(bottom))),
+        ("length", Value::mm(30.0)),
+    ];
+    run(&mut s, "pattern.add_perpendicular_line", &params).unwrap();
+    let line = last_internal(&s, piece);
+    assert_point_close(line.path.curves()[0].start(), dvec2(100.0, 0.0), 1e-9);
+    assert_point_close(line.path.curves()[0].end(), dvec2(100.0, 30.0), 1e-9);
+    assert!(!line.closed);
+}
+
+/// Both free ends reach the outline when the line extends on both sides.
+#[test]
+fn perpendicular_lines_extend_to_the_outline_on_both_sides() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    let vertices = points(&[(50.0, 50.0), (150.0, 50.0)]);
+    let open = [("vertices", vertices), ("closed", Value::Bool(false))];
+    run(&mut s, "pattern.add_internal_polygon", &open).unwrap();
+    let seg = last_internal(&s, piece).edges[0].segment;
+    let params = [
+        ("source", Value::Ref(Some(seg))),
+        ("extend_to_outline", Value::Bool(true)),
+        ("both_sides", Value::Bool(true)),
+    ];
+    run(&mut s, "pattern.add_perpendicular_line", &params).unwrap();
+    assert_close(last_internal(&s, piece).path.length(), 100.0, 1e-9);
+}
+
+/// The axis references ignore the segment direction, and a distance past the segment is refused.
+#[test]
+fn x_axis_reference_ignores_the_segment_direction() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    let right = outline_segment(&s, piece, 1);
+    let params = [
+        ("source", Value::Ref(Some(right))),
+        ("reference", pick("x_axis")),
+        ("angle", Value::rad(std::f64::consts::PI)),
+        ("length", Value::mm(40.0)),
+    ];
+    run(&mut s, "pattern.add_perpendicular_line", &params).unwrap();
+    let line = last_internal(&s, piece);
+    assert_point_close(line.path.curves()[0].end(), dvec2(160.0, 50.0), 1e-9);
+    let far = [
+        ("source", Value::Ref(Some(right))),
+        ("at_middle", Value::Bool(false)),
+        ("distance", Value::mm(500.0)),
+    ];
+    let err = run(&mut s, "pattern.add_perpendicular_line", &far).unwrap_err();
+    assert!(matches!(err, CommandError::Failed(m) if m.key().local() == "error_out_of_range"));
+}
+
+/// The end segment stops the line at its first crossing, passing other segments on the way.
+#[test]
+fn a_line_stops_at_the_chosen_end_segment() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    let vertices = points(&[(0.0, 70.0), (200.0, 70.0)]);
+    let open = [("vertices", vertices), ("closed", Value::Bool(false))];
+    run(&mut s, "pattern.add_internal_polygon", &open).unwrap();
+    let across = last_internal(&s, piece).edges[0].segment;
+    let top = outline_segment(&s, piece, 2);
+    let params = [
+        ("source", Value::Ref(Some(outline_segment(&s, piece, 0)))),
+        ("length", Value::mm(10.0)),
+        ("end_at", Value::Ref(Some(top))),
+    ];
+    run(&mut s, "pattern.add_perpendicular_line", &params).unwrap();
+    let line = last_internal(&s, piece);
+    assert_point_close(line.path.curves()[0].end(), dvec2(100.0, 100.0), 1e-9);
+    let crossing = [
+        ("source", Value::Ref(Some(outline_segment(&s, piece, 0)))),
+        ("end_at", Value::Ref(Some(across))),
+    ];
+    run(&mut s, "pattern.add_perpendicular_line", &crossing).unwrap();
+    let line = last_internal(&s, piece);
+    assert_point_close(line.path.curves()[0].end(), dvec2(100.0, 70.0), 1e-9);
+}
+
+/// A ray that meets nothing is refused and changes nothing; the run undoes and compares.
+#[test]
+fn a_perpendicular_line_runs_undoes_and_refuses_without_a_crossing() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    let bottom = outline_segment(&s, piece, 0);
+    let before = snapshot(&s);
+    let params = [
+        ("source", Value::Ref(Some(bottom))),
+        ("reverse", Value::Bool(true)),
+        ("extend_to_outline", Value::Bool(true)),
+    ];
+    let err = run(&mut s, "pattern.add_perpendicular_line", &params).unwrap_err();
+    assert!(matches!(err, CommandError::Failed(m) if m.key().local() == "error_no_intersection"));
+    assert_eq!(snapshot(&s).content(), before.content());
+    run(
+        &mut s,
+        "pattern.add_perpendicular_line",
+        &[("source", Value::Ref(Some(bottom)))],
+    )
+    .unwrap();
+    assert_eq!(internal_bounds(&s, piece).len(), 1);
+    undo(&mut s);
+    assert_eq!(snapshot(&s).content(), before.content());
+}
+
+/// A source owned by a locked piece is refused with nothing changed.
+#[test]
+fn a_locked_source_is_refused() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    let bottom = outline_segment(&s, piece, 0);
+    lock(&mut s, piece);
+    let before = snapshot(&s);
+    let params = [("source", Value::Ref(Some(bottom)))];
+    let err = run(&mut s, "pattern.add_perpendicular_line", &params).unwrap_err();
+    assert!(matches!(err, CommandError::Failed(m) if m.key().local() == "error_locked"));
+    assert_eq!(snapshot(&s).content(), before.content());
 }
