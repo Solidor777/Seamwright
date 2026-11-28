@@ -2,9 +2,11 @@
 //! Test fixtures shared by the interface crate's tests: a scratch folder, a small mod of
 //! notes and pins, and a wrapper that drives the shell through its accessibility tree.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::f64::consts::TAU;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -14,6 +16,7 @@ use egui::{Event, Key, Modifiers};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use glam::DVec2;
+use seamwright_cmd::builtin::pattern::ops::objects_bounds;
 use seamwright_cmd::{
     CommandDef, CommandError, CommandId, DockSide, Key as ChordKey, KeyChord, MessageDef, Mod,
     PanelContent, PanelDef, PanelId, PanelItem, PickKind, Platform, Preview, PreviewShape, Prompt,
@@ -25,6 +28,7 @@ use seamwright_doc::{
     ChoiceOption, Document, KindId, KindSchema, Message, Object, ObjectId, ParamDef, ParamName,
     ParamSchema, ParamType, ParamValues, QualifiedName, Unit, Value,
 };
+use seamwright_geom::Aabb;
 
 use seamwright_doc::native;
 
@@ -820,6 +824,8 @@ pub(crate) struct Shell {
     root: PathBuf,
     /// The scratch folder the shell made for itself, recycled after the harness is dropped.
     owned: Option<ScratchDir>,
+    /// The text of the latest copy-text output of any frame.
+    copied: Rc<RefCell<Option<String>>>,
 }
 
 impl Shell {
@@ -845,13 +851,28 @@ impl Shell {
     ) -> Shell {
         let config = ShellConfig::new(AppDirs::at(root)).with_mod(Box::new(PadMod));
         let app = ShellApp::new(configure(config)).unwrap();
+        let copied = Rc::new(RefCell::new(None));
+        let sink = Rc::clone(&copied);
         let harness = Harness::builder()
             .with_size(egui::vec2(1280.0, 800.0))
-            .build_ui_state(|ui, app: &mut ShellApp| app.frame(ui), app);
+            .build_ui_state(
+                move |ui, app: &mut ShellApp| {
+                    app.frame(ui);
+                    ui.ctx().output(|output| {
+                        for command in &output.commands {
+                            if let egui::OutputCommand::CopyText(text) = command {
+                                *sink.borrow_mut() = Some(text.clone());
+                            }
+                        }
+                    });
+                },
+                app,
+            );
         let mut shell = Shell {
             harness,
             root: root.to_path_buf(),
             owned: None,
+            copied,
         };
         shell.step();
         shell
@@ -1195,6 +1216,17 @@ impl Shell {
         self.step();
     }
 
+    /// Sends `text` as a paste event of the system clipboard, then runs frames until idle.
+    pub(crate) fn paste_text(&mut self, text: &str) {
+        self.send(Event::Paste(text.to_owned()));
+    }
+
+    /// The text of the latest copy-text output the shell produced, or `None` when it has
+    /// produced none.
+    pub(crate) fn copied_text(&self) -> Option<String> {
+        self.copied.borrow().clone()
+    }
+
     /// Types `text` into the widget that has the keyboard focus, then runs frames until idle.
     pub(crate) fn type_text(&mut self, text: &str) {
         self.send(Event::Text(text.to_owned()));
@@ -1284,6 +1316,11 @@ impl Shell {
         self.click("Run");
     }
 
+    /// The number the drag field with the label `label` holds, or `None` when it holds none.
+    pub(crate) fn field_number(&self, label: &str) -> Option<f64> {
+        self.field(label).accesskit_node().numeric_value()
+    }
+
     /// Whether the checkbox with the label `label` is checked, or `None` while it is
     /// indeterminate.
     pub(crate) fn is_checked(&self, label: &str) -> Option<bool> {
@@ -1316,6 +1353,23 @@ impl Shell {
         self.app()
             .visible_panels()
             .contains(&PanelId::parse(id).unwrap())
+    }
+
+    /// Shows the panel `id`: runs its toggle command when no pane shows it, then clicks its tab
+    /// so that it is the tab in front.
+    pub(crate) fn show_panel(&mut self, id: &str) {
+        let panel = PanelId::parse(id).unwrap();
+        if !self.has_panel(id) {
+            let toggle = crate::shell_mod::toggle_panel_command(&panel);
+            self.run_command(&toggle.to_string());
+        }
+        let session = self.app().session();
+        let label = session
+            .registry()
+            .panel(&panel)
+            .map(|def| self.app().strings().panel_label(def))
+            .unwrap();
+        self.click(&label);
     }
 
     /// Runs the command `id`, which takes no parameter, on the session, then runs frames until
@@ -1471,6 +1525,123 @@ impl Shell {
         self.step();
     }
 
+    /// Drags the primary button from the pattern point `from` to `to` in millimetres in `steps`
+    /// equal moves with one frame each, then releases and runs frames until idle.
+    pub(crate) fn canvas_drag_steps(&mut self, from: DVec2, to: DVec2, steps: usize) {
+        let start = self.canvas_screen_of(from);
+        let end = self.canvas_screen_of(to);
+        let modifiers = Modifiers::default();
+        self.harness.hover_at(start);
+        self.harness.step();
+        self.canvas_button(start, egui::PointerButton::Primary, true, modifiers);
+        for step in 1..=steps {
+            self.harness
+                .hover_at(start + (end - start) * (step as f32 / steps as f32));
+            self.harness.step();
+        }
+        self.canvas_button(end, egui::PointerButton::Primary, false, modifiers);
+        self.step();
+    }
+
+    /// Drags the primary button from the pattern point `from` to `to` in millimetres in ten equal
+    /// moves with one frame each, calls `before_release` while the button is still held at `to`,
+    /// moves the pointer halfway back and on to `to` again, then releases and runs frames until
+    /// idle.
+    pub(crate) fn canvas_drag_then(
+        &mut self,
+        from: DVec2,
+        to: DVec2,
+        before_release: impl FnOnce(&mut Shell),
+    ) {
+        let start = self.canvas_screen_of(from);
+        let end = self.canvas_screen_of(to);
+        let modifiers = Modifiers::default();
+        self.harness.hover_at(start);
+        self.harness.step();
+        self.canvas_button(start, egui::PointerButton::Primary, true, modifiers);
+        for step in 1..=10 {
+            self.harness
+                .hover_at(start + (end - start) * (step as f32 / 10.0));
+            self.harness.step();
+        }
+        before_release(self);
+        self.harness.hover_at(start + (end - start) * 0.5);
+        self.harness.step();
+        self.harness.hover_at(end);
+        self.harness.step();
+        self.canvas_button(end, egui::PointerButton::Primary, false, modifiers);
+        self.step();
+    }
+
+    /// Drags the rotate handle of the selected pieces' transform frame so that the pointer turns
+    /// `radians` about the pivot, with `modifiers` held: presses on the handle, moves along the
+    /// arc in ten equal steps with one frame each and releases, then runs frames until idle.
+    pub(crate) fn canvas_drag_rotate_handle(&mut self, radians: f64, modifiers: Modifiers) {
+        let geometry = pattern_geometry(self);
+        let selection = self
+            .app()
+            .session()
+            .active_document()
+            .unwrap()
+            .selection()
+            .ids()
+            .to_vec();
+        let bounds = objects_bounds(&geometry, &selection).unwrap();
+        let zoom = self.app().canvas_status().unwrap().view.zoom;
+        let pivot = bounds.centre();
+        let arm = crate::canvas::rotate_handle(bounds, zoom) - pivot;
+        let start = self.canvas_screen_of(pivot + arm);
+        self.harness.hover_at(start);
+        self.harness.step();
+        self.harness.event(Event::ModifiersChanged(modifiers));
+        self.canvas_button(start, egui::PointerButton::Primary, true, modifiers);
+        let mut at = start;
+        for step in 1..=10 {
+            let turned = DVec2::from_angle(radians * f64::from(step) / 10.0).rotate(arm);
+            at = self.canvas_screen_of(pivot + turned);
+            self.harness.hover_at(at);
+            self.harness.step();
+        }
+        self.canvas_button(at, egui::PointerButton::Primary, false, modifiers);
+        self.harness
+            .event(Event::ModifiersChanged(Modifiers::default()));
+        self.step();
+    }
+
+    /// Drags the primary button through the pattern points `path` in millimetres with `modifiers`
+    /// held: presses at the first, moves to each next point in ten equal moves with one frame
+    /// each, and releases at the last, then runs frames until idle.
+    pub(crate) fn canvas_drag_path(&mut self, path: &[DVec2], modifiers: Modifiers) {
+        let screen: Vec<egui::Pos2> = path.iter().map(|at| self.canvas_screen_of(*at)).collect();
+        let Some((&start, rest)) = screen.split_first() else {
+            return;
+        };
+        self.harness.hover_at(start);
+        self.harness.step();
+        self.canvas_button(start, egui::PointerButton::Primary, true, modifiers);
+        let mut from = start;
+        for &to in rest {
+            for step in 1..=10 {
+                self.harness
+                    .hover_at(from + (to - from) * (step as f32 / 10.0));
+                self.harness.step();
+            }
+            from = to;
+        }
+        self.canvas_button(from, egui::PointerButton::Primary, false, modifiers);
+        self.step();
+    }
+
+    /// Drags like `canvas_drag_path` with `modifiers` held as keys for the whole drag, so that
+    /// the frame logic reads them as held, then lets the keys go and runs frames until idle.
+    pub(crate) fn canvas_drag_path_keys(&mut self, path: &[DVec2], modifiers: Modifiers) {
+        self.harness.event(Event::ModifiersChanged(modifiers));
+        self.canvas_drag_path(path, modifiers);
+        self.harness
+            .event(Event::ModifiersChanged(Modifiers::default()));
+        self.step();
+    }
+
     /// Presses the middle button at the centre of the canvas, moves by `delta` logical pixels
     /// in ten equal moves with one frame each, and releases.
     pub(crate) fn canvas_pan_drag(&mut self, delta: egui::Vec2) {
@@ -1544,6 +1715,55 @@ pub(crate) fn value_of(shell: &Shell, id: ObjectId, param: &str) -> Value {
 pub(crate) fn undo_len(shell: &Shell) -> usize {
     let open = shell.app().session().active_document().unwrap();
     open.editor().history().undo_len()
+}
+
+/// Creates a rectangle piece with its lower-left corner at `corner` and the size `size`, both in
+/// millimetres, in the active document and returns its id. The creation selects the piece.
+pub(crate) fn shell_rect(shell: &mut Shell, corner: DVec2, size: DVec2) -> ObjectId {
+    let params = [
+        ("width", Value::mm(size.x)),
+        ("height", Value::mm(size.y)),
+        ("corner", Value::Point(corner)),
+    ];
+    shell.run_pattern("pattern.create_rectangle", &params);
+    *pattern_geometry(shell)
+        .pieces()
+        .iter()
+        .map(|piece| &piece.id)
+        .max()
+        .unwrap()
+}
+
+/// The bounds of the piece `piece` in the active document, in millimetres.
+pub(crate) fn piece_bounds(shell: &Shell, piece: ObjectId) -> Aabb {
+    objects_bounds(&pattern_geometry(shell), &[piece]).unwrap()
+}
+
+/// The angle in radians of the first edge of the outline of `piece`, from its start to its end.
+pub(crate) fn piece_rotation(shell: &Shell, piece: ObjectId) -> f64 {
+    let geometry = pattern_geometry(shell);
+    let outline = &geometry.piece(piece).unwrap().outline;
+    let edge = &outline.edges[0];
+    let start = geometry.point(edge.start).unwrap();
+    let end = geometry.point(edge.end).unwrap();
+    (end - start).to_angle()
+}
+
+/// A copy of the active document.
+pub(crate) fn active_document(shell: &Shell) -> Document {
+    let open = shell.app().session().active_document().unwrap();
+    open.editor().document().clone()
+}
+
+/// The number of steps the active document's redo history holds.
+pub(crate) fn redo_len(shell: &Shell) -> usize {
+    let open = shell.app().session().active_document().unwrap();
+    open.editor().history().redo_len()
+}
+
+/// The number of pieces in the active document. Fails the test when no document is active.
+pub(crate) fn piece_count(shell: &Shell) -> usize {
+    pattern_geometry(shell).pieces().len()
 }
 
 /// The pattern geometry of the active document. Fails the test when no document is active.

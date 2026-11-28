@@ -321,10 +321,50 @@ pub(crate) fn open_recent_effect(path: &Path) -> PanelEffect {
     }
 }
 
+/// Space, in logical pixels, that egui leaves between a popup and the window edge when it moves
+/// the popup to fit.
+const POPUP_EDGE_GAP: f32 = 8.0;
+
+/// How many entries fit in one column of the open menu `ui` without the menu growing taller than
+/// the window. At least 1.
+///
+/// A menu is a popup that egui moves to fit the window but does not scroll or clip, so an entry
+/// past the window's bottom edge cannot be clicked; a menu taller than the window is laid out in
+/// several columns instead of one.
+fn entries_per_column(ui: &egui::Ui) -> usize {
+    let spacing = ui.spacing();
+    let frame = spacing.menu_margin.sum().y + 2.0 * ui.visuals().window_stroke.width;
+    let room = ui.ctx().content_rect().height() - frame - 2.0 * POPUP_EDGE_GAP;
+    let pitch = spacing.interact_size.y + spacing.item_spacing.y;
+    ((room / pitch).floor() as usize).max(1)
+}
+
 /// Draws `entries` into the open menu `ui`, and adds the action of each clicked entry to
 /// `chosen`. A clicked layout name adds the run of the use-layout command to `effects`, and a
 /// clicked recent file the run of the open command.
+///
+/// Entries that would not fit the window's height in one column are split over side-by-side
+/// columns of `entries_per_column` entries each, so every entry stays on screen.
 fn draw(
+    ui: &mut egui::Ui,
+    entries: &[MenuEntry],
+    chosen: &mut Vec<Action>,
+    effects: &mut Vec<PanelEffect>,
+) {
+    let per_column = entries_per_column(ui);
+    if entries.len() <= per_column {
+        draw_column(ui, entries, chosen, effects);
+        return;
+    }
+    ui.horizontal_top(|ui| {
+        for column in entries.chunks(per_column) {
+            ui.vertical(|ui| draw_column(ui, column, chosen, effects));
+        }
+    });
+}
+
+/// Draws `entries` top to bottom in `ui`, as `draw` does for one column.
+fn draw_column(
     ui: &mut egui::Ui,
     entries: &[MenuEntry],
     chosen: &mut Vec<Action>,

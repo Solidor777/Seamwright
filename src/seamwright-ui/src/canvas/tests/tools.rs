@@ -5,6 +5,8 @@ use egui::Modifiers;
 use glam::dvec2;
 
 use super::assert_close;
+use seamwright_doc::Value;
+
 use crate::fixtures::{Shell, pattern_geometry, undo_len};
 
 /// A drag with the rectangle tool makes one piece in one undo step.
@@ -87,6 +89,11 @@ fn the_tool_strip_names_and_starts_its_tools() {
         "Rectangle Piece",
         "Ellipse Piece",
         "Freehand Piece",
+        "Internal Polygon",
+        "Internal Rectangle",
+        "Internal Ellipse",
+        "Perpendicular Line",
+        "Paste Here",
         "New Circle Piece…",
         "New Spiral Piece…",
     ] {
@@ -148,4 +155,31 @@ fn a_rectangle_drag_into_the_autopan_band_keeps_its_first_corner() {
     let bounds = geometry.pieces()[0].bounds;
     assert_close(bounds.min.x, press.x, 1e-3);
     assert_close(bounds.min.y, press.y, 1e-3);
+}
+
+/// A click on a segment with the perpendicular line tool picks it as the source, and confirming
+/// adds the line to its piece.
+#[test]
+fn the_perpendicular_tool_picks_a_segment_on_the_canvas() {
+    let mut shell = Shell::start();
+    let size = [("width", Value::mm(200.0)), ("height", Value::mm(100.0))];
+    shell.run_pattern("pattern.create_rectangle", &size);
+    shell.click("Perpendicular Line");
+    shell.canvas_click(dvec2(100.0, 0.0));
+    shell.click("Confirm");
+    let geometry = pattern_geometry(&shell);
+    assert_eq!(geometry.pieces()[0].internals.len(), 1);
+    assert_eq!(undo_len(&shell), 2);
+}
+
+/// A click that finds no segment sends nothing, so the perpendicular tool keeps waiting.
+#[test]
+fn a_missed_pick_leaves_the_perpendicular_tool_waiting() {
+    let mut shell = Shell::start();
+    let size = [("width", Value::mm(200.0)), ("height", Value::mm(100.0))];
+    shell.run_pattern("pattern.create_rectangle", &size);
+    shell.click("Perpendicular Line");
+    shell.canvas_click(dvec2(100.0, 50.0));
+    assert!(shell.app().session().active_tool().is_some());
+    assert!(!shell.has("Confirm"));
 }

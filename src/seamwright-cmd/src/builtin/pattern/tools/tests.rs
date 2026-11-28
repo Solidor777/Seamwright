@@ -4,9 +4,12 @@
 use glam::{DVec2, dvec2};
 use seamwright_doc::pattern::{PatternError, PatternGeometry, SegmentShape};
 use seamwright_doc::{ParamName, ParamValues, Value};
+use seamwright_geom::ParamCurve;
 
 use super::{TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_POLYGON, TOOL_RECTANGLE};
-use crate::builtin::pattern::fixtures::{geometry, pattern_session};
+use crate::builtin::pattern::fixtures::{
+    geometry, internal_bounds, last_internal, outline_segment, pattern_session, piece_200x100, run,
+};
 use crate::{Modifiers, PointerInput, Session, ToolError, ToolId, ToolInput, ToolProgress};
 
 /// The pick distance of every gesture these tests send, in millimetres.
@@ -298,4 +301,158 @@ fn a_tool_run_is_one_undo_step() {
     assert_eq!(pieces_of(&s).pieces().len(), 1);
     undo(&mut s);
     assert_eq!(snapshot(&s).content(), before.content());
+}
+
+/// The internal rectangle tool recreates the shape that was drawn inside the piece it started in.
+#[test]
+fn the_internal_rectangle_tool_recreates_the_drawn_shape() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    s.start_tool(&tool("pattern.internal_rectangle"), &ParamValues::new())
+        .unwrap();
+    let shape = drag(dvec2(30.0, 20.0), dvec2(70.0, 60.0), Modifiers::default());
+    s.tool_input(shape).unwrap();
+    let b = internal_bounds(&s, piece)[0];
+    assert_point_close(b.min, dvec2(30.0, 20.0), 1e-9);
+    assert_point_close(b.max, dvec2(70.0, 60.0), 1e-9);
+}
+
+/// The internal ellipse tool adds to the piece under the first click, not the selected one.
+#[test]
+fn the_internal_ellipse_tool_uses_the_piece_under_the_first_click() {
+    let mut s = pattern_session();
+    let first = piece_200x100(&mut s);
+    let size = [("width", Value::mm(50.0)), ("height", Value::mm(50.0))];
+    let corner = ("corner", Value::Point(dvec2(300.0, 0.0)));
+    run(
+        &mut s,
+        "pattern.create_rectangle",
+        &[size[0].clone(), size[1].clone(), corner],
+    )
+    .unwrap();
+    s.start_tool(&tool("pattern.internal_ellipse"), &ParamValues::new())
+        .unwrap();
+    let shape = drag(dvec2(10.0, 10.0), dvec2(40.0, 30.0), Modifiers::default());
+    s.tool_input(shape).unwrap();
+    assert_eq!(internal_bounds(&s, first).len(), 1);
+}
+
+/// A click that is on no piece is refused and the tool keeps running.
+#[test]
+fn an_internal_shape_outside_every_piece_is_refused() {
+    let mut s = pattern_session();
+    piece_200x100(&mut s);
+    s.start_tool(&tool("pattern.internal_rectangle"), &ParamValues::new())
+        .unwrap();
+    let shape = drag(dvec2(500.0, 20.0), dvec2(540.0, 60.0), Modifiers::default());
+    assert!(matches!(s.tool_input(shape), Err(ToolError::Rejected(_))));
+    assert!(s.active_tool().is_some());
+}
+
+/// A refused press outside every piece does not fix the piece: the next drag inside a piece adds
+/// its shape there.
+#[test]
+fn an_internal_shape_retries_after_a_press_outside_every_piece() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    s.start_tool(&tool("pattern.internal_rectangle"), &ParamValues::new())
+        .unwrap();
+    let outside = drag(dvec2(500.0, 20.0), dvec2(540.0, 60.0), Modifiers::default());
+    assert!(matches!(s.tool_input(outside), Err(ToolError::Rejected(_))));
+    let inside = drag(dvec2(30.0, 20.0), dvec2(70.0, 60.0), Modifiers::default());
+    assert_eq!(s.tool_input(inside).unwrap(), ToolProgress::Finished);
+    assert_eq!(internal_bounds(&s, piece).len(), 1);
+}
+
+/// A refused zero-size attempt inside one piece does not keep that piece for the next attempt.
+#[test]
+fn an_internal_shape_after_a_refused_attempt_goes_to_the_piece_under_its_own_press() {
+    let mut s = pattern_session();
+    let first = piece_200x100(&mut s);
+    let size = [("width", Value::mm(50.0)), ("height", Value::mm(50.0))];
+    let corner = ("corner", Value::Point(dvec2(300.0, 0.0)));
+    run(
+        &mut s,
+        "pattern.create_rectangle",
+        &[size[0].clone(), size[1].clone(), corner],
+    )
+    .unwrap();
+    let second = pieces_of(&s).pieces()[1].id;
+    s.start_tool(&tool("pattern.internal_ellipse"), &ParamValues::new())
+        .unwrap();
+    let flat = drag(dvec2(10.0, 10.0), dvec2(60.0, 10.0), Modifiers::default());
+    assert!(matches!(s.tool_input(flat), Err(ToolError::Rejected(_))));
+    let shape = drag(dvec2(310.0, 10.0), dvec2(340.0, 30.0), Modifiers::default());
+    assert_eq!(s.tool_input(shape).unwrap(), ToolProgress::Finished);
+    assert_eq!(internal_bounds(&s, second).len(), 1);
+    assert!(internal_bounds(&s, first).is_empty());
+}
+
+/// An open internal line finishes on Confirm with two vertices, and a click on the first vertex
+/// does not close it.
+#[test]
+fn an_open_internal_line_finishes_on_confirm() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    let options: ParamValues = [(pn("closed"), Value::Bool(false))].into();
+    s.start_tool(&tool("pattern.internal_polygon"), &options)
+        .unwrap();
+    s.tool_input(click(dvec2(20.0, 20.0))).unwrap();
+    s.tool_input(click(dvec2(80.0, 40.0))).unwrap();
+    assert_eq!(
+        s.tool_input(ToolInput::Confirm).unwrap(),
+        ToolProgress::Finished
+    );
+    assert!(!last_internal(&s, piece).closed);
+}
+
+/// A click on the first vertex closes a closed internal polygon only.
+#[test]
+fn clicking_the_first_vertex_closes_a_closed_internal_polygon() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    s.start_tool(&tool("pattern.internal_polygon"), &ParamValues::new())
+        .unwrap();
+    for at in [dvec2(20.0, 20.0), dvec2(80.0, 20.0), dvec2(50.0, 60.0)] {
+        s.tool_input(click(at)).unwrap();
+    }
+    let closing = click(dvec2(20.2, 20.1));
+    assert_eq!(s.tool_input(closing).unwrap(), ToolProgress::Finished);
+    assert!(last_internal(&s, piece).closed);
+}
+
+/// The perpendicular line tool takes a source, then an end segment or Confirm.
+#[test]
+fn the_perpendicular_tool_finishes_on_an_end_segment_or_confirm() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    let bottom = outline_segment(&s, piece, 0);
+    let top = outline_segment(&s, piece, 2);
+    let start = || tool("pattern.perpendicular_line");
+    s.start_tool(&start(), &ParamValues::new()).unwrap();
+    assert_eq!(
+        s.tool_input(ToolInput::Confirm),
+        Err(ToolError::UnexpectedInput)
+    );
+    s.tool_input(ToolInput::Object(bottom)).unwrap();
+    assert_eq!(
+        s.tool_input(ToolInput::Object(top)).unwrap(),
+        ToolProgress::Finished
+    );
+    assert_point_close(
+        last_internal(&s, piece).path.curves()[0].end(),
+        dvec2(100.0, 100.0),
+        1e-9,
+    );
+    s.start_tool(&start(), &ParamValues::new()).unwrap();
+    s.tool_input(ToolInput::Object(bottom)).unwrap();
+    assert_eq!(
+        s.tool_input(ToolInput::Confirm).unwrap(),
+        ToolProgress::Finished
+    );
+    assert_point_close(
+        last_internal(&s, piece).path.curves()[0].end(),
+        dvec2(100.0, 50.0),
+        1e-9,
+    );
 }

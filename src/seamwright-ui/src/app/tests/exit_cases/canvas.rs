@@ -8,7 +8,7 @@ use seamwright_doc::{ObjectId, Value};
 
 use super::{Before, Case};
 use crate::canvas::{ACTUAL_ZOOM, CanvasMode, CanvasSettings};
-use crate::fixtures::Shell;
+use crate::fixtures::{Shell, piece_bounds};
 
 /// Whether the active document's undo log and objects are as in `before`.
 fn document_unchanged(shell: &Shell, before: &Before) -> bool {
@@ -49,6 +49,13 @@ fn selected_rectangle(shell: &mut Shell) {
     rectangle(shell);
     shell.select_all();
     shell.run_command("canvas.zoom_actual");
+}
+
+/// Whether the only piece moved by `offset` millimetres from the origin in one undo step.
+fn nudged(shell: &Shell, before: &Before, offset: glam::DVec2) -> bool {
+    let piece = piece_ids(shell)[0];
+    piece_bounds(shell, piece).min.abs_diff_eq(offset, 1e-9)
+        && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
 }
 
 /// The ids of the pieces of the active document, in id order.
@@ -169,11 +176,52 @@ pub(super) fn cases() -> Vec<Case> {
             };
             settings_are(shell, before, expected)
         }),
+        Case::new("canvas.toggle_lasso").check(|shell, before| {
+            let expected = CanvasSettings {
+                lasso: !before.settings.lasso,
+                ..before.settings.clone()
+            };
+            settings_are(shell, before, expected)
+        }),
         Case::new("canvas.set_piece_style")
             .values(&[("Style", "Monochrome")])
             .check(|shell, before| {
                 let expected = CanvasSettings {
                     piece_style: seamwright_render::canvas::PieceStyle::Monochrome,
+                    ..before.settings.clone()
+                };
+                settings_are(shell, before, expected)
+            }),
+        Case::new("canvas.nudge_left")
+            .setup(|shell, _| rectangle(shell))
+            .check(|shell, before| nudged(shell, before, dvec2(-1.0, 0.0))),
+        Case::new("canvas.nudge_right")
+            .setup(|shell, _| rectangle(shell))
+            .check(|shell, before| nudged(shell, before, dvec2(1.0, 0.0))),
+        Case::new("canvas.nudge_up")
+            .setup(|shell, _| rectangle(shell))
+            .check(|shell, before| nudged(shell, before, dvec2(0.0, 1.0))),
+        Case::new("canvas.nudge_down")
+            .setup(|shell, _| rectangle(shell))
+            .check(|shell, before| nudged(shell, before, dvec2(0.0, -1.0))),
+        Case::new("canvas.nudge_left_large")
+            .setup(|shell, _| rectangle(shell))
+            .check(|shell, before| nudged(shell, before, dvec2(-10.0, 0.0))),
+        Case::new("canvas.nudge_right_large")
+            .setup(|shell, _| rectangle(shell))
+            .check(|shell, before| nudged(shell, before, dvec2(10.0, 0.0))),
+        Case::new("canvas.nudge_up_large")
+            .setup(|shell, _| rectangle(shell))
+            .check(|shell, before| nudged(shell, before, dvec2(0.0, 10.0))),
+        Case::new("canvas.nudge_down_large")
+            .setup(|shell, _| rectangle(shell))
+            .check(|shell, before| nudged(shell, before, dvec2(0.0, -10.0))),
+        Case::new("canvas.set_nudge_steps")
+            .values(&[("Step", "2"), ("Large step", "20")])
+            .check(|shell, before| {
+                let expected = CanvasSettings {
+                    nudge_step: 2.0,
+                    nudge_large_step: 20.0,
                     ..before.settings.clone()
                 };
                 settings_are(shell, before, expected)

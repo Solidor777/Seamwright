@@ -16,6 +16,7 @@ When you have a `REPL` tool, your other tools are reached from inside its script
 - Put steps that depend on each other in one script.
 - Return only what the next decision needs; keep the rest in script variables.
 - Make the target text of each `edit()` unique in its file, since an edit fails when its text appears more than once.
+- Work in few, large steps. One script reads every file a decision needs (fan reads and searches out with `Promise.all`), one script makes all the edits of a change, and one script runs the whole check sequence (build, the related tests, both clippy forms, the doc gates, `pnpm gate:commit`) and acts on each exit code, returning only failures and their output. Come back for another call only when the next step depends on what this one shows. A task of this size should take well under 80 calls.
 
 ## Before you start
 

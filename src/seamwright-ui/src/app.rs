@@ -24,6 +24,7 @@ use seamwright_doc::{ParamName, ParamType, ParamValues, Value};
 use crate::canvas::{
     CANVAS_FILE, CANVAS_TAG, CanvasSettings, CanvasShared, CanvasUiMod, status_text,
 };
+use crate::clipboard::SystemClipboard;
 use crate::dock::{Dock, LAYOUTS_FILE, LayoutProblem};
 use crate::gpu::{self, GpuHealth};
 use crate::icons::{ICON_FAMILY, install_fonts};
@@ -302,6 +303,8 @@ pub struct ShellApp {
     dock: Dock,
     /// The last thing the shell reported, shown in the status bar.
     status: Option<String>,
+    /// Which session clipboard change the system clipboard holds.
+    clipboard: SystemClipboard,
     /// Whether the window is to close.
     close: bool,
     /// The system file pickers, when the program has them.
@@ -520,6 +523,7 @@ impl ShellApp {
             palette: None,
             preferences_window: None,
             tool_bar: ToolBar::default(),
+            clipboard: SystemClipboard::default(),
             recovery,
             recovery_dialog: (!crashed.is_empty()).then(|| RecoveryDialog::new(crashed)),
             recovered_originals: Vec::new(),
@@ -594,6 +598,7 @@ impl ShellApp {
         if self.dialog_open() && !dialog_was_open {
             ui.ctx().request_repaint();
         }
+        self.clipboard.publish(&self.session, ui.ctx());
         self.autosave_tick(ui.ctx());
     }
 
@@ -1173,6 +1178,9 @@ impl ShellApp {
     /// confirmation, and Backspace sends the take-back input when its prompt takes one, even
     /// when a non-text widget has the focus; that widget then does not see the press. Every other press is looked up in the keymap. A press that starts something is removed from the frame's
     /// events. A held key's repeat starts nothing and stays in the events.
+    /// A paste event whose text is a pattern fragment becomes the session clipboard before the
+    /// keymap runs its chord; any other paste text is refused with a status message and starts
+    /// nothing.
     fn dispatch_shortcuts(&mut self, ctx: &egui::Context) {
         let capturing = self
             .preferences_window
@@ -1189,6 +1197,17 @@ impl ShellApp {
             let Some(chord) = press_of(event, platform) else {
                 continue;
             };
+            if let egui::Event::Paste(text) = event
+                && !self.clipboard.accept(&mut self.session, text)
+            {
+                self.status = Some(
+                    self.strings
+                        .text(Text::StatusClipboardNotPattern)
+                        .to_owned(),
+                );
+                used.push(index);
+                continue;
+            }
             if self.session.active_tool().is_some() {
                 let accepts = |pick: &PickKind| {
                     let prompt = self.session.tool_prompt();
@@ -1272,6 +1291,9 @@ impl ShellApp {
             }
             PanelEffect::CancelTool => {
                 self.session.cancel_tool();
+            }
+            PanelEffect::CancelGesture(gesture) => {
+                self.session.cancel_gesture(gesture);
             }
         }
     }

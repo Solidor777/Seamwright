@@ -12,24 +12,29 @@ use egui::{
 };
 use glam::{DVec2, dvec2};
 use seamwright_cmd::builtin::pattern::{
-    CMD_CREATE_CIRCLE, CMD_CREATE_SPIRAL, TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_POLYGON, TOOL_RECTANGLE,
+    CMD_CREATE_CIRCLE, CMD_CREATE_SPIRAL, CMD_MOVE, TOOL_ELLIPSE, TOOL_FREEHAND,
+    TOOL_INTERNAL_ELLIPSE, TOOL_INTERNAL_POLYGON, TOOL_INTERNAL_RECTANGLE, TOOL_PASTE_HERE,
+    TOOL_PERPENDICULAR_LINE, TOOL_POLYGON, TOOL_RECTANGLE,
 };
 use seamwright_cmd::{Action, PreviewShape, Selection, ToolId};
-use seamwright_doc::{ObjectId, pattern::PatternGeometry};
+use seamwright_doc::{ObjectId, ParamValues, Value, pattern::PatternGeometry};
 use seamwright_geom::Aabb;
 use seamwright_render::canvas::{
     CanvasPalette, CanvasScene, DisplayOptions, OverlayInput, SceneKey, Viewport, build_overlay,
     build_scene, grid_lines, scene_key, target_id,
 };
 
+use super::drag::{self, DragFrame, DragState};
 use super::navigation::{ACTUAL_ZOOM, ZOOM_STEP, autopan_delta, wheel_factor, wheel_pan};
+use super::overlap::{OverlapList, OverlapOutcome, show as show_overlap};
 use super::paint::{LabelText, Layers, paint_cpu, paint_gpu, paint_labels};
-use super::select::{Frame, SelectState, UnlockKind, cycle, unlock_params, unlock_target};
+use super::select::{Frame, SelectState, UnlockKind, cycle, objects_params, unlock_target};
 use super::settings::CanvasSettings;
 use super::shared::{Backend, CanvasMode, CanvasRequest, CanvasShared, CanvasStatus};
 use super::tool_input::{ToolFrame, ToolState, constrain, pointer_pick};
+use super::transform_frame::{FrameInput, FrameState};
 use super::{
-    CMD_MODE_PIECES, CMD_MODE_POINTS, CMD_ZOOM_FIT, CMD_ZOOM_SELECTION, command_id,
+    CMD_MODE_PIECES, CMD_MODE_POINTS, CMD_ZOOM_FIT, CMD_ZOOM_SELECTION, command_id, param_name,
     zoom_percent_text, zoom_to_params,
 };
 use crate::document_area::show_context_menu_with;
@@ -37,7 +42,8 @@ use crate::icons::ICON_FAMILY;
 use crate::navigation::{PointerButton, WheelAction};
 use crate::shortcuts::{key_of, modifiers_of};
 use crate::{Icon, PanelContext, PanelView, Text, labels};
-use seamwright_cmd::builtin::pattern::CMD_UNLOCK;
+use seamwright_cmd::builtin::pattern::{CMD_LOCK, CMD_UNLOCK};
+use seamwright_render::canvas::PickTarget;
 
 /// The fraction of the canvas left empty around the pieces when the view fits them.
 const FIT_MARGIN: f64 = 0.05;
@@ -68,9 +74,10 @@ enum StripAction {
     Command(&'static str),
 }
 
-/// The tool strip buttons from top to bottom: the two modes, the four tools, then the circle and
-/// spiral commands.
-const TOOL_STRIP: [(StripAction, Icon); 8] = [
+/// The tool strip buttons from top to bottom: the two modes, the four piece tools, the three
+/// internal drawing tools, the perpendicular line tool, the paste tool, then the circle and spiral
+/// commands.
+const TOOL_STRIP: [(StripAction, Icon); 13] = [
     (
         StripAction::Mode(CMD_MODE_PIECES, CanvasMode::Pieces),
         Icon::ARROW_POINTER,
@@ -83,6 +90,17 @@ const TOOL_STRIP: [(StripAction, Icon); 8] = [
     (StripAction::Tool(TOOL_RECTANGLE), Icon::SQUARE_FULL),
     (StripAction::Tool(TOOL_ELLIPSE), Icon::CIRCLE),
     (StripAction::Tool(TOOL_FREEHAND), Icon::SIGNATURE),
+    (StripAction::Tool(TOOL_INTERNAL_POLYGON), Icon::PEN_NIB),
+    (
+        StripAction::Tool(TOOL_INTERNAL_RECTANGLE),
+        Icon::SQUARE_PLUS,
+    ),
+    (StripAction::Tool(TOOL_INTERNAL_ELLIPSE), Icon::CIRCLE_PLUS),
+    (
+        StripAction::Tool(TOOL_PERPENDICULAR_LINE),
+        Icon::RULER_COMBINED,
+    ),
+    (StripAction::Tool(TOOL_PASTE_HERE), Icon::PASTE),
     (StripAction::Command(CMD_CREATE_CIRCLE), Icon::CIRCLE_DOT),
     (StripAction::Command(CMD_CREATE_SPIRAL), Icon::HURRICANE),
 ];
@@ -185,6 +203,10 @@ pub(super) struct CanvasView {
     overlay: Option<OverlayCache>,
     /// What the pointer has picked and is dragging.
     select: SelectState,
+    /// What the pointer is dragging: objects moved by `pattern.move`.
+    drag: DragState,
+    /// The transform frame's handle gestures and pivot.
+    frame: FrameState,
     /// What the pointer is drawing with the running tool.
     tool: ToolState,
     /// Where the tool strip was drawn in the last frame.
@@ -213,6 +235,8 @@ impl CanvasView {
             document: None,
             overlay: None,
             select: SelectState::default(),
+            drag: DragState::default(),
+            frame: FrameState::default(),
             tool: ToolState::default(),
             strip: None,
             generation: 0,
@@ -329,6 +353,23 @@ impl CanvasView {
                     }
                 }
                 CanvasRequest::SetMode(mode) => self.mode = mode,
+                CanvasRequest::Nudge { direction, large } => {
+                    let settings = self.shared.settings();
+                    let step = if large {
+                        settings.nudge_large_step
+                    } else {
+                        settings.nudge_step
+                    };
+                    let selected = cx
+                        .session()
+                        .active_document()
+                        .is_some_and(|open| !open.selection().ids().is_empty());
+                    if selected {
+                        let mut params = ParamValues::new();
+                        params.insert(param_name("delta"), Value::Point(direction * step));
+                        cx.run_command(command_id(CMD_MOVE), params, None);
+                    }
+                }
                 _ => {}
             }
         }
@@ -436,7 +477,9 @@ impl CanvasView {
             .map(|open| open.selection().ids().to_vec())
             .unwrap_or_default();
         let pointer = self.pointer_over_canvas(ui, response);
-        let frame = Frame {
+        let tool_running = cx.session().active_tool().is_some();
+        let shift = ui.input(|input| input.modifiers.shift);
+        let grips = self.frame.update(&FrameInput {
             events: &events,
             rect,
             view: &self.view,
@@ -445,7 +488,35 @@ impl CanvasView {
             selection: &selection,
             pointer,
             active: self.pan_from.is_none(),
-            tool_running: cx.session().active_tool().is_some(),
+            tool_running,
+            shift,
+        });
+        let grabbed = grips.grabbed;
+        drag::apply(grips.effects, cx);
+        let moves = self.drag.update(&DragFrame {
+            events: &events,
+            rect,
+            view: &self.view,
+            geometry: geometry.as_deref(),
+            mode: self.mode,
+            selection: &selection,
+            pointer,
+            active: self.pan_from.is_none() && !grabbed,
+            tool_running,
+            shift,
+        });
+        drag::apply(moves, cx);
+        let frame = Frame {
+            events: &events,
+            rect,
+            view: &self.view,
+            geometry: geometry.as_deref(),
+            mode: self.mode,
+            selection: &selection,
+            pointer,
+            active: self.pan_from.is_none() && !grabbed,
+            tool_running,
+            lasso: self.shared.settings().lasso,
             time,
         };
         if let Some(ids) = self.select.update(&frame) {
@@ -474,10 +545,12 @@ impl CanvasView {
     ) {
         let events = ui.input(|input| input.events.clone());
         let prompt = cx.session().tool_prompt();
+        let geometry = self.geometry();
         let frame = ToolFrame {
             events: &events,
             rect,
             view: &self.view,
+            geometry: geometry.as_deref(),
             prompt: prompt.as_ref(),
             pointer: self.pointer_over_canvas(ui, response),
             active: self.pan_from.is_none(),
@@ -528,6 +601,11 @@ impl CanvasView {
         if let Some(line) = self.tool.drag_line(rect, &self.view) {
             input.preview_lines.push((line, false));
         }
+        if let Some(geometry) = self.geometry() {
+            let selected = input.selection.clone();
+            self.frame
+                .draw(&mut input, &geometry, &selected, self.mode, &self.view);
+        }
         input
     }
 
@@ -547,6 +625,13 @@ impl CanvasView {
         show_context_menu_with(response, cx, |ui, cx| {
             let unlock = command_id(CMD_UNLOCK);
             let Some((holder, kind)) = held else {
+                let lock = command_id(CMD_LOCK);
+                if let Some(label) = cx.command_name(&lock)
+                    && ui.button(label).clicked()
+                {
+                    cx.run_command(lock, objects_params(target_id(target)), None);
+                    ui.close();
+                }
                 return;
             };
             let label = match kind {
@@ -559,10 +644,71 @@ impl CanvasView {
             if let Some(label) = label
                 && ui.button(label).clicked()
             {
-                cx.run_command(unlock, unlock_params(holder), None);
+                cx.run_command(unlock, objects_params(holder), None);
                 ui.close();
             }
         });
+    }
+
+    /// The text of an overlap list entry for `target`, or `None` for a kind the list does not
+    /// offer.
+    fn hit_label(
+        cx: &PanelContext<'_>,
+        geometry: &PatternGeometry,
+        target: PickTarget,
+    ) -> Option<String> {
+        let strings = cx.strings();
+        match target {
+            PickTarget::Piece(id) => {
+                let name = geometry.piece(id).map_or("", |piece| piece.name.as_str());
+                let name = if name.is_empty() {
+                    strings.text(Text::CanvasUnnamedPiece)
+                } else {
+                    name
+                };
+                Some(strings.format(Text::CanvasHitPiece, &[("name", name)]))
+            }
+            PickTarget::Contour(_) => Some(strings.text(Text::CanvasHitContour).to_owned()),
+            PickTarget::Point(_) => Some(strings.text(Text::CanvasHitPoint).to_owned()),
+            PickTarget::Segment { .. } => Some(strings.text(Text::CanvasHitSegment).to_owned()),
+            PickTarget::Handle { .. } | PickTarget::Guide(_) => None,
+        }
+    }
+
+    /// Shows the overlap list an Alt-click opened. Choosing an entry selects its object, or adds
+    /// it with Shift; Escape or a click elsewhere closes the list.
+    fn overlap_list(&mut self, ui: &Ui, cx: &mut PanelContext<'_>) {
+        let (Some(list), Some(geometry)) = (self.select.overlap.take(), self.geometry()) else {
+            return;
+        };
+        let hits: Vec<PickTarget> = list
+            .hits
+            .iter()
+            .copied()
+            .filter(|hit| Self::hit_label(cx, &geometry, *hit).is_some())
+            .collect();
+        let labels: Vec<String> = hits
+            .iter()
+            .filter_map(|hit| Self::hit_label(cx, &geometry, *hit))
+            .collect();
+        let list = OverlapList { hits, ..list };
+        match show_overlap(ui.ctx(), self.id, &list, &labels) {
+            OverlapOutcome::Open => self.select.overlap = Some(list),
+            OverlapOutcome::Closed => {}
+            OverlapOutcome::Chosen { object, add } => {
+                let mut ids = if add {
+                    cx.session()
+                        .active_document()
+                        .map(|open| open.selection().ids().to_vec())
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                ids.retain(|id| *id != object);
+                ids.push(object);
+                cx.set_selection(Selection::from_ids(ids));
+            }
+        }
     }
 
     /// The layers to draw: the document scene and the grid, rebuilt when what they depend on
@@ -857,6 +1003,7 @@ impl PanelView for CanvasView {
         self.zoom_field(ui, cx, rect);
         self.tool_strip(ui, cx, rect);
         self.context_menu(&response, cx);
+        self.overlap_list(ui, cx);
     }
 }
 

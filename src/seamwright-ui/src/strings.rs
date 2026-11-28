@@ -140,6 +140,8 @@ define_texts! {
     PromptCancel => "prompt.cancel",
     /// The button that fills a file path row from the system file picker.
     PromptBrowse => "prompt.browse",
+    /// The toggle between the fields of a proportional pair in a parameter prompt.
+    PromptKeepRatio => "prompt.keep_ratio",
     /// The line of a parameter prompt that names a required value left empty. Placeholder:
     /// `param`.
     PromptMissing => "prompt.missing",
@@ -165,10 +167,50 @@ define_texts! {
     CanvasUnlockPiece => "canvas.unlock_piece",
     /// The context-menu entry that unlocks the contour that owns the clicked object.
     CanvasUnlockContour => "canvas.unlock_contour",
+    /// The overlap list entry for a piece. Placeholder: `name`.
+    CanvasHitPiece => "canvas.hit_piece",
+    /// The overlap list entry for an internal shape or hole.
+    CanvasHitContour => "canvas.hit_contour",
+    /// The overlap list entry for a point.
+    CanvasHitPoint => "canvas.hit_point",
+    /// The overlap list entry for a segment.
+    CanvasHitSegment => "canvas.hit_segment",
     /// The label of a piece that has no name.
     CanvasUnnamedPiece => "canvas.unnamed_piece",
     /// The zoom of the canvas as a percentage of the true size. Placeholder: `percent`.
     CanvasZoomPercent => "canvas.zoom_percent",
+    /// The label of the choice of which point of the selection bounds the transform fields use.
+    TransformAnchor => "transform.anchor",
+    /// The option of the anchor choice that picks the top left point of the bounds.
+    TransformAnchorTopLeft => "transform.anchor_top_left",
+    /// The option of the anchor choice that picks the top point of the bounds.
+    TransformAnchorTop => "transform.anchor_top",
+    /// The option of the anchor choice that picks the top right point of the bounds.
+    TransformAnchorTopRight => "transform.anchor_top_right",
+    /// The option of the anchor choice that picks the left point of the bounds.
+    TransformAnchorLeft => "transform.anchor_left",
+    /// The option of the anchor choice that picks the centre point of the bounds.
+    TransformAnchorCentre => "transform.anchor_centre",
+    /// The option of the anchor choice that picks the right point of the bounds.
+    TransformAnchorRight => "transform.anchor_right",
+    /// The option of the anchor choice that picks the bottom left point of the bounds.
+    TransformAnchorBottomLeft => "transform.anchor_bottom_left",
+    /// The option of the anchor choice that picks the bottom point of the bounds.
+    TransformAnchorBottom => "transform.anchor_bottom",
+    /// The option of the anchor choice that picks the bottom right point of the bounds.
+    TransformAnchorBottomRight => "transform.anchor_bottom_right",
+    /// The toggle that makes a typed width or height scale both sides by one factor.
+    TransformKeepRatio => "transform.keep_ratio",
+    /// The label of the field for the anchor x position in the transform panel.
+    TransformX => "transform.x",
+    /// The label of the field for the anchor y position in the transform panel.
+    TransformY => "transform.y",
+    /// The label of the field for the width of the selection bounds in the transform panel.
+    TransformWidth => "transform.width",
+    /// The label of the field for the height of the selection bounds in the transform panel.
+    TransformHeight => "transform.height",
+    /// The label of the field that rotates the selection about the anchor in the transform panel.
+    TransformAngle => "transform.angle",
     /// The entry of the zoom field that fits every piece in the canvas.
     CanvasFitAll => "canvas.fit_all",
     /// The entry of the zoom field that fits the selection in the canvas.
@@ -302,6 +344,8 @@ define_texts! {
     StatusQuitCancelled => "status.quit_cancelled",
     /// The status line when a file picker is requested while another one is still open.
     StatusPickerOpen => "status.picker_open",
+    /// The status line when pasted clipboard text is not a pattern fragment.
+    StatusClipboardNotPattern => "status.clipboard_not_pattern",
     /// The title of the dialog that asks what to do with a document before closing it.
     /// Placeholder: `title`.
     CloseTitle => "close.title",

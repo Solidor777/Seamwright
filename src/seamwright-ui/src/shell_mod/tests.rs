@@ -35,6 +35,8 @@ fn shell_commands_and_panels_register_through_the_shell_mod() {
         .map(|c| c.id.to_string())
         .collect();
     let toggle = toggle_panel_command(&PanelId::parse(PANEL_PROPERTIES).unwrap()).to_string();
+    let transform_toggle =
+        toggle_panel_command(&PanelId::parse("canvas.transform").unwrap()).to_string();
     assert_eq!(
         ids,
         [
@@ -47,7 +49,8 @@ fn shell_commands_and_panels_register_through_the_shell_mod() {
             CMD_SAVE_LAYOUT,
             CMD_USE_LAYOUT,
             CMD_FOCUS_NEXT_PANEL,
-            toggle.as_str()
+            toggle.as_str(),
+            transform_toggle.as_str()
         ]
     );
     let panels: Vec<(String, DockSide)> = s
@@ -122,13 +125,14 @@ fn the_preferences_command_posts_its_request_and_leaves_the_document_alone() {
 fn every_non_central_panel_gets_one_stable_toggle_command() {
     let (registry, toggles) =
         assemble_registry(&[&PadMod], &ShellBus::default(), &CanvasShared::default()).unwrap();
-    let expected: BTreeMap<CommandId, PanelId> = ["pad.notes", "shell.properties"]
-        .iter()
-        .map(|id| {
-            let panel = PanelId::parse(id).unwrap();
-            (toggle_panel_command(&panel), panel)
-        })
-        .collect();
+    let expected: BTreeMap<CommandId, PanelId> =
+        ["pad.notes", "shell.properties", "canvas.transform"]
+            .iter()
+            .map(|id| {
+                let panel = PanelId::parse(id).unwrap();
+                (toggle_panel_command(&panel), panel)
+            })
+            .collect();
     assert_eq!(toggles, expected);
     for command in toggles.keys() {
         assert!(registry.command(command).is_some());
@@ -143,6 +147,7 @@ fn every_non_central_panel_gets_one_stable_toggle_command() {
         .collect();
     assert!(labels.contains(&"Show or Hide Notes"), "{labels:?}");
     assert!(labels.contains(&"Show or Hide Properties"), "{labels:?}");
+    assert!(labels.contains(&"Show or Hide Transform"), "{labels:?}");
 }
 
 /// The layout and focus commands post their requests and leave the document alone. A layout
@@ -155,8 +160,9 @@ fn layout_and_focus_commands_post_their_requests() {
     run(&mut s, "seamwright.new");
     let name =
         |n: &str| ParamValues::from([(ParamName::new("name").unwrap(), Value::Text(n.into()))]);
-    let toggle = toggles.keys().next().unwrap().to_string();
     let properties = PanelId::parse(PANEL_PROPERTIES).unwrap();
+    let toggle = toggle_panel_command(&properties).to_string();
+    assert!(toggles.contains_key(&toggle_panel_command(&properties)));
     let cases = [
         (
             CMD_RESET_LAYOUT,

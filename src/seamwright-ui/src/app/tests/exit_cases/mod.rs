@@ -245,6 +245,11 @@ fn notes_toggle() -> String {
     toggle_panel_command(&PanelId::parse("pad.notes").unwrap()).to_string()
 }
 
+/// The id of the command that shows or hides the transform panel.
+fn transform_toggle() -> String {
+    toggle_panel_command(&PanelId::parse("canvas.transform").unwrap()).to_string()
+}
+
 /// The id of the command that shows or hides the properties panel.
 fn properties_toggle() -> String {
     toggle_panel_command(&PanelId::parse("shell.properties").unwrap()).to_string()

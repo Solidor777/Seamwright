@@ -516,3 +516,70 @@ fn list_definitions_check_the_length_range_and_take_the_item_unit() {
         })
     );
 }
+
+/// A height in millimetres from 0 to 1000, default 10.
+fn height() -> ParamDef {
+    ParamDef {
+        name: n("height"),
+        label: "Height".into(),
+        ..width()
+    }
+}
+
+/// A link joins two number parameters of one unit, changes no check, and is listed in order.
+#[test]
+fn ratio_link_joins_two_numbers_of_one_unit() {
+    let schema = ParamSchema::new(vec![width(), height()]).unwrap();
+    assert!(schema.ratio_links().is_empty());
+    let linked = schema
+        .clone()
+        .with_ratio_link(n("width"), n("height"))
+        .unwrap();
+    assert_eq!(linked.ratio_links(), &[(n("width"), n("height"))]);
+    let given = ParamValues::from([(n("width"), Value::mm(40.0))]);
+    assert_eq!(linked.resolve(&given), schema.resolve(&given));
+}
+
+/// An unknown name, a non-number, mixed units and a name linked to itself are refused.
+#[test]
+fn ratio_link_refuses_unsuitable_pairs() {
+    let flag = ParamDef {
+        name: n("flag"),
+        label: "Flag".into(),
+        ty: ParamType::Bool,
+        default: None,
+    };
+    let turn = ParamDef {
+        name: n("turn"),
+        label: "Turn".into(),
+        ty: ParamType::Number {
+            unit: Unit::Radian,
+            min: 0.0,
+            max: 7.0,
+        },
+        default: None,
+    };
+    let schema = ParamSchema::new(vec![width(), height(), flag, turn]).unwrap();
+    let invalid = |name: &str| {
+        Err(SchemaError::InvalidDefinition {
+            name: n(name),
+            reason: "invalid_ratio_link",
+        })
+    };
+    assert_eq!(
+        schema.clone().with_ratio_link(n("width"), n("missing")),
+        invalid("missing")
+    );
+    assert_eq!(
+        schema.clone().with_ratio_link(n("width"), n("flag")),
+        invalid("flag")
+    );
+    assert_eq!(
+        schema.clone().with_ratio_link(n("width"), n("turn")),
+        invalid("width")
+    );
+    assert_eq!(
+        schema.with_ratio_link(n("width"), n("width")),
+        invalid("width")
+    );
+}

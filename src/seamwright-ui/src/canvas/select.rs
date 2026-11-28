@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Selection on the canvas: what a press picks, how a click, a Shift-click, a box and a
-//! double-click change the selection, which object a right-click is about, and the order in
+//! Selection on the canvas: what a press picks, how a click, a Shift-click, a box, a lasso and a
+//! double-click change the selection, the list an Alt-click opens, which object a right-click is about, and the order in
 //! which the select-next and select-previous commands step through objects.
 //!
 //! A pick uses a tolerance of `PICK_TOLERANCE_POINTS` screen points, converted to millimetres
@@ -14,9 +14,11 @@ use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::{Document, ObjectId, ParamName, ParamValues, Value};
 use seamwright_geom::Aabb;
 use seamwright_render::canvas::{
-    PickFilter, PickTarget, RubberBand, Viewport, box_select, pick, pick_any, target_id,
+    PickFilter, PickTarget, RubberBand, Viewport, box_select, lasso_select, pick, pick_all,
+    pick_any, target_id,
 };
 
+use super::overlap::OverlapList;
 use super::shared::CanvasMode;
 
 /// The distance from a pointer position within which an object is picked, in screen points.
@@ -24,6 +26,9 @@ const PICK_TOLERANCE_POINTS: f64 = 6.0;
 
 /// The longest time between two clicks that make a double-click, in seconds.
 const DOUBLE_CLICK_SECONDS: f64 = 0.5;
+
+/// The distance the pointer must move between two samples of a lasso, in screen points.
+const LASSO_SAMPLE_POINTS: f32 = 2.0;
 
 /// The distance the pointer may move between press and release for the pair to be a click, in
 /// screen points.
@@ -88,8 +93,8 @@ pub(super) fn unlock_target(
         .map(|contour| (contour, UnlockKind::Contour))
 }
 
-/// The parameters of a run of the unlock command for `object`.
-pub(super) fn unlock_params(object: ObjectId) -> ParamValues {
+/// The parameters of a run of the lock or unlock command for `object`.
+pub(super) fn objects_params(object: ObjectId) -> ParamValues {
     let name = ParamName::new("objects").expect("the parameter name is valid");
     ParamValues::from([(name, Value::RefList(vec![object]))])
 }
@@ -115,6 +120,8 @@ pub(super) struct Frame<'a> {
     /// Whether a tool runs. A running tool owns the primary button, so it starts no selection and
     /// no hover; a secondary press still records the object it is on.
     pub(super) tool_running: bool,
+    /// Whether a drag from empty canvas draws a lasso instead of a box.
+    pub(super) lasso: bool,
     /// The time of the frame in seconds, from any fixed start.
     pub(super) time: f64,
 }
@@ -133,6 +140,11 @@ struct Press {
     shift: bool,
     /// Whether the pointer has moved beyond the click slop.
     moved: bool,
+    /// The lasso so far, in millimetres: the press and a sample each `LASSO_SAMPLE_POINTS`
+    /// screen points of movement. Empty unless the press started a lasso.
+    lasso: Vec<DVec2>,
+    /// Where the last lasso sample was taken, on screen.
+    last_sample: Pos2,
 }
 
 /// What the canvas remembers between frames about selecting.
@@ -146,6 +158,8 @@ pub(super) struct SelectState {
     pub(super) context: Option<PickTarget>,
     /// Where and when the last click that could start a double-click happened.
     last_click: Option<(Pos2, f64)>,
+    /// The overlap list an Alt-click opened, until a choice or Escape closes it.
+    pub(super) overlap: Option<OverlapList>,
 }
 
 /// The pattern-plane position of the screen position `at` in a canvas whose top-left corner is
@@ -200,6 +214,13 @@ impl SelectState {
                 } if frame.active && frame.pointer.is_some() && frame.rect.contains(*pos) => {
                     let at = world_of(frame.view, frame.rect, *pos);
                     match button {
+                        PointerButton::Primary if !frame.tool_running && modifiers.alt => {
+                            let hits = frame.geometry.map_or_else(Vec::new, |geometry| {
+                                pick_all(geometry, at, tolerance, &filter, &[])
+                            });
+                            self.overlap =
+                                (!hits.is_empty()).then_some(OverlapList { at: *pos, hits });
+                        }
                         PointerButton::Primary if !frame.tool_running => {
                             let hit = frame
                                 .geometry
@@ -211,6 +232,12 @@ impl SelectState {
                                 hit,
                                 shift: modifiers.shift,
                                 moved: false,
+                                lasso: if frame.lasso && hit.is_none() {
+                                    vec![at]
+                                } else {
+                                    Vec::new()
+                                },
+                                last_sample: *pos,
                             });
                         }
                         PointerButton::Secondary => {
@@ -225,6 +252,12 @@ impl SelectState {
                     if let Some(press) = &mut self.press {
                         press.current = *pos;
                         press.moved |= (*pos - press.start).length() >= CLICK_SLOP_POINTS;
+                        if !press.lasso.is_empty()
+                            && (*pos - press.last_sample).length() >= LASSO_SAMPLE_POINTS
+                        {
+                            press.lasso.push(world_of(frame.view, frame.rect, *pos));
+                            press.last_sample = *pos;
+                        }
                     }
                 }
                 Event::PointerButton {
@@ -234,6 +267,9 @@ impl SelectState {
                     ..
                 } => {
                     if let Some(press) = self.press.take() {
+                        if press.moved && press.hit.is_some() {
+                            continue;
+                        }
                         let current = selection_now(&result, frame.selection);
                         let double = !press.moved && self.is_double_click(*pos, frame.time);
                         result = Some(match press.hit {
@@ -287,11 +323,17 @@ impl SelectState {
         let Some(geometry) = frame.geometry else {
             return current;
         };
-        let corners = [press.start_world, world_of(frame.view, frame.rect, pos)];
-        let Some(rect) = Aabb::from_points(corners) else {
-            return current;
+        let inside = if press.lasso.is_empty() {
+            let corners = [press.start_world, world_of(frame.view, frame.rect, pos)];
+            let Some(rect) = Aabb::from_points(corners) else {
+                return current;
+            };
+            box_select(geometry, rect, &filter_for(frame.mode))
+        } else {
+            let mut polygon = press.lasso.clone();
+            polygon.push(world_of(frame.view, frame.rect, pos));
+            lasso_select(geometry, &polygon, &filter_for(frame.mode))
         };
-        let inside = box_select(geometry, rect, &filter_for(frame.mode));
         if press.shift {
             let mut merged = current;
             for id in inside {
@@ -305,13 +347,22 @@ impl SelectState {
         }
     }
 
-    /// The box being dragged, in millimetres, or `None` when no box is being dragged.
+    /// The box or lasso being dragged, in millimetres, or `None` when none is being dragged.
     pub(super) fn rubber_band(&self, rect: Rect, view: &Viewport) -> Option<RubberBand> {
         let press = self.press.as_ref()?;
-        (press.moved && press.hit.is_none()).then(|| RubberBand::Box {
-            from: press.start_world,
-            to: world_of(view, rect, press.current),
-        })
+        if !press.moved || press.hit.is_some() {
+            return None;
+        }
+        let to = world_of(view, rect, press.current);
+        if press.lasso.is_empty() {
+            return Some(RubberBand::Box {
+                from: press.start_world,
+                to,
+            });
+        }
+        let mut polygon = press.lasso.clone();
+        polygon.push(to);
+        Some(RubberBand::Lasso(polygon))
     }
 }
 

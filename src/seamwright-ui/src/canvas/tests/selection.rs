@@ -117,13 +117,13 @@ fn shift_box_adds_to_the_selection() {
     assert_eq!(selection(&shell), vec![b, a]);
 }
 
-/// A drag that starts on a piece changes nothing.
+/// A drag that starts on an unselected piece selects that piece alone and moves it.
 #[test]
-fn dragging_from_a_piece_does_not_select() {
+fn dragging_from_a_piece_selects_it() {
     let mut shell = Shell::start();
-    let (_, _) = two_pieces(&mut shell);
-    shell.canvas_drag(dvec2(50.0, 50.0), dvec2(250.0, 150.0), Modifiers::default());
-    assert!(selection(&shell).is_empty());
+    let (a, _) = two_pieces(&mut shell);
+    shell.canvas_drag(dvec2(50.0, 50.0), dvec2(150.0, 150.0), Modifiers::default());
+    assert_eq!(selection(&shell), vec![a]);
 }
 
 /// In point mode a click picks a point, and a double-click on a segment selects its piece.
@@ -384,4 +384,111 @@ fn a_box_dragged_into_the_autopan_band_reaches_an_off_screen_piece() {
         120,
     );
     assert_eq!(selection(&shell), vec![ids[1]]);
+}
+
+/// A modifier set with Alt held.
+fn alt() -> Modifiers {
+    Modifiers {
+        alt: true,
+        ..Modifiers::default()
+    }
+}
+
+/// With the lasso on, a loop around one piece selects it and not the piece it misses.
+#[test]
+fn the_lasso_selects_only_enclosed_pieces() {
+    let mut shell = Shell::start();
+    let (a, _) = two_pieces(&mut shell);
+    shell.press("L");
+    assert!(shell.app().canvas_settings().lasso);
+    let loop_around = [
+        dvec2(-10.0, -10.0),
+        dvec2(110.0, -10.0),
+        dvec2(110.0, 110.0),
+        dvec2(-10.0, 110.0),
+        dvec2(-10.0, -8.0),
+    ];
+    shell.canvas_drag_path(&loop_around, Modifiers::default());
+    assert_eq!(selection(&shell), vec![a]);
+}
+
+/// A loop that cuts through a piece selects nothing, as a box does.
+#[test]
+fn a_lasso_through_a_piece_does_not_select_it() {
+    let mut shell = Shell::start();
+    two_pieces(&mut shell);
+    shell.press("L");
+    let loop_through = [
+        dvec2(-10.0, -10.0),
+        dvec2(60.0, -10.0),
+        dvec2(60.0, 110.0),
+        dvec2(-10.0, 110.0),
+        dvec2(-10.0, -8.0),
+    ];
+    shell.canvas_drag_path(&loop_through, Modifiers::default());
+    assert!(selection(&shell).is_empty());
+}
+
+/// Alt-click on an overlap lists both pieces; choosing the second selects it.
+#[test]
+fn alt_click_lists_overlapping_hits() {
+    let mut shell = Shell::start();
+    let first = [
+        ("width", Value::mm(100.0)),
+        ("height", Value::mm(100.0)),
+        ("name", Value::Text("Lower".to_owned())),
+    ];
+    shell.run_pattern("pattern.create_rectangle", &first);
+    let second = [
+        ("width", Value::mm(100.0)),
+        ("height", Value::mm(100.0)),
+        ("corner", Value::Point(dvec2(50.0, 0.0))),
+        ("name", Value::Text("Upper".to_owned())),
+    ];
+    shell.run_pattern("pattern.create_rectangle", &second);
+    shell.run_command("canvas.clear_selection");
+    shell.run_command("canvas.zoom_fit");
+    let ids = pieces(&shell);
+    shell.canvas_click_with(dvec2(75.0, 50.0), alt());
+    assert!(shell.has("Piece Lower"));
+    assert!(shell.has("Piece Upper"));
+    assert!(selection(&shell).is_empty());
+    shell.click("Piece Lower");
+    assert_eq!(selection(&shell), vec![ids[0]]);
+    assert!(!shell.has("Piece Upper"));
+}
+
+/// Escape closes the overlap list and selects nothing.
+#[test]
+fn escape_closes_the_overlap_list() {
+    let mut shell = Shell::start();
+    let (_, _) = two_pieces(&mut shell);
+    shell.canvas_click_with(dvec2(50.0, 50.0), alt());
+    assert!(shell.has("Piece Unnamed piece"));
+    shell.press("Escape");
+    assert!(!shell.has("Piece Unnamed piece"));
+    assert!(selection(&shell).is_empty());
+}
+
+/// A locked piece does not react to a click.
+#[test]
+fn locked_pieces_cannot_be_clicked() {
+    let mut shell = Shell::start();
+    let (a, _) = two_pieces(&mut shell);
+    lock(&mut shell, a);
+    shell.canvas_click(dvec2(50.0, 50.0));
+    assert!(selection(&shell).is_empty());
+}
+
+/// A right-click on an unlocked piece offers Lock, which locks it in one undo step.
+#[test]
+fn right_click_on_an_unlocked_piece_offers_lock() {
+    let mut shell = Shell::start();
+    let (a, _) = two_pieces(&mut shell);
+    let undo = undo_len(&shell);
+    shell.canvas_right_click(dvec2(50.0, 50.0));
+    shell.click("Lock");
+    let open = shell.app().session().active_document().unwrap();
+    assert!(PatternGeometry::build(open.editor().document()).is_locked(a));
+    assert_eq!(undo_len(&shell), undo + 1);
 }

@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use glam::DVec2;
 use seamwright_cmd::{
     CommandContext, CommandDef, CommandError, CommandId, DockSide, KeyChord, Mod, PanelContent,
     PanelDef, PanelId, Registrar, RegistryError, Selection,
@@ -20,12 +21,17 @@ use seamwright_doc::{
 use crate::units::display_number;
 use crate::{DisplayUnits, Menu, Strings, Text, UiMod, UiRegistrar, UiRegistryError};
 
+mod drag;
+mod hold;
 mod navigation;
+mod overlap;
 mod paint;
 mod select;
 mod settings;
 mod shared;
 mod tool_input;
+mod transform_frame;
+mod transform_panel;
 mod view;
 
 #[cfg(test)]
@@ -36,8 +42,11 @@ pub(crate) use settings::{CANVAS_FILE, CANVAS_TAG, CanvasSettings};
 #[cfg(test)]
 pub(crate) use shared::{Backend, CanvasStatus};
 pub(crate) use shared::{CanvasMode, CanvasRequest, CanvasShared};
+#[cfg(test)]
+pub(crate) use transform_frame::rotate_handle;
 
 use settings::{PIECE_STYLES, style_from, style_id};
+use transform_panel::TransformPanelView;
 use view::CanvasView;
 
 /// The id of the canvas panel.
@@ -94,11 +103,44 @@ pub(crate) const CMD_TOGGLE_LENGTHS: &str = "canvas.toggle_lengths";
 /// The id of the command that turns panning at the edges while dragging on or off.
 pub(crate) const CMD_TOGGLE_AUTOPAN: &str = "canvas.toggle_autopan";
 
+/// The id of the command that turns lasso selection on or off.
+pub(crate) const CMD_TOGGLE_LASSO: &str = "canvas.toggle_lasso";
+
 /// The id of the command that sets how pieces are filled.
 pub(crate) const CMD_SET_PIECE_STYLE: &str = "canvas.set_piece_style";
 
 /// The id of the command that sets the distance between grid lines.
 pub(crate) const CMD_SET_GRID_SPACING: &str = "canvas.set_grid_spacing";
+
+/// The id of the command that nudges the selection left.
+pub(crate) const CMD_NUDGE_LEFT: &str = "canvas.nudge_left";
+
+/// The id of the command that nudges the selection right.
+pub(crate) const CMD_NUDGE_RIGHT: &str = "canvas.nudge_right";
+
+/// The id of the command that nudges the selection up.
+pub(crate) const CMD_NUDGE_UP: &str = "canvas.nudge_up";
+
+/// The id of the command that nudges the selection down.
+pub(crate) const CMD_NUDGE_DOWN: &str = "canvas.nudge_down";
+
+/// The id of the command that nudges the selection left by the large step.
+pub(crate) const CMD_NUDGE_LEFT_LARGE: &str = "canvas.nudge_left_large";
+
+/// The id of the command that nudges the selection right by the large step.
+pub(crate) const CMD_NUDGE_RIGHT_LARGE: &str = "canvas.nudge_right_large";
+
+/// The id of the command that nudges the selection up by the large step.
+pub(crate) const CMD_NUDGE_UP_LARGE: &str = "canvas.nudge_up_large";
+
+/// The id of the command that nudges the selection down by the large step.
+pub(crate) const CMD_NUDGE_DOWN_LARGE: &str = "canvas.nudge_down_large";
+
+/// The id of the command that sets the nudge steps.
+pub(crate) const CMD_SET_NUDGE_STEPS: &str = "canvas.set_nudge_steps";
+
+/// The id of the panel that shows and edits the position and size of the selection.
+pub(crate) const PANEL_TRANSFORM: &str = "canvas.transform";
 
 /// The name of the zoom percentage parameter.
 const PARAM_PERCENT: &str = "percent";
@@ -108,6 +150,18 @@ const PARAM_STYLE: &str = "style";
 
 /// The name of the grid spacing parameter.
 const PARAM_SPACING: &str = "spacing";
+
+/// The name of the small nudge step parameter.
+const PARAM_STEP: &str = "step";
+
+/// The name of the large nudge step parameter.
+const PARAM_LARGE_STEP: &str = "large_step";
+
+/// The smallest nudge step the steps command takes, in millimetres.
+const MIN_STEP_MM: f64 = 0.001;
+
+/// The largest nudge step the steps command takes, in millimetres.
+const MAX_STEP_MM: f64 = 1000.0;
 
 /// The smallest zoom percentage the zoom command takes.
 const MIN_PERCENT: f64 = 1.0;
@@ -132,7 +186,7 @@ type SimpleCommand = (
 
 /// The commands that take no parameter, in the order the View menu lists them. The three
 /// commands that take a parameter are registered separately.
-const SIMPLE_COMMANDS: [SimpleCommand; 15] = [
+const SIMPLE_COMMANDS: [SimpleCommand; 24] = [
     (
         CMD_ZOOM_IN,
         "Zoom In",
@@ -223,13 +277,91 @@ const SIMPLE_COMMANDS: [SimpleCommand; 15] = [
         None,
         CanvasRequest::ToggleAutopan,
     ),
+    (
+        CMD_TOGGLE_LASSO,
+        "Lasso Selection",
+        Some("L"),
+        CanvasRequest::ToggleLasso,
+    ),
+    (
+        CMD_NUDGE_LEFT,
+        "Nudge Left",
+        Some("Left"),
+        CanvasRequest::Nudge {
+            direction: DVec2::NEG_X,
+            large: false,
+        },
+    ),
+    (
+        CMD_NUDGE_RIGHT,
+        "Nudge Right",
+        Some("Right"),
+        CanvasRequest::Nudge {
+            direction: DVec2::X,
+            large: false,
+        },
+    ),
+    (
+        CMD_NUDGE_UP,
+        "Nudge Up",
+        Some("Up"),
+        CanvasRequest::Nudge {
+            direction: DVec2::Y,
+            large: false,
+        },
+    ),
+    (
+        CMD_NUDGE_DOWN,
+        "Nudge Down",
+        Some("Down"),
+        CanvasRequest::Nudge {
+            direction: DVec2::NEG_Y,
+            large: false,
+        },
+    ),
+    (
+        CMD_NUDGE_LEFT_LARGE,
+        "Nudge Left Far",
+        Some("Shift+Left"),
+        CanvasRequest::Nudge {
+            direction: DVec2::NEG_X,
+            large: true,
+        },
+    ),
+    (
+        CMD_NUDGE_RIGHT_LARGE,
+        "Nudge Right Far",
+        Some("Shift+Right"),
+        CanvasRequest::Nudge {
+            direction: DVec2::X,
+            large: true,
+        },
+    ),
+    (
+        CMD_NUDGE_UP_LARGE,
+        "Nudge Up Far",
+        Some("Shift+Up"),
+        CanvasRequest::Nudge {
+            direction: DVec2::Y,
+            large: true,
+        },
+    ),
+    (
+        CMD_NUDGE_DOWN_LARGE,
+        "Nudge Down Far",
+        Some("Shift+Down"),
+        CanvasRequest::Nudge {
+            direction: DVec2::NEG_Y,
+            large: true,
+        },
+    ),
 ];
 
 /// The selection commands in the order the Edit menu lists them.
 const EDIT_ORDER: [&str; 3] = [CMD_SELECT_NEXT, CMD_SELECT_PREVIOUS, CMD_CLEAR_SELECTION];
 
 /// Every canvas command in the order the View menu lists them.
-const MENU_ORDER: [&str; 16] = [
+const MENU_ORDER: [&str; 18] = [
     CMD_ZOOM_IN,
     CMD_ZOOM_OUT,
     CMD_ZOOM_FIT,
@@ -244,8 +376,10 @@ const MENU_ORDER: [&str; 16] = [
     CMD_TOGGLE_NAMES,
     CMD_TOGGLE_LENGTHS,
     CMD_TOGGLE_AUTOPAN,
+    CMD_TOGGLE_LASSO,
     CMD_SET_PIECE_STYLE,
     CMD_SET_GRID_SPACING,
+    CMD_SET_NUDGE_STEPS,
 ];
 
 /// The command id `text`, one of the constants of this module.
@@ -401,6 +535,33 @@ impl CanvasMod {
             .with_params(single(required(PARAM_STYLE, "Style", ty)))
     }
 
+    /// The command that sets the distance of a small and a large nudge.
+    fn set_nudge_steps(&self) -> CommandDef {
+        let shared = self.shared.clone();
+        let run = move |_context: &mut CommandContext<'_>, params: &ParamValues| {
+            let number = |name: &str| match params.get(&param_name(name)) {
+                Some(Value::Number { value, .. }) => Ok(*value),
+                _ => Err(missing(name)),
+            };
+            shared.post(CanvasRequest::SetNudgeSteps {
+                step: number(PARAM_STEP)?,
+                large: number(PARAM_LARGE_STEP)?,
+            });
+            Ok(())
+        };
+        let ty = || ParamType::Number {
+            unit: Unit::Millimetre,
+            min: MIN_STEP_MM,
+            max: MAX_STEP_MM,
+        };
+        let schema = ParamSchema::new(vec![
+            required(PARAM_STEP, "Step", ty()),
+            required(PARAM_LARGE_STEP, "Large step", ty()),
+        ])
+        .expect("the two parameter names differ");
+        CommandDef::new(command_id(CMD_SET_NUDGE_STEPS), "Nudge Steps…", run).with_params(schema)
+    }
+
     /// The command that sets the distance between grid lines.
     fn set_grid_spacing(&self) -> CommandDef {
         let shared = self.shared.clone();
@@ -441,11 +602,20 @@ impl Mod for CanvasMod {
         registrar.command(self.zoom_to())?;
         registrar.command(self.set_piece_style())?;
         registrar.command(self.set_grid_spacing())?;
+        registrar.command(self.set_nudge_steps())?;
         let id = PanelId::parse(PANEL_CANVAS).expect("the panel id constant is a qualified name");
         registrar.panel(PanelDef {
             id,
             label: "Pattern".to_owned(),
             default_dock: DockSide::Center,
+            build: Arc::new(|_session| PanelContent { items: Vec::new() }),
+        })?;
+        let transform =
+            PanelId::parse(PANEL_TRANSFORM).expect("the panel id constant is a qualified name");
+        registrar.panel(PanelDef {
+            id: transform,
+            label: "Transform".to_owned(),
+            default_dock: DockSide::Right,
             build: Arc::new(|_session| PanelContent { items: Vec::new() }),
         })
     }
@@ -480,6 +650,9 @@ impl UiMod for CanvasUiMod {
             PanelId::parse(PANEL_CANVAS).expect("the panel id constant is a qualified name");
         let shared = self.shared.clone();
         let factory = Arc::new(move || Box::new(CanvasView::new(shared.clone())) as _);
-        registrar.panel_view(&panel, factory)
+        registrar.panel_view(&panel, factory)?;
+        let transform =
+            PanelId::parse(PANEL_TRANSFORM).expect("the panel id constant is a qualified name");
+        registrar.panel_view(&transform, Arc::new(|| Box::new(TransformPanelView::new())))
     }
 }

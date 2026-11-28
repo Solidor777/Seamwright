@@ -16,6 +16,7 @@ When you have a `REPL` tool, your other tools are reached from inside its script
 - Put steps that depend on each other in one script.
 - Return only what the next decision needs; keep the rest in script variables.
 - Make the target text of each `edit()` unique in its file, since an edit fails when its text appears more than once.
+- Work in few, large steps. One script reads the diff and every file a finding needs (fan reads and searches out with `Promise.all`), and one script runs any check you need and returns only what bears on a finding. Come back for another call only when the next step depends on what this one shows.
 
 ## Boundaries
 

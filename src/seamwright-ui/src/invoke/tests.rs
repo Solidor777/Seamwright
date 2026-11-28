@@ -277,3 +277,77 @@ fn browse_fills_a_path_row_from_the_picker() {
     );
     assert!(matches!(&dialogs.calls()[..], [DialogCall::Open { .. }]));
 }
+
+/// Opens the prompt of the command `id` from the palette on a shell whose only piece, a
+/// 200 mm by 100 mm rectangle, is selected.
+fn open_shape_prompt(id: &str) -> Shell {
+    let mut shell = Shell::start();
+    let size = [("width", Value::mm(200.0)), ("height", Value::mm(100.0))];
+    shell.run_pattern("pattern.create_rectangle", &size);
+    let label = shell.palette_label(id);
+    shell.press("Mod+Shift+P");
+    shell.type_text(&label);
+    shell.press("Enter");
+    assert!(shell.prompt_open());
+    shell
+}
+
+/// With Keep proportions on, a new width scales the height by the same factor, and the command
+/// then receives both values.
+#[test]
+fn keep_proportions_scales_the_partner_field() {
+    let mut shell = open_shape_prompt("pattern.add_internal_rectangle");
+    assert_eq!(shell.is_checked("Keep proportions"), Some(false));
+    shell.type_into("Width", "20");
+    shell.press("Tab");
+    shell.type_into("Height", "10");
+    shell.press("Tab");
+    shell.click("Keep proportions");
+    assert_eq!(shell.is_checked("Keep proportions"), Some(true));
+    shell.type_into("Width", "40");
+    shell.press("Tab");
+    assert_eq!(shell.field_number("Width"), Some(40.0));
+    assert_eq!(shell.field_number("Height"), Some(20.0));
+    shell.click("Run");
+    let geometry = crate::fixtures::pattern_geometry(&shell);
+    let internal = &geometry.pieces()[0].internals[0];
+    let bounds = internal.path.bounds();
+    assert!((bounds.max.x - bounds.min.x - 40.0).abs() < 1e-9);
+    assert!((bounds.max.y - bounds.min.y - 20.0).abs() < 1e-9);
+}
+
+/// With Keep proportions off, editing one field leaves the other as typed.
+#[test]
+fn proportions_are_not_kept_unless_asked() {
+    let mut shell = open_shape_prompt("pattern.add_internal_ellipse");
+    shell.type_into("Width", "20");
+    shell.press("Tab");
+    shell.type_into("Height", "10");
+    shell.press("Tab");
+    shell.type_into("Width", "40");
+    shell.press("Tab");
+    assert_eq!(shell.field_number("Height"), Some(10.0));
+}
+
+/// A partner whose old edited value is 0, or that is unset, is left alone.
+#[test]
+fn keep_proportions_leaves_the_partner_when_the_old_value_is_zero_or_unset() {
+    use crate::FieldValue;
+    let single = |value: f64| FieldValue::Single(Value::mm(value));
+    assert_eq!(
+        super::scaled_partner(&single(10.0), &single(30.0), &Value::mm(20.0)),
+        Some(Value::mm(60.0))
+    );
+    assert_eq!(
+        super::scaled_partner(&single(0.0), &single(30.0), &Value::mm(20.0)),
+        None
+    );
+    assert_eq!(
+        super::scaled_partner(&FieldValue::Missing, &single(30.0), &Value::mm(20.0)),
+        None
+    );
+    assert_eq!(
+        super::scaled_partner(&single(10.0), &FieldValue::Missing, &Value::mm(20.0)),
+        None
+    );
+}

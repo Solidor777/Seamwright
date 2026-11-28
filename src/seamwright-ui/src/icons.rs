@@ -66,8 +66,20 @@ impl Icon {
     /// A spiral storm symbol, for the spiral piece command.
     pub const HURRICANE: Icon = Icon('\u{f751}');
 
+    /// A pen nib, for the internal polygon tool.
+    pub const PEN_NIB: Icon = Icon('\u{f5ad}');
+    /// A square with a plus, for the internal rectangle tool.
+    pub const SQUARE_PLUS: Icon = Icon('\u{f0fe}');
+    /// A circle with a plus, for the internal ellipse tool.
+    pub const CIRCLE_PLUS: Icon = Icon('\u{f055}');
+    /// A combined ruler, for the perpendicular line tool.
+    pub const RULER_COMBINED: Icon = Icon('\u{f546}');
+
+    /// A clipboard, for the paste tool.
+    pub const PASTE: Icon = Icon('\u{f0ea}');
+
     /// Every icon the interface ships.
-    pub const ALL: [Icon; 15] = [
+    pub const ALL: [Icon; 20] = [
         Icon::NEW,
         Icon::OPEN,
         Icon::SAVE,
@@ -83,6 +95,11 @@ impl Icon {
         Icon::SIGNATURE,
         Icon::CIRCLE_DOT,
         Icon::HURRICANE,
+        Icon::PEN_NIB,
+        Icon::SQUARE_PLUS,
+        Icon::CIRCLE_PLUS,
+        Icon::RULER_COMBINED,
+        Icon::PASTE,
     ];
 }
 

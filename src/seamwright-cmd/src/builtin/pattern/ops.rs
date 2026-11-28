@@ -10,8 +10,8 @@ use std::collections::BTreeSet;
 
 use glam::{DAffine2, DVec2};
 use seamwright_doc::pattern::{
-    ContourRole, ContourView, PatternError, PatternGeometry, PatternKinds, PieceView, PointView,
-    SegmentShape, SegmentView, Severity, segment_curves,
+    ContourGeom, ContourRole, ContourView, EdgeGeom, PatternError, PatternGeometry, PatternKinds,
+    PieceView, PointView, SegmentShape, SegmentView, Severity, segment_curves,
 };
 use seamwright_doc::{Document, ObjectId, ParamName, ParamValues, Transaction, Value};
 use seamwright_geom::{ANGLE_TOLERANCE, Aabb, Curve, GeomError, ParamCurve, Path, rotation_about};
@@ -901,6 +901,175 @@ pub fn ensure_unlocked(
         }
     }
     Ok(())
+}
+
+/// The ids of the points that moving `objects` moves: a piece gives every vertex and via of its
+/// outline and kept internal contours, a contour its vertices and vias, a segment its end points and
+/// vias, and a point itself. A guide gives none, and an id the geometry does not hold gives none.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::builtin::pattern::ops::resolve_points;
+/// use seamwright_doc::Document;
+/// use seamwright_doc::pattern::PatternGeometry;
+///
+/// let geometry = PatternGeometry::build(&Document::new());
+/// assert!(resolve_points(&geometry, &[]).is_empty());
+/// ```
+pub fn resolve_points(geom: &PatternGeometry, objects: &[ObjectId]) -> BTreeSet<ObjectId> {
+    let mut points = BTreeSet::new();
+    for &object in objects {
+        if let Some(piece) = geom.piece(object) {
+            contour_points(&piece.outline, &mut points);
+            for internal in &piece.internals {
+                contour_points(internal, &mut points);
+            }
+        } else if let Some(contour) = geom.contour(object) {
+            contour_points(contour, &mut points);
+        } else if let Some(edge) = geom.edge(object) {
+            edge_points(edge, &mut points);
+        } else if geom.point(object).is_some() {
+            points.insert(object);
+        }
+    }
+    points
+}
+
+/// Adds the end points and via points of every edge of `contour` to `points`.
+fn contour_points(contour: &ContourGeom, points: &mut BTreeSet<ObjectId>) {
+    for edge in &contour.edges {
+        edge_points(edge, points);
+    }
+}
+
+/// Adds the end points and via points of `edge` to `points`.
+fn edge_points(edge: &EdgeGeom, points: &mut BTreeSet<ObjectId>) {
+    points.extend([edge.start, edge.end]);
+    points.extend(edge.via.iter().copied());
+}
+
+/// Maps the position of every point of `points` through `affine`, and the handles at the end
+/// points of segments of the kept pieces that are in `points` through the linear part of
+/// `affine`. A handle is an offset, so a translation changes no handle and a zero handle stays
+/// zero. A value that does not change is not written.
+///
+/// # Errors
+///
+/// A point or segment that cannot be read gives the matching `PatternError`.
+///
+/// # Examples
+///
+/// ```
+/// use std::collections::BTreeSet;
+///
+/// use glam::{DAffine2, DVec2};
+/// use seamwright_cmd::builtin::builtin_registry;
+/// use seamwright_cmd::builtin::pattern::ops::transform_points;
+/// use seamwright_cmd::CommandError;
+/// use seamwright_doc::pattern::PatternGeometry;
+/// use seamwright_doc::{Editor, Message};
+///
+/// let registry = builtin_registry().unwrap();
+/// let mut editor = Editor::new(registry.catalog().clone());
+/// let geometry = PatternGeometry::build(editor.document());
+/// let label = Message::parse("pattern.move").unwrap();
+/// let moved = editor.edit(&label, None, |tx| -> Result<(), CommandError> {
+///     let shift = DAffine2::from_translation(DVec2::new(1.0, 0.0));
+///     transform_points(tx, &geometry, &BTreeSet::new(), &shift)
+/// });
+/// assert!(moved.is_ok());
+/// ```
+pub fn transform_points(
+    tx: &mut Transaction<'_>,
+    geom: &PatternGeometry,
+    points: &BTreeSet<ObjectId>,
+    affine: &DAffine2,
+) -> Result<(), CommandError> {
+    let at = pn("at");
+    for &id in points {
+        let view = read_point(tx.document(), id)?;
+        let moved = affine.transform_point2(view.at);
+        if moved != view.at {
+            tx.set(id, &at, Value::Point(moved))?;
+        }
+    }
+    let (handle_start, handle_end) = (pn("handle_start"), pn("handle_end"));
+    let contours = geom
+        .pieces()
+        .iter()
+        .flat_map(|piece| std::iter::once(&piece.outline).chain(piece.internals.iter()));
+    for edge in contours.flat_map(|contour| contour.edges.iter()) {
+        let start = points.contains(&edge.start);
+        let end = points.contains(&edge.end);
+        if !start && !end {
+            continue;
+        }
+        let view = SegmentView::read(object(tx.document(), edge.segment)?)?;
+        if start {
+            let turned = affine.matrix2 * view.handle_start;
+            if turned != view.handle_start {
+                tx.set(edge.segment, &handle_start, Value::Point(turned))?;
+            }
+        }
+        if end {
+            let turned = affine.matrix2 * view.handle_end;
+            if turned != view.handle_end {
+                tx.set(edge.segment, &handle_end, Value::Point(turned))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The union of the exact bounds of `objects` in millimetres: a piece's bounds, a contour's path
+/// bounds, the bounds of the curves of a segment, a point's position and a guide's origin. An
+/// id the geometry does not hold adds nothing; `None` when no object adds a box.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::builtin::pattern::ops::objects_bounds;
+/// use seamwright_doc::Document;
+/// use seamwright_doc::pattern::PatternGeometry;
+///
+/// let geometry = PatternGeometry::build(&Document::new());
+/// assert!(objects_bounds(&geometry, &[]).is_none());
+/// ```
+pub fn objects_bounds(geom: &PatternGeometry, objects: &[ObjectId]) -> Option<Aabb> {
+    let boxes = objects
+        .iter()
+        .filter_map(|&object| object_bounds(geom, object));
+    boxes.reduce(Aabb::union)
+}
+
+/// The exact bounds of the single object `object`, or `None` when the geometry holds no
+/// position for it.
+fn object_bounds(geom: &PatternGeometry, object: ObjectId) -> Option<Aabb> {
+    if let Some(piece) = geom.piece(object) {
+        return Some(piece.bounds);
+    }
+    if let Some(contour) = geom.contour(object) {
+        return Some(contour.path.bounds());
+    }
+    if let Some(edge) = geom.edge(object) {
+        let contour = geom
+            .owner(object)?
+            .contour
+            .and_then(|id| geom.contour(id))?;
+        let curves = contour.path.curves().get(edge.curves.clone())?;
+        return curves
+            .iter()
+            .map(|curve| curve.bounds())
+            .reduce(Aabb::union);
+    }
+    if let Some(at) = geom.point(object) {
+        return Aabb::from_points([at]);
+    }
+    geom.guides()
+        .iter()
+        .find(|guide| guide.id == object)
+        .and_then(|guide| Aabb::from_points([guide.origin]))
 }
 
 /// Which part of the outline's bounding box a distance is measured from, horizontally.
