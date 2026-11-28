@@ -13,37 +13,37 @@ use super::values::{
     member, value_from_json, value_to_json,
 };
 use crate::{
-    Blob, Catalog, Document, KindId, Namespace, Object, ObjectId, ParamName, ParamValues,
-    ReadError, ReadErrorKind, SchemaError, WriteError,
+    Blob, Catalog, Document, KindId, KindSchema, Namespace, Object, ObjectId, ParamName,
+    ParamValues, ReadError, ReadErrorKind, SchemaError, WriteError,
 };
 
 /// One section ready to be stored.
 #[derive(Debug)]
-pub(super) struct WrittenSection {
+pub(crate) struct WrittenSection {
     /// The namespace the section belongs to.
-    pub(super) namespace: Namespace,
+    pub(crate) namespace: Namespace,
     /// The version of the section's layout.
-    pub(super) version: u32,
+    pub(crate) version: u32,
     /// The name of the section's entry.
-    pub(super) entry: String,
+    pub(crate) entry: String,
     /// The bytes of the section's entry.
-    pub(super) content: Vec<u8>,
+    pub(crate) content: Vec<u8>,
     /// The names of the blob entries the section's values refer to.
-    pub(super) blobs: Vec<String>,
+    pub(crate) blobs: Vec<String>,
 }
 
 /// The name of the entry that holds the section of `namespace`.
-pub(super) fn entry_name(namespace: &Namespace) -> String {
+pub(crate) fn entry_name(namespace: &Namespace) -> String {
     format!("sections/{namespace}.json")
 }
 
 /// The folder that holds the blob entries of the section of `namespace`.
-pub(super) fn blob_folder(namespace: &Namespace) -> String {
+pub(crate) fn blob_folder(namespace: &Namespace) -> String {
     format!("blobs/{namespace}")
 }
 
 /// The write error for the value of the parameter `param` of the object `object`.
-pub(super) fn unwritable(why: Unwritable, object: ObjectId, param: &ParamName) -> WriteError {
+pub(crate) fn unwritable(why: Unwritable, object: ObjectId, param: &ParamName) -> WriteError {
     let param = param.clone();
     match why {
         Unwritable::NonFinite => WriteError::NonFiniteNumber { object, param },
@@ -52,7 +52,7 @@ pub(super) fn unwritable(why: Unwritable, object: ObjectId, param: &ParamName) -
 }
 
 /// The JSON form of `object`. `blob_name` returns the entry name a blob's bytes are stored under.
-pub(super) fn object_to_json(
+pub(crate) fn object_to_json(
     object: &Object,
     blob_name: &mut dyn FnMut(&Blob) -> String,
 ) -> Result<Json, WriteError> {
@@ -72,7 +72,7 @@ pub(super) fn object_to_json(
 /// The sections of `document`, one per namespace that holds at least one object, sorted by
 /// namespace. Blobs go to the folder `blobs/<namespace>`, and a section shares blob entries only
 /// with itself.
-pub(super) fn write_sections(
+pub(crate) fn write_sections(
     document: &Document,
     catalog: &Catalog,
     book: &mut BlobBook,
@@ -111,7 +111,7 @@ pub(super) fn write_sections(
 }
 
 /// Reads a map from parameter names to values.
-pub(super) fn values_from_json(
+pub(crate) fn values_from_json(
     json: &Json,
     at: &At<'_>,
     blobs: &mut BlobReader<'_>,
@@ -127,7 +127,7 @@ pub(super) fn values_from_json(
 }
 
 /// Reads an object as stored, without checking it against a schema.
-pub(super) fn object_from_json(
+pub(crate) fn object_from_json(
     json: &Json,
     at: &At<'_>,
     blobs: &mut BlobReader<'_>,
@@ -146,11 +146,35 @@ pub(super) fn object_from_json(
     ))
 }
 
+/// Checks `stored` against `schema` and returns it with the defaults of the parameters it leaves
+/// out. `values_at` is the position of the values in the entry.
+pub(crate) fn checked_values(
+    schema: &KindSchema,
+    stored: &ParamValues,
+    values_at: &At<'_>,
+) -> Result<ParamValues, ReadError> {
+    for (name, value) in stored {
+        let fault = match schema.params.get(name) {
+            Some(def) => def.check(value).err(),
+            None => Some(SchemaError::UnknownParam { name: name.clone() }),
+        };
+        if let Some(fault) = fault {
+            return Err(values_at
+                .key(name.as_str())
+                .error(ReadErrorKind::Schema(fault)));
+        }
+    }
+    schema
+        .params
+        .resolve(stored)
+        .map_err(|fault| values_at.error(ReadErrorKind::Schema(fault)))
+}
+
 /// Reads the section of `namespace` stored in the entry `entry` into `objects`.
 ///
 /// Each object's id must be below `next_object_id` and unused. Each object is checked against its
 /// kind's schema, and a parameter the entry leaves out gets its default.
-pub(super) fn read_section(
+pub(crate) fn read_section(
     json: &Json,
     entry: &str,
     namespace: &Namespace,
@@ -179,22 +203,7 @@ pub(super) fn read_section(
         let schema = catalog
             .kind(kind)
             .ok_or_else(|| kind_at.error(ReadErrorKind::UnknownKind(kind.clone())))?;
-        let values_at = at.key("values");
-        for (name, value) in stored.values() {
-            let fault = match schema.params.get(name) {
-                Some(def) => def.check(value).err(),
-                None => Some(SchemaError::UnknownParam { name: name.clone() }),
-            };
-            if let Some(fault) = fault {
-                return Err(values_at
-                    .key(name.as_str())
-                    .error(ReadErrorKind::Schema(fault)));
-            }
-        }
-        let values = schema
-            .params
-            .resolve(stored.values())
-            .map_err(|fault| values_at.error(ReadErrorKind::Schema(fault)))?;
+        let values = checked_values(schema, stored.values(), &at.key("values"))?;
         objects.insert(id, Object::new(id, kind.clone(), values));
     }
     Ok(())

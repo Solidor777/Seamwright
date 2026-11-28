@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use seamwright_doc::{
-    EditError, Editor, GestureId, LoadWarning, Message, ParamSchema, ParamValues, ReadError,
-    SchemaError, Transaction, WriteError,
+    EditError, Editor, Fragment, GestureId, LoadWarning, Message, ParamSchema, ParamValues,
+    ReadError, SchemaError, Transaction, WriteError,
 };
 
 use crate::{CommandId, DocumentHandle, KeyChord, Selection, Session};
@@ -334,6 +334,8 @@ pub struct CommandContext<'a> {
     gesture: GestureId,
     /// The selection the run asked for, applied by the session when the run succeeds.
     selection: Option<Selection>,
+    /// The clipboard fragment the run asked for, applied by the session when the run succeeds.
+    clipboard: Option<Fragment>,
 }
 
 impl<'a> CommandContext<'a> {
@@ -349,7 +351,34 @@ impl<'a> CommandContext<'a> {
             label: Message::new(id.name().clone()),
             gesture: gesture.unwrap_or_else(GestureId::fresh),
             selection: None,
+            clipboard: None,
         }
+    }
+
+    /// Takes the clipboard fragment the run asked for, if any.
+    pub(crate) fn take_clipboard(&mut self) -> Option<Fragment> {
+        self.clipboard.take()
+    }
+
+    /// Asks for `fragment` to become the session's clipboard. The session stores it, as
+    /// `Session::set_clipboard` does, only when the run succeeds. A later call replaces an earlier
+    /// one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    /// use seamwright_doc::{Document, Fragment};
+    ///
+    /// let id = CommandId::parse("notes.copy_nothing").unwrap();
+    /// let copy = CommandDef::new(id, "Copy nothing", |context, _params| {
+    ///     context.set_clipboard(Fragment::extract(&Document::new(), &[]).unwrap());
+    ///     Ok(())
+    /// });
+    /// assert_eq!(copy.label, "Copy nothing");
+    /// ```
+    pub fn set_clipboard(&mut self, fragment: Fragment) {
+        self.clipboard = Some(fragment);
     }
 
     /// Takes the selection the run asked for, if any.

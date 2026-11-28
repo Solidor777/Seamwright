@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glam::DVec2;
-use seamwright_doc::{Editor, GestureId, LoadWarning, ParamValues};
+use seamwright_doc::{Editor, Fragment, GestureId, LoadWarning, ParamValues};
 
 use crate::tool::ActiveTool;
 use crate::{
@@ -209,6 +209,10 @@ pub struct Session {
     keymap: Keymap,
     /// The default shortcuts that lost their chord to an earlier registration.
     keymap_conflicts: Vec<KeymapConflict>,
+    /// The fragment the last successful copy left, shared by every document.
+    clipboard: Option<Fragment>,
+    /// The number of times the clipboard has been set.
+    clipboard_serial: u64,
 }
 
 impl Session {
@@ -242,7 +246,62 @@ impl Session {
             tool: None,
             keymap,
             keymap_conflicts,
+            clipboard: None,
+            clipboard_serial: 0,
         }
+    }
+
+    /// The fragment the clipboard holds, if anything has been copied.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::{RegistryBuilder, Session};
+    ///
+    /// let session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
+    /// assert!(session.clipboard().is_none());
+    /// ```
+    pub fn clipboard(&self) -> Option<&Fragment> {
+        self.clipboard.as_ref()
+    }
+
+    /// Makes `fragment` the clipboard and counts the change in `clipboard_serial`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::{RegistryBuilder, Session};
+    /// use seamwright_doc::{Document, Fragment};
+    ///
+    /// let mut session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
+    /// session.set_clipboard(Fragment::extract(&Document::new(), &[]).unwrap());
+    /// assert!(session.clipboard().is_some());
+    /// assert_eq!(session.clipboard_serial(), 1);
+    /// ```
+    pub fn set_clipboard(&mut self, fragment: Fragment) {
+        self.clipboard = Some(fragment);
+        self.clipboard_serial += 1;
+    }
+
+    /// How many times the clipboard has been set. A caller that mirrors the clipboard elsewhere
+    /// compares it with the value it saw last to know the clipboard changed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::{RegistryBuilder, Session};
+    ///
+    /// let session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
+    /// assert_eq!(session.clipboard_serial(), 0);
+    /// ```
+    pub fn clipboard_serial(&self) -> u64 {
+        self.clipboard_serial
     }
 
     /// What the loaded mods contribute.
@@ -484,6 +543,10 @@ impl Session {
         let mut context = CommandContext::new(self, id, gesture);
         let result = run(&mut context, &params);
         let selection = context.take_selection();
+        let clipboard = context.take_clipboard();
+        if let (Ok(()), Some(fragment)) = (&result, clipboard) {
+            self.set_clipboard(fragment);
+        }
         if let (Ok(()), Some(selection), Some(active)) = (&result, selection, self.active)
             && let Some(open) = self.documents.get_mut(&active)
         {

@@ -31,8 +31,8 @@ use crate::{
 mod container;
 mod history_json;
 mod manifest;
-mod sections;
-mod values;
+pub(crate) mod sections;
+pub(crate) mod values;
 
 #[cfg(test)]
 mod tests;

@@ -10,6 +10,7 @@ mod editor;
 mod file;
 #[cfg(test)]
 mod fixtures;
+mod fragment;
 mod history;
 mod message;
 mod name;
@@ -24,6 +25,9 @@ pub use document::{Document, DocumentContent, OpaqueSection};
 pub use editor::{EditError, Editor, Transaction};
 pub use file::{
     HistoryDiscardReason, LoadWarning, Loaded, Location, ReadError, ReadErrorKind, WriteError,
+};
+pub use fragment::{
+    FRAGMENT_FORMAT_TAG, FRAGMENT_FORMAT_VERSION, Fragment, FragmentObject, MAX_FRAGMENT_BYTES,
 };
 pub use history::{DEFAULT_UNDO_LIMIT, GestureId, History};
 pub use message::Message;

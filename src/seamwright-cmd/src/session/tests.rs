@@ -366,6 +366,51 @@ fn a_failed_command_leaves_the_selection_alone() {
     assert_eq!(document.selection(), &before);
 }
 
+/// Each successful set counts once, and a direct set counts like a command's.
+#[test]
+fn the_clipboard_serial_counts_sets() {
+    let mut s = geo_session();
+    assert_eq!(s.clipboard_serial(), 0);
+    assert!(s.clipboard().is_none());
+    s.run(&cmd("geo.add_marker_and_copy"), &ParamValues::new(), None)
+        .unwrap();
+    assert_eq!(s.clipboard_serial(), 1);
+    let fragment = s.clipboard().unwrap().clone();
+    assert_eq!(fragment.objects().len(), 1);
+    s.set_clipboard(fragment);
+    assert_eq!(s.clipboard_serial(), 2);
+}
+
+/// A run that sets the clipboard and then fails leaves the clipboard and its serial alone, even
+/// though the command's inserted object stays in the document.
+#[test]
+fn a_failed_run_does_not_set_the_clipboard() {
+    let mut s = geo_session();
+    assert!(
+        s.run(
+            &cmd("geo.copy_a_marker_and_fail"),
+            &ParamValues::new(),
+            None
+        )
+        .is_err()
+    );
+    assert!(s.clipboard().is_none());
+    assert_eq!(s.clipboard_serial(), 0);
+    s.run(&cmd("geo.add_marker_and_copy"), &ParamValues::new(), None)
+        .unwrap();
+    let kept = s.clipboard().unwrap().clone();
+    assert!(
+        s.run(
+            &cmd("geo.copy_a_marker_and_fail"),
+            &ParamValues::new(),
+            None
+        )
+        .is_err()
+    );
+    assert_eq!(s.clipboard(), Some(&kept));
+    assert_eq!(s.clipboard_serial(), 1);
+}
+
 /// Cancelling a drag restores the content, leaves no redo step, and a second cancel does nothing.
 #[test]
 fn cancel_gesture_restores_and_leaves_no_redo() {

@@ -13,7 +13,7 @@ use serde_json::{Map, Number, Value as Json, json};
 use crate::{Blob, Location, ObjectId, ReadError, ReadErrorKind, Unit, Value, WriteError};
 
 /// The pretty-printed bytes of a JSON entry.
-pub(super) fn json_bytes(json: &Json) -> Result<Vec<u8>, WriteError> {
+pub(crate) fn json_bytes(json: &Json) -> Result<Vec<u8>, WriteError> {
     serde_json::to_vec_pretty(json).map_err(|error| WriteError::Container {
         message: error.to_string(),
     })
@@ -25,7 +25,7 @@ const ABSENT: Json = Json::Null;
 
 /// A position in one JSON entry: the entry's name and a JSON pointer into it.
 #[derive(Debug, Clone)]
-pub(super) struct At<'a> {
+pub(crate) struct At<'a> {
     /// The container entry.
     entry: &'a str,
     /// The JSON pointer of the value; empty at the root.
@@ -34,7 +34,7 @@ pub(super) struct At<'a> {
 
 impl<'a> At<'a> {
     /// The root value of the entry `entry`.
-    pub(super) fn root(entry: &'a str) -> At<'a> {
+    pub(crate) fn root(entry: &'a str) -> At<'a> {
         At {
             entry,
             pointer: String::new(),
@@ -43,7 +43,7 @@ impl<'a> At<'a> {
 
     /// The member `key` of the object at this position. `~` and `/` in the key are escaped as the
     /// pointer syntax requires.
-    pub(super) fn key(&self, key: &str) -> At<'a> {
+    pub(crate) fn key(&self, key: &str) -> At<'a> {
         let escaped = key.replace('~', "~0").replace('/', "~1");
         At {
             entry: self.entry,
@@ -52,7 +52,7 @@ impl<'a> At<'a> {
     }
 
     /// The element `index` of the array at this position.
-    pub(super) fn index(&self, index: usize) -> At<'a> {
+    pub(crate) fn index(&self, index: usize) -> At<'a> {
         At {
             entry: self.entry,
             pointer: format!("{}/{index}", self.pointer),
@@ -60,7 +60,7 @@ impl<'a> At<'a> {
     }
 
     /// An error of the kind `kind` at this position.
-    pub(super) fn error(&self, kind: ReadErrorKind) -> ReadError {
+    pub(crate) fn error(&self, kind: ReadErrorKind) -> ReadError {
         Location {
             pointer: (!self.pointer.is_empty()).then(|| self.pointer.clone()),
             ..Location::entry(self.entry)
@@ -69,13 +69,13 @@ impl<'a> At<'a> {
     }
 
     /// The error for a value of another shape than `expected` at this position.
-    pub(super) fn shape(&self, expected: &'static str) -> ReadError {
+    pub(crate) fn shape(&self, expected: &'static str) -> ReadError {
         self.error(ReadErrorKind::Shape { expected })
     }
 }
 
 /// Parses the entry `entry` as JSON. A syntax error is located by line and column.
-pub(super) fn parse_json(entry: &str, bytes: &[u8]) -> Result<Json, ReadError> {
+pub(crate) fn parse_json(entry: &str, bytes: &[u8]) -> Result<Json, ReadError> {
     serde_json::from_slice(bytes).map_err(|error| {
         Location {
             line: Some(error.line()),
@@ -89,7 +89,7 @@ pub(super) fn parse_json(entry: &str, bytes: &[u8]) -> Result<Json, ReadError> {
 }
 
 /// Reads a JSON object.
-pub(super) fn as_object<'j>(
+pub(crate) fn as_object<'j>(
     json: &'j Json,
     at: &At<'_>,
 ) -> Result<&'j Map<String, Json>, ReadError> {
@@ -97,14 +97,14 @@ pub(super) fn as_object<'j>(
 }
 
 /// Reads a JSON array.
-pub(super) fn as_array<'j>(json: &'j Json, at: &At<'_>) -> Result<&'j [Json], ReadError> {
+pub(crate) fn as_array<'j>(json: &'j Json, at: &At<'_>) -> Result<&'j [Json], ReadError> {
     json.as_array()
         .map(Vec::as_slice)
         .ok_or_else(|| at.shape("array"))
 }
 
 /// Reads a JSON string.
-pub(super) fn as_str<'j>(json: &'j Json, at: &At<'_>) -> Result<&'j str, ReadError> {
+pub(crate) fn as_str<'j>(json: &'j Json, at: &At<'_>) -> Result<&'j str, ReadError> {
     json.as_str().ok_or_else(|| at.shape("string"))
 }
 
@@ -114,14 +114,14 @@ fn as_f64(json: &Json, at: &At<'_>) -> Result<f64, ReadError> {
 }
 
 /// Reads an object id: a whole number above zero.
-pub(super) fn as_object_id(json: &Json, at: &At<'_>) -> Result<ObjectId, ReadError> {
+pub(crate) fn as_object_id(json: &Json, at: &At<'_>) -> Result<ObjectId, ReadError> {
     json.as_u64()
         .and_then(ObjectId::from_raw)
         .ok_or_else(|| at.shape("object_id"))
 }
 
 /// The member `key` of `object` and its position. A missing member reads as JSON null.
-pub(super) fn member<'j, 'a>(
+pub(crate) fn member<'j, 'a>(
     object: &'j Map<String, Json>,
     key: &str,
     at: &At<'a>,
@@ -131,7 +131,7 @@ pub(super) fn member<'j, 'a>(
 
 /// Why a value cannot be written as JSON.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Unwritable {
+pub(crate) enum Unwritable {
     /// A number or a point coordinate is NaN or infinite.
     NonFinite,
     /// A path is not valid Unicode.
@@ -146,7 +146,7 @@ fn number(value: f64) -> Result<Json, Unwritable> {
 }
 
 /// The JSON form of `value`. `blob_name` returns the entry name a blob's bytes are stored under.
-pub(super) fn value_to_json(
+pub(crate) fn value_to_json(
     value: &Value,
     blob_name: &mut dyn FnMut(&Blob) -> String,
 ) -> Result<Json, Unwritable> {
@@ -182,14 +182,14 @@ pub(super) fn value_to_json(
 
 /// The blobs of a container being written, in first-seen order, each with its entry name.
 #[derive(Debug, Default)]
-pub(super) struct BlobBook {
+pub(crate) struct BlobBook {
     /// Every blob given a name so far, in the order the names were given.
     written: Vec<(Blob, String)>,
 }
 
 impl BlobBook {
     /// The number of blobs named so far. A blob named later sits at or after this position.
-    pub(super) fn mark(&self) -> usize {
+    pub(crate) fn mark(&self) -> usize {
         self.written.len()
     }
 
@@ -198,7 +198,7 @@ impl BlobBook {
     /// A blob that shares its allocation with one named at or after the position `from` reuses
     /// that name, so shared bytes are stored once. Any other blob gets the next free number in
     /// `folder`, starting at zero.
-    pub(super) fn name_in(&mut self, blob: &Blob, folder: &str, from: usize) -> String {
+    pub(crate) fn name_in(&mut self, blob: &Blob, folder: &str, from: usize) -> String {
         let mut known = self.written.iter().skip(from);
         if let Some((_, name)) = known.find(|(written, _)| written.shares_allocation(blob)) {
             return name.clone();
@@ -215,14 +215,14 @@ impl BlobBook {
     }
 
     /// The entry names given at or after the position `from`, in the order given.
-    pub(super) fn names_from(&self, from: usize) -> Vec<&str> {
+    pub(crate) fn names_from(&self, from: usize) -> Vec<&str> {
         let named = self.written.iter().skip(from);
         named.map(|(_, name)| name.as_str()).collect()
     }
 
     /// The blob entries as names and bytes: the ones named before the position `split`, then the
     /// ones named at or after it. Each list is sorted by name.
-    pub(super) fn into_entries(self, split: usize) -> [Vec<(String, Vec<u8>)>; 2] {
+    pub(crate) fn into_entries(self, split: usize) -> [Vec<(String, Vec<u8>)>; 2] {
         let mut early: Vec<_> = self
             .written
             .into_iter()
@@ -243,7 +243,7 @@ impl BlobBook {
 /// A value may name only the entries of the list set with `allow`: a section's values the blobs
 /// the manifest lists for that section, and the history's values every listed blob.
 #[derive(Debug)]
-pub(super) struct BlobReader<'e> {
+pub(crate) struct BlobReader<'e> {
     /// Every entry of the container, by name.
     entries: &'e BTreeMap<String, Vec<u8>>,
     /// The blobs handed out so far, by entry name.
@@ -263,7 +263,7 @@ enum BlobFault {
 
 impl<'e> BlobReader<'e> {
     /// A reader over the container's entries that allows no name yet.
-    pub(super) fn new(entries: &'e BTreeMap<String, Vec<u8>>) -> BlobReader<'e> {
+    pub(crate) fn new(entries: &'e BTreeMap<String, Vec<u8>>) -> BlobReader<'e> {
         BlobReader {
             entries,
             cache: BTreeMap::new(),
@@ -272,7 +272,7 @@ impl<'e> BlobReader<'e> {
     }
 
     /// Sets the entry names the values read from here on may name.
-    pub(super) fn allow<'n>(&mut self, names: impl IntoIterator<Item = &'n String>) {
+    pub(crate) fn allow<'n>(&mut self, names: impl IntoIterator<Item = &'n String>) {
         self.allowed = names.into_iter().cloned().collect();
     }
 
@@ -292,7 +292,7 @@ impl<'e> BlobReader<'e> {
 }
 
 /// Reads a value from its one-key JSON form.
-pub(super) fn value_from_json(
+pub(crate) fn value_from_json(
     json: &Json,
     at: &At<'_>,
     blobs: &mut BlobReader<'_>,

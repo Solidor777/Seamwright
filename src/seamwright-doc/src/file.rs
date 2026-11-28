@@ -208,6 +208,9 @@ pub enum ReadErrorKind {
     /// Two sections share a namespace.
     #[error("section `{0}` is listed twice")]
     DuplicateSection(Namespace),
+    /// A reference or a root names an object the fragment does not hold.
+    #[error("object {0} is not in the fragment")]
+    DanglingReference(ObjectId),
     /// An object's id is not below the file's id counter.
     #[error("object id {0} is not below the id counter")]
     IdBeyondCounter(ObjectId),
