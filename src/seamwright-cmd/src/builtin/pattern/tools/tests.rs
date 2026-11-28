@@ -9,6 +9,7 @@ use seamwright_geom::ParamCurve;
 use super::{TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_POLYGON, TOOL_RECTANGLE};
 use crate::builtin::pattern::fixtures::{
     geometry, internal_bounds, last_internal, outline_segment, pattern_session, piece_200x100, run,
+    set_selected,
 };
 use crate::{Modifiers, PointerInput, Session, ToolError, ToolId, ToolInput, ToolProgress};
 
@@ -337,16 +338,98 @@ fn the_internal_ellipse_tool_uses_the_piece_under_the_first_click() {
     assert_eq!(internal_bounds(&s, first).len(), 1);
 }
 
-/// A click that is on no piece is refused and the tool keeps running.
+/// A click that is on no piece is refused when nothing is selected, and the tool keeps running.
 #[test]
 fn an_internal_shape_outside_every_piece_is_refused() {
     let mut s = pattern_session();
     piece_200x100(&mut s);
+    set_selected(&mut s, &[]);
     s.start_tool(&tool("pattern.internal_rectangle"), &ParamValues::new())
         .unwrap();
     let shape = drag(dvec2(500.0, 20.0), dvec2(540.0, 60.0), Modifiers::default());
     assert!(matches!(s.tool_input(shape), Err(ToolError::Rejected(_))));
     assert!(s.active_tool().is_some());
+}
+
+/// With a piece selected, a first press just outside every piece (within the 0.01 mm outline
+/// tolerance of the command) adds the internal shape to the selected piece.
+#[test]
+fn an_internal_shape_outside_every_piece_goes_to_the_selected_piece() {
+    for id in ["pattern.internal_rectangle", "pattern.internal_ellipse"] {
+        let mut s = pattern_session();
+        let size = [("width", Value::mm(100.0)), ("height", Value::mm(100.0))];
+        run(&mut s, "pattern.create_ellipse", &size).unwrap();
+        let piece = s.active_document().unwrap().selection().primary().unwrap();
+        let outline = pieces_of(&s).piece(piece).unwrap().outline.path.bounds();
+        let centre = (outline.min + outline.max) / 2.0;
+        let press = centre + dvec2(-50.004, -0.25);
+        s.start_tool(&tool(id), &ParamValues::new()).unwrap();
+        let shape = drag(press, centre + dvec2(-20.0, 0.25), Modifiers::default());
+        assert_eq!(s.tool_input(shape).unwrap(), ToolProgress::Finished, "{id}");
+        assert_eq!(internal_bounds(&s, piece).len(), 1, "{id}");
+    }
+}
+
+/// With nothing selected, the same press is refused with `NoPiece`.
+#[test]
+fn an_internal_shape_outside_every_piece_with_nothing_selected_has_no_piece() {
+    for id in ["pattern.internal_rectangle", "pattern.internal_ellipse"] {
+        let mut s = pattern_session();
+        piece_200x100(&mut s);
+        set_selected(&mut s, &[]);
+        s.start_tool(&tool(id), &ParamValues::new()).unwrap();
+        let shape = drag(dvec2(500.0, 20.0), dvec2(540.0, 60.0), Modifiers::default());
+        assert_eq!(
+            s.tool_input(shape),
+            Err(ToolError::Rejected(PatternError::NoPiece.message())),
+            "{id}"
+        );
+    }
+}
+
+/// A press inside a piece uses that piece even when another piece is selected.
+#[test]
+fn an_internal_shape_pressed_inside_a_piece_ignores_the_selection() {
+    let mut s = pattern_session();
+    let first = piece_200x100(&mut s);
+    let size = [("width", Value::mm(50.0)), ("height", Value::mm(50.0))];
+    let corner = ("corner", Value::Point(dvec2(300.0, 0.0)));
+    run(
+        &mut s,
+        "pattern.create_rectangle",
+        &[size[0].clone(), size[1].clone(), corner],
+    )
+    .unwrap();
+    let second = pieces_of(&s).pieces()[1].id;
+    set_selected(&mut s, &[second]);
+    s.start_tool(&tool("pattern.internal_rectangle"), &ParamValues::new())
+        .unwrap();
+    let shape = drag(dvec2(30.0, 20.0), dvec2(70.0, 60.0), Modifiers::default());
+    assert_eq!(s.tool_input(shape).unwrap(), ToolProgress::Finished);
+    assert_eq!(internal_bounds(&s, first).len(), 1);
+    assert!(internal_bounds(&s, second).is_empty());
+}
+
+/// The internal polygon tool adds to the selected piece when its first click is just outside
+/// every piece.
+#[test]
+fn an_internal_polygon_outside_every_piece_goes_to_the_selected_piece() {
+    let mut s = pattern_session();
+    let size = [("width", Value::mm(100.0)), ("height", Value::mm(100.0))];
+    run(&mut s, "pattern.create_ellipse", &size).unwrap();
+    let piece = s.active_document().unwrap().selection().primary().unwrap();
+    let outline = pieces_of(&s).piece(piece).unwrap().outline.path.bounds();
+    let centre = (outline.min + outline.max) / 2.0;
+    s.start_tool(&tool("pattern.internal_polygon"), &ParamValues::new())
+        .unwrap();
+    s.tool_input(click(centre + dvec2(-50.004, 0.0))).unwrap();
+    s.tool_input(click(centre + dvec2(-20.0, 0.0))).unwrap();
+    s.tool_input(click(centre + dvec2(-20.0, 10.0))).unwrap();
+    assert_eq!(
+        s.tool_input(ToolInput::Confirm).unwrap(),
+        ToolProgress::Finished
+    );
+    assert_eq!(internal_bounds(&s, piece).len(), 1);
 }
 
 /// A refused press outside every piece does not fix the piece: the next drag inside a piece adds
@@ -355,6 +438,7 @@ fn an_internal_shape_outside_every_piece_is_refused() {
 fn an_internal_shape_retries_after_a_press_outside_every_piece() {
     let mut s = pattern_session();
     let piece = piece_200x100(&mut s);
+    set_selected(&mut s, &[]);
     s.start_tool(&tool("pattern.internal_rectangle"), &ParamValues::new())
         .unwrap();
     let outside = drag(dvec2(500.0, 20.0), dvec2(540.0, 60.0), Modifiers::default());

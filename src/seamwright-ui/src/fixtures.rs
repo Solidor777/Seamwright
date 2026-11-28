@@ -21,7 +21,7 @@ use seamwright_cmd::{
     CommandDef, CommandError, CommandId, DockSide, Key as ChordKey, KeyChord, MessageDef, Mod,
     PanelContent, PanelDef, PanelId, PanelItem, PickKind, Platform, Preview, PreviewShape, Prompt,
     Registrar, RegistryError, Selection, Session, Tool, ToolDef, ToolError, ToolId, ToolInput,
-    ToolStep,
+    ToolStep, ToolView,
 };
 use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::{
@@ -197,11 +197,11 @@ impl Tool for StampTool {
         }
     }
 
-    fn preview(&self, _document: &Document, _cursor_mm: DVec2) -> Preview {
+    fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
         Preview::default()
     }
 
-    fn input(&mut self, _document: &Document, input: ToolInput) -> Result<ToolStep, ToolError> {
+    fn input(&mut self, _view: &ToolView<'_>, input: ToolInput) -> Result<ToolStep, ToolError> {
         match input {
             ToolInput::Point(point) => Ok(self.finish(Value::Point(point))),
             ToolInput::Value { value, .. } => Ok(self.finish(value)),
@@ -235,7 +235,7 @@ impl Tool for TraceTool {
         }
     }
 
-    fn preview(&self, _document: &Document, _cursor_mm: DVec2) -> Preview {
+    fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
         Preview {
             shapes: vec![PreviewShape::Polyline {
                 points: self.points.clone(),
@@ -244,7 +244,7 @@ impl Tool for TraceTool {
         }
     }
 
-    fn input(&mut self, _document: &Document, input: ToolInput) -> Result<ToolStep, ToolError> {
+    fn input(&mut self, _view: &ToolView<'_>, input: ToolInput) -> Result<ToolStep, ToolError> {
         match input {
             ToolInput::Pointer(pointer) => {
                 self.points.push(pointer.release);

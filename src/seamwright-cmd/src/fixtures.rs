@@ -7,15 +7,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use glam::DVec2;
 use seamwright_doc::{
-    Document, Fragment, KindId, KindSchema, Location, Message, ParamDef, ParamName, ParamSchema,
-    ParamType, ParamValues, QualifiedName, ReadError, ReadErrorKind, Unit, Value,
+    Fragment, KindId, KindSchema, Location, Message, ParamDef, ParamName, ParamSchema, ParamType,
+    ParamValues, QualifiedName, ReadError, ReadErrorKind, Unit, Value,
 };
 
 use crate::{
     CommandContext, CommandDef, CommandError, CommandId, DockSide, FormatDef, FormatId, KeyChord,
     MessageDef, Mod, PanelContent, PanelDef, PanelId, PanelItem, PickKind, Preview, PreviewShape,
     Prompt, Registrar, Registry, RegistryError, Selection, Session, Tool, ToolDef, ToolError,
-    ToolId, ToolInput, ToolStep,
+    ToolId, ToolInput, ToolStep, ToolView,
 };
 
 /// A fresh, empty folder under the workspace's temporary folder, for a test that writes files.
@@ -139,7 +139,7 @@ impl Tool for SegmentTool {
         }
     }
 
-    fn preview(&self, _document: &Document, cursor_mm: DVec2) -> Preview {
+    fn preview(&self, _view: &ToolView<'_>, cursor_mm: DVec2) -> Preview {
         let shapes = self.first.map(|first| PreviewShape::Polyline {
             points: vec![first, cursor_mm],
             closed: false,
@@ -149,7 +149,7 @@ impl Tool for SegmentTool {
         }
     }
 
-    fn input(&mut self, _document: &Document, input: ToolInput) -> Result<ToolStep, ToolError> {
+    fn input(&mut self, _view: &ToolView<'_>, input: ToolInput) -> Result<ToolStep, ToolError> {
         let ToolInput::Point(point) = input else {
             return Err(ToolError::UnexpectedInput);
         };
@@ -185,11 +185,11 @@ impl Tool for TraceTool {
         }
     }
 
-    fn preview(&self, _document: &Document, _cursor_mm: DVec2) -> Preview {
+    fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
         Preview::default()
     }
 
-    fn input(&mut self, _document: &Document, input: ToolInput) -> Result<ToolStep, ToolError> {
+    fn input(&mut self, _view: &ToolView<'_>, input: ToolInput) -> Result<ToolStep, ToolError> {
         match input {
             ToolInput::Pointer(pointer) => {
                 self.points.push(pointer.release);

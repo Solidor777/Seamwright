@@ -509,9 +509,9 @@ impl Registrar<'_> {
     /// use glam::DVec2;
     /// use seamwright_cmd::{
     ///     CommandDef, CommandId, Mod, Preview, Prompt, Registrar, Registry, RegistryError, Tool,
-    ///     ToolDef, ToolError, ToolId, ToolInput, ToolStep,
+    ///     ToolDef, ToolError, ToolId, ToolInput, ToolStep, ToolView,
     /// };
-    /// use seamwright_doc::{Document, Message, ParamSchema, ParamValues};
+    /// use seamwright_doc::{Message, ParamSchema, ParamValues};
     ///
     /// struct Stamp;
     ///
@@ -520,11 +520,11 @@ impl Registrar<'_> {
     ///         Prompt { message: Message::parse("marks.pick").unwrap(), accepts: Vec::new() }
     ///     }
     ///
-    ///     fn preview(&self, _document: &Document, _cursor_mm: DVec2) -> Preview {
+    ///     fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
     ///         Preview::default()
     ///     }
     ///
-    ///     fn input(&mut self, _document: &Document, _input: ToolInput) -> Result<ToolStep, ToolError> {
+    ///     fn input(&mut self, _view: &ToolView<'_>, _input: ToolInput) -> Result<ToolStep, ToolError> {
     ///         Ok(ToolStep::Finish(ParamValues::new()))
     ///     }
     /// }

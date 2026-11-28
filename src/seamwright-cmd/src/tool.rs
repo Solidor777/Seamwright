@@ -12,7 +12,7 @@ use seamwright_doc::{
     Document, KindId, Message, ObjectId, ParamName, ParamSchema, ParamValues, SchemaError, Value,
 };
 
-use crate::{CommandError, CommandId, KeyChord, Modifiers, ToolId};
+use crate::{CommandError, CommandId, KeyChord, Modifiers, Selection, ToolId};
 
 #[cfg(test)]
 mod tests;
@@ -243,18 +243,95 @@ pub struct Preview {
     pub shapes: Vec<PreviewShape>,
 }
 
+/// What a running tool can read: the active document and that document's selection. Both are
+/// shared references, so a tool cannot change either.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::{Selection, ToolView};
+/// use seamwright_doc::Document;
+///
+/// let document = Document::new();
+/// let selection = Selection::new();
+/// let view = ToolView::new(&document, &selection);
+/// assert!(view.selection().is_empty());
+/// assert_eq!(view.document().objects().count(), 0);
+/// ```
+#[derive(Debug, Clone, Copy)]
+pub struct ToolView<'a> {
+    /// The active document.
+    document: &'a Document,
+    /// The active document's selection.
+    selection: &'a Selection,
+}
+
+impl<'a> ToolView<'a> {
+    /// A view of `document` and its `selection`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{Selection, ToolView};
+    /// use seamwright_doc::Document;
+    ///
+    /// let (document, selection) = (Document::new(), Selection::new());
+    /// let view = ToolView::new(&document, &selection);
+    /// assert!(view.selection().primary().is_none());
+    /// ```
+    pub fn new(document: &'a Document, selection: &'a Selection) -> ToolView<'a> {
+        ToolView {
+            document,
+            selection,
+        }
+    }
+
+    /// The active document.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{Selection, ToolView};
+    /// use seamwright_doc::Document;
+    ///
+    /// let (document, selection) = (Document::new(), Selection::new());
+    /// let view = ToolView::new(&document, &selection);
+    /// assert_eq!(view.document().objects().count(), 0);
+    /// ```
+    pub fn document(&self) -> &'a Document {
+        self.document
+    }
+
+    /// The active document's selection.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{Selection, ToolView};
+    /// use seamwright_doc::Document;
+    ///
+    /// let (document, selection) = (Document::new(), Selection::new());
+    /// let view = ToolView::new(&document, &selection);
+    /// assert!(view.selection().is_empty());
+    /// ```
+    pub fn selection(&self) -> &'a Selection {
+        self.selection
+    }
+}
+
 /// A running interactive tool.
 ///
-/// The session checks every input against `prompt` before it reaches `input`.
+/// The session checks every input against `prompt` before it reaches `input`. A tool reads the
+/// document and the selection through the `ToolView` it is given and changes neither.
 pub trait Tool: Send {
     /// What the tool asks for now.
     fn prompt(&self) -> Prompt;
 
     /// What the tool would draw with the cursor at `cursor_mm`, in millimetres.
-    fn preview(&self, document: &Document, cursor_mm: DVec2) -> Preview;
+    fn preview(&self, view: &ToolView<'_>, cursor_mm: DVec2) -> Preview;
 
     /// Takes one piece of input. An error leaves the tool running.
-    fn input(&mut self, document: &Document, input: ToolInput) -> Result<ToolStep, ToolError>;
+    fn input(&mut self, view: &ToolView<'_>, input: ToolInput) -> Result<ToolStep, ToolError>;
 }
 
 /// Makes a running tool from its resolved options.
@@ -270,8 +347,9 @@ pub type ToolFactory = Arc<dyn Fn(&ParamValues) -> Box<dyn Tool> + Send + Sync>;
 /// use glam::DVec2;
 /// use seamwright_cmd::{
 ///     CommandId, PickKind, Preview, Prompt, Tool, ToolDef, ToolError, ToolId, ToolInput, ToolStep,
+///     ToolView,
 /// };
-/// use seamwright_doc::{Document, Message, ParamSchema, ParamValues};
+/// use seamwright_doc::{Message, ParamSchema, ParamValues};
 ///
 /// struct Stamp;
 ///
@@ -280,11 +358,11 @@ pub type ToolFactory = Arc<dyn Fn(&ParamValues) -> Box<dyn Tool> + Send + Sync>;
 ///         Prompt { message: Message::parse("marks.pick").unwrap(), accepts: vec![PickKind::Point] }
 ///     }
 ///
-///     fn preview(&self, _document: &Document, _cursor_mm: DVec2) -> Preview {
+///     fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
 ///         Preview::default()
 ///     }
 ///
-///     fn input(&mut self, _document: &Document, _input: ToolInput) -> Result<ToolStep, ToolError> {
+///     fn input(&mut self, _view: &ToolView<'_>, _input: ToolInput) -> Result<ToolStep, ToolError> {
 ///         Ok(ToolStep::Finish(ParamValues::new()))
 ///     }
 /// }
