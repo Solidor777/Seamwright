@@ -22,7 +22,7 @@ use crate::builtin::pattern::create::{
     ANGLE, COUNT, HANDLES, HEIGHT, INTERVAL, KIND_BEZIER, KIND_CORNER, KIND_CURVE, KINDS, SIZE,
     SIZE_BY, VERTICES, WIDTH, choice, choice_type, circle_diameter, copies_defs, def,
     ellipse_curves, flag, geometry_refused, id, list_def, mirror_def, missing, number, number_def,
-    pn, polygon_contour, rectangle_curves, size_by_def, size_def,
+    pn, polygon_contour, rectangle_curves, size_by_def, size_def, width_height_linked,
 };
 use crate::builtin::pattern::ops::{
     ContourDesc, HorizontalFrom, Placement, VerticalFrom, check_inside, check_pieces,
@@ -338,10 +338,10 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
             "Add Internal Rectangle…",
             add_internal_rectangle,
         )
-        .with_params(shape_schema(vec![
+        .with_params(width_height_linked(shape_schema(vec![
             size_def(WIDTH, "Width"),
             size_def(HEIGHT, "Height"),
-        ])),
+        ]))),
     )?;
     registrar.command(
         CommandDef::new(
@@ -349,10 +349,10 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
             "Add Internal Ellipse…",
             add_internal_ellipse,
         )
-        .with_params(shape_schema(vec![
+        .with_params(width_height_linked(shape_schema(vec![
             size_def(WIDTH, "Width"),
             size_def(HEIGHT, "Height"),
-        ])),
+        ]))),
     )?;
     registrar.command(
         CommandDef::new(

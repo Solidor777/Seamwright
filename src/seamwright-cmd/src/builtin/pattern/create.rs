@@ -236,6 +236,13 @@ fn schema(leading: Vec<ParamDef>) -> ParamSchema {
     ParamSchema::new(defs).expect("the creation parameters have distinct names")
 }
 
+/// `schema` with `width` and `height` marked as a proportional pair.
+pub(super) fn width_height_linked(schema: ParamSchema) -> ParamSchema {
+    schema
+        .with_ratio_link(pn(WIDTH), pn(HEIGHT))
+        .expect("width and height are lengths of one unit")
+}
+
 /// The value of the required number parameter `name`.
 pub(super) fn number(params: &ParamValues, name: &str) -> Result<f64, CommandError> {
     match params.get(&pn(name)) {
@@ -896,19 +903,19 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
             "New Rectangle Piece…",
             create_rectangle,
         )
-        .with_params(schema(vec![
+        .with_params(width_height_linked(schema(vec![
             size_def(WIDTH, "Width"),
             size_def(HEIGHT, "Height"),
             point_def(CORNER, "Corner"),
-        ])),
+        ]))),
     )?;
     registrar.command(
         CommandDef::new(id(CMD_CREATE_ELLIPSE), "New Ellipse Piece…", create_ellipse).with_params(
-            schema(vec![
+            width_height_linked(schema(vec![
                 size_def(WIDTH, "Width"),
                 size_def(HEIGHT, "Height"),
                 point_def(CENTRE, "Centre"),
-            ]),
+            ])),
         ),
     )?;
     registrar.command(

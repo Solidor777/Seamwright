@@ -324,3 +324,34 @@ fn new_contours_are_selected_and_an_open_polygon_is_an_internal_line() {
     let selected: Vec<ObjectId> = s.active_document().unwrap().selection().ids().to_vec();
     assert_eq!(selected, vec![line.id]);
 }
+
+/// The rectangle and ellipse commands, drawn and internal, link width and height; no other
+/// pattern command links a pair.
+#[test]
+fn shape_commands_link_width_and_height() {
+    use seamwright_doc::ParamName;
+
+    let session = pattern_session();
+    let linked = |id: &str| {
+        let command = session
+            .registry()
+            .command(&crate::CommandId::parse(id).unwrap())
+            .unwrap();
+        command.params.ratio_links().to_vec()
+    };
+    let pair = vec![(
+        ParamName::new("width").unwrap(),
+        ParamName::new("height").unwrap(),
+    )];
+    for id in [
+        "pattern.create_rectangle",
+        "pattern.create_ellipse",
+        "pattern.add_internal_rectangle",
+        "pattern.add_internal_ellipse",
+    ] {
+        assert_eq!(linked(id), pair, "{id}");
+    }
+    for id in ["pattern.create_circle", "pattern.create_spiral"] {
+        assert!(linked(id).is_empty(), "{id}");
+    }
+}
