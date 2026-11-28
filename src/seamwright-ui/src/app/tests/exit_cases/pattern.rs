@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The exit-test rows of the pattern commands.
 
-use seamwright_doc::pattern::PatternGeometry;
+use seamwright_doc::Value;
+use seamwright_doc::pattern::{ContourRole, PatternGeometry};
 
-use super::{Before, Case};
+use super::{Before, Case, click_menu, properties_toggle};
 use crate::fixtures::Shell;
 
 /// The number of pieces in the geometry of the active document, or zero with no document open.
@@ -19,6 +20,41 @@ fn pieces(shell: &Shell) -> usize {
 /// no piece.
 fn one_piece_added(shell: &Shell, before: &Before) -> bool {
     pieces(shell) == 1 && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
+}
+
+/// The roles of the internal contours of the first piece of the active document, in order.
+fn internal_roles(shell: &Shell) -> Vec<ContourRole> {
+    let Some(open) = shell.app().session().active_document() else {
+        return Vec::new();
+    };
+    let geometry = PatternGeometry::build(open.editor().document());
+    geometry
+        .pieces()
+        .first()
+        .map(|piece| piece.internals.iter().map(|contour| contour.role).collect())
+        .unwrap_or_default()
+}
+
+/// Creates a 200 mm by 100 mm rectangle piece, which stays selected.
+fn big_rectangle(shell: &mut Shell) {
+    let size = [("width", Value::mm(200.0)), ("height", Value::mm(100.0))];
+    shell.run_pattern("pattern.create_rectangle", &size);
+}
+
+/// Creates the big rectangle and adds a 20 mm by 10 mm internal rectangle, which becomes the
+/// selection. The properties panel is hidden: it shows the selected contour's own role field,
+/// which would share its label with the prompt's.
+fn rectangle_with_internal(shell: &mut Shell) {
+    big_rectangle(shell);
+    let size = [("width", Value::mm(20.0)), ("height", Value::mm(10.0))];
+    shell.run_pattern("pattern.add_internal_rectangle", &size);
+    click_menu(shell, &properties_toggle());
+}
+
+/// Whether the command added one plain internal contour to the piece and one undo step.
+fn one_internal_added(shell: &Shell, before: &Before) -> bool {
+    internal_roles(shell) == [ContourRole::Internal]
+        && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
 }
 
 /// The rows of the pattern commands.
@@ -46,5 +82,28 @@ pub(super) fn cases() -> Vec<Case> {
         Case::new("pattern.create_freehand")
             .values(&[("Samples", "0 0; 100 0; 100 100; 0 100")])
             .check(one_piece_added),
+        Case::new("pattern.add_internal_rectangle")
+            .setup(|shell, _| big_rectangle(shell))
+            .values(&[("Width", "20"), ("Height", "10")])
+            .check(one_internal_added),
+        Case::new("pattern.add_internal_ellipse")
+            .setup(|shell, _| big_rectangle(shell))
+            .values(&[("Width", "20"), ("Height", "10")])
+            .check(one_internal_added),
+        Case::new("pattern.add_internal_circle")
+            .setup(|shell, _| big_rectangle(shell))
+            .values(&[("Size", "20")])
+            .check(one_internal_added),
+        Case::new("pattern.add_internal_polygon")
+            .setup(|shell, _| big_rectangle(shell))
+            .values(&[("Vertices", "20 20; 60 20; 40 60")])
+            .check(one_internal_added),
+        Case::new("pattern.set_contour_role")
+            .setup(|shell, _| rectangle_with_internal(shell))
+            .values(&[("Role", "Hole")])
+            .check(|shell, before| {
+                internal_roles(shell) == [ContourRole::Hole]
+                    && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
+            }),
     ]
 }

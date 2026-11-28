@@ -14,9 +14,9 @@ use seamwright_doc::pattern::{
     SegmentShape, SegmentView, Severity, segment_curves,
 };
 use seamwright_doc::{Document, ObjectId, ParamName, ParamValues, Transaction, Value};
-use seamwright_geom::{ANGLE_TOLERANCE, Curve, GeomError, ParamCurve, Path, rotation_about};
+use seamwright_geom::{ANGLE_TOLERANCE, Aabb, Curve, GeomError, ParamCurve, Path, rotation_about};
 
-use crate::CommandError;
+use crate::{CommandContext, CommandError};
 
 #[cfg(test)]
 mod tests;
@@ -759,4 +759,288 @@ pub fn extent_along(path: &Path, angle: f64) -> f64 {
         .bounds()
         .size()
         .x
+}
+
+/// The name of the parameter that names the piece a command works on.
+const PIECE: &str = "piece";
+
+/// The name of the locked flag every pattern kind carries.
+const LOCKED: &str = "locked";
+
+/// The distance in millimetres within which a point of a hole counts as on the outline, and the
+/// flattening tolerance of the contour points that are tested.
+const ON_OUTLINE_MM: f64 = 0.01;
+
+/// The objects a command works on: the ids listed in the parameter `name` (a reference list or a
+/// single reference), or the active selection when the parameter is empty or absent. With neither,
+/// the result is `NothingSelected`.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::builtin::pattern::ops::targets;
+/// use seamwright_cmd::{CommandDef, CommandId};
+///
+/// let id = CommandId::parse("pattern.example").unwrap();
+/// let command = CommandDef::new(id, "Example", |context, params| {
+///     let objects = targets(context, params, "objects")?;
+///     assert!(!objects.is_empty());
+///     Ok(())
+/// });
+/// assert_eq!(command.label, "Example");
+/// ```
+pub fn targets(
+    cx: &CommandContext<'_>,
+    params: &ParamValues,
+    name: &str,
+) -> Result<Vec<ObjectId>, CommandError> {
+    let listed = match params.get(&pn(name)) {
+        Some(Value::RefList(ids)) => ids.clone(),
+        Some(Value::Ref(Some(id))) => vec![*id],
+        _ => Vec::new(),
+    };
+    if !listed.is_empty() {
+        return Ok(listed);
+    }
+    let selected = cx
+        .session()
+        .active_document()
+        .map(|open| open.selection().ids().to_vec())
+        .unwrap_or_default();
+    if selected.is_empty() {
+        return Err(PatternError::NothingSelected.into());
+    }
+    Ok(selected)
+}
+
+/// The piece a command adds to or edits: the `piece` parameter when it names a piece, else the
+/// piece that owns the selection's primary object. A parameter that names no piece, a selection
+/// that is empty or owned by no piece, gives `NoPiece`; a locked piece gives `Locked`.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::builtin::pattern::ops::target_piece;
+/// use seamwright_cmd::{CommandDef, CommandId};
+///
+/// let id = CommandId::parse("pattern.example").unwrap();
+/// let command = CommandDef::new(id, "Example", |context, params| {
+///     let _piece = target_piece(context, params)?;
+///     Ok(())
+/// });
+/// assert_eq!(command.label, "Example");
+/// ```
+pub fn target_piece(
+    cx: &CommandContext<'_>,
+    params: &ParamValues,
+) -> Result<ObjectId, CommandError> {
+    let open = cx
+        .session()
+        .active_document()
+        .ok_or(CommandError::NoActiveDocument)?;
+    let geometry = PatternGeometry::build(open.editor().document());
+    let piece = match params.get(&pn(PIECE)) {
+        Some(Value::Ref(Some(id))) => *id,
+        _ => {
+            let primary = open.selection().primary().ok_or(PatternError::NoPiece)?;
+            geometry.owner(primary).ok_or(PatternError::NoPiece)?.piece
+        }
+    };
+    if geometry.piece(piece).is_none() {
+        return Err(PatternError::NoPiece.into());
+    }
+    if geometry.is_locked(piece) {
+        return Err(PatternError::Locked(piece).into());
+    }
+    Ok(piece)
+}
+
+/// Refuses with `Locked` for the first of `objects` that is locked or owned by a locked piece
+/// or contour. An object the geometry does not hold counts as locked when its own `locked` flag
+/// is set.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::builtin::builtin_registry;
+/// use seamwright_cmd::builtin::pattern::ops::ensure_unlocked;
+/// use seamwright_doc::Editor;
+/// use seamwright_doc::pattern::PatternGeometry;
+///
+/// let registry = builtin_registry().unwrap();
+/// let editor = Editor::new(registry.catalog().clone());
+/// let geometry = PatternGeometry::build(editor.document());
+/// assert!(ensure_unlocked(&geometry, editor.document(), &[]).is_ok());
+/// ```
+pub fn ensure_unlocked(
+    geom: &PatternGeometry,
+    doc: &Document,
+    objects: &[ObjectId],
+) -> Result<(), PatternError> {
+    for &id in objects {
+        let flagged = doc
+            .object(id)
+            .and_then(|object| object.value(&pn(LOCKED)))
+            .is_some_and(|value| *value == Value::Bool(true));
+        if flagged || geom.is_locked(id) {
+            return Err(PatternError::Locked(id));
+        }
+    }
+    Ok(())
+}
+
+/// Which part of the outline's bounding box a distance is measured from, horizontally.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::builtin::pattern::ops::HorizontalFrom;
+///
+/// assert_ne!(HorizontalFrom::Left, HorizontalFrom::Right);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HorizontalFrom {
+    /// The left edge of the bounds.
+    Left,
+    /// The centre of the bounds.
+    Centre,
+    /// The right edge of the bounds.
+    Right,
+}
+
+/// Which part of the outline's bounding box a distance is measured from, vertically.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::builtin::pattern::ops::VerticalFrom;
+///
+/// assert_ne!(VerticalFrom::Top, VerticalFrom::Bottom);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerticalFrom {
+    /// The top edge of the bounds (largest y).
+    Top,
+    /// The centre of the bounds.
+    Centre,
+    /// The bottom edge of the bounds (smallest y).
+    Bottom,
+}
+
+/// Where a shape goes inside an outline: a distance in millimetres from a part of the outline's
+/// bounds, in each direction.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::builtin::pattern::ops::{HorizontalFrom, Placement, VerticalFrom};
+///
+/// let placement = Placement {
+///     horizontal_from: HorizontalFrom::Left,
+///     horizontal_distance: 10.0,
+///     vertical_from: VerticalFrom::Top,
+///     vertical_distance: 10.0,
+/// };
+/// assert_eq!(placement.horizontal_distance, 10.0);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placement {
+    /// The part of the outline bounds the horizontal distance starts from.
+    pub horizontal_from: HorizontalFrom,
+    /// The horizontal distance in millimetres, positive toward +x for `Left` and `Centre` and
+    /// toward -x for `Right`.
+    pub horizontal_distance: f64,
+    /// The part of the outline bounds the vertical distance starts from.
+    pub vertical_from: VerticalFrom,
+    /// The vertical distance in millimetres, positive toward -y for `Top` and toward +y for
+    /// `Bottom` and `Centre`.
+    pub vertical_distance: f64,
+}
+
+/// The translation in millimetres that moves `shape` to `placement` inside `outline`. `Left`
+/// puts the shape's left edge at `outline.min.x + distance`, `Right` its right edge at
+/// `outline.max.x - distance`, `Top` its top edge at `outline.max.y - distance`, `Bottom` its
+/// bottom edge at `outline.min.y + distance`, and `Centre` its centre at the outline's centre plus
+/// `distance` along the axis.
+///
+/// # Examples
+///
+/// ```
+/// use glam::DVec2;
+/// use seamwright_cmd::builtin::pattern::ops::{HorizontalFrom, Placement, VerticalFrom, place_inside};
+/// use seamwright_geom::Aabb;
+///
+/// let outline = Aabb { min: DVec2::ZERO, max: DVec2::new(200.0, 100.0) };
+/// let shape = Aabb { min: DVec2::ZERO, max: DVec2::new(20.0, 10.0) };
+/// let placement = Placement {
+///     horizontal_from: HorizontalFrom::Left,
+///     horizontal_distance: 10.0,
+///     vertical_from: VerticalFrom::Top,
+///     vertical_distance: 10.0,
+/// };
+/// assert_eq!(place_inside(&outline, &shape, &placement), DVec2::new(10.0, 80.0));
+/// ```
+pub fn place_inside(outline: &Aabb, shape: &Aabb, placement: &Placement) -> DVec2 {
+    let x = match placement.horizontal_from {
+        HorizontalFrom::Left => outline.min.x + placement.horizontal_distance - shape.min.x,
+        HorizontalFrom::Centre => {
+            outline.centre().x + placement.horizontal_distance - shape.centre().x
+        }
+        HorizontalFrom::Right => outline.max.x - placement.horizontal_distance - shape.max.x,
+    };
+    let y = match placement.vertical_from {
+        VerticalFrom::Top => outline.max.y - placement.vertical_distance - shape.max.y,
+        VerticalFrom::Centre => outline.centre().y + placement.vertical_distance - shape.centre().y,
+        VerticalFrom::Bottom => outline.min.y + placement.vertical_distance - shape.min.y,
+    };
+    DVec2::new(x, y)
+}
+
+/// Refuses with `OutsideOutline(contour)` when the internal contour `contour` of `piece` has a
+/// flattened point (0.01 mm tolerance) more than 0.01 mm outside the piece's closed outline. A
+/// hole also fails when any such point lies within 0.01 mm of the outline. A contour the geometry
+/// does not hold gives `MissingObject`.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::builtin::builtin_registry;
+/// use seamwright_cmd::builtin::pattern::ops::check_inside;
+/// use seamwright_doc::pattern::PatternGeometry;
+/// use seamwright_doc::{Editor, ObjectId};
+///
+/// let registry = builtin_registry().unwrap();
+/// let editor = Editor::new(registry.catalog().clone());
+/// let geometry = PatternGeometry::build(editor.document());
+/// let nothing = ObjectId::from_raw(1).unwrap();
+/// assert!(check_inside(&geometry, nothing, nothing).is_err());
+/// ```
+pub fn check_inside(
+    geom: &PatternGeometry,
+    piece: ObjectId,
+    contour: ObjectId,
+) -> Result<(), PatternError> {
+    let outline = &geom
+        .piece(piece)
+        .ok_or(PatternError::MissingObject(piece))?
+        .outline
+        .path;
+    let inner = geom
+        .contour(contour)
+        .ok_or(PatternError::MissingObject(contour))?;
+    let pokes_out = geom.issues_for(piece).any(|issue| {
+        issue.object == contour
+            && issue.severity == Severity::Warning
+            && matches!(issue.error, PatternError::OutsideOutline(_))
+    });
+    let touches = inner.role == ContourRole::Hole
+        && inner
+            .path
+            .flatten(ON_OUTLINE_MM)
+            .into_iter()
+            .any(|p| outline.closest(p).distance <= ON_OUTLINE_MM);
+    if pokes_out || touches {
+        return Err(PatternError::OutsideOutline(contour));
+    }
+    Ok(())
 }

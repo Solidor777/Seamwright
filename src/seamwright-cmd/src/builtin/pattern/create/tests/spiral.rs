@@ -8,8 +8,10 @@ use seamwright_doc::Value;
 use seamwright_doc::pattern::PatternError;
 use seamwright_geom::{Curve, ParamCurve, archimedean_length};
 
-use super::{assert_close, assert_point_close, geometry, pattern_session, run};
 use crate::CommandError;
+use crate::builtin::pattern::fixtures::{
+    assert_close, assert_point_close, geometry, pattern_session, run,
+};
 
 #[test]
 fn spiral_inner_edge_has_the_requested_length() {

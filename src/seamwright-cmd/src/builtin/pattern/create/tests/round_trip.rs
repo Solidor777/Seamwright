@@ -5,7 +5,7 @@ use glam::dvec2;
 use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::{Value, native};
 
-use super::{choices, pattern_session, points, run};
+use crate::builtin::pattern::fixtures::{choices, pattern_session, points, run};
 
 /// Every kind of created piece writes to the native format and reads back with the same content,
 /// outlines and lengths.

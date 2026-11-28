@@ -26,6 +26,13 @@ fn stored_prefs(shell: &Shell) -> Preferences {
     }
 }
 
+/// Filters the keyboard page to the Quit action and starts capturing a new shortcut for it. The
+/// filter keeps the row on screen however many commands are registered.
+fn start_quit_capture(shell: &mut Shell) {
+    shell.enter_value("Filter", "Quit");
+    shell.click("Add Shortcut for Quit");
+}
+
 /// The label of the chord written `text`, as this platform shows it.
 fn chord_label(text: &str) -> String {
     KeyChord::parse(text).unwrap().label(Platform::current())
@@ -117,7 +124,7 @@ fn adding_a_shortcut_that_is_taken_asks_before_replacing() {
 fn capturing_a_shortcut_suspends_the_keymap_and_cancel_keeps_it() {
     let mut shell = Shell::start();
     open_page(&mut shell, "Keyboard");
-    shell.click("Add Shortcut for Quit");
+    start_quit_capture(&mut shell);
     shell.press("Mod+N");
     assert_eq!(shell.app().session().documents().count(), 1);
     assert!(shell.has(&format!("{} is already used by New", chord_label("Mod+N"))));
@@ -132,7 +139,7 @@ fn capturing_a_shortcut_suspends_the_keymap_and_cancel_keeps_it() {
 fn escape_cancels_a_capture_and_keeps_the_window() {
     let mut shell = Shell::start();
     open_page(&mut shell, "Keyboard");
-    shell.click("Add Shortcut for Quit");
+    start_quit_capture(&mut shell);
     assert!(shell.has("Press the new shortcut, or Escape to cancel"));
     shell.press("Escape");
     assert!(!shell.has("Press the new shortcut, or Escape to cancel"));
@@ -211,7 +218,7 @@ const KEY_RESERVED: &str = "Enter, Space and Tab cannot be shortcuts";
 fn changing_the_page_ends_a_capture() {
     let mut shell = Shell::start();
     open_page(&mut shell, "Keyboard");
-    shell.click("Add Shortcut for Quit");
+    start_quit_capture(&mut shell);
     shell.click("Units");
     shell.press("J");
     let free = KeyChord::parse("J").unwrap();
@@ -227,7 +234,7 @@ fn changing_the_page_ends_a_capture() {
 fn changing_the_page_drops_the_taken_question() {
     let mut shell = Shell::start();
     open_page(&mut shell, "Keyboard");
-    shell.click("Add Shortcut for Quit");
+    start_quit_capture(&mut shell);
     shell.press("Mod+N");
     let line = format!("{} is already used by New", chord_label("Mod+N"));
     assert!(shell.has(&line));
@@ -244,7 +251,7 @@ fn a_capture_ignores_the_keys_that_activate_a_button() {
     for key in ["Enter", "Space", "Tab"] {
         let mut shell = Shell::start();
         open_page(&mut shell, "Keyboard");
-        shell.click("Add Shortcut for Quit");
+        start_quit_capture(&mut shell);
         assert!(!shell.has(KEY_RESERVED), "{key}");
         shell.press(key);
         let chord = KeyChord::parse(key).unwrap();

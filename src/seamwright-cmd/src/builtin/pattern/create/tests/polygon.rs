@@ -6,11 +6,11 @@ use seamwright_doc::Value;
 use seamwright_doc::pattern::{PatternError, SegmentShape};
 use seamwright_geom::ParamCurve;
 
-use super::{
+use crate::CommandError;
+use crate::builtin::pattern::fixtures::{
     assert_close, assert_point_close, choices, geometry, pattern_session, points, run, snapshot,
     undo,
 };
-use crate::CommandError;
 
 #[test]
 fn every_new_command_runs_undoes_and_compares() {

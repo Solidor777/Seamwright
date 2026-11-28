@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The pattern mod: the pattern kinds, their error messages, the commands that create pieces and
-//! the tools that draw them.
+//! add internal shapes, lines and holes to them, and the tools that draw pieces.
 //!
-//! Every creation command builds its geometry through [`ops`] and ends with
+//! Every creation and internal-shape command builds its geometry through [`ops`] and ends with
 //! [`ops::check_pieces`], so a piece that would be left unusable refuses the command and records
 //! no undo step. `pattern.unlock` changes only the `locked` flag and does not call it.
 
@@ -12,6 +12,9 @@ use seamwright_doc::pattern::{ERROR_KEYS, NAMESPACE, PatternError, SECTION_VERSI
 use crate::{MessageDef, Mod, Registrar, RegistryError};
 
 mod create;
+#[cfg(test)]
+mod fixtures;
+mod internals;
 mod lock;
 pub mod ops;
 mod tools;
@@ -19,6 +22,10 @@ mod tools;
 pub use create::{
     CMD_CREATE_CIRCLE, CMD_CREATE_ELLIPSE, CMD_CREATE_FREEHAND, CMD_CREATE_POLYGON,
     CMD_CREATE_RECTANGLE, CMD_CREATE_SPIRAL,
+};
+pub use internals::{
+    CMD_ADD_INTERNAL_CIRCLE, CMD_ADD_INTERNAL_ELLIPSE, CMD_ADD_INTERNAL_POLYGON,
+    CMD_ADD_INTERNAL_RECTANGLE, CMD_SET_CONTOUR_ROLE,
 };
 pub use lock::CMD_UNLOCK;
 pub use tools::{TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_POLYGON, TOOL_RECTANGLE};
@@ -56,6 +63,7 @@ impl Mod for PatternMod {
             registrar.message(MessageDef::new(qualified, english))?;
         }
         create::register(registrar)?;
+        internals::register(registrar)?;
         lock::register(registrar)?;
         tools::register(registrar)
     }
