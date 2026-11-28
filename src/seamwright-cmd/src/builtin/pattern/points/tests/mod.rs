@@ -12,6 +12,7 @@ use crate::builtin::pattern::fixtures::{
 use crate::{CommandError, Session};
 
 mod convert;
+mod spline_split;
 mod split;
 
 /// Creates a 100 mm by 50 mm rectangle piece and returns the piece and its bottom segment, a
@@ -65,19 +66,36 @@ pub(super) fn bezier_piece_segment(session: &mut Session) -> ObjectId {
     polygon_piece(session, &vertices, &kinds, &handles)
 }
 
-/// Creates a closed piece whose first segment is the spline from (0, 0) to (100, 0) through the via
-/// points (30, 40) and (70, 40), and returns that segment.
-pub(super) fn spline_piece_segment(session: &mut Session) -> ObjectId {
-    let vertices = [
-        (0.0, 0.0),
-        (30.0, 40.0),
-        (70.0, 40.0),
-        (100.0, 0.0),
-        (100.0, -50.0),
-        (0.0, -50.0),
-    ];
-    let kinds = ["corner", "curve", "curve", "corner", "corner", "corner"];
+/// The curve points of a gentle spline from (0, 0) to (100, 0), in millimetres.
+pub(super) const GENTLE: [(f64, f64); 2] = [(30.0, 5.0), (70.0, 5.0)];
+
+/// The curve points of a medium spline from (0, 0) to (100, 0), in millimetres.
+pub(super) const MEDIUM: [(f64, f64); 2] = [(30.0, 40.0), (70.0, 40.0)];
+
+/// The curve points of a tight spline from (0, 0) to (100, 0), in millimetres.
+pub(super) const TIGHT: [(f64, f64); 5] = [
+    (20.0, 30.0),
+    (35.0, -25.0),
+    (50.0, 30.0),
+    (65.0, -25.0),
+    (80.0, 30.0),
+];
+
+/// Creates a closed piece whose first segment is the spline from (0, 0) to (100, 0) through the
+/// curve points `vias`, and returns that segment.
+pub(super) fn spline_piece(session: &mut Session, vias: &[(f64, f64)]) -> ObjectId {
+    let mut vertices = vec![(0.0, 0.0)];
+    vertices.extend_from_slice(vias);
+    vertices.extend([(100.0, 0.0), (100.0, -50.0), (0.0, -50.0)]);
+    let mut kinds = vec!["corner"];
+    kinds.extend(vias.iter().map(|_| "curve"));
+    kinds.extend(["corner", "corner", "corner"]);
     polygon_piece(session, &vertices, &kinds, &[])
+}
+
+/// Creates a closed piece whose first segment is the medium spline and returns that segment.
+pub(super) fn spline_piece_segment(session: &mut Session) -> ObjectId {
+    spline_piece(session, &MEDIUM)
 }
 
 /// The lengths in millimetres of the outline segments of `piece`, in order.

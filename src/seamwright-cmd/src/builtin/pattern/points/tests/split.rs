@@ -114,30 +114,12 @@ fn split_modes_place_points_where_stated() {
     }
 }
 
-/// A spline split at half its length stays within 0.9 mm of the original curve: the tangents at the
-/// via points next to the cut come from the new neighbours.
-#[test]
-fn a_split_spline_at_half_its_length_stays_within_nine_tenths_of_a_millimetre() {
-    let mut s = pattern_session();
-    let seg = spline_piece_segment(&mut s);
-    let before = contour_of(&s, seg).path.clone();
-    let half = contour_of(&s, seg).edges[0].length / 2.0;
-    let params = [
-        ("segment", Value::Ref(Some(seg))),
-        ("distance", Value::mm(half)),
-    ];
-    run(&mut s, "pattern.add_point", &params).unwrap();
-    let after = contour_of(&s, seg).path.clone();
-    for p in before.flatten(0.01) {
-        assert!(after.closest(p).distance < 0.9);
-    }
-}
-
 /// A spline split near its start keeps the vias that lie after the cut in the second part.
 #[test]
 fn a_spline_split_shares_its_via_points_between_the_parts() {
     let mut s = pattern_session();
     let seg = spline_piece_segment(&mut s);
+    let original = segment_view(&s, seg).via;
     let params = [
         ("segment", Value::Ref(Some(seg))),
         ("distance", Value::mm(10.0)),
@@ -146,7 +128,8 @@ fn a_spline_split_shares_its_via_points_between_the_parts() {
     let contour = contour_of(&s, seg);
     let first = segment_view(&s, contour.edges[0].segment);
     let second = segment_view(&s, contour.edges[1].segment);
-    assert_eq!((first.via.len(), second.via.len()), (0, 2));
+    assert!(original.iter().all(|via| !first.via.contains(via)));
+    assert!(original.iter().all(|via| second.via.contains(via)));
     assert_eq!(first.shape, SegmentShape::Spline);
     assert_eq!(second.shape, SegmentShape::Spline);
 }

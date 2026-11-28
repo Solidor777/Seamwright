@@ -14,8 +14,8 @@
 //! A cut of a Bezier or conic is exact (de Casteljau subdivision through `Curve::split`). A cut of a
 //! spline cannot be exact, because a Catmull-Rom spline is a chain of cubics whose inner tangents
 //! come from their neighbours: each half takes the control offsets of the cubic span that holds
-//! the cut, so the tangents at the cut and at the outer ends are kept and only the spans next to
-//! the cut change shape slightly.
+//! the cut as its handle at the cut, then gains the fewest curve points that bring it within
+//! `SPLIT_MARGIN_MM` of the original curve in shape and length (see `refine_part`).
 
 use std::collections::BTreeSet;
 
@@ -36,8 +36,12 @@ use crate::builtin::pattern::create::{
 use crate::builtin::pattern::ops::{
     active_geometry, check_pieces, ensure_unlocked, insert_point, object, read_point,
 };
+use crate::builtin::pattern::points::refine::{
+    Part, PartVia, Refined, SPLIT_MARGIN_MM, refine_part,
+};
 use crate::{CommandContext, CommandDef, CommandError, Registrar, RegistryError};
 
+mod refine;
 #[cfg(test)]
 mod tests;
 
@@ -325,6 +329,60 @@ fn cut_curve(data: &SegmentData, index: usize, t: f64) -> Cut {
     }
 }
 
+/// Adds the curve points that keep both parts of the spline cut `cut` of `data` within
+/// `SPLIT_MARGIN_MM` of the original curve, where `length` is the cut position in millimetres
+/// from the start. The new points are inserted into the document.
+fn refine_cut(
+    tx: &mut Transaction<'_>,
+    data: &SegmentData,
+    cut: &mut Cut,
+    length: f64,
+) -> Result<(), CommandError> {
+    let original = data.path()?;
+    let total = data.length();
+    let positions = |half: &Half| -> Vec<PartVia> {
+        half.via
+            .iter()
+            .filter_map(|id| {
+                let at = data.view.via.iter().position(|via| via == id)?;
+                Some((Some(*id), data.curves[at].end()))
+            })
+            .collect()
+    };
+    let first = Part {
+        segment: &data.view,
+        start: data.start,
+        end: cut.at,
+        handle_start: cut.first.handle_start,
+        handle_end: cut.first.handle_end,
+        vias: positions(&cut.first),
+    };
+    let second = Part {
+        segment: &data.view,
+        start: cut.at,
+        end: data.end,
+        handle_start: cut.second.handle_start,
+        handle_end: cut.second.handle_end,
+        vias: positions(&cut.second),
+    };
+    let first_vias = refine_part(&original, &first, (0.0, length), SPLIT_MARGIN_MM)?;
+    let second_vias = refine_part(&original, &second, (length, total), SPLIT_MARGIN_MM)?;
+    for (half, refined) in [(&mut cut.first, first_vias), (&mut cut.second, second_vias)] {
+        half.handle_start = refined.handle_start;
+        half.handle_end = refined.handle_end;
+        let Refined { vias, .. } = refined;
+        let mut ids = Vec::with_capacity(vias.len());
+        for (id, at) in vias {
+            ids.push(match id {
+                Some(id) => id,
+                None => insert_point(tx, &PatternKinds::new(), at, false)?,
+            });
+        }
+        half.via = ids;
+    }
+    Ok(())
+}
+
 /// Writes the shape values of the segment `id`.
 fn write_shape(
     tx: &mut Transaction<'_>,
@@ -394,7 +452,10 @@ fn split_segment(
         return Err(PatternError::OutOfRange { what: LENGTH }.into());
     }
     let (index, t) = locate(&data, length)?;
-    let cut = cut_curve(&data, index, t);
+    let mut cut = cut_curve(&data, index, t);
+    if data.view.shape == SegmentShape::Spline {
+        refine_cut(tx, &data, &mut cut, length)?;
+    }
     let smooth = data.view.shape != SegmentShape::Line;
     let vertex = match cut.reused {
         Some(via) => {
