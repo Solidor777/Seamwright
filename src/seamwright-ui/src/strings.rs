@@ -165,6 +165,14 @@ define_texts! {
     CanvasUnlockPiece => "canvas.unlock_piece",
     /// The context-menu entry that unlocks the contour that owns the clicked object.
     CanvasUnlockContour => "canvas.unlock_contour",
+    /// The overlap list entry for a piece. Placeholder: `name`.
+    CanvasHitPiece => "canvas.hit_piece",
+    /// The overlap list entry for an internal shape or hole.
+    CanvasHitContour => "canvas.hit_contour",
+    /// The overlap list entry for a point.
+    CanvasHitPoint => "canvas.hit_point",
+    /// The overlap list entry for a segment.
+    CanvasHitSegment => "canvas.hit_segment",
     /// The label of a piece that has no name.
     CanvasUnnamedPiece => "canvas.unnamed_piece",
     /// The zoom of the canvas as a percentage of the true size. Placeholder: `percent`.

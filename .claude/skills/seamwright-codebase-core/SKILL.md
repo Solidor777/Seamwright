@@ -38,7 +38,7 @@ The architecture document's crate table is the plan. This table records what exi
 |---|---|---|---|
 | `src/seamwright-geom/` | `seamwright-geom` | curves, paths, fitting, triangulation | `seamwright-codebase-geom` |
 | `src/seamwright-doc/` | `seamwright-doc` | document model, undo history, schema, messages, native format | `seamwright-codebase-doc` |
-| `src/seamwright-cmd/` | `seamwright-cmd` | registries, mod interface, session, built-in document mod, pattern mod (creation commands, drawing tools, `pattern.unlock`) | `seamwright-codebase-cmd` |
+| `src/seamwright-cmd/` | `seamwright-cmd` | registries, mod interface, session, built-in document mod, pattern mod (creation commands, drawing tools, selection and lock commands) | `seamwright-codebase-cmd` |
 | `src/seamwright-doc/src/pattern/`, `src/seamwright-cmd/src/builtin/pattern/`, `src/seamwright-ui/src/canvas/` | inside `seamwright-doc`, `seamwright-cmd` and `seamwright-ui` | pattern kinds, typed views, segment shapes, `PatternGeometry`, creation commands, drawing tools, the pattern canvas | `seamwright-codebase-pattern` |
 | `src/seamwright-io/` | `seamwright-io` | skeleton | this skill |
 | `src/seamwright-sim/` | `seamwright-sim` | skeleton | this skill |

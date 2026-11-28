@@ -82,6 +82,8 @@ pub(crate) enum CanvasRequest {
     ToggleLengths,
     /// Turn panning at the edges while dragging on or off.
     ToggleAutopan,
+    /// Turn lasso selection on or off.
+    ToggleLasso,
     /// Fill pieces in this style.
     SetPieceStyle(PieceStyle),
     /// Space the grid lines this many millimetres apart.
@@ -126,6 +128,7 @@ impl CanvasShared {
             CanvasRequest::ToggleNames => settings.show_names = !settings.show_names,
             CanvasRequest::ToggleLengths => settings.show_lengths = !settings.show_lengths,
             CanvasRequest::ToggleAutopan => settings.autopan = !settings.autopan,
+            CanvasRequest::ToggleLasso => settings.lasso = !settings.lasso,
             CanvasRequest::SetPieceStyle(style) => settings.piece_style = style,
             CanvasRequest::SetGridSpacing(spacing) => settings.grid_spacing = spacing,
             view_request => {

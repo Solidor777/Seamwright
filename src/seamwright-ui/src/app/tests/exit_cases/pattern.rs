@@ -76,6 +76,69 @@ fn rectangle_with_bottom_selected(shell: &mut Shell) {
     shell.step();
 }
 
+/// Creates three 10 mm squares named Sleeve, then clears the selection the creation commands set.
+fn three_sleeves(shell: &mut Shell) {
+    let params = [
+        ("width", Value::mm(10.0)),
+        ("height", Value::mm(10.0)),
+        ("name", Value::Text("Sleeve".to_owned())),
+    ];
+    for _ in 0..3 {
+        shell.run_pattern("pattern.create_rectangle", &params);
+    }
+    shell.run_command("canvas.clear_selection");
+}
+
+/// Selects the first piece of the active document.
+fn select_first_piece(shell: &mut Shell) {
+    let first = PatternGeometry::build(
+        shell
+            .app()
+            .session()
+            .active_document()
+            .expect("a document is open")
+            .editor()
+            .document(),
+    )
+    .pieces()[0]
+        .id;
+    let handle = shell.app().session().active().expect("a document is open");
+    shell
+        .app_mut()
+        .session_mut()
+        .set_selection(handle, Selection::from_ids([first]));
+    shell.step();
+}
+
+/// The number of selected objects of the active document.
+fn selected_count(shell: &Shell) -> usize {
+    let open = shell.app().session().active_document();
+    open.map_or(0, |open| open.selection().len())
+}
+
+/// Whether the first piece of the active document is locked.
+fn first_piece_locked(shell: &Shell) -> bool {
+    let open = shell
+        .app()
+        .session()
+        .active_document()
+        .expect("a document is open");
+    let geometry = PatternGeometry::build(open.editor().document());
+    geometry.is_locked(geometry.pieces()[0].id)
+}
+
+/// Whether the command changed the selection to `count` objects and left the undo log alone.
+fn selection_only(shell: &Shell, before: &Before, count: usize) -> bool {
+    selected_count(shell) == count && Before::of(shell).undo_len == before.undo_len
+}
+
+/// Whether the first piece is locked, the selection is empty and the command added one undo step.
+fn locked_and_cleared(shell: &Shell, before: &Before) -> bool {
+    first_piece_locked(shell)
+        && selected_count(shell) == 0
+        && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
+}
+
 /// The rows of the pattern commands.
 pub(super) fn cases() -> Vec<Case> {
     vec![
@@ -120,6 +183,41 @@ pub(super) fn cases() -> Vec<Case> {
         Case::new("pattern.add_perpendicular_line")
             .setup(|shell, _| rectangle_with_bottom_selected(shell))
             .check(one_internal_added),
+        Case::new("pattern.select_all_pieces")
+            .setup(|shell, _| three_sleeves(shell))
+            .check(|shell, before| selection_only(shell, before, 3)),
+        Case::new("pattern.invert_selection")
+            .setup(|shell, _| {
+                three_sleeves(shell);
+                select_first_piece(shell);
+            })
+            .check(|shell, before| selection_only(shell, before, 2)),
+        Case::new("pattern.select_same")
+            .setup(|shell, _| {
+                three_sleeves(shell);
+                select_first_piece(shell);
+            })
+            .values(&[("Param", "name")])
+            .check(|shell, before| selection_only(shell, before, 3)),
+        Case::new("pattern.lock_selection")
+            .setup(|shell, _| big_rectangle(shell))
+            .check(locked_and_cleared),
+        Case::new("pattern.lock_all")
+            .setup(|shell, _| big_rectangle(shell))
+            .values(&[("Category", "Pieces")])
+            .check(|shell, before| {
+                first_piece_locked(shell)
+                    && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
+            }),
+        Case::new("pattern.unlock_all")
+            .setup(|shell, _| {
+                big_rectangle(shell);
+                shell.run_command("pattern.lock_selection");
+            })
+            .check(|shell, before| {
+                !first_piece_locked(shell)
+                    && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
+            }),
         Case::new("pattern.set_contour_role")
             .setup(|shell, _| rectangle_with_internal(shell))
             .values(&[("Role", "Hole")])

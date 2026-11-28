@@ -42,6 +42,7 @@ fn settings_round_trip_through_json() {
             show_lengths: true,
             piece_style: style,
             autopan: false,
+            lasso: true,
         };
         assert_eq!(CanvasSettings::from_json(&settings.to_json()), Ok(settings));
     }
