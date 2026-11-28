@@ -49,6 +49,7 @@
 - Add pleats (knife, box, accordion) and slash and spread.
 - Add seam allowance with per-edge width and corner rules, tested against golden fixtures.
 - Add notches, grainline, text annotations, pattern symbols and baselines.
+- Add notches placed while walking two edges.
 - Add grouping, piece information fields and revision notes.
 - Exit: a lined jacket pattern can be developed from a block with seam allowances and markings.
 - Inventory areas: pattern-edit, pattern-annotation, darts-pleats-fullness.

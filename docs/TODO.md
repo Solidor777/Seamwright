@@ -83,3 +83,7 @@
 ## Geometry
 
 - Decide how `Curve::intersect` treats two exactly coincident curved curves, which today runs for minutes; settle it when paste in place or offset callers can produce such curves.
+
+## Pattern annotation
+
+- Add notches placed while walking two edges, in Milestone 4 with the other notch work.

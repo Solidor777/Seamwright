@@ -109,7 +109,7 @@ These five inputs are the most likely to bite a pattern maker in Part B. The spe
 - Tasks run in order. Each builds alone and leaves every gate green. The program runs after every task.
 - **Engine addition:** Task 13 (fragments, the session clipboard, `ReadErrorKind::DanglingReference`). **Shell addition:** Task 15 (system clipboard).
 - **Owner consent:** no task needs a new crate.
-- **Not built in this milestone** (reported to the owner for a decision; Task 18 logs each one the owner confirms as deferred in `docs/TODO.md`): the width-height ratio link in typed shape dialogs; the perpendicular line's "refer to the opposite segment" option; the auto-suggested optimum in point reduction; notches added while walking (notches arrive with seam allowances).
+- **Owner rulings on the items first left out:** notches added while walking move to Milestone 4, which adds notches (written into `docs/PLAN.md` Milestone 4 and `docs/TODO.md`). The width-height ratio link in typed shape prompts (Task 19), the perpendicular line's end-at segment (Task 2) and the suggested amount in point reduction (Task 8) are built here. Task 19 runs after Task 1 and before Task 16.
 - **Shared test helpers.** Pattern command test helpers (Part A's `pattern_session`, `run`, `geometry`, `snapshot`, `undo`, `points`, `choices`, and every helper a task below names as "documented") live in `src/seamwright-cmd/src/builtin/pattern/fixtures.rs`, declared `#[cfg(test)] mod fixtures;` in the pattern module, items `pub(crate)`, so every pattern test module uses one copy. Task 1 moves Part A's helpers there from `create/tests/mod.rs`. Interface test helpers and `Shell` methods go in `src/seamwright-ui/src/fixtures.rs`. Before adding a helper, search both files: several tasks name the same helper (`rect`, `lock`, `selected`, `undo_len`, `shell_rect`), and it is written once.
 - **Task size:** the largest are Task 4 (transforms and canvas drags) and Task 12 (measurement and walking). Each reads the pattern command module, the canvas module and its brief, under 300,000 characters.
 
@@ -275,10 +275,10 @@ fn the_piece_comes_from_the_selection_and_locked_pieces_refuse() {
 **Interfaces:**
 - Consumes: Task 1; Part A tools and canvas tool input; `Path::intersections`.
 - Produces:
-  - `pattern.add_perpendicular_line` "Add Perpendicular Line…": `source` (`Ref { kinds: [pattern.point, pattern.segment], optional: true }`, default null: the selection's primary), `angle` (rad `−2π..=2π`, default π/2), `reference` (`Choice` `local`, `x_axis`, `y_axis`; default `local`), `length` (mm `0.01..=1e6`, default 50), `extend_to_outline` (`Bool`, default false), `both_sides` (`Bool`, default false), `reverse` (`Bool`, default false), `at_middle` (`Bool`, default true), `distance` (mm `0..=1e6`, default 0).
+  - `pattern.add_perpendicular_line` "Add Perpendicular Line…": `source` (`Ref { kinds: [pattern.point, pattern.segment], optional: true }`, default null: the selection's primary), `angle` (rad `−2π..=2π`, default π/2), `reference` (`Choice` `local`, `x_axis`, `y_axis`; default `local`), `length` (mm `0.01..=1e6`, default 50), `extend_to_outline` (`Bool`, default false), `end_at` (`Ref { kinds: [pattern.segment], optional: true }`, default null), `both_sides` (`Bool`, default false), `reverse` (`Bool`, default false), `at_middle` (`Bool`, default true), `distance` (mm `0..=1e6`, default 0).
     - Base point: a point source's position; a segment source's point at half its length (`at_middle`) or at `distance` from its start (`distance` beyond the length gives `OutOfRange { what: "length" }`).
     - Direction: `local` is the unit tangent at the base point (for a vertex, the start tangent of its outgoing segment; for a via, the curve's tangent there) rotated by `angle`; `x_axis` is `(1, 0)` rotated by `angle`; `y_axis` is `(0, 1)` rotated by `angle`; `reverse` negates it.
-    - The line runs from the base point to `base + length · dir`; `both_sides` makes it run from `base − length · dir`. With `extend_to_outline`, each free end lies instead at the first crossing farther than 1e-6 mm of the ray with the piece outline (none gives `NoIntersection`).
+    - The line runs from the base point to `base + length · dir`; `both_sides` makes it run from `base − length · dir`. With `extend_to_outline`, each free end lies instead at the first crossing farther than 1e-6 mm of the ray with the piece outline (none gives `NoIntersection`). With `end_at` set (a segment of the same piece, outline or internal; another piece's segment gives `BadValue { object: segment, param: "end_at" }`), each free end lies at the first crossing farther than 1e-6 mm of the ray with that segment's curves, passing any other segment on the way (none gives `NoIntersection`); `end_at` takes precedence over `extend_to_outline`.
     - The result is an open internal contour of two nodes (a line) on the source's piece, selected.
   - Tools (each a reuse of Part A's tool code with a different command, not a copy):
 
@@ -287,11 +287,11 @@ fn the_piece_comes_from_the_selection_and_locked_pieces_refuse() {
 | `pattern.internal_polygon` | "Internal Polygon" | Shift+P | `pattern.add_internal_polygon` | `closed`, `mirror`, `role` |
 | `pattern.internal_rectangle` | "Internal Rectangle" | Shift+R | `pattern.add_internal_rectangle` | `role`, `count`, `interval`, `angle` |
 | `pattern.internal_ellipse` | "Internal Ellipse" | Shift+E | `pattern.add_internal_ellipse` | `role`, `count`, `interval`, `angle` |
-| `pattern.perpendicular_line` | "Perpendicular Line" | | `pattern.add_perpendicular_line` | every parameter but `source` |
+| `pattern.perpendicular_line` | "Perpendicular Line" | | `pattern.add_perpendicular_line` | every parameter but `source` and `end_at` |
 
     - The internal tools take their piece from the first pointer input: the unlocked piece whose outline contains `press` (the topmost), else the selection's piece, else they reject with `NoPiece`. The polygon tool with `closed = false` finishes on `Confirm` with 2 or more vertices; clicking the first vertex closes only when `closed` is true.
     - The internal rectangle and ellipse tools finish with `horizontal_from = left`, `horizontal_distance = shape.min.x − outline.min.x`, `vertical_from = top`, `vertical_distance = outline.max.y − shape.max.y`, so the command recreates the drawn shape.
-    - The perpendicular line tool's prompt is `PickKind::Object { kinds: [pattern.point, pattern.segment] }` with message `pattern.prompt_pick_point_or_segment` "Pick a point or a segment."; an object input finishes with `source` and the options.
+    - The perpendicular line tool's prompt is `PickKind::Object { kinds: [pattern.point, pattern.segment] }` with message `pattern.prompt_pick_point_or_segment` "Pick a point or a segment."; an object input stores `source` and the prompt becomes message `pattern.prompt_pick_end_segment` "Pick the edge to end at, or press Enter to stop at the length or outline." accepting `PickKind::Object { kinds: [pattern.segment] }` and `Confirm`; a segment input finishes with `source`, `end_at` and the options, `Confirm` finishes with `source` and the options.
   - Canvas: when the active prompt accepts `PickKind::Object { kinds }`, a primary click picks with a filter restricted to those kinds and sends `ToolInput::Object(id)`; a miss does nothing.
   - Tool strip buttons for the four tools, with icons `Icon::PEN_NIB` (`'\u{f5ad}'`), `SQUARE_PLUS` (`'\u{f0fe}'`), `CIRCLE_PLUS` (`'\u{f055}'`), `RULER_COMBINED` (`'\u{f546}'`). Unverified code points; the glyph test confirms them (correct a failing one from the bundled release's icon list).
 
@@ -911,6 +911,7 @@ fn the_original_outline_shows_during_a_point_drag() {
   - **Scale curvature.** A Bezier scales both handles by `factor`; a conic moves its control point to `M + factor · (P1 − M)` with `M` the chord midpoint; a spline scales each via's offset from the chord line (perpendicular component) by `factor`; a line gives `NotCurved(segment)`.
   - **Round corner.** The vertex's two segments are cut at `length` from the vertex along each (exact split; `length` at or beyond either segment's length gives `OutOfRange { what: "length" }`); the vertex and the two short parts are removed; a Bezier joins the two new points with handles along the cut curves' tangents toward the old vertex, each of length `curvature × length`. A vertex of an open contour's end gives `OutOfRange { what: "point" }`. A vertex left with fewer than 3 outline vertices cannot occur (rounding adds a vertex).
   - **Reduce.** Each selected spline segment keeps the vias `reduce_spline_vias` returns (removed via points leave the document). Each maximal run of consecutive Bezier segments in a contour joined at smooth, unlocked vertices is reduced with `reduce_cubic_chain` (locked vertices are pinned); removed vertices leave the document and the merged segments take the returned cubics' handles. Corners, locked points and line segments never change.
+  - **Suggested amount.** Engine addition: `CommandDef` gains `suggest: Option<SuggestFn>`, `type SuggestFn = fn(&Document, &Selection, &ParamValues) -> Option<ParamValues>`; every `CommandDef` sets it (`None` for all but this command). When the parameter prompt's command has one, the prompt shows a button `Text::PromptSuggest` "Suggest"; clicking it calls the function with the active document, its selection and the prompt's current values and replaces the fields it returns. `pattern.reduce_points` suggests `mode = ratio` and the `ratio` that keeps the same number of points as `tolerance` mode at 0.2 mm keeps on the same segments (under `ReduceTarget::Ratio`'s meaning), or `None` when nothing would be removed. A test checks the suggested ratio run gives the same point count as the 0.2 mm tolerance run on the test curve, and a shell test clicks Suggest and checks the ratio field.
   - Canvas mode `canvas.mode_curvature` "Edit Curvature" (shortcut C, `CanvasMode::Curvature`): a drag on a segment runs `pattern.bend_segment` each frame with the press's length fraction as `t` and the cursor as `to`, one gesture.
   - Tool `pattern.round_corner` "Round Corner" (no shortcut; new icon `Icon::CIRCLE_HALF_STROKE` (`'\u{f042}'`, unverified, confirmed by the glyph test), shown in the tool strip): prompt `Object { kinds: [pattern.point] }` with message `pattern.prompt_pick_corner` "Pick a corner to round."; then `Pointer` and `Value { name: length }` with message `pattern.prompt_round_length` "Click or type the rounding length."; a pointer input uses the distance from the corner to `press`. Finishes `pattern.smooth_corner` with `point`, `length` and its `curvature` option.
 
@@ -1495,6 +1496,25 @@ fn foreign_clipboard_text_pastes_nothing() {
 - [ ] **Step 4: Run** `cargo test --all` and the five push-tier Rust commands. Expected: PASS.
 - [ ] **Step 5: Run** `pnpm gate:commit`. Expected: PASS.
 - [ ] **Step 6: Commit.** `git add src/seamwright-ui .claude/skills` then `git commit -m "Share pattern fragments through the system clipboard"`.
+
+---
+
+### Task 19: Keep proportions in typed shape prompts
+
+**Files:**
+- Modify: `src/seamwright-doc/src/schema.rs` and its tests, `src/seamwright-cmd/src/builtin/pattern/{create.rs, internals.rs}` and their tests, the parameter prompt in `src/seamwright-ui/src/` (`invoke.rs`, `editors.rs`) and its tests, `src/seamwright-ui/src/strings.rs`, `src/seamwright-ui/strings/en.json`, `.claude/skills/seamwright-codebase-doc/SKILL.md`, `.claude/skills/seamwright-codebase-ui/SKILL.md`, `.claude/skills/seamwright-codebase-pattern/SKILL.md`
+- Read first: `.claude/skills/seamwright-codebase-doc/SKILL.md`, `.claude/skills/seamwright-codebase-ui/SKILL.md`, `src/seamwright-doc/src/schema.rs` (`ParamSchema`), `src/seamwright-ui/src/invoke.rs`.
+
+**Interfaces:**
+- Consumes: Task 1 (`pattern.add_internal_rectangle`, `pattern.add_internal_ellipse`); Part A `pattern.create_rectangle`, `pattern.create_ellipse`.
+- Produces:
+  - Engine addition: `ParamSchema::with_ratio_link(self, a: ParamName, b: ParamName) -> Result<ParamSchema, SchemaError>` marks two parameters of the schema as a proportional pair; both must exist and be `Number` types of the same unit, else `SchemaError::InvalidDefinition` with reason `invalid_ratio_link`. `ParamSchema::ratio_links(&self) -> &[(ParamName, ParamName)]`. The link changes no check and no run: a command still gets each value as given.
+  - The four shape commands link `width` and `height`.
+  - Parameter prompt: between the fields of a linked pair it shows a toggle `Text::PromptKeepRatio` "Keep proportions", off when the prompt opens. While it is on, committing a new value `v` in one field sets the other to `other × v / old`, where `old` and `other` are the two values before the edit; when `old` is 0 or either value is unset, the other field is left as it is.
+- [ ] **Step 1: Write the failing tests:** schema tests for `with_ratio_link` (a valid pair, an unknown name, a non-number, mixed units); a shell test that opens "Add Internal Rectangle…" on a selected piece, types width 20 and height 10, turns on Keep proportions, types width 40 and checks height reads 20, then applies and checks a 40 × 20 contour.
+- [ ] **Step 2: Implement** until they pass.
+- [ ] **Step 3: Skills.** The doc skill states the ratio link and that it changes no check; the ui skill states the prompt toggle; the pattern skill lists the linked commands.
+- [ ] **Step 4: Commit.** `git commit -m "Keep proportions between linked fields in parameter prompts"`.
 
 ---
 
