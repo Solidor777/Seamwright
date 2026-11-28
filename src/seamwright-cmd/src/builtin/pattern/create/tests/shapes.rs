@@ -4,8 +4,10 @@
 use seamwright_doc::pattern::SegmentShape;
 use seamwright_doc::{ObjectId, SchemaError, Value};
 
-use super::{assert_close, geometry, pattern_session, run, snapshot, undo};
 use crate::CommandError;
+use crate::builtin::pattern::fixtures::{
+    assert_close, geometry, pattern_session, run, snapshot, undo,
+};
 
 #[test]
 fn every_creation_command_runs_undoes_and_compares() {

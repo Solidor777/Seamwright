@@ -4,7 +4,7 @@
 use seamwright_doc::{ObjectId, Value};
 
 use crate::Session;
-use crate::builtin::pattern::create::tests::{geometry, pattern_session, run, snapshot, undo};
+use crate::builtin::pattern::fixtures::{geometry, pattern_session, run, snapshot, undo};
 
 /// The piece id of the only piece of the active document, and that session, after creating one
 /// rectangle.

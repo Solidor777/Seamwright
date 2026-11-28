@@ -29,7 +29,7 @@ use crate::{
 };
 
 #[cfg(test)]
-pub(super) mod tests;
+mod tests;
 
 /// The id of the command that creates a rectangle piece.
 pub const CMD_CREATE_RECTANGLE: &str = "pattern.create_rectangle";
@@ -52,7 +52,7 @@ pub(super) const KINDS: &str = "kinds";
 /// The name of the polygon handle list parameter, in millimetres.
 pub(super) const HANDLES: &str = "handles";
 /// The name of the polygon mirror parameter.
-const MIRROR: &str = "mirror";
+pub(super) const MIRROR: &str = "mirror";
 /// The name of the spiral inner radius parameter, in millimetres.
 const INNER_RADIUS: &str = "inner_radius";
 /// The most characters a piece name holds.
@@ -107,21 +107,21 @@ pub(super) const CORNER: &str = "corner";
 /// The name of the centre parameter of an ellipse or circle.
 pub(super) const CENTRE: &str = "centre";
 /// The name of the parameter that says which circle measure `size` is.
-const SIZE_BY: &str = "size_by";
+pub(super) const SIZE_BY: &str = "size_by";
 /// The name of the circle size parameter, in millimetres.
-const SIZE: &str = "size";
+pub(super) const SIZE: &str = "size";
 /// The name of the number-of-copies parameter.
-const COUNT: &str = "count";
+pub(super) const COUNT: &str = "count";
 /// The name of the gap-between-copies parameter, in millimetres.
-const INTERVAL: &str = "interval";
+pub(super) const INTERVAL: &str = "interval";
 /// The name of the replication direction parameter, in radians.
-const ANGLE: &str = "angle";
+pub(super) const ANGLE: &str = "angle";
 /// The name of the piece name parameter.
 const NAME: &str = "name";
 /// The size choice that measures a circle across.
-const DIAMETER: &str = "diameter";
+pub(super) const DIAMETER: &str = "diameter";
 /// The size choice that measures a circle from its centre.
-const RADIUS: &str = "radius";
+pub(super) const RADIUS: &str = "radius";
 /// The size choice that measures a circle around.
 const CIRCUMFERENCE: &str = "circumference";
 
@@ -131,18 +131,30 @@ pub(super) fn pn(text: &str) -> ParamName {
 }
 
 /// The command id `text`, one of the constants of this module.
-fn id(text: &str) -> CommandId {
+pub(super) fn id(text: &str) -> CommandId {
     CommandId::parse(text).expect("the id constants of this module are qualified names")
 }
 
 /// A parameter definition named `name` with the label `label`.
-fn def(name: &str, label: &str, ty: ParamType, default: Option<Value>) -> ParamDef {
+pub(super) fn def(name: &str, label: &str, ty: ParamType, default: Option<Value>) -> ParamDef {
     ParamDef {
         name: pn(name),
         label: label.to_owned(),
         ty,
         default,
     }
+}
+
+/// The circle size parameter that says which measure `size` is; it defaults to the diameter.
+pub(super) fn size_by_def() -> ParamDef {
+    def(
+        SIZE_BY,
+        "Size by",
+        ParamType::Choice {
+            options: vec![option(DIAMETER), option(RADIUS), option(CIRCUMFERENCE)],
+        },
+        Some(Value::Choice(DIAMETER.to_owned())),
+    )
 }
 
 /// A required size in millimetres from 0.01 to 1e6.
@@ -165,8 +177,8 @@ fn point_def(name: &str, label: &str) -> ParamDef {
     )
 }
 
-/// The four parameters every creation command ends with: copies, gap, direction and name.
-pub(super) fn replication_defs() -> Vec<ParamDef> {
+/// The three parameters that place copies of a shape: count, gap and direction.
+pub(super) fn copies_defs() -> Vec<ParamDef> {
     vec![
         def(
             COUNT,
@@ -194,8 +206,14 @@ pub(super) fn replication_defs() -> Vec<ParamDef> {
             },
             Some(Value::rad(0.0)),
         ),
-        name_def(),
     ]
+}
+
+/// The four parameters every creation command ends with: copies, gap, direction and name.
+pub(super) fn replication_defs() -> Vec<ParamDef> {
+    let mut defs = copies_defs();
+    defs.push(name_def());
+    defs
 }
 
 /// The piece name parameter, empty by default.
@@ -219,7 +237,7 @@ fn schema(leading: Vec<ParamDef>) -> ParamSchema {
 }
 
 /// The value of the required number parameter `name`.
-fn number(params: &ParamValues, name: &str) -> Result<f64, CommandError> {
+pub(super) fn number(params: &ParamValues, name: &str) -> Result<f64, CommandError> {
     match params.get(&pn(name)) {
         Some(Value::Number { value, .. }) => Ok(*value),
         _ => Err(missing(name)),
@@ -227,7 +245,7 @@ fn number(params: &ParamValues, name: &str) -> Result<f64, CommandError> {
 }
 
 /// The value of the required point parameter `name`.
-fn point(params: &ParamValues, name: &str) -> Result<DVec2, CommandError> {
+pub(super) fn point(params: &ParamValues, name: &str) -> Result<DVec2, CommandError> {
     match params.get(&pn(name)) {
         Some(Value::Point(point)) => Ok(*point),
         _ => Err(missing(name)),
@@ -243,7 +261,7 @@ fn name_of(params: &ParamValues) -> Result<&String, CommandError> {
 }
 
 /// The id of the option chosen in the choice parameter `name`.
-fn choice<'a>(params: &'a ParamValues, name: &str) -> Result<&'a str, CommandError> {
+pub(super) fn choice<'a>(params: &'a ParamValues, name: &str) -> Result<&'a str, CommandError> {
     match params.get(&pn(name)) {
         Some(Value::Choice(id)) => Ok(id),
         _ => Err(missing(name)),
@@ -251,7 +269,7 @@ fn choice<'a>(params: &'a ParamValues, name: &str) -> Result<&'a str, CommandErr
 }
 
 /// The value of the required boolean parameter `name`.
-fn flag(params: &ParamValues, name: &str) -> Result<bool, CommandError> {
+pub(super) fn flag(params: &ParamValues, name: &str) -> Result<bool, CommandError> {
     match params.get(&pn(name)) {
         Some(Value::Bool(value)) => Ok(*value),
         _ => Err(missing(name)),
@@ -289,12 +307,12 @@ fn choice_list<'a>(params: &'a ParamValues, name: &str) -> Result<Vec<&'a str>, 
 }
 
 /// The error for a run that lacks the parameter `name` in the form its schema gives it.
-fn missing(name: &str) -> CommandError {
+pub(super) fn missing(name: &str) -> CommandError {
     CommandError::Params(seamwright_doc::SchemaError::MissingParam { name: pn(name) })
 }
 
 /// The refusal for a shape the geometry crate rejects despite a size inside the schema range.
-fn geometry_refused(error: GeomError) -> CommandError {
+pub(super) fn geometry_refused(error: GeomError) -> CommandError {
     tracing::warn!(?error, "the geometry crate refused a creation shape");
     PatternError::OutOfRange { what: "size" }.into()
 }
@@ -353,7 +371,11 @@ fn create_pieces(
 }
 
 /// The four line segments of the rectangle with lower-left corner `corner`, counter-clockwise.
-fn rectangle_curves(corner: DVec2, width: f64, height: f64) -> Result<Vec<Curve>, GeomError> {
+pub(super) fn rectangle_curves(
+    corner: DVec2,
+    width: f64,
+    height: f64,
+) -> Result<Vec<Curve>, GeomError> {
     let points = [
         corner,
         corner + DVec2::new(width, 0.0),
@@ -369,7 +391,11 @@ fn rectangle_curves(corner: DVec2, width: f64, height: f64) -> Result<Vec<Curve>
 }
 
 /// The four conic segments of the ellipse with the given centre and full axes, in millimetres.
-fn ellipse_curves(centre: DVec2, width: f64, height: f64) -> Result<Vec<Curve>, GeomError> {
+pub(super) fn ellipse_curves(
+    centre: DVec2,
+    width: f64,
+    height: f64,
+) -> Result<Vec<Curve>, GeomError> {
     Ok(ellipse(centre, width / 2.0, height / 2.0, 0.0)?
         .into_iter()
         .map(Curve::Conic)
@@ -404,20 +430,24 @@ fn create_ellipse(
     create_pieces(context, params, curves)
 }
 
+/// The diameter in millimetres of the circle whose `size` (millimetres) is measured by the choice
+/// `by`: a diameter, a radius or a circumference.
+pub(super) fn circle_diameter(size: f64, by: &str) -> f64 {
+    match by {
+        DIAMETER => size,
+        RADIUS => 2.0 * size,
+        _ => size / PI,
+    }
+}
+
 /// The circle command: `size` is a diameter, a radius or a circumference in millimetres.
 fn create_circle(
     context: &mut CommandContext<'_>,
     params: &ParamValues,
 ) -> Result<(), CommandError> {
     let size = number(params, SIZE)?;
-    let Some(Value::Choice(by)) = params.get(&pn(SIZE_BY)) else {
-        return Err(missing(SIZE_BY));
-    };
-    let diameter = match by.as_str() {
-        DIAMETER => size,
-        RADIUS => 2.0 * size,
-        _ => size / PI,
-    };
+    let by = choice(params, SIZE_BY)?;
+    let diameter = circle_diameter(size, by);
     let curves =
         ellipse_curves(point(params, CENTRE)?, diameter, diameter).map_err(geometry_refused)?;
     create_pieces(context, params, curves)
@@ -474,8 +504,8 @@ fn read_vertices(params: &ParamValues) -> Result<Vec<Vertex>, CommandError> {
 }
 
 /// `vertices` with each vertex closer than `LENGTH_TOLERANCE` to the previous kept one dropped,
-/// and with trailing vertices that coincide with the first dropped too.
-fn merge_coincident(vertices: Vec<Vertex>) -> Vec<Vertex> {
+/// and, when `closed`, with trailing vertices that coincide with the first dropped too.
+fn merge_coincident(vertices: Vec<Vertex>, closed: bool) -> Vec<Vertex> {
     let mut kept: Vec<Vertex> = Vec::with_capacity(vertices.len());
     for vertex in vertices {
         if kept
@@ -485,7 +515,8 @@ fn merge_coincident(vertices: Vec<Vertex>) -> Vec<Vertex> {
             kept.push(vertex);
         }
     }
-    while kept.len() > 1
+    while closed
+        && kept.len() > 1
         && let (Some(first), Some(last)) = (kept.first(), kept.last())
         && first.at.distance(last.at) < LENGTH_TOLERANCE
     {
@@ -528,17 +559,27 @@ fn mirrored(vertices: Vec<Vertex>, mode: &str) -> Result<Vec<Vertex>, GeomError>
     Ok(all)
 }
 
-/// The closed outline nodes of `vertices`.
+/// The nodes of the contour through `vertices`: closed, or an open chain from the first vertex to
+/// the last.
 ///
-/// The list is rotated to start at a vertex that is not a curve vertex. Each curve vertex becomes
-/// a via point of the spline on the edge it lies on. The edge between two nodes is a spline when
-/// it has via points, else a Bezier when either end is a bezier vertex, else a line; a corner end
-/// of a spline or Bezier edge has a zero handle, which is automatic for a spline.
-fn polygon_nodes(vertices: &[Vertex]) -> Result<Vec<NodeDesc>, CommandError> {
-    let start = vertices
-        .iter()
-        .position(|vertex| vertex.kind != VertexKind::Curve)
-        .ok_or(PatternError::OutOfRange { what: KINDS })?;
+/// A closed list is rotated to start at a vertex that is not a curve vertex; an open list must
+/// begin and end with one. Each curve vertex becomes a via point of the spline on the edge it
+/// lies on. The edge between two nodes is a spline when it has via points, else a Bezier when
+/// either end is a bezier vertex, else a line; a corner end of a spline or Bezier edge has a zero
+/// handle, which is automatic for a spline. The two ends of an open chain are not smooth.
+fn polygon_nodes(vertices: &[Vertex], closed: bool) -> Result<Vec<NodeDesc>, CommandError> {
+    let start = if closed {
+        vertices
+            .iter()
+            .position(|vertex| vertex.kind != VertexKind::Curve)
+    } else {
+        let curved_end = [vertices.first(), vertices.last()]
+            .into_iter()
+            .flatten()
+            .any(|vertex| vertex.kind == VertexKind::Curve);
+        (!curved_end).then_some(0)
+    }
+    .ok_or(PatternError::OutOfRange { what: KINDS })?;
     let mut anchors: Vec<(Vertex, Vec<DVec2>)> = Vec::new();
     for vertex in vertices.iter().cycle().skip(start).take(vertices.len()) {
         match (vertex.kind, anchors.last_mut()) {
@@ -546,11 +587,16 @@ fn polygon_nodes(vertices: &[Vertex]) -> Result<Vec<NodeDesc>, CommandError> {
             _ => anchors.push((*vertex, Vec::new())),
         }
     }
-    let ends = anchors.iter().cycle().skip(1);
-    Ok(anchors
+    let ends: Vec<&(Vertex, Vec<DVec2>)> = if closed {
+        anchors.iter().cycle().skip(1).take(anchors.len()).collect()
+    } else {
+        anchors.iter().skip(1).collect()
+    };
+    let mut nodes: Vec<NodeDesc> = anchors
         .iter()
         .zip(ends)
-        .map(|((from, vias), (to, _))| {
+        .enumerate()
+        .map(|(index, ((from, vias), (to, _)))| {
             let start_handle = if from.kind == VertexKind::Bezier {
                 from.handle
             } else {
@@ -577,11 +623,44 @@ fn polygon_nodes(vertices: &[Vertex]) -> Result<Vec<NodeDesc>, CommandError> {
             };
             NodeDesc {
                 at: from.at,
-                smooth: from.kind == VertexKind::Bezier,
+                smooth: from.kind == VertexKind::Bezier && (closed || index > 0),
                 edge,
             }
         })
-        .collect())
+        .collect();
+    if !closed && let Some((last, _)) = anchors.last() {
+        nodes.push(NodeDesc {
+            at: last.at,
+            smooth: false,
+            edge: EdgeDesc::Line,
+        });
+    }
+    Ok(nodes)
+}
+
+/// The contour that the polygon parameters (`vertices`, `kinds`, `handles`, `mirror`) describe,
+/// with the role `role`. A closed contour needs three vertices and an open one two, after
+/// coincident vertices merge.
+pub(super) fn polygon_contour(
+    params: &ParamValues,
+    role: ContourRole,
+    closed: bool,
+) -> Result<ContourDesc, CommandError> {
+    let vertices = merge_coincident(read_vertices(params)?, closed);
+    let needed = if closed { 3 } else { 2 };
+    if vertices.len() < needed {
+        return Err(PatternError::TooFewPoints {
+            needed,
+            found: vertices.len(),
+        }
+        .into());
+    }
+    let vertices = mirrored(vertices, choice(params, MIRROR)?).map_err(geometry_refused)?;
+    Ok(ContourDesc {
+        role,
+        closed,
+        nodes: polygon_nodes(&vertices, closed)?,
+    })
 }
 
 /// The polygon command.
@@ -589,20 +668,7 @@ fn create_polygon(
     context: &mut CommandContext<'_>,
     params: &ParamValues,
 ) -> Result<(), CommandError> {
-    let vertices = merge_coincident(read_vertices(params)?);
-    if vertices.len() < 3 {
-        return Err(PatternError::TooFewPoints {
-            needed: 3,
-            found: vertices.len(),
-        }
-        .into());
-    }
-    let vertices = mirrored(vertices, choice(params, MIRROR)?).map_err(geometry_refused)?;
-    let outline = ContourDesc {
-        role: ContourRole::Outline,
-        closed: true,
-        nodes: polygon_nodes(&vertices)?,
-    };
+    let outline = polygon_contour(params, ContourRole::Outline, true)?;
     create_piece(context, params, outline)
 }
 
@@ -808,7 +874,7 @@ fn create_piece(
 
 /// A choice option with the id `id`, labelled with the id's underscores shown as spaces and its
 /// first letter capitalised.
-fn option(id: &str) -> ChoiceOption {
+pub(super) fn option(id: &str) -> ChoiceOption {
     let spaced = id.replace('_', " ");
     let mut chars = spaced.chars();
     let label = chars
@@ -845,18 +911,10 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
             ]),
         ),
     )?;
-    let size_by = def(
-        SIZE_BY,
-        "Size by",
-        ParamType::Choice {
-            options: vec![option(DIAMETER), option(RADIUS), option(CIRCUMFERENCE)],
-        },
-        Some(Value::Choice(DIAMETER.to_owned())),
-    );
     registrar.command(
         CommandDef::new(id(CMD_CREATE_CIRCLE), "New Circle Piece…", create_circle).with_params(
             schema(vec![
-                size_by,
+                size_by_def(),
                 size_def(SIZE, "Size"),
                 point_def(CENTRE, "Centre"),
             ]),
@@ -867,7 +925,13 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
 
 /// A list parameter of items of type `item`. A list that may be empty defaults to empty; any
 /// other list is required.
-fn list_def(name: &str, label: &str, item: ParamType, min_len: usize, max_len: usize) -> ParamDef {
+pub(super) fn list_def(
+    name: &str,
+    label: &str,
+    item: ParamType,
+    min_len: usize,
+    max_len: usize,
+) -> ParamDef {
     let default = (min_len == 0).then(|| Value::List(Vec::new()));
     let ty = ParamType::List {
         item: Box::new(item),
@@ -878,14 +942,20 @@ fn list_def(name: &str, label: &str, item: ParamType, min_len: usize, max_len: u
 }
 
 /// A choice type over the option ids `ids`.
-fn choice_type(ids: &[&str]) -> ParamType {
+pub(super) fn choice_type(ids: &[&str]) -> ParamType {
     ParamType::Choice {
         options: ids.iter().map(|id| option(id)).collect(),
     }
 }
 
 /// A number parameter in `unit` from `min` to `max` with the default `default`.
-fn number_def(name: &str, label: &str, unit: Unit, range: (f64, f64), default: f64) -> ParamDef {
+pub(super) fn number_def(
+    name: &str,
+    label: &str,
+    unit: Unit,
+    range: (f64, f64),
+    default: f64,
+) -> ParamDef {
     let ty = ParamType::Number {
         unit,
         min: range.0,

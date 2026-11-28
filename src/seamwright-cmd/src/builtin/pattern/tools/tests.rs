@@ -6,7 +6,7 @@ use seamwright_doc::pattern::{PatternError, PatternGeometry, SegmentShape};
 use seamwright_doc::{ParamName, ParamValues, Value};
 
 use super::{TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_POLYGON, TOOL_RECTANGLE};
-use crate::builtin::pattern::create::tests::{geometry, pattern_session};
+use crate::builtin::pattern::fixtures::{geometry, pattern_session};
 use crate::{Modifiers, PointerInput, Session, ToolError, ToolId, ToolInput, ToolProgress};
 
 /// The pick distance of every gesture these tests send, in millimetres.
@@ -286,7 +286,7 @@ fn a_freehand_click_is_refused_for_too_few_points() {
 /// Every drawing tool's command runs as one undo step that restores the document.
 #[test]
 fn a_tool_run_is_one_undo_step() {
-    use crate::builtin::pattern::create::tests::{snapshot, undo};
+    use crate::builtin::pattern::fixtures::{snapshot, undo};
     let mut s = started(TOOL_RECTANGLE);
     let before = snapshot(&s);
     s.tool_input(drag(

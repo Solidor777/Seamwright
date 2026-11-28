@@ -4,7 +4,7 @@
 use glam::dvec2;
 use seamwright_doc::pattern::Severity;
 
-use super::{geometry, pattern_session, points, run};
+use crate::builtin::pattern::fixtures::{geometry, pattern_session, points, run};
 
 #[test]
 fn freehand_strokes_fit_within_tolerance() {

@@ -9,11 +9,12 @@ use seamwright_doc::pattern::{
     ContourRole, ContourView, PatternError, PatternGeometry, SegmentView,
 };
 use seamwright_doc::{Editor, Message, ObjectId, ParamName, Value};
-use seamwright_geom::{Curve, LineSeg, ellipse};
+use seamwright_geom::{Aabb, Curve, LineSeg, ellipse};
 
 use super::{
-    ContourDesc, EdgeDesc, NodeDesc, PieceDesc, check_pieces, extent_along, insert_contour,
-    insert_piece, read_contour, read_piece, replica_offsets,
+    ContourDesc, EdgeDesc, HorizontalFrom, NodeDesc, PieceDesc, Placement, VerticalFrom,
+    check_pieces, extent_along, insert_contour, insert_piece, place_inside, read_contour,
+    read_piece, replica_offsets,
 };
 use crate::CommandError;
 use crate::builtin::builtin_registry;
@@ -230,4 +231,40 @@ fn replica_offsets_follow_the_direction() {
         seamwright_geom::Path::new(conics.into_iter().map(Curve::Conic).collect(), true).unwrap();
     assert!((extent_along(&path, FRAC_PI_2) - 100.0).abs() < 1e-9);
     assert!((extent_along(&path, 0.0) - 200.0).abs() < 1e-9);
+}
+
+/// Each horizontal and vertical rule puts the shape's edge or centre where the rule says, measured
+/// from the exact bounds of the outline.
+#[test]
+fn place_inside_follows_each_rule() {
+    let outline = Aabb {
+        min: DVec2::new(-10.0, 20.0),
+        max: DVec2::new(190.0, 120.0),
+    };
+    let shape = Aabb {
+        min: DVec2::new(5.0, 5.0),
+        max: DVec2::new(25.0, 15.0),
+    };
+    let place = |horizontal_from, vertical_from| {
+        let placement = Placement {
+            horizontal_from,
+            horizontal_distance: 7.0,
+            vertical_from,
+            vertical_distance: 3.0,
+        };
+        let moved = Aabb {
+            min: shape.min + place_inside(&outline, &shape, &placement),
+            max: shape.max + place_inside(&outline, &shape, &placement),
+        };
+        (moved.min, moved.max)
+    };
+    let (min, max) = place(HorizontalFrom::Left, VerticalFrom::Top);
+    assert!((min.x + 3.0).abs() < 1e-9);
+    assert!((max.y - 117.0).abs() < 1e-9);
+    let (min, max) = place(HorizontalFrom::Right, VerticalFrom::Bottom);
+    assert!((max.x - 183.0).abs() < 1e-9);
+    assert!((min.y - 23.0).abs() < 1e-9);
+    let (min, max) = place(HorizontalFrom::Centre, VerticalFrom::Centre);
+    assert!(((min.x + max.x) / 2.0 - 97.0).abs() < 1e-9);
+    assert!(((min.y + max.y) / 2.0 - 73.0).abs() < 1e-9);
 }
