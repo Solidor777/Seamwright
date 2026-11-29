@@ -15,10 +15,11 @@ fn selection(shell: &Shell) -> Vec<ObjectId> {
     open.selection().ids().to_vec()
 }
 
-/// A front bodice block is clicked out with the polygon tool, its shoulder tip is dragged 20 mm right and 12 mm down (far enough to pass the drag threshold at this zoom), its
-/// waist is split through the palette, its side is bent 20 mm inwards with the curvature mode and an internal
-/// shape is drawn; the file saved through the shortcut and opened again has the same content and
-/// flattened outline.
+/// A front bodice block is clicked out with the polygon tool, its shoulder tip is dragged 20 mm
+/// right and 12 mm down (far enough to pass the drag threshold at this zoom), its waist is split
+/// by running the split command with its defaults, its side is bent 20 mm inwards with the
+/// curvature mode and an internal shape is drawn; the file saved through the shortcut and opened
+/// again has the same content and flattened outline.
 #[test]
 fn a_bodice_block_drawn_on_the_canvas_saves_and_reloads_identically() {
     let (mut shell, dialogs) = Shell::start_with_dialogs();

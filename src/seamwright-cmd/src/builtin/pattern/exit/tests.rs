@@ -2,11 +2,12 @@
 //! A front bodice block built from commands survives the native format with identical geometry.
 
 use glam::dvec2;
-use seamwright_doc::pattern::{PatternGeometry, Severity};
+use seamwright_doc::pattern::{PatternGeometry, SegmentShape, Severity};
 use seamwright_doc::{Value, native};
 
 use crate::builtin::pattern::fixtures::{
-    choices, geometry, pattern_session, points, run, segment_between, selected, snapshot, vertex_at,
+    choices, geometry, pattern_session, point_at, points, run, segment_between, selected, snapshot,
+    vertex_at,
 };
 
 /// A bodice block with curve points, a moved shoulder tip, a split waist, a bent side, an
@@ -53,6 +54,7 @@ fn a_bodice_block_round_trips_with_identical_geometry() {
         ],
     )
     .unwrap();
+    assert_eq!(point_at(&s, shoulder_tip), dvec2(190.0, 392.0));
     let waist = segment_between(&s, piece, dvec2(0.0, 0.0), dvec2(230.0, 0.0));
     run(
         &mut s,
@@ -74,6 +76,8 @@ fn a_bodice_block_round_trips_with_identical_geometry() {
         ],
     )
     .unwrap();
+    let bent = geometry(&s);
+    assert_ne!(bent.edge(side).unwrap().shape, SegmentShape::Line);
     let waist_mid = vertex_at(&s, piece, dvec2(115.0, 0.0));
     run(
         &mut s,
