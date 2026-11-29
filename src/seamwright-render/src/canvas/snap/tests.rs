@@ -214,10 +214,10 @@ fn grid_snap_is_unchanged_where_the_drawn_step_is_the_spacing() {
     assert_point_close(outcome.point, dvec2(10.0, 20.0), 0.0);
 }
 
-/// With auto-adjust off the grid is fixed; when its lines are too dense to draw, no node is
-/// offered.
+/// With auto-adjust off the grid is fixed; where its lines are too dense to draw, the grid snap
+/// still lands on a node of the spacing.
 #[test]
-fn grid_snap_offers_nothing_where_the_fixed_grid_is_not_drawn() {
+fn grid_snap_uses_the_spacing_where_the_fixed_grid_is_not_drawn() {
     let geometry = seamwright_doc::pattern::PatternGeometry::default();
     let fixed = SnapSettings {
         grid_auto: false,
@@ -231,6 +231,6 @@ fn grid_snap_offers_nothing_where_the_fixed_grid_is_not_drawn() {
         &fixed,
         &BTreeSet::new(),
     );
-    assert_eq!(outcome.hit, None);
-    assert_point_close(outcome.point, dvec2(11.0, 19.0), 0.0);
+    assert_eq!(outcome.hit.map(|h| h.kind), Some(SnapKind::Grid));
+    assert_point_close(outcome.point, dvec2(10.0, 20.0), 0.0);
 }

@@ -21,7 +21,7 @@ fn missing_fields_take_their_defaults() {
     let body = object(r#"{"format": "seamwright-canvas", "version": 1, "show_grid": false}"#);
     let settings = CanvasSettings::from_json(&body).unwrap();
     assert!(!settings.show_grid);
-    assert_eq!(settings.grid_spacing, 10.0);
+    assert_eq!(settings.grid_spacing, 25.0);
     assert_eq!(
         settings,
         CanvasSettings {
@@ -29,6 +29,14 @@ fn missing_fields_take_their_defaults() {
             ..CanvasSettings::default()
         }
     );
+}
+
+/// A fresh settings value has a grid spacing of 25 mm, and a file that holds a spacing keeps it.
+#[test]
+fn the_default_grid_spacing_is_25_mm_and_a_saved_spacing_is_kept() {
+    assert_eq!(CanvasSettings::default().grid_spacing, 25.0);
+    let body = object(r#"{"format": "seamwright-canvas", "version": 1, "grid_spacing": 10.0}"#);
+    assert_eq!(CanvasSettings::from_json(&body).unwrap().grid_spacing, 10.0);
 }
 
 /// Every field survives a write and a read, for every piece style.
