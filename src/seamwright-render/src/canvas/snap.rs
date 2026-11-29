@@ -12,7 +12,7 @@ use seamwright_doc::ObjectId;
 use seamwright_doc::pattern::{ContourGeom, PatternGeometry};
 use seamwright_geom::{Curve, ParamCurve};
 
-use super::{Viewport, grid_step};
+use super::Viewport;
 
 #[cfg(test)]
 mod tests;
@@ -30,8 +30,7 @@ const PARALLEL_EPSILON: f64 = 1e-12;
 /// let settings = SnapSettings {
 ///     geometry: true,
 ///     grid: false,
-///     grid_spacing: 25.0,
-///     grid_auto: true,
+///     snap_step: 25.0,
 ///     smart_guides: true,
 ///     guides: true,
 ///     tolerance_px: 8.0,
@@ -43,14 +42,12 @@ pub struct SnapSettings {
     /// Whether vertices, curve points, midpoints, intersections and points on lines are
     /// candidates.
     pub geometry: bool,
-    /// Whether the nearest grid node is a candidate. The nodes are those of the grid as drawn at
-    /// the current zoom (`grid_step`); where the drawn grid hides its lines they are the nodes of
-    /// `grid_spacing`. It does not depend on whether the grid is shown.
+    /// Whether the nearest multiple of `snap_step` from the origin is a candidate. It does not
+    /// depend on the zoom, on the size of the drawn grid or on whether the grid is shown.
     pub grid: bool,
-    /// The distance between grid nodes at the grid's finest, in millimetres; positive and finite.
-    pub grid_spacing: f64,
-    /// Whether the grid steps by powers of ten when zoomed out, as the drawn grid does.
-    pub grid_auto: bool,
+    /// The distance between the points grid snapping lands on, in millimetres; positive and
+    /// finite.
+    pub snap_step: f64,
     /// Whether the result aligns with the x or y of nearby vertices.
     pub smart_guides: bool,
     /// Whether guide lines and the crossings of two guide lines are candidates.
@@ -359,8 +356,7 @@ fn aligned_vertex(vertices: &[DVec2], cursor: DVec2, axis: usize, tolerance: f64
 /// let settings = SnapSettings {
 ///     geometry: true,
 ///     grid: true,
-///     grid_spacing: 10.0,
-///     grid_auto: true,
+///     snap_step: 10.0,
 ///     smart_guides: false,
 ///     guides: true,
 ///     tolerance_px: 8.0,
@@ -396,8 +392,7 @@ pub fn snap(
         offer_guides(geom, exclude, &mut arbiter);
     }
     if settings.grid {
-        let step = grid_step(view, settings.grid_spacing, settings.grid_auto)
-            .unwrap_or(settings.grid_spacing);
+        let step = settings.snap_step;
         arbiter.offer(Candidate {
             at: (cursor / step).round() * step,
             kind: SnapKind::Grid,

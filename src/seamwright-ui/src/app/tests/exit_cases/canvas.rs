@@ -357,6 +357,15 @@ pub(super) fn cases() -> Vec<Case> {
                 };
                 settings_are(shell, before, expected)
             }),
+        Case::new("canvas.set_snap_step")
+            .values(&[("Snap step", "1/4")])
+            .check(|shell, before| {
+                let expected = CanvasSettings {
+                    snap_step: 0.25,
+                    ..before.settings.clone()
+                };
+                settings_are(shell, before, expected)
+            }),
         Case::new("canvas.set_grid_spacing")
             .values(&[("Spacing", "40")])
             .check(|shell, before| {

@@ -5,10 +5,13 @@ use egui::Modifiers;
 use glam::dvec2;
 use seamwright_doc::{ObjectId, Value};
 
+use super::assert_close;
+use crate::canvas::snapping::parse_snap_step;
 use crate::fixtures::{
     Shell, handle_world, pattern_geometry, piece_bounds, shell_bezier_triangle, shell_rect,
     undo_len,
 };
+use crate::{DisplayUnits, LengthUnit};
 
 /// A polygon whose first click is 1 mm from a rectangle corner starts exactly on that corner.
 #[test]
@@ -58,12 +61,12 @@ fn vertex_at(shell: &Shell, piece: ObjectId, at: glam::DVec2) -> ObjectId {
         .unwrap()
 }
 
-/// With grid snapping on and a 10 mm spacing, a dragged vertex released 2 mm from a grid node
+/// With grid snapping on and a 10 mm snap step, a dragged vertex released 2 mm from a grid node
 /// lands on the node, not on the edges that meet at the vertex.
 #[test]
 fn a_dragged_point_snaps_to_the_grid() {
     let mut shell = Shell::start();
-    shell.answer_command("canvas.set_grid_spacing", &[("Spacing", "10")]);
+    shell.answer_command("canvas.set_snap_step", &[("Snap step", "10")]);
     let piece = shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(100.0, 50.0));
     let corner = vertex_at(&shell, piece, dvec2(100.0, 50.0));
     shell.run_pattern("canvas.toggle_grid_snap", &[] as &[(&str, Value)]);
@@ -73,8 +76,8 @@ fn a_dragged_point_snaps_to_the_grid() {
     assert!((at - dvec2(120.0, 70.0)).length() < 1e-6, "{at}");
 }
 
-/// With the grid hidden, grid snapping still lands a dragged vertex on a node of the default
-/// 25 mm spacing.
+/// With the grid hidden, grid snapping still lands a dragged vertex on a multiple of the default
+/// 25 mm snap step.
 #[test]
 fn grid_snap_works_with_the_grid_hidden() {
     let mut shell = Shell::start();
@@ -203,4 +206,101 @@ fn a_dragged_handle_snaps_by_its_own_end() {
     );
     let at = handle_world(&shell, segment);
     assert!((at - (end + dvec2(0.0, 2.0))).length() < 1e-6, "{at}");
+}
+
+/// Drags the corner of a 100 by 50 mm rectangle with grid snapping on to a point 1 mm and 2 mm
+/// off the multiples of 25 mm, and returns where the corner lands.
+fn grid_snapped_corner(shell: &mut Shell) -> glam::DVec2 {
+    let piece = shell_rect(shell, dvec2(0.0, 0.0), dvec2(100.0, 50.0));
+    let corner = vertex_at(shell, piece, dvec2(100.0, 50.0));
+    shell.run_pattern("canvas.toggle_grid_snap", &[] as &[(&str, Value)]);
+    shell.press("D");
+    shell.canvas_drag(dvec2(100.0, 50.0), dvec2(126.0, 73.0), Modifiers::default());
+    pattern_geometry(shell).point(corner).unwrap()
+}
+
+/// A fresh canvas has a 25 mm snap step, and grid snapping lands on a multiple of it.
+#[test]
+fn grid_snap_lands_on_a_25_mm_multiple_by_default() {
+    let mut shell = Shell::start();
+    assert_close(shell.app().canvas_settings().snap_step, 25.0, 0.0);
+    let at = grid_snapped_corner(&mut shell);
+    assert!((at - dvec2(125.0, 75.0)).length() < 1e-6, "{at}");
+}
+
+/// Changing the grid size moves no grid snap result.
+#[test]
+fn changing_the_grid_size_does_not_change_where_snap_lands() {
+    let mut shell = Shell::start();
+    shell.answer_command("canvas.set_grid_spacing", &[("Spacing", "40")]);
+    assert_close(shell.app().canvas_settings().grid_spacing, 40.0, 0.0);
+    let at = grid_snapped_corner(&mut shell);
+    assert!((at - dvec2(125.0, 75.0)).length() < 1e-6, "{at}");
+}
+
+/// Zooming out, where the drawn grid grows coarser, moves no grid snap result.
+#[test]
+fn zooming_does_not_change_where_snap_lands() {
+    let mut shell = Shell::start();
+    for _ in 0..4 {
+        shell.run_command("canvas.zoom_out");
+    }
+    let at = grid_snapped_corner(&mut shell);
+    assert!((at - dvec2(125.0, 75.0)).length() < 1e-6, "{at}");
+}
+
+/// A fraction typed in inches is that fraction of an inch.
+#[test]
+fn a_typed_fraction_of_an_inch_sets_the_snap_step() {
+    let mut shell = Shell::start();
+    shell.app_mut().preferences_mut().units.length = LengthUnit::Inch;
+    shell.answer_command("canvas.set_snap_step", &[("Snap step", "1/4")]);
+    assert_close(shell.app().canvas_settings().snap_step, 6.35, 1e-9);
+}
+
+/// A whole number and a fraction typed together add up, in the display unit.
+#[test]
+fn a_typed_mixed_number_sets_the_snap_step() {
+    let mut shell = Shell::start();
+    shell.answer_command("canvas.set_snap_step", &[("Snap step", "2 1/2")]);
+    assert_close(shell.app().canvas_settings().snap_step, 2.5, 1e-12);
+}
+
+/// Text that is no length leaves the snap step as it was.
+#[test]
+fn text_that_is_no_length_leaves_the_snap_step_alone() {
+    let mut shell = Shell::start();
+    shell.answer_command("canvas.set_snap_step", &[("Snap step", "a quarter")]);
+    assert_close(shell.app().canvas_settings().snap_step, 25.0, 0.0);
+}
+
+/// The step text reads plain numbers, fractions and a whole number with a fraction, and nothing
+/// that is not a positive finite length.
+#[test]
+fn the_step_text_reads_numbers_and_fractions() {
+    assert_eq!(parse_snap_step("25"), Some(25.0));
+    assert_eq!(parse_snap_step(" 0.5 "), Some(0.5));
+    assert_eq!(parse_snap_step("1/4"), Some(0.25));
+    assert_eq!(parse_snap_step("3/8"), Some(0.375));
+    assert_eq!(parse_snap_step("2 1/2"), Some(2.5));
+    for refused in [
+        "", "0", "-1", "1/0", "0/5", "1/", "/2", "1 2", "1/2/3", "2 -1/2", "inf", "1 1/2 in",
+    ] {
+        assert_eq!(parse_snap_step(refused), None, "{refused}");
+    }
+}
+
+/// The inch is 25.4 millimetres, so a quarter inch is 6.35 millimetres.
+#[test]
+fn the_display_unit_converts_a_step_to_millimetres() {
+    let units = DisplayUnits {
+        length: LengthUnit::Inch,
+        ..DisplayUnits::default()
+    };
+    let quarter = parse_snap_step("1/4").unwrap();
+    assert_close(
+        units.from_display(seamwright_doc::Unit::Millimetre, quarter),
+        6.35,
+        1e-12,
+    );
 }
