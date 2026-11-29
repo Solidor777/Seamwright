@@ -2,6 +2,7 @@
 //! Tests of paths.
 
 use crate::arc::CircleArc;
+use crate::cubic::CubicBez;
 use crate::curve::Curve;
 use crate::error::GeomError;
 use crate::fixtures::{assert_close, assert_point_close, ellipse_path, square};
@@ -153,4 +154,62 @@ fn a_chord_through_an_ellipse_crosses_twice() {
     .unwrap();
     let x = ellipse_path().intersections(&line);
     assert_eq!(x.len(), 2);
+}
+
+/// The closed path through the given corners joined by straight lines.
+fn polygon(corners: &[DVec2]) -> Path {
+    let sides = (0..corners.len())
+        .map(|i| Curve::Line(LineSeg::new(corners[i], corners[(i + 1) % corners.len()]).unwrap()))
+        .collect();
+    Path::new(sides, true).unwrap()
+}
+
+/// A side with a whole straight edge on it starts at the edge's middle, wherever the edge's
+/// neighbours go. The pentagon has a vertical wall of height 4 on its left and on its right.
+#[test]
+fn a_side_with_a_flat_edge_starts_at_the_middle_of_the_edge() {
+    let pentagon = polygon(&[
+        dvec2(0.0, 0.0),
+        dvec2(10.0, 0.0),
+        dvec2(10.0, 4.0),
+        dvec2(5.0, 10.0),
+        dvec2(0.0, 4.0),
+    ]);
+    assert_point_close(pentagon.side_start(DVec2::NEG_X), dvec2(0.0, 2.0), 1e-9);
+    assert_point_close(pentagon.side_start(DVec2::X), dvec2(10.0, 2.0), 1e-9);
+    assert_point_close(pentagon.side_start(DVec2::Y), dvec2(5.0, 10.0), 1e-9);
+    assert_point_close(pentagon.side_start(DVec2::NEG_Y), dvec2(5.0, 0.0), 1e-9);
+}
+
+/// A triangle's sides start at its vertices, which are the single extreme points.
+#[test]
+fn a_triangle_side_starts_at_its_vertex() {
+    let triangle = polygon(&[dvec2(30.0, 20.0), dvec2(90.0, 40.0), dvec2(50.0, 70.0)]);
+    assert_point_close(triangle.side_start(DVec2::NEG_X), dvec2(30.0, 20.0), 1e-9);
+    assert_point_close(triangle.side_start(DVec2::X), dvec2(90.0, 40.0), 1e-9);
+    assert_point_close(triangle.side_start(DVec2::Y), dvec2(50.0, 70.0), 1e-9);
+    assert_point_close(triangle.side_start(DVec2::NEG_Y), dvec2(30.0, 20.0), 1e-9);
+}
+
+/// A curved side starts at the exact extreme of the curve, inside the curve and off its ends.
+/// The cubic from (0, 0) to (10, 0) with controls (0, 10) and (10, 10), closed by a line, peaks
+/// at (5, 7.5).
+#[test]
+fn a_curved_side_starts_at_the_exact_extreme() {
+    let cubic = CubicBez::new(
+        dvec2(0.0, 0.0),
+        dvec2(0.0, 10.0),
+        dvec2(10.0, 10.0),
+        dvec2(10.0, 0.0),
+    )
+    .unwrap();
+    let line = LineSeg::new(dvec2(10.0, 0.0), dvec2(0.0, 0.0)).unwrap();
+    let path = Path::new(vec![Curve::Cubic(cubic), Curve::Line(line)], true).unwrap();
+    assert_point_close(path.side_start(DVec2::Y), dvec2(5.0, 7.5), 1e-4);
+    assert_point_close(path.side_start(DVec2::NEG_Y), dvec2(5.0, 0.0), 1e-9);
+    let ellipse = ellipse_path();
+    assert_point_close(ellipse.side_start(DVec2::NEG_X), dvec2(-100.0, 0.0), 1e-4);
+    assert_point_close(ellipse.side_start(DVec2::X), dvec2(100.0, 0.0), 1e-4);
+    assert_point_close(ellipse.side_start(DVec2::Y), dvec2(0.0, 50.0), 1e-4);
+    assert_point_close(ellipse.side_start(DVec2::NEG_Y), dvec2(0.0, -50.0), 1e-4);
 }
