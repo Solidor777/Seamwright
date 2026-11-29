@@ -2,6 +2,7 @@
 //! Tests of paths.
 
 use crate::arc::CircleArc;
+use crate::conic::ellipse;
 use crate::cubic::CubicBez;
 use crate::curve::Curve;
 use crate::error::GeomError;
@@ -212,4 +213,61 @@ fn a_curved_side_starts_at_the_exact_extreme() {
     assert_point_close(ellipse.side_start(DVec2::X), dvec2(100.0, 0.0), 1e-4);
     assert_point_close(ellipse.side_start(DVec2::Y), dvec2(0.0, 50.0), 1e-4);
     assert_point_close(ellipse.side_start(DVec2::NEG_Y), dvec2(0.0, -50.0), 1e-4);
+}
+
+/// The closed path of the ellipse with semi-axes `rx` and `ry` millimetres, turned by `angle`
+/// radians about its centre at `centre`.
+fn rotated_ellipse(centre: DVec2, rx: f64, ry: f64, angle: f64) -> Path {
+    let conics = ellipse(centre, rx, ry, angle).unwrap();
+    Path::new(conics.iter().map(|c| Curve::Conic(*c)).collect(), true).unwrap()
+}
+
+/// A curved path laid out far from the origin starts each side on its exact bound, at the same
+/// place along the side as the same shape at the origin shifted by the offset. The along
+/// coordinate of a curved extreme is found to about the square root of twice the radius of
+/// curvature times the on-side tolerance, which is 1e-12 of the coordinate size, so 5e-3 mm
+/// covers the 600 by 400 ellipse at (10000, 10000).
+#[test]
+fn a_curved_side_starts_on_its_exact_bound_at_any_layout_coordinate() {
+    let sides = [DVec2::NEG_X, DVec2::X, DVec2::Y, DVec2::NEG_Y];
+    for (rx, ry) in [(300.0, 150.0), (600.0, 400.0)] {
+        let origin = rotated_ellipse(DVec2::ZERO, rx, ry, 0.5);
+        for offset in [dvec2(3000.0, 3000.0), dvec2(10000.0, 10000.0)] {
+            let far = rotated_ellipse(offset, rx, ry, 0.5);
+            let bounds = far.bounds();
+            for side in sides {
+                let start = far.side_start(side);
+                assert!(start.is_finite(), "{rx} x {ry} at {offset} side {side}");
+                let corner = DVec2::select(side.cmpgt(DVec2::ZERO), bounds.max, bounds.min);
+                assert_eq!(start.dot(side), corner.dot(side));
+                assert_point_close(start, origin.side_start(side) + offset, 5e-3);
+            }
+        }
+    }
+}
+
+/// A polygon with flat walls shifted to (10000, 10000) still starts its left and right sides at
+/// the middles of its walls. A neighbouring edge that leaves the wall at a slope counts as on the
+/// side for the first stretch within the on-side tolerance (1e-8 mm at this size), which moves
+/// the middle by about that much, so 1e-7 mm is the bound.
+#[test]
+fn flat_walls_start_at_their_middles_at_a_large_layout_coordinate() {
+    let offset = dvec2(10000.0, 10000.0);
+    let pentagon = polygon(&[
+        dvec2(0.0, 0.0) + offset,
+        dvec2(10.0, 0.0) + offset,
+        dvec2(10.0, 4.0) + offset,
+        dvec2(5.0, 10.0) + offset,
+        dvec2(0.0, 4.0) + offset,
+    ]);
+    assert_point_close(
+        pentagon.side_start(DVec2::NEG_X),
+        dvec2(0.0, 2.0) + offset,
+        1e-7,
+    );
+    assert_point_close(
+        pentagon.side_start(DVec2::X),
+        dvec2(10.0, 2.0) + offset,
+        1e-7,
+    );
 }
