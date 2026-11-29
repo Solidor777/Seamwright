@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The canvas settings: the grid, the labels and the piece style, kept in a settings file.
 //!
-//! The body of the file holds `grid_spacing` (millimetres), `grid_auto`, `show_grid`,
+//! The body of the file holds `grid_spacing` (the grid size, millimetres), `snap_step`
+//! (millimetres), `grid_auto`, `show_grid`,
 //! `show_rulers`, `show_guides`, `show_names`, `show_lengths`, `show_reference_outline`, `piece_style`, `autopan`,
 //! `lasso`, `nudge_step` and `nudge_large_step` (both millimetres), `snap_geometry`, `snap_grid`,
 //! `smart_guides`, `snap_guides` and `distance_display` (`off`, `outline` or `centre`). A field that is
@@ -69,8 +70,10 @@ pub(super) fn distance_from(id: &str) -> Option<Option<DistanceMode>> {
 /// What the user chose to show on the canvas.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CanvasSettings {
-    /// The distance between grid lines, in millimetres.
+    /// The distance between grid lines at the grid's finest, in millimetres: the grid size.
     pub(crate) grid_spacing: f64,
+    /// The distance between the points grid snapping lands on, in millimetres.
+    pub(crate) snap_step: f64,
     /// Whether the grid spacing grows and shrinks with the zoom.
     pub(crate) grid_auto: bool,
     /// Whether the grid is drawn.
@@ -114,7 +117,8 @@ pub(crate) struct CanvasSettings {
 impl Default for CanvasSettings {
     fn default() -> CanvasSettings {
         CanvasSettings {
-            grid_spacing: 25.0,
+            grid_spacing: 10.0,
+            snap_step: 25.0,
             grid_auto: true,
             show_grid: true,
             show_rulers: true,
@@ -165,6 +169,7 @@ impl CanvasSettings {
     pub(crate) fn to_json(&self) -> Map<String, Json> {
         let json = json!({
             "grid_spacing": self.grid_spacing,
+            "snap_step": self.snap_step,
             "grid_auto": self.grid_auto,
             "show_grid": self.show_grid,
             "show_rulers": self.show_rulers,
@@ -216,6 +221,7 @@ impl CanvasSettings {
         };
         Ok(CanvasSettings {
             grid_spacing,
+            snap_step: length(body, "snap_step", defaults.snap_step)?,
             grid_auto: flag(body, "grid_auto", defaults.grid_auto)?,
             show_grid: flag(body, "show_grid", defaults.show_grid)?,
             show_rulers: flag(body, "show_rulers", defaults.show_rulers)?,

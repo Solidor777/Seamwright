@@ -414,6 +414,10 @@ impl CanvasView {
                     }
                     self.mode = mode;
                 }
+                CanvasRequest::SetSnapStepDisplay(step) => {
+                    let step = cx.units().from_display(Unit::Millimetre, step);
+                    self.shared.post(CanvasRequest::SetSnapStep(step));
+                }
                 CanvasRequest::WalkStep { forward } => {
                     let step = self.shared.settings().nudge_step;
                     self.walk.step(if forward { step } else { -step });

@@ -17,8 +17,7 @@ fn settings() -> SnapSettings {
     SnapSettings {
         geometry: true,
         grid: true,
-        grid_spacing: 10.0,
-        grid_auto: true,
+        snap_step: 10.0,
         smart_guides: true,
         guides: true,
         tolerance_px: 8.0,
@@ -175,7 +174,7 @@ fn guides_and_their_crossings_snap() {
     );
 }
 
-/// A view at 0.2 points per millimetre, where the drawn grid steps by 100 mm for a 10 mm spacing.
+/// A view at 0.2 points per millimetre, where the tolerance is 40 mm.
 fn zoomed_out() -> Viewport {
     Viewport {
         centre: DVec2::ZERO,
@@ -184,53 +183,34 @@ fn zoomed_out() -> Viewport {
     }
 }
 
-/// Zoomed out with auto-adjust on, a grid snap lands on a node of the drawn 100 mm grid, not on
-/// the finer 10 mm node that is also within the tolerance.
+/// Grid snap lands on the nearest multiple of the snap step at every zoom: zooming out does not
+/// widen the step to a coarser drawn grid.
 #[test]
-fn grid_snap_uses_the_drawn_step_when_zoomed_out() {
+fn grid_snap_ignores_the_zoom() {
     let geometry = seamwright_doc::pattern::PatternGeometry::default();
-    let outcome = snap(
-        &geometry,
-        dvec2(80.0, 0.0),
-        &zoomed_out(),
-        &settings(),
-        &BTreeSet::new(),
-    );
-    assert_eq!(outcome.hit.map(|h| h.kind), Some(SnapKind::Grid));
-    assert_point_close(outcome.point, dvec2(100.0, 0.0), 0.0);
+    let cursor = dvec2(11.0, 19.0);
+    for viewport in [view(), zoomed_out()] {
+        let outcome = snap(&geometry, cursor, &viewport, &settings(), &BTreeSet::new());
+        assert_eq!(outcome.hit.map(|h| h.kind), Some(SnapKind::Grid));
+        assert_point_close(outcome.point, dvec2(10.0, 20.0), 0.0);
+    }
 }
 
-/// Where the drawn step equals the spacing, the grid snap is the spacing's nearest node.
+/// The nodes are the multiples of the snap step from the origin, whatever the step is.
 #[test]
-fn grid_snap_is_unchanged_where_the_drawn_step_is_the_spacing() {
+fn grid_snap_lands_on_multiples_of_the_snap_step() {
     let geometry = seamwright_doc::pattern::PatternGeometry::default();
-    let outcome = snap(
-        &geometry,
-        dvec2(11.0, 19.0),
-        &view(),
-        &settings(),
-        &BTreeSet::new(),
-    );
-    assert_point_close(outcome.point, dvec2(10.0, 20.0), 0.0);
-}
-
-/// With auto-adjust off the grid is fixed; where its lines are too dense to draw, the grid snap
-/// still lands on a node of the spacing.
-#[test]
-fn grid_snap_uses_the_spacing_where_the_fixed_grid_is_not_drawn() {
-    let geometry = seamwright_doc::pattern::PatternGeometry::default();
-    let fixed = SnapSettings {
-        grid_auto: false,
+    let wide = SnapSettings {
+        snap_step: 25.0,
         smart_guides: false,
         ..settings()
     };
     let outcome = snap(
         &geometry,
-        dvec2(11.0, 19.0),
-        &zoomed_out(),
-        &fixed,
+        dvec2(27.0, -48.0),
+        &view(),
+        &wide,
         &BTreeSet::new(),
     );
-    assert_eq!(outcome.hit.map(|h| h.kind), Some(SnapKind::Grid));
-    assert_point_close(outcome.point, dvec2(10.0, 20.0), 0.0);
+    assert_point_close(outcome.point, dvec2(25.0, -50.0), 0.0);
 }

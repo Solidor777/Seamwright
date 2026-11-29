@@ -10,13 +10,13 @@ use std::sync::Arc;
 
 use glam::DVec2;
 use seamwright_cmd::{
-    CommandContext, CommandDef, CommandError, CommandId, DockSide, KeyChord, Mod, PanelContent,
-    PanelDef, PanelId, Registrar, RegistryError, Selection,
+    CommandContext, CommandDef, CommandError, CommandId, DockSide, KeyChord, MessageDef, Mod,
+    PanelContent, PanelDef, PanelId, Registrar, RegistryError, Selection,
 };
 use seamwright_doc::pattern::measure::DistanceMode;
 use seamwright_doc::{
-    ChoiceOption, ParamDef, ParamName, ParamSchema, ParamType, ParamValues, SchemaError, Unit,
-    Value,
+    ChoiceOption, Message, ParamDef, ParamName, ParamSchema, ParamType, ParamValues, QualifiedName,
+    SchemaError, Unit, Value,
 };
 
 use crate::units::display_number;
@@ -52,6 +52,7 @@ pub(crate) use shared::{CanvasMode, CanvasRequest, CanvasShared};
 pub(crate) use transform_frame::rotate_handle;
 
 use settings::{PIECE_STYLES, distance_from, distance_id, style_from, style_id};
+use snapping::parse_snap_step;
 use transform_panel::TransformPanelView;
 use view::CanvasView;
 
@@ -162,6 +163,12 @@ pub(crate) const CMD_SET_PIECE_STYLE: &str = "canvas.set_piece_style";
 /// The id of the command that sets the distance between grid lines.
 pub(crate) const CMD_SET_GRID_SPACING: &str = "canvas.set_grid_spacing";
 
+/// The id of the command that sets the distance between the points grid snapping lands on.
+pub(crate) const CMD_SET_SNAP_STEP: &str = "canvas.set_snap_step";
+
+/// The key of the message for snap step text that is not a positive number or fraction.
+const MSG_SNAP_STEP_TEXT: &str = "canvas.snap_step_text";
+
 /// The id of the command that nudges the selection left.
 pub(crate) const CMD_NUDGE_LEFT: &str = "canvas.nudge_left";
 
@@ -203,6 +210,12 @@ const PARAM_STYLE: &str = "style";
 
 /// The name of the grid spacing parameter.
 const PARAM_SPACING: &str = "spacing";
+
+/// The name of the snap step parameter.
+const PARAM_SNAP_STEP: &str = "step";
+
+/// The most characters the snap step text may have.
+const SNAP_STEP_CHARS: usize = 32;
 
 /// The name of the small nudge step parameter.
 const PARAM_STEP: &str = "step";
@@ -492,7 +505,7 @@ const SIMPLE_COMMANDS: [SimpleCommand; 37] = [
 const EDIT_ORDER: [&str; 3] = [CMD_SELECT_NEXT, CMD_SELECT_PREVIOUS, CMD_CLEAR_SELECTION];
 
 /// Every canvas command in the order the View menu lists them.
-const MENU_ORDER: [&str; 32] = [
+const MENU_ORDER: [&str; 33] = [
     CMD_ZOOM_IN,
     CMD_ZOOM_OUT,
     CMD_ZOOM_FIT,
@@ -523,6 +536,7 @@ const MENU_ORDER: [&str; 32] = [
     CMD_TOGGLE_GUIDE_SNAP,
     CMD_SET_PIECE_STYLE,
     CMD_SET_GRID_SPACING,
+    CMD_SET_SNAP_STEP,
     CMD_SET_NUDGE_STEPS,
     CMD_SET_DISTANCE_DISPLAY,
 ];
@@ -756,6 +770,33 @@ impl CanvasMod {
     }
 }
 
+impl CanvasMod {
+    /// The command that sets the distance between the points grid snapping lands on. Its field
+    /// takes text so that a fraction such as `2 1/2` can be typed; the text is a number of the
+    /// display length unit, which the canvas view converts to millimetres.
+    fn set_snap_step(&self) -> CommandDef {
+        let shared = self.shared.clone();
+        let run = move |_context: &mut CommandContext<'_>, params: &ParamValues| {
+            let Some(Value::Text(text)) = params.get(&param_name(PARAM_SNAP_STEP)) else {
+                return Err(missing(PARAM_SNAP_STEP));
+            };
+            let Some(step) = parse_snap_step(text) else {
+                let key = QualifiedName::parse(MSG_SNAP_STEP_TEXT)
+                    .expect("the message key constant is a qualified name");
+                return Err(CommandError::Failed(Message::new(key)));
+            };
+            shared.post(CanvasRequest::SetSnapStepDisplay(step));
+            Ok(())
+        };
+        let ty = ParamType::Text {
+            multiline: false,
+            max_chars: SNAP_STEP_CHARS,
+        };
+        CommandDef::new(command_id(CMD_SET_SNAP_STEP), "Snap Step…", run)
+            .with_params(single(required(PARAM_SNAP_STEP, "Snap step", ty)))
+    }
+}
+
 impl Mod for CanvasMod {
     fn namespace(&self) -> &str {
         "canvas"
@@ -776,6 +817,12 @@ impl Mod for CanvasMod {
         registrar.command(self.zoom_to())?;
         registrar.command(self.set_piece_style())?;
         registrar.command(self.set_grid_spacing())?;
+        registrar.command(self.set_snap_step())?;
+        registrar.message(MessageDef::new(
+            QualifiedName::parse(MSG_SNAP_STEP_TEXT)
+                .expect("the message key constant is a qualified name"),
+            "The snap step is a positive number or a fraction such as 1/4 or 2 1/2",
+        ))?;
         registrar.command(self.set_nudge_steps())?;
         registrar.command(self.set_distance_display())?;
         let id = PanelId::parse(PANEL_CANVAS).expect("the panel id constant is a qualified name");
