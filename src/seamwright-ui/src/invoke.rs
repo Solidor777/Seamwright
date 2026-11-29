@@ -409,6 +409,19 @@ impl ParamPrompt {
         }
     }
 
+    /// Makes the field of the parameter `name` open with `value`. Does nothing for a name the prompt
+    /// has no field for.
+    pub(crate) fn start_with(&mut self, name: &ParamName, value: Value) {
+        if let Some(index) = self
+            .schema
+            .defs()
+            .iter()
+            .position(|param| &param.name == name)
+        {
+            self.values[index] = FieldValue::Single(value);
+        }
+    }
+
     /// Replaces the fields the command's suggestion function returns, from the active document,
     /// its selection and the values the fields hold now. Does nothing without a suggestion.
     fn apply_suggestion(&mut self, session: &Session) {

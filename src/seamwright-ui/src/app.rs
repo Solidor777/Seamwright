@@ -22,7 +22,7 @@ use seamwright_cmd::{
 use seamwright_doc::{ParamName, ParamType, ParamValues, Value};
 
 use crate::canvas::{
-    CANVAS_FILE, CANVAS_TAG, CanvasSettings, CanvasShared, CanvasUiMod, status_text,
+    CANVAS_FILE, CANVAS_TAG, CanvasSettings, CanvasShared, CanvasUiMod, prompt_start, status_text,
 };
 use crate::clipboard::SystemClipboard;
 use crate::dock::{Dock, LAYOUTS_FILE, LayoutProblem};
@@ -599,6 +599,7 @@ impl ShellApp {
             ui.ctx().request_repaint();
         }
         self.clipboard.publish(&self.session, ui.ctx());
+        self.clipboard.request(ui.ctx());
         self.autosave_tick(ui.ctx());
     }
 
@@ -1006,6 +1007,14 @@ impl ShellApp {
         }
     }
 
+    /// Starts `action` as `start` does, for a paste event whose text was just read from the
+    /// system clipboard, so a paste command runs at once.
+    fn start_after_paste(&mut self, action: &Action) {
+        self.clipboard.set_checked(true);
+        self.start(action);
+        self.clipboard.set_checked(false);
+    }
+
     /// Starts an action: runs a command through `invoke` or starts a tool.
     fn start(&mut self, action: &Action) {
         match action {
@@ -1037,6 +1046,10 @@ impl ShellApp {
             self.status = Some(self.strings.format(Text::StatusUnavailable, &args));
             return;
         };
+        if self.clipboard.must_read(command) {
+            self.clipboard.wait_for(command.clone());
+            return;
+        }
         if let Some(decide) = def.prompt {
             match decide(&self.session) {
                 Some(layout) => {
@@ -1082,7 +1095,12 @@ impl ShellApp {
             self.poll_pick();
             return;
         }
-        self.prompt = Some(ParamPrompt::new(def, title));
+        let mut prompt = ParamPrompt::new(def, title);
+        let settings = self.canvas.settings();
+        if let Some((name, value)) = prompt_start(command, &settings, &self.preferences.units) {
+            prompt.start_with(&name, value);
+        }
+        self.prompt = Some(prompt);
     }
 
     /// Looks at the open file picker. An answer runs the command it was opened for, on the
@@ -1190,11 +1208,13 @@ impl ShellApp {
     /// non-text widget does not stop it.
     /// While a tool runs, Escape cancels it and Enter confirms it when its prompt takes a
     /// confirmation, and Backspace sends the take-back input when its prompt takes one, even
-    /// when a non-text widget has the focus; that widget then does not see the press. Every other press is looked up in the keymap. A press that starts something is removed from the frame's
-    /// events. A held key's repeat starts nothing and stays in the events.
+    /// when a non-text widget has the focus; that widget then does not see the press. Every
+    /// other press is looked up in the keymap. A press that starts something is removed from
+    /// the frame's events. A held key's repeat starts nothing and stays in the events.
     /// A paste event whose text is a pattern fragment becomes the session clipboard before the
-    /// keymap runs its chord; any other paste text is refused with a status message and starts
-    /// nothing.
+    /// keymap runs its chord, or before the paste command that waits for the text runs (a paste
+    /// command started any other way asks the toolkit for the text first, see `invoke`). Any
+    /// other paste text is refused with a status message and starts nothing.
     fn dispatch_shortcuts(&mut self, ctx: &egui::Context) {
         let capturing = self
             .preferences_window
@@ -1202,6 +1222,7 @@ impl ShellApp {
             .is_some_and(PrefsWindow::is_capturing);
         let blocked = self.prompt.is_some() || self.palette.is_some() || self.dialog_open();
         if blocked || capturing || ctx.text_edit_focused() {
+            self.clipboard.take_waiting();
             return;
         }
         let platform = self.session.keymap().platform();
@@ -1211,16 +1232,23 @@ impl ShellApp {
             let Some(chord) = press_of(event, platform) else {
                 continue;
             };
-            if let egui::Event::Paste(text) = event
-                && !self.clipboard.accept(&mut self.session, text)
-            {
-                self.status = Some(
-                    self.strings
-                        .text(Text::StatusClipboardNotPattern)
-                        .to_owned(),
-                );
-                used.push(index);
-                continue;
+            let pasted = matches!(event, egui::Event::Paste(_));
+            if let egui::Event::Paste(text) = event {
+                let waiting = self.clipboard.take_waiting();
+                if !self.clipboard.accept(&mut self.session, text) {
+                    self.status = Some(
+                        self.strings
+                            .text(Text::StatusClipboardNotPattern)
+                            .to_owned(),
+                    );
+                    used.push(index);
+                    continue;
+                }
+                if let Some(command) = waiting {
+                    self.start_after_paste(&Action::Command(command));
+                    used.push(index);
+                    continue;
+                }
             }
             if self.session.active_tool().is_some() {
                 let accepts = |pick: &PickKind| {
@@ -1245,7 +1273,11 @@ impl ShellApp {
                 }
             }
             if let Some(action) = self.session.keymap().lookup(&chord).cloned() {
-                self.start(&action);
+                if pasted {
+                    self.start_after_paste(&action);
+                } else {
+                    self.start(&action);
+                }
                 used.push(index);
             }
         }

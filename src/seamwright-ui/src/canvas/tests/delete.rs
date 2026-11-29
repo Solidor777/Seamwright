@@ -2,7 +2,6 @@
 //! Tests of deleting objects with the Delete key and of the question about curves.
 
 use glam::dvec2;
-use seamwright_cmd::Selection;
 use seamwright_doc::pattern::SegmentShape;
 use seamwright_doc::{ObjectId, ParamName, ParamValues, Value};
 
@@ -38,15 +37,6 @@ fn spline_piece(shell: &mut Shell) -> (Vec<ObjectId>, ObjectId, ObjectId) {
     (outline.edges[0].via.clone(), vertices[1], vertices[2])
 }
 
-/// Replaces the selection with `ids`.
-fn select(shell: &mut Shell, ids: Vec<ObjectId>) {
-    let handle = shell.app().session().active().unwrap();
-    shell
-        .app_mut()
-        .session_mut()
-        .set_selection(handle, Selection::from_ids(ids));
-}
-
 /// Whether the active document still holds the object `id`.
 fn exists(shell: &Shell, id: ObjectId) -> bool {
     let open = shell.app().session().active_document().unwrap();
@@ -70,7 +60,7 @@ fn the_delete_key_deletes_the_selected_piece() {
 fn deleting_a_vertex_between_lines_asks_nothing() {
     let mut shell = Shell::start();
     let (_, _, between_lines) = spline_piece(&mut shell);
-    select(&mut shell, vec![between_lines]);
+    shell.select(&[between_lines]);
     shell.press("Delete");
     assert!(!shell.prompt_open());
     assert!(!exists(&shell, between_lines));
@@ -81,7 +71,7 @@ fn deleting_a_vertex_between_lines_asks_nothing() {
 fn deleting_a_curve_point_asks_and_keeping_the_shape_runs() {
     let mut shell = Shell::start();
     let (vias, _, _) = spline_piece(&mut shell);
-    select(&mut shell, vec![vias[0]]);
+    shell.select(&[vias[0]]);
     let steps = undo_len(&shell);
     shell.press("Delete");
     assert!(shell.prompt_open());
@@ -102,7 +92,7 @@ fn deleting_a_curve_point_asks_and_keeping_the_shape_runs() {
 fn cancelling_the_curve_question_changes_nothing() {
     let mut shell = Shell::start();
     let (vias, _, _) = spline_piece(&mut shell);
-    select(&mut shell, vec![vias[0]]);
+    shell.select(&[vias[0]]);
     let steps = undo_len(&shell);
     shell.press("Delete");
     assert!(shell.prompt_open());
@@ -140,7 +130,7 @@ fn open_curve_options(shell: &mut Shell) {
 fn deleting_a_sharp_corner_offers_only_changing_the_curve() {
     let mut shell = Shell::start();
     let (_, corner, _) = spline_piece(&mut shell);
-    select(&mut shell, vec![corner]);
+    shell.select(&[corner]);
     shell.press("Delete");
     open_curve_options(&mut shell);
     assert!(shell.has("Change the curve"));
@@ -155,7 +145,7 @@ fn deleting_a_sharp_corner_offers_only_changing_the_curve() {
 fn cancelling_the_question_about_a_sharp_corner_changes_nothing() {
     let mut shell = Shell::start();
     let (_, corner, _) = spline_piece(&mut shell);
-    select(&mut shell, vec![corner]);
+    shell.select(&[corner]);
     let steps = undo_len(&shell);
     shell.press("Delete");
     assert!(shell.prompt_open());
@@ -171,13 +161,13 @@ fn deleting_a_smooth_vertex_or_a_curve_point_offers_both_answers() {
     let mut shell = Shell::start();
     let (vias, joint, _) = spline_piece(&mut shell);
     mark_smooth(&mut shell, joint);
-    select(&mut shell, vec![joint]);
+    shell.select(&[joint]);
     shell.press("Delete");
     open_curve_options(&mut shell);
     assert!(shell.has("Change the curve") && shell.has("Keep the shape"));
     shell.click("Change the curve");
     shell.click("Cancel");
-    select(&mut shell, vec![vias[0]]);
+    shell.select(&[vias[0]]);
     shell.press("Delete");
     open_curve_options(&mut shell);
     assert!(shell.has("Change the curve") && shell.has("Keep the shape"));
@@ -189,7 +179,7 @@ fn deleting_a_smooth_vertex_or_a_curve_point_offers_both_answers() {
 fn a_delete_of_sharp_and_smooth_vertices_offers_only_changing_the_curve() {
     let mut shell = Shell::start();
     let (vias, corner, _) = spline_piece(&mut shell);
-    select(&mut shell, vec![vias[0], corner]);
+    shell.select(&[vias[0], corner]);
     shell.press("Delete");
     open_curve_options(&mut shell);
     assert!(shell.has("Change the curve"));

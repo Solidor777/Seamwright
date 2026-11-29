@@ -7,8 +7,8 @@ use seamwright_doc::pattern::{ContourGeom, PatternError};
 use seamwright_doc::{ObjectId, Value};
 
 use crate::builtin::pattern::fixtures::{
-    GENTLE, MEDIUM, TIGHT, bezier_piece_segment, geometry, lock, pattern_session, run,
-    segment_view, selected_piece, snapshot, spline_piece, spline_piece_segment, undo,
+    GENTLE, MEDIUM, TIGHT, bezier_piece_segment, first_segment, geometry, lock, pattern_session,
+    run, segment_view, selected_piece, snapshot, spline_piece, spline_piece_segment, undo,
 };
 use crate::{CommandError, Session};
 
@@ -24,11 +24,6 @@ pub(super) fn line_piece(session: &mut Session) -> (ObjectId, ObjectId) {
     run(session, "pattern.create_rectangle", &size).unwrap();
     let piece = selected_piece(session);
     (piece, first_segment(session, piece))
-}
-
-/// The first segment of the outline of `piece`.
-fn first_segment(session: &Session, piece: ObjectId) -> ObjectId {
-    geometry(session).piece(piece).unwrap().outline.edges[0].segment
 }
 
 /// The lengths in millimetres of the outline segments of `piece`, in order.

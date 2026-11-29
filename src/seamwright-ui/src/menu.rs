@@ -321,8 +321,9 @@ pub(crate) fn open_recent_effect(path: &Path) -> PanelEffect {
     }
 }
 
-/// Space, in logical pixels, that egui leaves between a popup and the window edge when it moves
-/// the popup to fit.
+/// Space, in logical pixels, that `entries_per_column` keeps free above and below a menu column
+/// so a full column stays inside the window. The value was set by measuring menus in a small
+/// window; it is not read from the toolkit.
 const POPUP_EDGE_GAP: f32 = 8.0;
 
 /// How many entries fit in one column of the open menu `ui` without the menu growing taller than

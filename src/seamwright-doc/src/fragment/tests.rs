@@ -2,19 +2,10 @@
 //! Tests for document fragments.
 
 use super::*;
-use crate::fixtures::{geo_catalog, insert_rect_piece, label, note, p, pattern_catalog};
+use crate::fixtures::{doc_with, geo_catalog, insert_rect_piece, label, note, p, pattern_catalog};
 use crate::pattern::PatternGeometry;
 use crate::{Editor, History, ObjectId, ParamValues, Value};
 use glam::{DVec2, dvec2};
-
-/// Runs `build` as one edit on a fresh pattern document and returns the document with its result.
-fn doc_with<R>(build: impl FnOnce(&mut Transaction<'_>) -> R) -> (Document, R) {
-    let mut ed = Editor::new(pattern_catalog());
-    let result = ed
-        .edit(&label(), None, |tx| Ok::<_, EditError>(build(tx)))
-        .unwrap();
-    (ed.document().clone(), result)
-}
 
 /// The text of a fragment of two notes whose anchors point at each other.
 const CYCLE: &str = r#"{"format": "seamwright-fragment", "version": 1, "roots": [1], "objects": [

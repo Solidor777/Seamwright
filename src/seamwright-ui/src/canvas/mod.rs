@@ -52,7 +52,7 @@ pub(crate) use shared::{CanvasMode, CanvasRequest, CanvasShared};
 pub(crate) use transform_frame::rotate_handle;
 
 use settings::{PIECE_STYLES, distance_from, distance_id, style_from, style_id};
-use snapping::parse_snap_step;
+use snapping::{parse_snap_step, snap_step_text};
 use transform_panel::TransformPanelView;
 use view::CanvasView;
 
@@ -768,6 +768,21 @@ impl CanvasMod {
         CommandDef::new(command_id(CMD_SET_GRID_SPACING), "Grid Spacing…", run)
             .with_params(single(required(PARAM_SPACING, "Spacing", ty)))
     }
+}
+
+/// The value a field of the prompt of `command` opens with in place of the parameter's default:
+/// the parameter's name and value, or `None` when every field opens with its default. The snap
+/// step field shows the current step in the display length unit. The command hooks see only the
+/// session, so the shell asks this function, which has the canvas settings.
+pub(crate) fn prompt_start(
+    command: &CommandId,
+    settings: &CanvasSettings,
+    units: &DisplayUnits,
+) -> Option<(ParamName, Value)> {
+    (command.to_string() == CMD_SET_SNAP_STEP).then(|| {
+        let text = snap_step_text(settings.snap_step, units);
+        (param_name(PARAM_SNAP_STEP), Value::Text(text))
+    })
 }
 
 impl CanvasMod {

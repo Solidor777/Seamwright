@@ -88,8 +88,8 @@ enum StripAction {
 }
 
 /// The tool strip buttons from top to bottom: the two modes, the four piece tools, the three
-/// internal drawing tools, the perpendicular line tool, the round corner tool, the paste tool, then the circle and spiral
-/// commands.
+/// internal drawing tools, the perpendicular line tool, the round corner tool, the paste tool,
+/// then the circle and spiral commands.
 const TOOL_STRIP: [(StripAction, Icon); 14] = [
     (
         StripAction::Mode(CMD_MODE_PIECES, CanvasMode::Pieces),

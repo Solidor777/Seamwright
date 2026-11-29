@@ -6,13 +6,14 @@
 //!
 //! Every creation and internal-shape command builds its geometry through [`ops`] and ends with
 //! [`ops::check_pieces`], so a piece that would be left unusable refuses the command and records
-//! no undo step. The transform commands do the same on every piece they touch. The selection commands, `pattern.unlock` and the other lock commands change only
-//! the selection or the `locked` flag and do not call it.
+//! no undo step. The transform commands do the same on every piece they touch. The selection
+//! commands, `pattern.unlock` and the other lock commands change only the selection or the
+//! `locked` flag and do not call it.
 
 use seamwright_doc::QualifiedName;
 use seamwright_doc::pattern::{ERROR_KEYS, NAMESPACE, PatternError, SECTION_VERSION, kind_schemas};
 
-use crate::{MessageDef, Mod, Registrar, RegistryError};
+use crate::{KeyChord, MessageDef, Mod, Registrar, RegistryError};
 
 mod clipboard;
 mod create;
@@ -30,6 +31,11 @@ mod points;
 mod select;
 mod tools;
 mod transform;
+
+/// The default shortcut with the chord text `text`.
+fn chord(text: &str) -> KeyChord {
+    KeyChord::parse(text).expect("the shortcuts of this module are chord text")
+}
 
 pub use clipboard::{CMD_COPY, CMD_MIRROR_PASTE, CMD_PASTE};
 pub use create::{
