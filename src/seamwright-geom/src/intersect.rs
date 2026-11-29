@@ -37,50 +37,6 @@ const ACCEPT_DISTANCE: f64 = LENGTH_TOLERANCE;
 /// each axis, so four leaf sizes holds every neighbour with margin.
 const OVERLAP_STEP: f64 = 4.0 * LEAF_SIZE;
 
-/// Largest distance, in millimetres, between a point of a piece and the other curve for the piece
-/// to count as lying on it. It is far under `ACCEPT_DISTANCE`; rounding in a moved copy is about
-/// 1e-12 mm. A grazing contact is taken for an overlap only when it is tested at all (see
-/// `candidates`) and both curves stay within this distance over a whole tested piece, which is
-/// at least `LEAF_SIZE` long: circles of 300 mm and 300.5 mm radius touching internally do for
-/// about 0.02 mm, and the result then holds the far end of that piece (within 0.02 mm of the
-/// contact) in place of the contact.
-const COVER_DISTANCE: f64 = 1e-9;
-
-/// Fewest cell pairs at one subdivision depth at which pieces are tested for lying on the other
-/// curve.
-const CHECK_MIN_PAIRS: usize = 16;
-
-/// Smallest ratio of the cell pairs at a depth to those at the depth above at which pieces are
-/// tested for lying on the other curve. Pairs along an overlap double per depth.
-const CHECK_GROWTH: f64 = 1.75;
-
-/// Whether the pieces of the first curve are tested for lying on the second.
-#[derive(Clone, Copy, PartialEq)]
-enum Cover {
-    /// No depth has yet had the growth of an overlap.
-    Waiting,
-    /// The current depth is the first tested one.
-    Testing,
-    /// A tested depth covered a piece, so deeper depths are tested too.
-    Tested,
-    /// The first tested depth covered no piece, so no depth is tested.
-    Off,
-}
-
-/// Number of evenly spaced parameters, ends included, at which a piece of one curve is checked
-/// against the other curve to decide that it lies on it.
-const COVER_SAMPLES: usize = 7;
-
-/// The cells of the subdivision that need no further work.
-struct Cells {
-    /// Parameter pairs, in the two curves' own parametrisations, of the cells small enough to
-    /// refine.
-    leaves: Vec<(f64, f64)>,
-    /// Pieces of the first curve that lie on the second: the end parameters of the piece and the
-    /// parameters of the second curve at those two ends.
-    covered: Vec<[(f64, f64); 2]>,
-}
-
 /// Box of the control points of the piece of `curve` over the parameter range `[a, b]`.
 ///
 /// The piece keeps the parametrisation of `curve`, so the box bounds `eval(t)` for `t` in
@@ -121,132 +77,31 @@ fn bounds(points: &[DVec2]) -> Aabb {
     Aabb { min, max }
 }
 
-/// The two ends of the piece of `a` over `[a0, a1]` as parameter pairs `(t_a, t_b)` when that
-/// piece lies on `b`: `COVER_SAMPLES` points of it, ends included, are each within
-/// `COVER_DISTANCE` of their closest point on `b`. The middle point is checked first, against
-/// `box_b` (the box of the piece of `b` this piece is paired with, which holds the closest
-/// point of a piece that lies on `b`) and then by closest-point search, so that a piece that
-/// does not lie on `b` is rejected after at most one search.
-fn lies_on(a: &Curve, b: &Curve, a0: f64, a1: f64, box_b: Aabb) -> Option<[(f64, f64); 2]> {
-    let middle = a.eval(0.5 * (a0 + a1));
-    if !box_b.expanded(COVER_DISTANCE).intersects(Aabb {
-        min: middle,
-        max: middle,
-    }) {
-        return None;
-    }
-    let on_b = |t: f64| {
-        let near = b.closest(a.eval(t));
-        (near.distance <= COVER_DISTANCE).then_some((t, near.t))
-    };
-    on_b(0.5 * (a0 + a1))?;
-    let mut ends = [(0.0, 0.0); 2];
-    for k in 0..COVER_SAMPLES {
-        let t = a0 + (a1 - a0) * k as f64 / (COVER_SAMPLES - 1) as f64;
-        let hit = on_b(t)?;
-        if k == 0 {
-            ends[0] = hit;
-        } else if k == COVER_SAMPLES - 1 {
-            ends[1] = hit;
+/// Parameter pairs, in the two curves' own parametrisations, of the cells small enough to refine.
+fn candidates(a: &Curve, b: &Curve) -> Vec<(f64, f64)> {
+    let mut found = Vec::new();
+    let mut stack = vec![(0.0, 1.0, 0.0, 1.0, 0_u32)];
+    while let Some((a0, a1, b0, b1, depth)) = stack.pop() {
+        let box_a = range_box(a, a0, a1);
+        let box_b = range_box(b, b0, b1);
+        if !box_a.expanded(BOX_MARGIN).intersects(box_b) {
+            continue;
         }
-    }
-    Some(ends)
-}
-
-/// A pair of parameter ranges whose boxes overlap.
-struct Pair {
-    /// Range of the first curve.
-    a: (f64, f64),
-    /// Range of the second curve.
-    b: (f64, f64),
-    /// Whether the box of the first curve's piece is under `LEAF_SIZE`.
-    small_a: bool,
-    /// Whether the box of the second curve's piece is under `LEAF_SIZE`.
-    small_b: bool,
-    /// Box of the second curve's piece.
-    box_b: Aabb,
-}
-
-/// The pair of the ranges `a_range` of `a` and `b_range` of `b`, or `None` when their boxes do
-/// not overlap.
-fn overlapping(a: &Curve, b: &Curve, a_range: (f64, f64), b_range: (f64, f64)) -> Option<Pair> {
-    let box_a = range_box(a, a_range.0, a_range.1);
-    let box_b = range_box(b, b_range.0, b_range.1);
-    box_a.expanded(BOX_MARGIN).intersects(box_b).then(|| Pair {
-        a: a_range,
-        b: b_range,
-        small_a: box_a.size().max_element() < LEAF_SIZE,
-        small_b: box_b.size().max_element() < LEAF_SIZE,
-        box_b,
-    })
-}
-
-/// Subdivides the parameter ranges of `a` and `b` into the cells that must be refined and the
-/// pieces of `a` that lie on `b`, one subdivision depth at a time.
-///
-/// A piece of `a` is tested for lying on `b` (`lies_on`, one closest-point search per piece)
-/// only when the number of cell pairs at a depth reaches `CHECK_MIN_PAIRS` and is at least
-/// `CHECK_GROWTH` times that of the depth above. Pairs along an overlap double with every
-/// halving of the cells; pairs at a crossing stay a few, and pairs along a tangent contact grow
-/// by the square root of two, so only an overlap (or a copy a hair off one) reaches the test and
-/// every other pair of curves subdivides as if there were none. A piece that lies on `b` is not
-/// subdivided further, so the work along an overlap does not grow with its length. If the first
-/// depth that is tested covers no piece, nothing lies on `b` and the test is not run again.
-fn candidates(a: &Curve, b: &Curve) -> Cells {
-    let mut found = Cells {
-        leaves: Vec::new(),
-        covered: Vec::new(),
-    };
-    let mut level: Vec<Pair> = overlapping(a, b, (0.0, 1.0), (0.0, 1.0))
-        .into_iter()
-        .collect();
-    let mut previous_pairs = 0;
-    let mut cover = Cover::Waiting;
-    let mut depth = 0;
-    while !level.is_empty() {
-        let pairs = level.len();
-        if cover == Cover::Waiting
-            && pairs >= CHECK_MIN_PAIRS
-            && pairs as f64 >= CHECK_GROWTH * previous_pairs as f64
-        {
-            cover = Cover::Testing;
+        let small_a = box_a.size().max_element() < LEAF_SIZE;
+        let small_b = box_b.size().max_element() < LEAF_SIZE;
+        if (small_a && small_b) || depth >= MAX_DEPTH {
+            found.push((0.5 * (a0 + a1), 0.5 * (b0 + b1)));
+            continue;
         }
-        previous_pairs = pairs;
-        let covered_before = found.covered.len();
-        let mut next = Vec::new();
-        for pair in level {
-            let ((a0, a1), (b0, b1)) = (pair.a, pair.b);
-            if (pair.small_a && pair.small_b) || depth >= MAX_DEPTH {
-                found.leaves.push((0.5 * (a0 + a1), 0.5 * (b0 + b1)));
-                continue;
-            }
-            if matches!(cover, Cover::Testing | Cover::Tested)
-                && !pair.small_a
-                && let Some(ends) = lies_on(a, b, a0, a1, pair.box_b)
-            {
-                found.covered.push(ends);
-                continue;
-            }
-            let (a_mid, b_mid) = (0.5 * (a0 + a1), 0.5 * (b0 + b1));
-            let a_parts = [(a0, if pair.small_a { a1 } else { a_mid }), (a_mid, a1)];
-            let b_parts = [(b0, if pair.small_b { b1 } else { b_mid }), (b_mid, b1)];
-            let a_count = if pair.small_a { 1 } else { 2 };
-            let b_count = if pair.small_b { 1 } else { 2 };
-            for &a_part in &a_parts[..a_count] {
-                for &b_part in &b_parts[..b_count] {
-                    next.extend(overlapping(a, b, a_part, b_part));
-                }
+        let (a_mid, b_mid) = (0.5 * (a0 + a1), 0.5 * (b0 + b1));
+        let a_parts = [(a0, if small_a { a1 } else { a_mid }), (a_mid, a1)];
+        let b_parts = [(b0, if small_b { b1 } else { b_mid }), (b_mid, b1)];
+        let (a_count, b_count) = (if small_a { 1 } else { 2 }, if small_b { 1 } else { 2 });
+        for &(x0, x1) in &a_parts[..a_count] {
+            for &(y0, y1) in &b_parts[..b_count] {
+                stack.push((x0, x1, y0, y1, depth + 1));
             }
         }
-        if cover == Cover::Testing {
-            cover = if found.covered.len() > covered_before {
-                Cover::Tested
-            } else {
-                Cover::Off
-            };
-        }
-        level = next;
-        depth += 1;
     }
     found
 }
@@ -347,45 +202,35 @@ fn same_curve(a: &Curve, b: &Curve) -> Option<bool> {
     }
 }
 
-/// The hits of an intersection, from the refined leaf hits and the covered pieces, with every
-/// overlap reduced to its two ends. Hits and pieces are ordered by the parameter of `curve`
-/// (the first curve). A run is a chain of hits and pieces, each starting at most `OVERLAP_STEP`
-/// from where the previous ones end along `curve`. A run holding a piece, or three or more hits,
-/// is an overlap and gives its first and last end; any other run gives its hits.
-fn merge_overlaps(
-    curve: &Curve,
-    hits: &[(f64, f64)],
-    covered: &[[(f64, f64); 2]],
-) -> Vec<(f64, f64)> {
-    let mut items: Vec<[(f64, f64); 2]> = hits.iter().map(|&h| [h, h]).collect();
-    items.extend_from_slice(covered);
-    items.sort_by(|x, y| x[0].0.total_cmp(&y[0].0));
-    let mut out = Vec::new();
+/// Keeps only the two ends of every run of three or more hits that follow each other along
+/// `curve` at `OVERLAP_STEP` or less. Curves that overlap produce such a run, one hit per leaf
+/// cell, and the ends are where the overlap starts and stops. The order of the other hits is kept.
+fn collapse_overlaps(curve: &Curve, hits: &mut Vec<(f64, f64)>) {
+    let mut order: Vec<usize> = (0..hits.len()).collect();
+    order.sort_by(|&i, &j| hits[i].0.total_cmp(&hits[j].0));
+    let mut drop = vec![false; hits.len()];
     let mut start = 0;
-    let mut last_end = 0;
-    for next in 1..=items.len() {
-        let continues = next < items.len() && {
-            let end = items[last_end][1].0;
-            let begin = items[next][0].0;
-            begin <= end || curve.eval(end).distance(curve.eval(begin)) <= OVERLAP_STEP
-        };
+    for next in 1..=order.len() {
+        let continues = next < order.len()
+            && curve
+                .eval(hits[order[next - 1]].0)
+                .distance(curve.eval(hits[order[next]].0))
+                <= OVERLAP_STEP;
         if continues {
-            if items[next][1].0 > items[last_end][1].0 {
-                last_end = next;
-            }
             continue;
         }
-        let run = &items[start..next];
-        if run.len() >= 3 || run.iter().any(|item| item[0] != item[1]) {
-            out.push(items[start][0]);
-            out.push(items[last_end][1]);
-        } else {
-            out.extend(run.iter().map(|item| item[0]));
+        if next - start >= 3 {
+            for &index in &order[start + 1..next - 1] {
+                drop[index] = true;
+            }
         }
         start = next;
-        last_end = next;
     }
-    out
+    let mut index = 0;
+    hits.retain(|_| {
+        index += 1;
+        !drop[index - 1]
+    });
 }
 
 /// Intersection of two segments by Cramer's rule; parallel segments give none.
@@ -415,15 +260,11 @@ impl Curve {
     /// then Newton iteration on `A(s) - B(t) = 0` to a parameter step of 1e-12. Results whose
     /// points lie within 1e-6 mm of each other are one intersection. Curves that coincide along
     /// a stretch have no isolated crossing there; the result holds the two ends of the stretch,
-    /// each within about 1e-3 mm of the true end, and nothing between them. Subdivision runs a
-    /// closest-point search on a piece of this curve only at a depth where the cell pairs at least
-    /// double (see `candidates`), which is an overlap or a curve a hair off one; a piece that
-    /// lies on the other curve (seven points within 1e-9 mm of it) is then not subdivided, so the
-    /// work does not grow with the length of an overlap. A curve between 1e-9 mm and 1e-6 mm
-    /// off another is not an overlap and subdivides to the end, which takes tens of milliseconds
-    /// for 100 mm and longer for greater lengths. Two curves of one kind with the same control
-    /// points, forwards or backwards, meet at their two ends exactly. Two lines that lie on one
-    /// line have no result: the closed form treats parallel segments as disjoint.
+    /// at the parameters of its first and last subdivision cell, and nothing between them. Two
+    /// curves of one kind with the same control points, forwards or backwards, are known to
+    /// coincide without subdividing, and meet at their two ends exactly. Other overlaps subdivide
+    /// along the whole stretch, so their cost grows with its length. Two collinear overlapping
+    /// lines return nothing, since the closed form treats parallel segments as disjoint.
     ///
     /// # Examples
     ///
@@ -450,18 +291,17 @@ impl Curve {
                 vec![(0.0, 0.0), (1.0, 1.0)]
             };
         }
-        let cells = candidates(self, other);
-        let refined: Vec<(f64, f64)> = cells
-            .leaves
+        let refined: Vec<(f64, f64)> = candidates(self, other)
             .into_iter()
             .filter_map(|start| refine(self, other, start))
             .collect();
         let points: Vec<DVec2> = refined.iter().map(|&(s, _)| self.eval(s)).collect();
-        let hits: Vec<(f64, f64)> = first_of_each(&points)
+        let mut hits: Vec<(f64, f64)> = first_of_each(&points)
             .into_iter()
             .map(|index| refined[index])
             .collect();
-        merge_overlaps(self, &hits, &cells.covered)
+        collapse_overlaps(self, &mut hits);
+        hits
     }
 }
 

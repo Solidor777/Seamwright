@@ -42,6 +42,7 @@
 
 - Add cut, cut and sew, and joining two pieces into one.
 - Add outline offset, internal line offset, extend and trim to a target.
+- Make curve intersection fast for curves that lie on each other along part of their length or run within 1e-6 mm of each other, so snapping near them keeps the frame rate.
 - Add trace: lines to pieces and shapes, and boolean shape operations.
 - Add unfold of a half piece, symmetric pieces and linked instances, with and without sewing.
 - Add layer clone, clone as internal shape, clone as reference line.

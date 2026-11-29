@@ -32,7 +32,7 @@
 - Give the file picker a parent window, so the system keeps it above the application window; make a second call of the log setup with a folder keep the live log and not rotate it.
 - Run the file picker, the log file and the hidden console on Linux and macOS; none has run on those targets, and the first Linux CI run may need the packages the file picker crate links against.
 
-- Make `Curve::intersect` fast for two curves that run within 1e-9 mm to 1e-6 mm of each other along a stretch: they subdivide to the leaf size along the whole stretch (about 30 ms at 100 mm, seconds at 1000 mm).
+- Make `Curve::intersect` fast for curves that lie on each other along part of their length, or run within 1e-6 mm of each other: both subdivide along the whole stretch (tens of milliseconds at 100 mm, about a second at 1000 mm in a release build), and snapping calls it on every pointer frame. Deferred to Milestone 4 (in `docs/PLAN.md`), which adds outline offset and seam allowance.
 
 ## Owner rulings pending
 
