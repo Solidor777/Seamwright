@@ -2,11 +2,12 @@
 //! Tests of the pattern measurement functions.
 
 use glam::{DVec2, dvec2};
+use seamwright_geom::CubicBez;
 
 use super::*;
 use crate::fixtures::{
-    assert_close, assert_point_close, doc_with, insert_internal_rect, insert_line, insert_point,
-    insert_rect_piece, p as pn,
+    assert_close, assert_point_close, doc_with, insert_internal_polygon, insert_internal_rect,
+    insert_line, insert_point, insert_rect_piece, p as pn,
 };
 use crate::pattern::PatternKinds;
 use crate::{ParamValues, Value};
@@ -99,6 +100,45 @@ fn open_lines_only_measure_from_the_centre() {
         internal_distances(&g, outline_id(&g, piece), DistanceMode::ToCentre),
         Err(PatternError::OutOfRange { what: "role" })
     );
+}
+
+/// A triangle's four rays start at its leftmost, rightmost, top and bottom points, not at the
+/// points nearest the middles of its bounds' sides. The outline is 200 by 100 and the triangle
+/// has the vertices (30, 20), (90, 40) and (50, 70): the leftmost and lowest point is (30, 20),
+/// the rightmost is (90, 40) and the top is (50, 70).
+#[test]
+fn internal_distances_start_at_the_extreme_points_of_a_triangle() {
+    let (doc, shape) = doc_with(|tx| {
+        let p = insert_rect_piece(tx, DVec2::ZERO, dvec2(200.0, 100.0), "P");
+        let corners = [dvec2(30.0, 20.0), dvec2(90.0, 40.0), dvec2(50.0, 70.0)];
+        insert_internal_polygon(tx, p, &corners, "internal")
+    });
+    let g = PatternGeometry::build(&doc);
+    let d = internal_distances(&g, shape, DistanceMode::ToOutline).unwrap();
+    assert_close(d.left.unwrap(), 30.0, 1e-9);
+    assert_close(d.right.unwrap(), 110.0, 1e-9);
+    assert_close(d.top.unwrap(), 30.0, 1e-9);
+    assert_close(d.bottom.unwrap(), 20.0, 1e-9);
+}
+
+/// The extreme point of a curved side is the point inside the curve where its tangent is
+/// perpendicular to the direction, not a vertex. The path is the cubic from (0, 0) to (10, 0) with
+/// control points (0, 10) and (10, 10), closed by a line, whose highest point is (5, 7.5).
+#[test]
+fn the_extreme_point_of_a_curve_lies_inside_the_curve() {
+    let cubic = CubicBez::new(
+        dvec2(0.0, 0.0),
+        dvec2(0.0, 10.0),
+        dvec2(10.0, 10.0),
+        dvec2(10.0, 0.0),
+    )
+    .unwrap();
+    let line = LineSeg::new(dvec2(10.0, 0.0), dvec2(0.0, 0.0)).unwrap();
+    let path = Path::new(vec![Curve::Cubic(cubic), Curve::Line(line)], true).unwrap();
+    assert_point_close(extreme_point(&path, DVec2::Y), dvec2(5.0, 7.5), 1e-9);
+    assert_point_close(extreme_point(&path, DVec2::NEG_X), dvec2(0.0, 0.0), 1e-9);
+    assert_point_close(extreme_point(&path, DVec2::X), dvec2(10.0, 0.0), 1e-9);
+    assert_point_close(extreme_point(&path, DVec2::NEG_Y), dvec2(5.0, 0.0), 1e-9);
 }
 
 /// A point that a piece owns measures from its own position and refuses the outline mode.

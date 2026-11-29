@@ -285,16 +285,27 @@ pub(crate) fn insert_internal_rect(
     size: DVec2,
     role: &str,
 ) -> ObjectId {
-    let kinds = PatternKinds::new();
     let corners = [
         min,
         min + dvec2(size.x, 0.0),
         min + size,
         min + dvec2(0.0, size.y),
     ];
+    insert_internal_polygon(tx, piece, &corners, role)
+}
+
+/// Inserts a closed contour with straight sides through `corners` (millimetres, in order) and the
+/// role `role`, appends it to the internals of `piece` and returns its id.
+pub(crate) fn insert_internal_polygon(
+    tx: &mut Transaction<'_>,
+    piece: ObjectId,
+    corners: &[DVec2],
+    role: &str,
+) -> ObjectId {
+    let kinds = PatternKinds::new();
     let points: Vec<ObjectId> = corners.iter().map(|c| insert_point(tx, *c)).collect();
-    let segments: Vec<ObjectId> = (0..4)
-        .map(|i| insert_line(tx, points[i], points[(i + 1) % 4]))
+    let segments: Vec<ObjectId> = (0..points.len())
+        .map(|i| insert_line(tx, points[i], points[(i + 1) % points.len()]))
         .collect();
     let contour = tx
         .insert(
