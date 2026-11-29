@@ -6,22 +6,32 @@
 //! A press on an object that is not selected selects that object first. The drag moves the
 //! selection when the pressed object belongs to it, else the pressed object alone. Shift
 //! constrains the total offset from the press to the nearest 45 degree direction.
+//!
+//! The grabbed point is the press position plus the offset. While the drag runs the canvas shows
+//! the snap candidate for it; the release moves the objects once more, in the same gesture, so
+//! the grabbed point lands on the candidate. Objects being dragged are never snapping targets.
 
 use std::f64::consts::FRAC_PI_4;
 
 use egui::{Event, Pos2, Rect};
 use glam::DVec2;
-use seamwright_cmd::builtin::pattern::CMD_MOVE;
+use std::collections::BTreeSet;
+
+use seamwright_cmd::builtin::pattern::{CMD_BEND_SEGMENT, CMD_MOVE, CMD_SET_HANDLE};
 use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};
 use seamwright_render::canvas::snap::constrain_angle;
-use seamwright_render::canvas::{PickTarget, Viewport, pick, target_id};
+use seamwright_render::canvas::{HandleEnd, PickTarget, Viewport, pick, target_id};
 
 use super::command_id;
 use super::hold::{Hold, PressGate, read_events};
 use super::select::{filter_for, tolerance_mm, world_of};
 use super::shared::CanvasMode;
+use super::snapping::{Snapper, Source, excluded};
 use crate::PanelContext;
+
+/// The tolerance in millimetres at which the outlines kept for reference are flattened.
+const REFERENCE_FLATTEN_MM: f64 = 0.1;
 
 /// What a drag or a handle gesture asks the shell to do, in order.
 #[derive(Debug, Clone, PartialEq)]
@@ -89,6 +99,8 @@ pub(super) struct DragFrame<'a> {
     pub(super) tool_running: bool,
     /// Whether Shift is held.
     pub(super) shift: bool,
+    /// Snaps the grabbed point.
+    pub(super) snap: Snapper<'a>,
 }
 
 /// What a press on an object took, and what its drag has done so far.
@@ -101,6 +113,16 @@ struct Pressed {
     objects: Vec<ObjectId>,
     /// The offset from the press that the document already holds, in millimetres.
     applied: DVec2,
+    /// The handle offset the document already holds, in millimetres, once a handle drag has run.
+    handle_offset: Option<DVec2>,
+    /// The point in millimetres the segment was last bent through, once a bend has run.
+    bent_to: Option<DVec2>,
+    /// The objects and everything they own, which the grabbed point does not snap to. Empty
+    /// until the drag starts.
+    exclude: BTreeSet<ObjectId>,
+    /// The grabbed point in millimetres: the press position plus the offset, or the pointer for
+    /// a handle drag. `None` until the drag starts, and for a bend.
+    grabbed: Option<DVec2>,
 }
 
 /// What the canvas remembers between frames about dragging objects.
@@ -108,6 +130,9 @@ struct Pressed {
 pub(super) struct DragState {
     /// The held primary button, if it went down on an object.
     hold: Option<Hold<Pressed>>,
+    /// The outlines of the pieces a point or handle drag changes, as they were when it started,
+    /// each as a closed polyline in millimetres. Empty when no such drag runs.
+    reference: Vec<Vec<DVec2>>,
 }
 
 impl DragState {
@@ -128,7 +153,7 @@ impl DragState {
                     at,
                     tolerance_mm(frame.view),
                     &filter_for(frame.mode),
-                    &[],
+                    frame.selection,
                 )
             })?;
             Some(Pressed {
@@ -136,25 +161,139 @@ impl DragState {
                 hit,
                 objects: Vec::new(),
                 applied: DVec2::ZERO,
+                handle_offset: None,
+                bent_to: None,
+                exclude: BTreeSet::new(),
+                grabbed: None,
             })
         });
         if let Some(hold) = &mut self.hold
             && hold.is_running()
         {
-            step(hold, frame, &mut effects);
+            step(hold, frame, &mut self.reference, &mut effects);
+            if released {
+                correct(hold, frame, &mut effects);
+            }
         }
         if released {
             self.hold = None;
         }
+        if !self.hold.as_ref().is_some_and(Hold::is_running) {
+            self.reference.clear();
+        }
         effects
+    }
+
+    /// The grabbed point of the running drag in millimetres, the objects the drag leaves out of
+    /// snapping and what is grabbed, or `None` when no drag runs or its grabbed point does not
+    /// snap.
+    pub(super) fn probe(&self) -> Option<(DVec2, &BTreeSet<ObjectId>, Source)> {
+        let hold = self.hold.as_ref().filter(|hold| hold.is_running())?;
+        let source = match hold.data.hit {
+            PickTarget::Piece(_) | PickTarget::Contour(_) => Source::Piece,
+            _ => Source::Point,
+        };
+        hold.data.grabbed.map(|at| (at, &hold.data.exclude, source))
+    }
+
+    /// The outlines of the pieces the running point or handle drag changes, as they were when it
+    /// started.
+    pub(super) fn reference(&self) -> &[Vec<DVec2>] {
+        &self.reference
     }
 }
 
-/// Queues the move that brings the objects to the pointer: the first step also starts the
-/// gesture and selects the pressed object when it is not selected.
-fn step(hold: &mut Hold<Pressed>, frame: &DragFrame<'_>, effects: &mut Vec<Effect>) {
-    let first = hold.gesture.is_none();
+/// The outlines of the pieces that own the objects `objects`, flattened.
+fn outlines_of(geometry: &PatternGeometry, objects: &[ObjectId]) -> Vec<Vec<DVec2>> {
+    let pieces: BTreeSet<ObjectId> = objects
+        .iter()
+        .filter_map(|id| {
+            geometry
+                .piece(*id)
+                .map(|piece| piece.id)
+                .or_else(|| geometry.owner(*id).map(|owner| owner.piece))
+        })
+        .collect();
+    pieces
+        .into_iter()
+        .filter_map(|id| geometry.piece(id))
+        .map(|piece| piece.outline.path.flatten(REFERENCE_FLATTEN_MM))
+        .collect()
+}
+
+/// Queues the `pattern.set_handle` run that puts the handle `end` of `segment` at the point
+/// `target` in millimetres.
+fn handle_step(
+    hold: &mut Hold<Pressed>,
+    frame: &DragFrame<'_>,
+    (segment, end): (ObjectId, HandleEnd),
+    target: DVec2,
+    effects: &mut Vec<Effect>,
+) {
     let gesture = hold.gesture();
+    let Some(edge) = frame.geometry.and_then(|geometry| geometry.edge(segment)) else {
+        return;
+    };
+    let anchor = match end {
+        HandleEnd::Start => edge.start,
+        HandleEnd::End => edge.end,
+    };
+    let Some(anchor) = frame.geometry.and_then(|geometry| geometry.point(anchor)) else {
+        return;
+    };
+    let offset = target - anchor;
+    if hold.data.handle_offset == Some(offset) {
+        return;
+    }
+    hold.data.handle_offset = Some(offset);
+    let end = match end {
+        HandleEnd::Start => "start",
+        HandleEnd::End => "end",
+    };
+    effects.push(Effect::Run {
+        command: CMD_SET_HANDLE,
+        params: params(&[
+            ("segment", Value::Ref(Some(segment))),
+            ("end", Value::Choice(end.to_owned())),
+            ("offset", Value::Point(offset)),
+        ]),
+        gesture,
+    });
+}
+
+/// Queues the `pattern.bend_segment` run that bends the pressed segment through the pointer, at the
+/// length fraction the press hit. A press on anything but a segment does nothing.
+fn bend_step(hold: &mut Hold<Pressed>, frame: &DragFrame<'_>, effects: &mut Vec<Effect>) {
+    let PickTarget::Segment { segment, t, .. } = hold.data.hit else {
+        return;
+    };
+    let gesture = hold.gesture();
+    let cursor = world_of(frame.view, frame.rect, hold.current);
+    if hold.data.bent_to == Some(cursor) {
+        return;
+    }
+    hold.data.bent_to = Some(cursor);
+    effects.push(Effect::Run {
+        command: CMD_BEND_SEGMENT,
+        params: params(&[
+            ("segment", Value::Ref(Some(segment))),
+            ("t", Value::number(t)),
+            ("to", Value::Point(cursor)),
+        ]),
+        gesture,
+    });
+}
+
+/// Queues the move that brings the objects to the pointer, or the handle change when the press
+/// was on a handle: the first step also starts the gesture, selects the pressed object when it is
+/// not selected and, in point mode, keeps the outlines of the pieces it changes in `reference`.
+fn step(
+    hold: &mut Hold<Pressed>,
+    frame: &DragFrame<'_>,
+    reference: &mut Vec<Vec<DVec2>>,
+    effects: &mut Vec<Effect>,
+) {
+    let first = hold.gesture.is_none();
     if first {
         let pressed = target_id(hold.data.hit);
         hold.data.objects = if frame.selection.contains(&pressed) {
@@ -163,7 +302,26 @@ fn step(hold: &mut Hold<Pressed>, frame: &DragFrame<'_>, effects: &mut Vec<Effec
             effects.push(Effect::Select(vec![pressed]));
             vec![pressed]
         };
+        if frame.mode == CanvasMode::Points
+            && let Some(geometry) = frame.geometry
+        {
+            *reference = outlines_of(geometry, &hold.data.objects);
+        }
+        if let Some(geometry) = frame.geometry {
+            hold.data.exclude = excluded(geometry, &hold.data.objects);
+        }
     }
+    if let PickTarget::Handle { segment, end } = hold.data.hit {
+        let target = world_of(frame.view, frame.rect, hold.current);
+        hold.data.grabbed = Some(target);
+        handle_step(hold, frame, (segment, end), target, effects);
+        return;
+    }
+    if frame.mode == CanvasMode::Curvature {
+        bend_step(hold, frame, effects);
+        return;
+    }
+    let gesture = hold.gesture();
     let start = hold.data.start_world;
     let cursor = world_of(frame.view, frame.rect, hold.current);
     let offset = if frame.shift {
@@ -171,11 +329,39 @@ fn step(hold: &mut Hold<Pressed>, frame: &DragFrame<'_>, effects: &mut Vec<Effec
     } else {
         cursor - start
     };
+    hold.data.grabbed = Some(start + offset);
     let delta = offset - hold.data.applied;
     if delta == DVec2::ZERO {
         return;
     }
     hold.data.applied = offset;
+    effects.push(Effect::Run {
+        command: CMD_MOVE,
+        params: params(&[
+            ("objects", Value::RefList(hold.data.objects.clone())),
+            ("delta", Value::Point(delta)),
+        ]),
+        gesture,
+    });
+}
+
+/// Queues the final correction of a released drag: the move, or the handle change, that brings the
+/// grabbed point onto its snap candidate. Nothing is queued when no candidate applies.
+fn correct(hold: &mut Hold<Pressed>, frame: &DragFrame<'_>, effects: &mut Vec<Effect>) {
+    let Some(grabbed) = hold.data.grabbed else {
+        return;
+    };
+    let snapped = frame.snap.snap(grabbed, &hold.data.exclude).point;
+    if snapped == grabbed {
+        return;
+    }
+    if let PickTarget::Handle { segment, end } = hold.data.hit {
+        handle_step(hold, frame, (segment, end), snapped, effects);
+        return;
+    }
+    let delta = snapped - grabbed;
+    hold.data.applied += delta;
+    let gesture = hold.gesture();
     effects.push(Effect::Run {
         command: CMD_MOVE,
         params: params(&[

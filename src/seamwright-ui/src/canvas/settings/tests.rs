@@ -40,11 +40,16 @@ fn settings_round_trip_through_json() {
             show_rulers: false,
             show_names: false,
             show_lengths: true,
+            show_reference_outline: false,
             piece_style: style,
             autopan: false,
             lasso: true,
             nudge_step: 0.5,
             nudge_large_step: 25.0,
+            snap_geometry: false,
+            snap_grid: true,
+            smart_guides: false,
+            snap_guides: false,
         };
         assert_eq!(CanvasSettings::from_json(&settings.to_json()), Ok(settings));
     }

@@ -6,19 +6,19 @@ use glam::{DVec2, dvec2};
 use seamwright_doc::pattern::{
     ContourRole, PatternError, PatternGeometry, SegmentShape, SegmentView, Severity,
 };
-use seamwright_doc::{ObjectId, Value};
+use seamwright_doc::{ObjectId, ParamName, ParamType, Value};
 use seamwright_geom::Path;
 
-use super::{CMD_DELETE, delete_asks_for_curves};
-use crate::CommandError;
-use crate::Session;
+use super::CMD_DELETE;
 use crate::builtin::pattern::fixtures::{
-    assert_close, assert_point_close, bodice_like_document, dangling_references, deletable_targets,
-    document, edge_curves, geometry, internal, internals_len, lock, pattern_session, piece_of,
-    polygon, rect, run, selected, set_selected, snapshot, undo, undo_len, vertex,
+    assert_close, assert_point_close, bodice_like_document, corner, dangling_references,
+    deletable_targets, document, edge_curves, geometry, internal, internals_len, lock,
+    pattern_session, piece_of, polygon, rect, run, selected, set_selected, snapshot, undo,
+    undo_len, vertex,
 };
 use crate::builtin::pattern::ops::{EdgeDesc, NodeDesc};
 use crate::builtin::pattern::points::SPLIT_MARGIN_MM;
+use crate::{CommandError, CommandId, PromptLayout, Session};
 
 /// Runs the delete command on `objects`.
 fn delete(session: &mut Session, objects: Vec<ObjectId>) -> Result<(), CommandError> {
@@ -483,24 +483,117 @@ fn keeping_the_shape_of_a_deleted_vertex_stays_within_the_margin() {
     assert!((kept.length() - original.length()).abs() <= SPLIT_MARGIN_MM + 1e-6);
 }
 
-/// Curve handling is asked about only when a curve changes.
-#[test]
-fn only_a_curve_change_asks_how_to_treat_curves() {
-    let mut s = pattern_session();
-    assert!(!delete_asks_for_curves(&s));
-    let ids = bodice_like_document(&mut s);
-    let asks = |s: &mut Session, objects: &[ObjectId]| {
-        set_selected(s, objects);
-        delete_asks_for_curves(s)
+/// The prompt layout the registered delete command asks for in the session's current selection.
+fn prompt_layout(session: &Session) -> Option<PromptLayout> {
+    let id = CommandId::parse(CMD_DELETE).unwrap();
+    let decide = session.registry().command(&id).unwrap().prompt.unwrap();
+    decide(session)
+}
+
+/// Selects `objects` and returns the choices the delete prompt offers for `curves`: `None` when
+/// no prompt opens, `Some(None)` when it offers every option and `Some(Some(ids))` when it offers
+/// only `ids`.
+fn curve_choices(session: &mut Session, objects: &[ObjectId]) -> Option<Option<Vec<String>>> {
+    set_selected(session, objects);
+    prompt_layout(session).map(|layout| {
+        assert_eq!(layout.fields.len(), 1);
+        assert_eq!(layout.fields[0].name, "curves");
+        layout.fields[0].choices.clone()
+    })
+}
+
+/// The ids of a vertex of the outline of a piece with a smooth and a sharp curve vertex: the sharp
+/// one where a line meets a Bezier, the smooth one where the Bezier meets a line.
+fn sharp_and_smooth_vertices(session: &mut Session) -> (ObjectId, ObjectId) {
+    let node = |x: f64, y: f64, smooth: bool, edge: EdgeDesc| NodeDesc {
+        at: dvec2(x, y),
+        smooth,
+        edge,
     };
-    assert!(asks(&mut s, &[ids.via]));
-    assert!(asks(&mut s, &[ids.vertices[1]]));
-    assert!(asks(&mut s, &[ids.vertices[2]]));
-    assert!(!asks(&mut s, &[ids.vertices[0]]));
-    assert!(!asks(&mut s, &[ids.line_points[1]]));
-    assert!(!asks(&mut s, &[ids.piece]));
-    assert!(!asks(&mut s, &[ids.piece, ids.via]));
-    assert!(!asks(&mut s, &[ids.guide]));
+    let bezier = EdgeDesc::Bezier {
+        handle_start: dvec2(20.0, 10.0),
+        handle_end: dvec2(-20.0, 10.0),
+    };
+    let nodes = vec![
+        node(0.0, 0.0, false, EdgeDesc::Line),
+        node(100.0, 0.0, false, bezier),
+        node(100.0, 50.0, true, EdgeDesc::Line),
+        node(0.0, 50.0, false, EdgeDesc::Line),
+    ];
+    let piece = piece_of(session, nodes);
+    (vertex(session, piece, 1), vertex(session, piece, 2))
+}
+
+/// The delete prompt opens only when a curve changes.
+#[test]
+fn only_a_curve_change_opens_the_delete_prompt() {
+    let mut s = pattern_session();
+    assert!(prompt_layout(&s).is_none());
+    let ids = bodice_like_document(&mut s);
+    assert!(curve_choices(&mut s, &[ids.via]).is_some());
+    assert!(curve_choices(&mut s, &[ids.vertices[1]]).is_some());
+    assert!(curve_choices(&mut s, &[ids.vertices[2]]).is_some());
+    assert!(curve_choices(&mut s, &[ids.vertices[0]]).is_none());
+    assert!(curve_choices(&mut s, &[ids.line_points[1]]).is_none());
+    assert!(curve_choices(&mut s, &[ids.piece]).is_none());
+    assert!(curve_choices(&mut s, &[ids.piece, ids.via]).is_none());
+    assert!(curve_choices(&mut s, &[ids.guide]).is_none());
+}
+
+/// A vertex whose point is not smooth is a sharp corner: only changing the curve is offered.
+#[test]
+fn a_sharp_corner_offers_only_changing_the_curve() {
+    let mut s = pattern_session();
+    let (sharp, _) = sharp_and_smooth_vertices(&mut s);
+    let only = Some(Some(vec!["change".to_owned()]));
+    assert_eq!(curve_choices(&mut s, &[sharp]), only);
+}
+
+/// A smooth vertex and a curve point offer both answers.
+#[test]
+fn a_smooth_vertex_and_a_curve_point_offer_both_answers() {
+    let mut s = pattern_session();
+    let (_, smooth) = sharp_and_smooth_vertices(&mut s);
+    assert_eq!(curve_choices(&mut s, &[smooth]), Some(None));
+    let ids = bodice_like_document(&mut s);
+    assert_eq!(curve_choices(&mut s, &[ids.via]), Some(None));
+}
+
+/// One answer applies to every curve a delete changes, so a sharp corner among smooth vertices
+/// and curve points leaves only changing the curve; a sharp corner between two lines changes no
+/// curve and does not count.
+#[test]
+fn one_sharp_corner_in_a_delete_offers_only_changing_the_curve() {
+    let mut s = pattern_session();
+    let (sharp, smooth) = sharp_and_smooth_vertices(&mut s);
+    let only = Some(Some(vec!["change".to_owned()]));
+    assert_eq!(curve_choices(&mut s, &[smooth, sharp]), only);
+    let piece = piece_of(
+        &mut s,
+        vec![
+            corner(0.0, 0.0),
+            corner(100.0, 0.0),
+            corner(100.0, 50.0),
+            corner(0.0, 50.0),
+        ],
+    );
+    let line_corner = vertex(&s, piece, 1);
+    assert_eq!(curve_choices(&mut s, &[line_corner]), None);
+}
+
+/// The prompt layout leaves the command's parameter alone, so a script can still send
+/// `keep_shape` for any vertex.
+#[test]
+fn the_curves_parameter_keeps_both_choices() {
+    let s = pattern_session();
+    let id = CommandId::parse(CMD_DELETE).unwrap();
+    let def = s.registry().command(&id).unwrap();
+    let curves = def.params.get(&ParamName::new("curves").unwrap()).unwrap();
+    let ParamType::Choice { options } = &curves.ty else {
+        panic!("curves is a choice");
+    };
+    let ids: Vec<&str> = options.iter().map(|option| option.id.as_str()).collect();
+    assert_eq!(ids, ["change", "keep_shape"]);
 }
 
 /// An outline segment cannot be deleted.

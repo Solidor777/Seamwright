@@ -16,6 +16,7 @@ use crate::{MessageDef, Mod, Registrar, RegistryError};
 
 mod clipboard;
 mod create;
+mod curves;
 mod delete;
 #[cfg(test)]
 mod fixtures;
@@ -32,7 +33,8 @@ pub use create::{
     CMD_CREATE_CIRCLE, CMD_CREATE_ELLIPSE, CMD_CREATE_FREEHAND, CMD_CREATE_POLYGON,
     CMD_CREATE_RECTANGLE, CMD_CREATE_SPIRAL,
 };
-pub use delete::{CMD_DELETE, delete_asks_for_curves};
+pub use curves::{CMD_BEND_SEGMENT, CMD_REDUCE_POINTS, CMD_SCALE_CURVATURE, CMD_SMOOTH_CORNER};
+pub use delete::CMD_DELETE;
 pub use internals::{
     CMD_ADD_INTERNAL_CIRCLE, CMD_ADD_INTERNAL_ELLIPSE, CMD_ADD_INTERNAL_POLYGON,
     CMD_ADD_INTERNAL_RECTANGLE, CMD_ADD_PERPENDICULAR_LINE, CMD_SET_CONTOUR_ROLE,
@@ -40,7 +42,7 @@ pub use internals::{
 pub use lock::CMD_UNLOCK;
 pub use points::{
     CMD_ADD_CURVE_POINT, CMD_ADD_POINT, CMD_ADD_POINT_AT_INTERSECTION, CMD_CONVERT_POINT,
-    CMD_CURVE_TO_CURVE_POINTS, CMD_SPLIT_SEGMENT, CMD_STRAIGHTEN_SEGMENT,
+    CMD_CURVE_TO_CURVE_POINTS, CMD_SET_HANDLE, CMD_SPLIT_SEGMENT, CMD_STRAIGHTEN_SEGMENT,
 };
 pub use select::{
     CMD_INVERT_SELECTION, CMD_LOCK, CMD_LOCK_ALL, CMD_LOCK_SELECTION, CMD_SELECT_ALL_PIECES,
@@ -49,7 +51,7 @@ pub use select::{
 pub use tools::{
     TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE, TOOL_INTERNAL_POLYGON,
     TOOL_INTERNAL_RECTANGLE, TOOL_PASTE_HERE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON,
-    TOOL_RECTANGLE,
+    TOOL_RECTANGLE, TOOL_ROUND_CORNER,
 };
 pub use transform::{CMD_ALIGN, CMD_DISTRIBUTE, CMD_FLIP, CMD_MOVE, CMD_ROTATE, CMD_SCALE};
 
@@ -87,6 +89,7 @@ impl Mod for PatternMod {
         }
         clipboard::register(registrar)?;
         create::register(registrar)?;
+        curves::register(registrar)?;
         delete::register(registrar)?;
         internals::register(registrar)?;
         lock::register(registrar)?;

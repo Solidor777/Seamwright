@@ -20,6 +20,8 @@ pub(crate) enum CanvasMode {
     Pieces,
     /// The points and handles of the pieces.
     Points,
+    /// The segments of the pieces; a drag on a segment bends it.
+    Curvature,
 }
 
 /// How the canvas is drawn.
@@ -47,6 +49,8 @@ pub(crate) struct CanvasStatus {
     pub(crate) drawn_pieces: usize,
     /// The object under the pointer, as the canvas draws its highlight.
     pub(crate) hover: Option<PickTarget>,
+    /// The number of lines in the overlay scene: the grid, the highlights and the previews.
+    pub(crate) overlay_lines: usize,
 }
 
 /// One thing a canvas command asks of the canvas.
@@ -80,10 +84,20 @@ pub(crate) enum CanvasRequest {
     ToggleNames,
     /// Show or hide the segment lengths.
     ToggleLengths,
+    /// Show or hide the original outline during a point or handle drag.
+    ToggleReferenceOutline,
     /// Turn panning at the edges while dragging on or off.
     ToggleAutopan,
     /// Turn lasso selection on or off.
     ToggleLasso,
+    /// Turn snapping to the pattern's points and lines on or off.
+    ToggleSnapGeometry,
+    /// Turn snapping to the grid on or off.
+    ToggleSnapGrid,
+    /// Turn the alignment guides on or off.
+    ToggleSmartGuides,
+    /// Turn snapping to guides on or off.
+    ToggleSnapGuides,
     /// Fill pieces in this style.
     SetPieceStyle(PieceStyle),
     /// Space the grid lines this many millimetres apart.
@@ -142,8 +156,15 @@ impl CanvasShared {
             CanvasRequest::ToggleRulers => settings.show_rulers = !settings.show_rulers,
             CanvasRequest::ToggleNames => settings.show_names = !settings.show_names,
             CanvasRequest::ToggleLengths => settings.show_lengths = !settings.show_lengths,
+            CanvasRequest::ToggleReferenceOutline => {
+                settings.show_reference_outline = !settings.show_reference_outline;
+            }
             CanvasRequest::ToggleAutopan => settings.autopan = !settings.autopan,
             CanvasRequest::ToggleLasso => settings.lasso = !settings.lasso,
+            CanvasRequest::ToggleSnapGeometry => settings.snap_geometry = !settings.snap_geometry,
+            CanvasRequest::ToggleSnapGrid => settings.snap_grid = !settings.snap_grid,
+            CanvasRequest::ToggleSmartGuides => settings.smart_guides = !settings.smart_guides,
+            CanvasRequest::ToggleSnapGuides => settings.snap_guides = !settings.snap_guides,
             CanvasRequest::SetPieceStyle(style) => settings.piece_style = style,
             CanvasRequest::SetGridSpacing(spacing) => settings.grid_spacing = spacing,
             CanvasRequest::SetNudgeSteps { step, large } => {

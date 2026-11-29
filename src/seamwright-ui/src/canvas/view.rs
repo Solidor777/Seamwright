@@ -2,7 +2,7 @@
 //! The canvas panel view: it follows the active document, applies the view requests and the
 //! navigation gestures, builds and caches the scenes, and draws them.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -12,9 +12,10 @@ use egui::{
 };
 use glam::{DVec2, dvec2};
 use seamwright_cmd::builtin::pattern::{
-    CMD_CREATE_CIRCLE, CMD_CREATE_SPIRAL, CMD_MOVE, TOOL_ELLIPSE, TOOL_FREEHAND,
-    TOOL_INTERNAL_ELLIPSE, TOOL_INTERNAL_POLYGON, TOOL_INTERNAL_RECTANGLE, TOOL_PASTE_HERE,
-    TOOL_PERPENDICULAR_LINE, TOOL_POLYGON, TOOL_RECTANGLE,
+    CMD_ADD_CURVE_POINT, CMD_ADD_POINT, CMD_CREATE_CIRCLE, CMD_CREATE_SPIRAL, CMD_MOVE,
+    TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE, TOOL_INTERNAL_POLYGON,
+    TOOL_INTERNAL_RECTANGLE, TOOL_PASTE_HERE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON,
+    TOOL_RECTANGLE, TOOL_ROUND_CORNER,
 };
 use seamwright_cmd::{Action, PreviewShape, Selection, ToolId};
 use seamwright_doc::{ObjectId, ParamValues, Value, pattern::PatternGeometry};
@@ -28,9 +29,12 @@ use super::drag::{self, DragFrame, DragState};
 use super::navigation::{ACTUAL_ZOOM, ZOOM_STEP, autopan_delta, wheel_factor, wheel_pan};
 use super::overlap::{OverlapList, OverlapOutcome, show as show_overlap};
 use super::paint::{LabelText, Layers, paint_cpu, paint_gpu, paint_labels};
-use super::select::{Frame, SelectState, UnlockKind, cycle, objects_params, unlock_target};
+use super::select::{
+    Frame, PointEdit, SelectState, UnlockKind, cycle, objects_params, unlock_target,
+};
 use super::settings::CanvasSettings;
 use super::shared::{Backend, CanvasMode, CanvasRequest, CanvasShared, CanvasStatus};
+use super::snapping::{Feedback, Snapper, Source, mod_held};
 use super::tool_input::{ToolFrame, ToolState, constrain, pointer_pick};
 use super::transform_frame::{FrameInput, FrameState};
 use super::{
@@ -54,6 +58,9 @@ const ZOOM_CHOICES: [f64; 5] = [25.0, 50.0, 100.0, 200.0, 400.0];
 /// The time between frames while a drag pans at the edge, in milliseconds.
 const AUTOPAN_FRAME_MS: u64 = 16;
 
+/// The offset of the snap label from the snapped point, in points.
+const SNAP_LABEL_OFFSET: egui::Vec2 = vec2(10.0, -8.0);
+
 /// The distance of the zoom field from the corner of the canvas, in points.
 const ZOOM_FIELD_INSET: f32 = 8.0;
 
@@ -75,9 +82,9 @@ enum StripAction {
 }
 
 /// The tool strip buttons from top to bottom: the two modes, the four piece tools, the three
-/// internal drawing tools, the perpendicular line tool, the paste tool, then the circle and spiral
+/// internal drawing tools, the perpendicular line tool, the round corner tool, the paste tool, then the circle and spiral
 /// commands.
-const TOOL_STRIP: [(StripAction, Icon); 13] = [
+const TOOL_STRIP: [(StripAction, Icon); 14] = [
     (
         StripAction::Mode(CMD_MODE_PIECES, CanvasMode::Pieces),
         Icon::ARROW_POINTER,
@@ -99,6 +106,10 @@ const TOOL_STRIP: [(StripAction, Icon); 13] = [
     (
         StripAction::Tool(TOOL_PERPENDICULAR_LINE),
         Icon::RULER_COMBINED,
+    ),
+    (
+        StripAction::Tool(TOOL_ROUND_CORNER),
+        Icon::CIRCLE_HALF_STROKE,
     ),
     (StripAction::Tool(TOOL_PASTE_HERE), Icon::PASTE),
     (StripAction::Command(CMD_CREATE_CIRCLE), Icon::CIRCLE_DOT),
@@ -211,6 +222,9 @@ pub(super) struct CanvasView {
     tool: ToolState,
     /// Where the tool strip was drawn in the last frame.
     strip: Option<Rect>,
+    /// The width in points, from the left edge of the canvas, that the tool strip covered in the
+    /// last frame plus its inset; `None` before the first frame draws it.
+    strip_clearance: Option<f64>,
     /// The generation the next rebuilt scene takes.
     generation: u64,
     /// Where the last pan step ended while a pan gesture is held.
@@ -239,6 +253,7 @@ impl CanvasView {
             frame: FrameState::default(),
             tool: ToolState::default(),
             strip: None,
+            strip_clearance: None,
             generation: 0,
             pan_from: None,
             logged: false,
@@ -294,9 +309,9 @@ impl CanvasView {
             return;
         };
         let has_room = size.x >= 1.0 && size.y >= 1.0;
-        if !self.fitted && has_room {
+        if !self.fitted && has_room && self.strip_clearance.is_some() {
             if geometry.bounds().is_some() {
-                self.view.fit(geometry.bounds(), FIT_MARGIN);
+                self.fit(geometry.bounds());
             }
             self.fitted = true;
         } else if changed
@@ -305,6 +320,21 @@ impl CanvasView {
         {
             self.view.centre = bounds.centre();
         }
+    }
+
+    /// Fits `bounds` into the part of the canvas the tool strip leaves free, with `FIT_MARGIN` of
+    /// that part empty around it. No bounds gives the default view.
+    fn fit(&mut self, bounds: Option<Aabb>) {
+        let clearance = self.strip_clearance.unwrap_or(0.0);
+        let mut free = self.view;
+        free.size = dvec2((self.view.size.x - clearance).max(1.0), self.view.size.y);
+        free.fit(bounds, FIT_MARGIN);
+        self.view.zoom = free.zoom;
+        self.view.centre = if bounds.is_some() {
+            free.centre - dvec2(clearance / (2.0 * free.zoom), 0.0)
+        } else {
+            free.centre
+        };
     }
 
     /// Applies the requests the commands posted since the last frame.
@@ -317,7 +347,7 @@ impl CanvasView {
                 CanvasRequest::ZoomOut => self.view.zoom_about(centre, 1.0 / ZOOM_STEP),
                 CanvasRequest::ZoomFit => {
                     let bounds = geometry.as_ref().and_then(|geometry| geometry.bounds());
-                    self.view.fit(bounds, FIT_MARGIN);
+                    self.fit(bounds);
                 }
                 CanvasRequest::ZoomSelection => {
                     let selected = cx
@@ -329,7 +359,7 @@ impl CanvasView {
                         });
                     let bounds = selected
                         .or_else(|| geometry.as_ref().and_then(|geometry| geometry.bounds()));
-                    self.view.fit(bounds, FIT_MARGIN);
+                    self.fit(bounds);
                 }
                 CanvasRequest::ZoomActual => {
                     self.view.zoom_about(centre, ACTUAL_ZOOM / self.view.zoom);
@@ -479,6 +509,9 @@ impl CanvasView {
         let pointer = self.pointer_over_canvas(ui, response);
         let tool_running = cx.session().active_tool().is_some();
         let shift = ui.input(|input| input.modifiers.shift);
+        let settings = self.shared.settings();
+        let held = mod_held(&events, ui.input(|input| input.modifiers.command));
+        let snap = Snapper::new(geometry.as_deref(), &self.view, &settings, held);
         let grips = self.frame.update(&FrameInput {
             events: &events,
             rect,
@@ -504,6 +537,7 @@ impl CanvasView {
             active: self.pan_from.is_none() && !grabbed,
             tool_running,
             shift,
+            snap,
         });
         drag::apply(moves, cx);
         let frame = Frame {
@@ -516,11 +550,35 @@ impl CanvasView {
             pointer,
             active: self.pan_from.is_none() && !grabbed,
             tool_running,
-            lasso: self.shared.settings().lasso,
+            lasso: settings.lasso,
             time,
         };
         if let Some(ids) = self.select.update(&frame) {
             cx.set_selection(Selection::from_ids(ids));
+        }
+    }
+
+    /// Runs the point edits that this frame's clicks asked for: adding a point on a segment, or a
+    /// curve point on a line or spline.
+    fn run_point_edits(&mut self, cx: &mut PanelContext<'_>) {
+        for edit in std::mem::take(&mut self.select.edits) {
+            let (command, params) = match edit {
+                PointEdit::Insert { segment, distance } => (
+                    CMD_ADD_POINT,
+                    drag::params(&[
+                        ("segment", Value::Ref(Some(segment))),
+                        ("distance", Value::mm(distance)),
+                    ]),
+                ),
+                PointEdit::CurvePoint { segment, at } => (
+                    CMD_ADD_CURVE_POINT,
+                    drag::params(&[
+                        ("segment", Value::Ref(Some(segment))),
+                        ("at", Value::Point(at)),
+                    ]),
+                ),
+            };
+            cx.run_command(command_id(command), params, None);
         }
     }
 
@@ -546,6 +604,8 @@ impl CanvasView {
         let events = ui.input(|input| input.events.clone());
         let prompt = cx.session().tool_prompt();
         let geometry = self.geometry();
+        let settings = self.shared.settings();
+        let held = mod_held(&events, ui.input(|input| input.modifiers.command));
         let frame = ToolFrame {
             events: &events,
             rect,
@@ -554,20 +614,50 @@ impl CanvasView {
             prompt: prompt.as_ref(),
             pointer: self.pointer_over_canvas(ui, response),
             active: self.pan_from.is_none(),
+            snap: Snapper::new(geometry.as_deref(), &self.view, &settings, held),
         };
         for input in self.tool.update(&frame) {
             cx.tool_input(input);
         }
     }
 
+    /// The snap that the pointer shows: for a running drag, the candidate for its grabbed point;
+    /// for a running tool that takes a pointer pick, the candidate for the pointer at `cursor`
+    /// (millimetres) after the Shift constraint. `None` when neither runs.
+    fn snap_feedback(
+        &self,
+        ui: &Ui,
+        cx: &PanelContext<'_>,
+        cursor: Option<DVec2>,
+    ) -> Option<Feedback> {
+        let geometry = self.geometry();
+        let events = ui.input(|input| input.events.clone());
+        let held = mod_held(&events, ui.input(|input| input.modifiers.command));
+        let settings = self.shared.settings();
+        let snapper = Snapper::new(geometry.as_deref(), &self.view, &settings, held);
+        if let Some((grabbed, exclude, source)) = self.drag.probe() {
+            let outcome = snapper.snap(grabbed, exclude);
+            return Some(Feedback { outcome, source });
+        }
+        let (_, anchor) = cx.session().tool_prompt().as_ref().and_then(pointer_pick)?;
+        let shift = ui.input(|state| state.modifiers.shift);
+        let raw = constrain(anchor, shift, cursor?);
+        let outcome = snapper.snap(raw, &BTreeSet::new());
+        Some(Feedback {
+            outcome,
+            source: Source::Cursor,
+        })
+    }
+
     /// What the overlay shows: the selection, the hovered object, the box being dragged, the
-    /// running tool's preview at `cursor` (millimetres) and the line the tool's drag draws.
+    /// running tool's preview at `cursor` (millimetres), the line the tool's drag draws and the
+    /// snap `feedback`.
     fn overlay_input(
         &self,
         ui: &Ui,
         cx: &PanelContext<'_>,
         rect: Rect,
-        cursor: Option<DVec2>,
+        (cursor, feedback): (Option<DVec2>, Option<&Feedback>),
     ) -> OverlayInput {
         let selection = cx
             .session()
@@ -588,8 +678,14 @@ impl CanvasView {
             .and_then(pointer_pick)
             .and_then(|(_, anchor)| anchor);
         let shift = ui.input(|state| state.modifiers.shift);
-        let preview =
-            cursor.and_then(|cursor| cx.session().tool_preview(constrain(anchor, shift, cursor)));
+        let tool_snap = feedback.filter(|feedback| feedback.source == Source::Cursor);
+        let preview = cursor.and_then(|cursor| {
+            let at = tool_snap.map_or_else(
+                || constrain(anchor, shift, cursor),
+                |feedback| feedback.outcome.point,
+            );
+            cx.session().tool_preview(at)
+        });
         for shape in preview.into_iter().flat_map(|preview| preview.shapes) {
             match shape {
                 PreviewShape::Point(at) => input.preview_points.push(at),
@@ -600,6 +696,14 @@ impl CanvasView {
         }
         if let Some(line) = self.tool.drag_line(rect, &self.view) {
             input.preview_lines.push((line, false));
+        }
+        if let Some(feedback) = feedback {
+            feedback.add_to(&mut input);
+        }
+        if self.shared.settings().show_reference_outline {
+            for outline in self.drag.reference() {
+                input.preview_lines.push((outline.clone(), true));
+            }
         }
         if let Some(geometry) = self.geometry() {
             let selected = input.selection.clone();
@@ -855,32 +959,26 @@ impl CanvasView {
         let mut strip = ui.new_child(
             UiBuilder::new()
                 .max_rect(area)
-                .layout(Layout::top_down(Align::Min)),
+                .layout(Layout::top_down(Align::Min).with_main_wrap(true)),
         );
         let family = egui::FontFamily::Name(ICON_FAMILY.into());
         let mut clicked = None;
-        let scroll = egui::ScrollArea::vertical().id_salt(("canvas_tool_strip", self.id));
         let group = strip
             .scope(|ui| {
-                scroll.show(ui, |ui| {
-                    for button in &buttons {
-                        let glyph = egui::RichText::new(button.icon.0).family(family.clone());
-                        let widget = egui::Button::new(glyph)
-                            .selected(button.selected)
-                            .min_size(vec2(TOOL_BUTTON_POINTS, TOOL_BUTTON_POINTS));
-                        let response = ui.add_enabled(button.enabled, widget);
-                        let response = response.accessible_name(&button.name);
-                        let response = response
-                            .on_hover_text(&button.tip)
-                            .on_disabled_hover_text(&button.tip);
-                        if response.gained_focus() {
-                            response.scroll_to_me(None);
-                        }
-                        if response.clicked() {
-                            clicked = Some(button.action);
-                        }
+                for button in &buttons {
+                    let glyph = egui::RichText::new(button.icon.0).family(family.clone());
+                    let widget = egui::Button::new(glyph)
+                        .selected(button.selected)
+                        .min_size(vec2(TOOL_BUTTON_POINTS, TOOL_BUTTON_POINTS));
+                    let response = ui.add_enabled(button.enabled, widget);
+                    let response = response.accessible_name(&button.name);
+                    let response = response
+                        .on_hover_text(&button.tip)
+                        .on_disabled_hover_text(&button.tip);
+                    if response.clicked() {
+                        clicked = Some(button.action);
                     }
-                });
+                }
             })
             .response;
         let name = cx.strings().text(Text::CanvasToolStrip).to_owned();
@@ -889,6 +987,10 @@ impl CanvasView {
             node.set_label(name);
         });
         self.strip = Some(group.rect);
+        if self.strip_clearance.is_none() {
+            ui.ctx().request_repaint();
+        }
+        self.strip_clearance = Some(f64::from(group.rect.max.x - rect.min.x + TOOL_STRIP_INSET));
         match clicked {
             Some(StripAction::Mode(id, _) | StripAction::Command(id)) => {
                 cx.invoke(command_id(id));
@@ -945,6 +1047,7 @@ impl PanelView for CanvasView {
         self.apply_requests(cx);
         self.navigate(ui, cx, rect, &response, &settings);
         self.select(ui, cx, rect, &response);
+        self.run_point_edits(cx);
         self.tool_gesture(ui, cx, rect, &response);
 
         let cursor = response.hover_pos().map(|pos| {
@@ -952,7 +1055,8 @@ impl PanelView for CanvasView {
             self.view
                 .to_world(dvec2(f64::from(local.x), f64::from(local.y)))
         });
-        let overlay = self.overlay_input(ui, cx, rect, cursor);
+        let feedback = self.snap_feedback(ui, cx, cursor);
+        let overlay = self.overlay_input(ui, cx, rect, (cursor, feedback.as_ref()));
         let layers = self.layers(&settings, dark, overlay);
         let painter = ui.painter_at(rect);
         let background = palette.background.0;
@@ -991,6 +1095,19 @@ impl PanelView for CanvasView {
             &text,
         );
 
+        if let Some((at, words)) = feedback.as_ref().and_then(|f| f.label(cx.strings())) {
+            let screen = self.view.to_screen(at);
+            let at = rect.min + vec2(screen.x as f32, screen.y as f32) + SNAP_LABEL_OFFSET;
+            let text = palette.text.0;
+            painter.with_clip_rect(rect).text(
+                at,
+                egui::Align2::LEFT_BOTTOM,
+                words,
+                egui::FontId::proportional(12.0),
+                egui::Color32::from_rgba_premultiplied(text[0], text[1], text[2], text[3]),
+            );
+        }
+
         let drawn_pieces = self.document.as_ref().map_or(0, |cache| cache.pieces);
         self.shared.set_status(CanvasStatus {
             mode: self.mode,
@@ -999,6 +1116,7 @@ impl PanelView for CanvasView {
             backend,
             drawn_pieces,
             hover: self.select.hover,
+            overlay_lines: layers.overlay.lines.len(),
         });
         self.zoom_field(ui, cx, rect);
         self.tool_strip(ui, cx, rect);

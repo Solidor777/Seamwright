@@ -6,11 +6,14 @@
 //! reach selection. A drag samples the pointer whenever it has moved `SAMPLE_STEP_POINTS` since
 //! the last sample, so a stroke keeps its shape at every zoom. Shift constrains the pointer to
 //! the nearest 45 degree direction from the prompt's anchor; the tool applies every other
-//! modifier.
+//! modifier. The press and release positions are then snapped, unless Mod is held; a freehand
+//! stroke's samples are not snapped.
 //!
 //! While the prompt accepts an object pick instead, a primary click picks the nearest object of
 //! the asked kinds, whatever the canvas mode, and sends it as one object input; a click that
 //! finds nothing sends nothing.
+
+use std::collections::BTreeSet;
 
 use egui::{Event, PointerButton, Pos2, Rect};
 use glam::DVec2;
@@ -21,6 +24,7 @@ use seamwright_render::canvas::snap::constrain_angle;
 use seamwright_render::canvas::{PickFilter, Viewport, pick, target_id};
 
 use super::select::{CLICK_SLOP_POINTS, tolerance_mm, world_of};
+use super::snapping::Snapper;
 
 /// The distance the pointer moves between two samples of a stroke, in screen points.
 const SAMPLE_STEP_POINTS: f32 = 0.5;
@@ -44,6 +48,8 @@ pub(super) struct ToolFrame<'a> {
     pub(super) pointer: Option<Pos2>,
     /// Whether a press may start a gesture: no pan gesture is held.
     pub(super) active: bool,
+    /// Snaps the positions the gesture sends.
+    pub(super) snap: Snapper<'a>,
 }
 
 /// A held primary button.
@@ -166,12 +172,14 @@ impl ToolState {
                     modifiers,
                 } => {
                     if let Some(press) = self.press.take() {
+                        let command = modifiers.command;
                         let modifiers = Modifiers {
                             alt: modifiers.alt,
                             shift: modifiers.shift,
                             ..Modifiers::default()
                         };
-                        inputs.push(ToolInput::Pointer(finish(frame, press, *pos, modifiers)));
+                        let gesture = (modifiers, command);
+                        inputs.push(ToolInput::Pointer(finish(frame, press, *pos, gesture)));
                     }
                 }
                 _ => {}
@@ -242,14 +250,23 @@ impl ToolState {
 }
 
 /// The gesture of `press` released at the screen position `at` with `modifiers` held.
-fn finish(frame: &ToolFrame<'_>, mut press: Press, at: Pos2, modifiers: Modifiers) -> PointerInput {
+fn finish(
+    frame: &ToolFrame<'_>,
+    mut press: Press,
+    at: Pos2,
+    (modifiers, command): (Modifiers, bool),
+) -> PointerInput {
     let dragged = press.moved;
     let first = press.start_world;
     let last = world_of(frame.view, frame.rect, at);
+    let snapper = frame.snap.with_mod(command);
+    let nothing = BTreeSet::new();
+    let snapped = |point: DVec2| snapper.snap(point, &nothing).point;
     let (press_mm, release_mm) = if dragged {
-        (first, constrain(press.anchor, modifiers.shift, last))
+        let release = constrain(press.anchor, modifiers.shift, last);
+        (snapped(first), snapped(release))
     } else {
-        let click = constrain(press.anchor, modifiers.shift, first);
+        let click = snapped(constrain(press.anchor, modifiers.shift, first));
         (click, click)
     };
     if press.stream && press.samples.last() != Some(&last) {

@@ -14,8 +14,9 @@
 //! A cut of a Bezier or conic is exact (de Casteljau subdivision through `Curve::split`). A cut of a
 //! spline cannot be exact, because a Catmull-Rom spline is a chain of cubics whose inner tangents
 //! come from their neighbours: each half takes the control offsets of the cubic span that holds
-//! the cut as its handle at the cut, then gains the fewest curve points that bring it within
-//! `SPLIT_MARGIN_MM` of the original curve in shape and length (see `refine_part`).
+//! the cut as its handle at the cut, then gains curve points on the original curve until the samples
+//! `refine_part` checks and its length are within `SPLIT_MARGIN_MM` of that curve, or the command fails. Every cut of one command
+//! is measured against the original curve, and a via point turned into a corner is cut the same way.
 
 use std::collections::BTreeSet;
 
@@ -36,6 +37,7 @@ use crate::builtin::pattern::create::{
 use crate::builtin::pattern::ops::{
     active_geometry, check_pieces, ensure_unlocked, insert_point, object, read_point,
 };
+#[cfg(test)]
 pub(super) use crate::builtin::pattern::points::refine::SPLIT_MARGIN_MM;
 use crate::builtin::pattern::points::refine::{Part, PartVia, refine_part};
 use crate::{CommandContext, CommandDef, CommandError, Registrar, RegistryError};
@@ -58,6 +60,8 @@ pub const CMD_STRAIGHTEN_SEGMENT: &str = "pattern.straighten_segment";
 pub const CMD_CONVERT_POINT: &str = "pattern.convert_point";
 /// The id of the command that turns a Bezier or conic into a spline through new curve points.
 pub const CMD_CURVE_TO_CURVE_POINTS: &str = "pattern.curve_to_curve_points";
+/// The id of the command that sets one handle of a segment.
+pub const CMD_SET_HANDLE: &str = "pattern.set_handle";
 
 /// The name of the segment parameter.
 const SEGMENT: &str = "segment";
@@ -81,6 +85,10 @@ const LENGTH: &str = "length";
 const RATIO: &str = "ratio";
 /// The name of the position parameter of the curve point command, in millimetres.
 const AT: &str = "at";
+/// The name of the parameter that says which handle of a segment is set.
+const END: &str = "end";
+/// The name of the handle offset parameter, in millimetres.
+const OFFSET: &str = "offset";
 /// The name of the target kind parameter of the convert command.
 const TO: &str = "to";
 /// The name of the parameter that keeps the shape when a vertex becomes a curve point.
@@ -165,6 +173,7 @@ impl SegmentData {
 }
 
 /// One part of a cut segment: the values that differ from the original.
+#[derive(Clone, Default)]
 struct Half {
     /// The start handle offset in millimetres.
     handle_start: DVec2,
@@ -181,6 +190,8 @@ struct Half {
 struct Cut {
     /// The cut position in millimetres.
     at: DVec2,
+    /// The length along the original segment at the cut, in millimetres.
+    arc: f64,
     /// The part from the original start to the cut.
     first: Half,
     /// The part from the cut to the original end.
@@ -227,60 +238,14 @@ fn locate(data: &SegmentData, length: f64) -> Result<(usize, f64), PatternError>
     Err(PatternError::OutOfRange { what: LENGTH })
 }
 
-/// The two parts of a spline cut between `left` and `right`, the cubics before and after the cut.
-/// The first `before` via points stay in the first part, `skip` are dropped (the one the cut lands
-/// on) and the rest go to the second part. A part with no via point is the single cubic `left` or
-/// `right`, so it gets that cubic's offsets at both ends; a part with via points keeps the
-/// original handle at its outer end, which is automatic when zero and then still follows the
-/// unchanged neighbouring via point.
-fn spline_halves(
-    data: &SegmentData,
-    before: usize,
-    skip: usize,
-    left: &Curve,
-    right: &Curve,
-) -> (Half, Half) {
-    let view = &data.view;
-    let first_via = view.via[..before].to_vec();
-    let second_via = view.via[before + skip..].to_vec();
-    let first_start = if first_via.is_empty() {
-        offsets(left).0
-    } else if view.handle_start == DVec2::ZERO {
-        offsets(&data.curves[0]).0
-    } else {
-        view.handle_start
-    };
-    let second_end = if second_via.is_empty() {
-        offsets(right).1
-    } else if view.handle_end == DVec2::ZERO {
-        offsets(&data.curves[data.curves.len() - 1]).1
-    } else {
-        view.handle_end
-    };
-    (
-        Half {
-            handle_start: first_start,
-            handle_end: offsets(left).1,
-            weight: view.weight,
-            via: first_via,
-        },
-        Half {
-            handle_start: offsets(right).0,
-            handle_end: second_end,
-            weight: view.weight,
-            via: second_via,
-        },
-    )
-}
-
-/// The cut of a spline at its via point number `index`.
+/// The cut of a spline at its via point number `index`. The parts are left empty for
+/// `refine_cuts` to build.
 fn cut_at_via(data: &SegmentData, index: usize) -> Cut {
-    let (left, right) = (&data.curves[index], &data.curves[index + 1]);
-    let (first, second) = spline_halves(data, index, 1, left, right);
     Cut {
-        at: left.end(),
-        first,
-        second,
+        at: data.curves[index].end(),
+        arc: data.curves[..=index].iter().map(Curve::length).sum(),
+        first: Half::default(),
+        second: Half::default(),
         reused: Some(data.view.via[index]),
     }
 }
@@ -300,7 +265,7 @@ fn cut_curve(data: &SegmentData, index: usize, t: f64) -> Cut {
     let (left, right) = data.curves[index].split(t);
     let at = left.end();
     let (first, second) = match view.shape {
-        SegmentShape::Spline => spline_halves(data, index, 0, &left, &right),
+        SegmentShape::Spline => (Half::default(), Half::default()),
         SegmentShape::Line => {
             let part = || Half {
                 handle_start: view.handle_start,
@@ -322,54 +287,71 @@ fn cut_curve(data: &SegmentData, index: usize, t: f64) -> Cut {
     };
     Cut {
         at,
+        arc: data.curves[..index].iter().map(Curve::length).sum::<f64>() + left.length(),
         first,
         second,
         reused: None,
     }
 }
 
-/// Adds the curve points that keep both parts of the spline cut `cut` of `data` within
-/// `SPLIT_MARGIN_MM` of the original curve, where `length` is the cut position in millimetres
-/// from the start. The new points are inserted into the document.
-fn refine_cut(
+/// Adds curve points to every part of the spline `data`, cut at `cuts` (in order along it), by
+/// `refine_part` against the original curve, and gives each cut the refined parts on its
+/// two sides. Every part is refined against the original curve of `data`. The new points are
+/// inserted into the document.
+fn refine_cuts(
     tx: &mut Transaction<'_>,
     data: &SegmentData,
-    cut: &mut Cut,
-    length: f64,
+    cuts: &mut [Cut],
 ) -> Result<(), CommandError> {
     let original = data.path()?;
-    let total = data.length();
-    let positions = |half: &Half| -> Vec<PartVia> {
-        half.via
+    let mut arcs = Vec::with_capacity(data.view.via.len());
+    let mut run = 0.0;
+    for curve in &data.curves[..data.view.via.len()] {
+        run += curve.length();
+        arcs.push(run);
+    }
+    let mut bounds = vec![0.0];
+    bounds.extend(cuts.iter().map(|cut| cut.arc));
+    bounds.push(data.length());
+    let reused: Vec<ObjectId> = cuts.iter().filter_map(|cut| cut.reused).collect();
+    let last = cuts.len();
+    let mut parts = Vec::with_capacity(last + 1);
+    for index in 0..=last {
+        let (lo, hi) = (bounds[index], bounds[index + 1]);
+        let vias: Vec<PartVia> = data
+            .view
+            .via
             .iter()
-            .filter_map(|id| {
-                let at = data.view.via.iter().position(|via| via == id)?;
-                Some((Some(*id), data.curves[at].end()))
+            .enumerate()
+            .filter(|(at, id)| arcs[*at] > lo && arcs[*at] < hi && !reused.contains(id))
+            .map(|(at, id)| PartVia {
+                id: Some(*id),
+                at: data.curves[at].end(),
+                arc: arcs[at],
             })
-            .collect()
-    };
-    let first = Part {
-        segment: &data.view,
-        start: data.start,
-        end: cut.at,
-        handle_start: cut.first.handle_start,
-        handle_end: cut.first.handle_end,
-        vias: positions(&cut.first),
-    };
-    let second = Part {
-        segment: &data.view,
-        start: cut.at,
-        end: data.end,
-        handle_start: cut.second.handle_start,
-        handle_end: cut.second.handle_end,
-        vias: positions(&cut.second),
-    };
-    let first_vias = refine_part(&original, &first, (0.0, length), SPLIT_MARGIN_MM)?;
-    let second_vias = refine_part(&original, &second, (length, total), SPLIT_MARGIN_MM)?;
-    for (half, refined) in [(&mut cut.first, first_vias), (&mut cut.second, second_vias)] {
-        half.handle_start = refined.handle_start;
-        half.handle_end = refined.handle_end;
-        half.via = insert_vias(tx, refined.vias)?;
+            .collect();
+        let part = Part {
+            segment: &data.view,
+            start: index.checked_sub(1).map_or(data.start, |i| cuts[i].at),
+            end: cuts.get(index).map_or(data.end, |cut| cut.at),
+            vias,
+            range: (lo, hi),
+        };
+        parts.push(refine_part(&original, &part)?);
+    }
+    let weight = data.view.weight;
+    let mut halves = Vec::with_capacity(parts.len());
+    for refined in parts {
+        halves.push(Half {
+            handle_start: refined.handle_start,
+            handle_end: refined.handle_end,
+            weight,
+            via: insert_vias(tx, refined.vias)?,
+        });
+    }
+    for (index, cut) in cuts.iter_mut().enumerate() {
+        cut.first = halves[index].clone();
+        cut.second = halves[index + 1].clone();
     }
     Ok(())
 }
@@ -380,37 +362,42 @@ fn insert_vias(
     vias: Vec<PartVia>,
 ) -> Result<Vec<ObjectId>, CommandError> {
     let mut ids = Vec::with_capacity(vias.len());
-    for (id, at) in vias {
-        ids.push(match id {
+    for via in vias {
+        ids.push(match via.id {
             Some(id) => id,
-            None => insert_point(tx, &PatternKinds::new(), at, false)?,
+            None => insert_point(tx, &PatternKinds::new(), via.at, false)?,
         });
     }
     Ok(ids)
 }
 
-/// The curve points and end handles, in millimetres, of a spline from `start` to `end` that
+/// The curve points and end handles, in millimetres, of a spline from `ends.0` to `ends.1` that
 /// follows `original` within `SPLIT_MARGIN_MM` in shape and length. The spline starts from
-/// `vias` (existing curve points with their positions) and the handles `handles` (zero is
-/// automatic) and gains the fewest curve points the walk of `refine_part` needs, which are
+/// `vias` (existing curve points with their positions in millimetres and their lengths along
+/// `original` in millimetres) and gains the curve points the walk of `refine_part` needs, which are
 /// inserted into the document. `segment` is the spline's view; its id names refusals.
 pub(super) fn keep_curve(
     tx: &mut Transaction<'_>,
     original: &Path,
     segment: &SegmentView,
     ends: (DVec2, DVec2),
-    handles: (DVec2, DVec2),
-    vias: Vec<(ObjectId, DVec2)>,
+    vias: Vec<(ObjectId, DVec2, f64)>,
 ) -> Result<(Vec<ObjectId>, (DVec2, DVec2)), CommandError> {
     let part = Part {
         segment,
         start: ends.0,
         end: ends.1,
-        handle_start: handles.0,
-        handle_end: handles.1,
-        vias: vias.into_iter().map(|(id, at)| (Some(id), at)).collect(),
+        vias: vias
+            .into_iter()
+            .map(|(id, at, arc)| PartVia {
+                id: Some(id),
+                at,
+                arc,
+            })
+            .collect(),
+        range: (0.0, original.length()),
     };
-    let refined = refine_part(original, &part, (0.0, original.length()), SPLIT_MARGIN_MM)?;
+    let refined = refine_part(original, &part)?;
     let ids = insert_vias(tx, refined.vias)?;
     Ok((ids, (refined.handle_start, refined.handle_end)))
 }
@@ -430,12 +417,14 @@ pub(super) fn write_shape(
     Ok(())
 }
 
-/// Applies `cut` to the segment `data` of `contour`: the segment becomes the first part and a new
-/// segment from `vertex` to the old end becomes the second part, listed right after it.
+/// Applies `cut` to the segment `data` of `contour`, whose end point is now `end`: the segment
+/// becomes the first part and a new segment from `vertex` to `end` becomes the second part, listed
+/// right after it.
 fn apply_cut(
     tx: &mut Transaction<'_>,
     contour: ObjectId,
     data: &SegmentData,
+    end: ObjectId,
     vertex: ObjectId,
     cut: Cut,
 ) -> Result<(), CommandError> {
@@ -443,7 +432,7 @@ fn apply_cut(
     let shape = data.view.shape;
     let values = ParamValues::from([
         (pn("start"), Value::Ref(Some(vertex))),
-        (pn("end"), Value::Ref(Some(data.view.end))),
+        (pn("end"), Value::Ref(Some(end))),
         (pn("shape"), Value::Choice(shape.as_str().to_owned())),
         (pn("handle_start"), Value::Point(cut.second.handle_start)),
         (pn("handle_end"), Value::Point(cut.second.handle_end)),
@@ -470,52 +459,85 @@ fn apply_cut(
     Ok(())
 }
 
+/// Applies `cuts` (in order along the segment) to the segment `data` of `contour`, last first, so
+/// that each new segment ends where the one after it starts. Each cut gets a vertex, which is
+/// smooth when `smooth` is set. The parts of a spline are refined against the original curve first.
+fn cut_all(
+    tx: &mut Transaction<'_>,
+    contour: ObjectId,
+    data: &SegmentData,
+    mut cuts: Vec<Cut>,
+    smooth: bool,
+) -> Result<(), CommandError> {
+    if data.view.shape == SegmentShape::Spline {
+        refine_cuts(tx, data, &mut cuts)?;
+    }
+    let mut end = data.view.end;
+    for cut in cuts.into_iter().rev() {
+        let vertex = match cut.reused {
+            Some(via) => {
+                tx.set(via, &pn("smooth"), Value::Bool(smooth))?;
+                via
+            }
+            None => insert_point(tx, &PatternKinds::new(), cut.at, smooth)?,
+        };
+        apply_cut(tx, contour, data, end, vertex, cut)?;
+        end = vertex;
+    }
+    Ok(())
+}
+
 /// Splits the segment `segment` of `contour` at `length` mm from its start with a new vertex,
 /// which is smooth unless the segment is a line. A length that is not inside the segment gives
 /// `OutOfRange`.
-fn split_segment(
+pub(super) fn split_segment(
     tx: &mut Transaction<'_>,
     contour: ObjectId,
     segment: ObjectId,
     length: f64,
 ) -> Result<(), CommandError> {
-    let data = SegmentData::read(tx.document(), segment)?;
-    if length <= LENGTH_TOLERANCE || length >= data.length() - LENGTH_TOLERANCE {
-        return Err(PatternError::OutOfRange { what: LENGTH }.into());
-    }
-    let (index, t) = locate(&data, length)?;
-    let mut cut = cut_curve(&data, index, t);
-    if data.view.shape == SegmentShape::Spline {
-        refine_cut(tx, &data, &mut cut, length)?;
-    }
-    let smooth = data.view.shape != SegmentShape::Line;
-    let vertex = match cut.reused {
-        Some(via) => {
-            tx.set(via, &pn("smooth"), Value::Bool(smooth))?;
-            via
-        }
-        None => insert_point(tx, &PatternKinds::new(), cut.at, smooth)?,
-    };
-    apply_cut(tx, contour, &data, vertex, cut)
+    split_all(tx, contour, segment, vec![length])
 }
 
-/// Splits `segment` at each of `lengths` (millimetres from its start), last first so that each
-/// length still measures from the start of the part that keeps the segment's id.
+/// Splits `segment` at each of `lengths` (millimetres from its start). A spline is cut at every
+/// length of the original curve and each part is refined against that curve; any other shape is
+/// cut last first, so that each length still measures from the start of the part that keeps the
+/// segment's id.
 fn split_all(
     tx: &mut Transaction<'_>,
     contour: ObjectId,
     segment: ObjectId,
     mut lengths: Vec<f64>,
 ) -> Result<(), CommandError> {
+    let data = SegmentData::read(tx.document(), segment)?;
+    let total = data.length();
+    if lengths
+        .iter()
+        .any(|length| *length <= LENGTH_TOLERANCE || *length >= total - LENGTH_TOLERANCE)
+    {
+        return Err(PatternError::OutOfRange { what: LENGTH }.into());
+    }
+    let smooth = data.view.shape != SegmentShape::Line;
+    if data.view.shape == SegmentShape::Spline {
+        lengths.sort_by(f64::total_cmp);
+        let mut cuts = Vec::with_capacity(lengths.len());
+        for length in lengths {
+            let (index, t) = locate(&data, length)?;
+            cuts.push(cut_curve(&data, index, t));
+        }
+        return cut_all(tx, contour, &data, cuts, smooth);
+    }
     lengths.sort_by(|a, b| b.total_cmp(a));
     for length in lengths {
-        split_segment(tx, contour, segment, length)?;
+        let data = SegmentData::read(tx.document(), segment)?;
+        let (index, t) = locate(&data, length)?;
+        cut_all(tx, contour, &data, vec![cut_curve(&data, index, t)], smooth)?;
     }
     Ok(())
 }
 
 /// The ids of the active selection, in order.
-fn selected(context: &CommandContext<'_>) -> Vec<ObjectId> {
+pub(super) fn selected(context: &CommandContext<'_>) -> Vec<ObjectId> {
     context
         .session()
         .active_document()
@@ -525,7 +547,7 @@ fn selected(context: &CommandContext<'_>) -> Vec<ObjectId> {
 
 /// The segment a command works on: the parameter `name` when it names one, else the selection's
 /// primary segment (the last selected segment), else `NothingSelected`.
-fn segment_arg(
+pub(super) fn segment_arg(
     context: &CommandContext<'_>,
     geometry: &PatternGeometry,
     params: &ParamValues,
@@ -550,7 +572,7 @@ fn segment_arg(
 
 /// The point a command works on: the parameter, else the selection's primary point (the last
 /// selected point).
-fn point_arg(
+pub(super) fn point_arg(
     context: &CommandContext<'_>,
     geometry: &PatternGeometry,
     params: &ParamValues,
@@ -592,21 +614,21 @@ fn segment_pair(
 }
 
 /// The owner record of `id` in `geometry`.
-fn owner_of(geometry: &PatternGeometry, id: ObjectId) -> Result<Owner, CommandError> {
+pub(super) fn owner_of(geometry: &PatternGeometry, id: ObjectId) -> Result<Owner, CommandError> {
     geometry
         .owner(id)
         .ok_or_else(|| PatternError::MissingObject(id).into())
 }
 
 /// The contour that `owner` names.
-fn contour_of(owner: &Owner) -> Result<ObjectId, CommandError> {
+pub(super) fn contour_of(owner: &Owner) -> Result<ObjectId, CommandError> {
     owner
         .contour
         .ok_or_else(|| PatternError::MissingObject(owner.piece).into())
 }
 
 /// Refuses with `Locked` when one of `ids` is locked or owned by a locked object.
-fn unlocked(
+pub(super) fn unlocked(
     context: &CommandContext<'_>,
     geometry: &PatternGeometry,
     ids: &[ObjectId],
@@ -889,6 +911,104 @@ fn curve_to_curve_points(
     })
 }
 
+/// The segment that meets `segment` at its start vertex, or at its end vertex when `at_end` is set,
+/// when that vertex is smooth and the contour has another segment there.
+fn smooth_partner(
+    geometry: &PatternGeometry,
+    doc: &Document,
+    segment: ObjectId,
+    at_end: bool,
+) -> Result<Option<ObjectId>, CommandError> {
+    let owner = owner_of(geometry, segment)?;
+    let contour = geometry
+        .contour(contour_of(&owner)?)
+        .ok_or(PatternError::MissingObject(segment))?;
+    let edge = geometry
+        .edge(segment)
+        .ok_or(PatternError::MissingObject(segment))?;
+    let vertex = if at_end { edge.end } else { edge.start };
+    if !read_point(doc, vertex)?.smooth {
+        return Ok(None);
+    }
+    Ok(contour
+        .edges
+        .iter()
+        .find(|other| {
+            other.segment != segment
+                && if at_end {
+                    other.start == vertex
+                } else {
+                    other.end == vertex
+                }
+        })
+        .map(|other| other.segment))
+}
+
+/// The field and new value, in millimetres, that point the handle of `other` at the vertex it shares
+/// with the segment being edited along `direction` (a unit vector) and keep its reach: the length
+/// of the handle, or for a conic the distance of its control point from that vertex. `at_end` says
+/// that `other` starts at the vertex. A line has no handle, so it gives `None`.
+fn turned_handle(
+    other: &SegmentData,
+    at_end: bool,
+    direction: DVec2,
+) -> Option<(&'static str, DVec2)> {
+    match (other.view.shape, at_end) {
+        (SegmentShape::Line, _) => None,
+        (SegmentShape::Conic, false) => {
+            let reach = (other.start + other.view.handle_start - other.end).length();
+            Some(("handle_start", other.end + direction * reach - other.start))
+        }
+        (_, true) => Some(("handle_start", direction * other.view.handle_start.length())),
+        (_, false) => Some(("handle_end", direction * other.view.handle_end.length())),
+    }
+}
+
+/// The set handle command: the handle of `segment` at its `end` becomes `offset` mm from that end
+/// point. When the vertex there is smooth, the handle of the neighbouring segment at the same
+/// vertex turns to point the opposite way and keeps its reach (see `turned_handle`; a line has no
+/// handle). A line, and the end handle of a conic, give `ConvertFirst`; a spline
+/// stores the offset as its handle at that end, where zero means automatic.
+fn set_handle(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<(), CommandError> {
+    let geometry = active_geometry(context)?;
+    let segment = segment_arg(context, &geometry, params, SEGMENT)?;
+    let at_end = choice(params, END)? == FROM_END;
+    let offset = match params.get(&pn(OFFSET)) {
+        Some(Value::Point(offset)) => *offset,
+        _ => return Err(missing(OFFSET)),
+    };
+    let owner = owner_of(&geometry, segment)?;
+    let open = context
+        .session()
+        .active_document()
+        .ok_or(CommandError::NoActiveDocument)?;
+    let partner = smooth_partner(&geometry, open.editor().document(), segment, at_end)?;
+    let mut targets = vec![segment];
+    targets.extend(partner);
+    unlocked(context, &geometry, &targets)?;
+    context.edit_active(|tx| {
+        let shape = SegmentView::read(object(tx.document(), segment)?)?.shape;
+        if shape == SegmentShape::Line || (shape == SegmentShape::Conic && at_end) {
+            return Err(PatternError::ConvertFirst(segment).into());
+        }
+        let own = if at_end { "handle_end" } else { "handle_start" };
+        tx.set(segment, &pn(own), Value::Point(offset))?;
+        let direction = -offset.normalize_or_zero();
+        if let Some(partner) = partner
+            && direction != DVec2::ZERO
+        {
+            let other = SegmentData::read(tx.document(), partner)?;
+            if let Some((field, value)) = turned_handle(&other, at_end, direction)
+                && value != DVec2::ZERO
+            {
+                tx.set(partner, &pn(field), Value::Point(value))?;
+            }
+        }
+        check_pieces(tx.document(), &BTreeSet::from([owner.piece]))?;
+        Ok(())
+    })
+}
+
 /// The handle at the start of `data` that a smooth join may turn, in millimetres: a line's is a
 /// third of its chord, other shapes give their explicit handle, if any.
 fn start_handle(data: &SegmentData) -> Option<DVec2> {
@@ -1064,8 +1184,7 @@ fn convert_point(
                     .position(|via| *via == point)
                     .ok_or(PatternError::MissingObject(point))?;
                 let cut = cut_at_via(&data, index);
-                tx.set(point, &pn("smooth"), Value::Bool(false))?;
-                apply_cut(tx, contour, &data, point, cut)?;
+                cut_all(tx, contour, &data, vec![cut], false)?;
             }
             (Some(_), _) => return Ok(()),
             (None, TO_CORNER) => tx.set(point, &pn("smooth"), Value::Bool(false))?,
@@ -1079,7 +1198,7 @@ fn convert_point(
 
 /// The optional reference parameter `name` to an object of `kind`; it defaults to no object,
 /// which means the selection's primary one.
-fn ref_def(name: &str, label: &str, kind: KindId) -> ParamDef {
+pub(super) fn ref_def(name: &str, label: &str, kind: KindId) -> ParamDef {
     let ty = ParamType::Ref {
         kinds: vec![kind],
         optional: true,
@@ -1088,7 +1207,7 @@ fn ref_def(name: &str, label: &str, kind: KindId) -> ParamDef {
 }
 
 /// The optional segment reference parameter `name`.
-fn segment_def(name: &str, label: &str) -> ParamDef {
+pub(super) fn segment_def(name: &str, label: &str) -> ParamDef {
     ref_def(name, label, PatternKinds::new().segment)
 }
 
@@ -1103,7 +1222,7 @@ fn distance_def() -> ParamDef {
 }
 
 /// A choice parameter `name` over `ids` that defaults to `default`.
-fn choice_def(name: &str, label: &str, ids: &[&str], default: &str) -> ParamDef {
+pub(super) fn choice_def(name: &str, label: &str, ids: &[&str], default: &str) -> ParamDef {
     let default = Some(Value::Choice(default.to_owned()));
     def(name, label, choice_type(ids), default)
 }
@@ -1115,11 +1234,11 @@ fn count_def(max: i64, default: i64) -> ParamDef {
 }
 
 /// The schema of `defs`; the names in each list are distinct.
-fn schema(defs: Vec<ParamDef>) -> ParamSchema {
+pub(super) fn schema(defs: Vec<ParamDef>) -> ParamSchema {
     ParamSchema::new(defs).expect("the point command parameters have distinct names")
 }
 
-/// Registers the seven point editing commands.
+/// Registers the eight point editing commands.
 pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
     let ends = [FROM_START, FROM_END];
     registrar.command(
@@ -1213,6 +1332,13 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         .with_params(schema(vec![
             segment_def(SEGMENT, "Segment"),
             count_def(MAX_CURVE_POINTS, 3),
+        ])),
+    )?;
+    registrar.command(
+        CommandDef::new(id(CMD_SET_HANDLE), "Set Handle…", set_handle).with_params(schema(vec![
+            segment_def(SEGMENT, "Segment"),
+            def(END, "End", choice_type(&[FROM_START, FROM_END]), None),
+            def(OFFSET, "Offset", ParamType::Point, None),
         ])),
     )
 }

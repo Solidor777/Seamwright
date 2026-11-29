@@ -3,15 +3,17 @@
 //! command and the refusal of locked targets.
 
 use glam::dvec2;
-use seamwright_doc::pattern::{ContourGeom, PatternError, SegmentView};
+use seamwright_doc::pattern::{ContourGeom, PatternError};
 use seamwright_doc::{ObjectId, Value};
 
 use crate::builtin::pattern::fixtures::{
-    choices, geometry, lock, pattern_session, points, run, snapshot, undo,
+    GENTLE, MEDIUM, TIGHT, bezier_piece_segment, geometry, lock, pattern_session, run,
+    segment_view, selected_piece, snapshot, spline_piece, spline_piece_segment, undo,
 };
 use crate::{CommandError, Session};
 
 mod convert;
+mod handle;
 mod spline_split;
 mod split;
 
@@ -24,78 +26,9 @@ pub(super) fn line_piece(session: &mut Session) -> (ObjectId, ObjectId) {
     (piece, first_segment(session, piece))
 }
 
-/// The primary selection of the active document, which a creation command leaves on its piece.
-fn selected_piece(session: &Session) -> ObjectId {
-    session
-        .active_document()
-        .unwrap()
-        .selection()
-        .primary()
-        .unwrap()
-}
-
 /// The first segment of the outline of `piece`.
 fn first_segment(session: &Session, piece: ObjectId) -> ObjectId {
     geometry(session).piece(piece).unwrap().outline.edges[0].segment
-}
-
-/// Creates a closed piece from the polygon vertices `vertices`, their `kinds` and their out-handles
-/// and returns the first segment of its outline.
-fn polygon_piece(
-    session: &mut Session,
-    vertices: &[(f64, f64)],
-    kinds: &[&str],
-    handles: &[(f64, f64)],
-) -> ObjectId {
-    let params = [
-        ("vertices", points(vertices)),
-        ("kinds", choices(kinds)),
-        ("handles", points(handles)),
-    ];
-    run(session, "pattern.create_polygon", &params).unwrap();
-    let piece = selected_piece(session);
-    first_segment(session, piece)
-}
-
-/// Creates a piece whose first segment is a cubic Bezier from (0, 0) to (100, 0) that bulges above
-/// the x axis, and returns that segment.
-pub(super) fn bezier_piece_segment(session: &mut Session) -> ObjectId {
-    let vertices = [(0.0, 0.0), (100.0, 0.0), (100.0, -50.0), (0.0, -50.0)];
-    let kinds = ["bezier", "bezier", "corner", "corner"];
-    let handles = [(20.0, 40.0), (20.0, -40.0), (0.0, 0.0), (0.0, 0.0)];
-    polygon_piece(session, &vertices, &kinds, &handles)
-}
-
-/// The curve points of a gentle spline from (0, 0) to (100, 0), in millimetres.
-pub(super) const GENTLE: [(f64, f64); 2] = [(30.0, 5.0), (70.0, 5.0)];
-
-/// The curve points of a medium spline from (0, 0) to (100, 0), in millimetres.
-pub(super) const MEDIUM: [(f64, f64); 2] = [(30.0, 40.0), (70.0, 40.0)];
-
-/// The curve points of a tight spline from (0, 0) to (100, 0), in millimetres.
-pub(super) const TIGHT: [(f64, f64); 5] = [
-    (20.0, 30.0),
-    (35.0, -25.0),
-    (50.0, 30.0),
-    (65.0, -25.0),
-    (80.0, 30.0),
-];
-
-/// Creates a closed piece whose first segment is the spline from (0, 0) to (100, 0) through the
-/// curve points `vias`, and returns that segment.
-pub(super) fn spline_piece(session: &mut Session, vias: &[(f64, f64)]) -> ObjectId {
-    let mut vertices = vec![(0.0, 0.0)];
-    vertices.extend_from_slice(vias);
-    vertices.extend([(100.0, 0.0), (100.0, -50.0), (0.0, -50.0)]);
-    let mut kinds = vec!["corner"];
-    kinds.extend(vias.iter().map(|_| "curve"));
-    kinds.extend(["corner", "corner", "corner"]);
-    polygon_piece(session, &vertices, &kinds, &[])
-}
-
-/// Creates a closed piece whose first segment is the medium spline and returns that segment.
-pub(super) fn spline_piece_segment(session: &mut Session) -> ObjectId {
-    spline_piece(session, &MEDIUM)
 }
 
 /// The lengths in millimetres of the outline segments of `piece`, in order.
@@ -110,12 +43,6 @@ pub(super) fn contour_of(session: &Session, segment: ObjectId) -> ContourGeom {
     let geometry = geometry(session);
     let contour = geometry.owner(segment).unwrap().contour.unwrap();
     geometry.contour(contour).unwrap().clone()
-}
-
-/// The typed values of the segment `segment`.
-pub(super) fn segment_view(session: &Session, segment: ObjectId) -> SegmentView {
-    let open = session.active_document().unwrap();
-    SegmentView::read(open.editor().document().object(segment).unwrap()).unwrap()
 }
 
 /// Runs each command on a fresh document, undoes it and compares the content with the original.
@@ -147,6 +74,13 @@ fn every_point_command_runs_undoes_and_compares() {
         ("pattern.curve_to_curve_points", |s| {
             vec![("segment", Value::Ref(Some(bezier_piece_segment(s))))]
         }),
+        ("pattern.set_handle", |s| {
+            vec![
+                ("segment", Value::Ref(Some(bezier_piece_segment(s)))),
+                ("end", Value::Choice("start".to_owned())),
+                ("offset", Value::Point(dvec2(0.0, 30.0))),
+            ]
+        }),
     ];
     for (id, setup) in cases {
         let mut s = pattern_session();
@@ -161,7 +95,7 @@ fn every_point_command_runs_undoes_and_compares() {
 /// Every command that edits a segment refuses a locked segment and changes nothing.
 #[test]
 fn locked_targets_refuse_every_point_command() {
-    let cases: [(&str, Vec<(&str, Value)>); 5] = [
+    let cases: [(&str, Vec<(&str, Value)>); 6] = [
         ("pattern.add_point", vec![("distance", Value::mm(30.0))]),
         ("pattern.split_segment", vec![]),
         (
@@ -170,12 +104,19 @@ fn locked_targets_refuse_every_point_command() {
         ),
         ("pattern.straighten_segment", vec![]),
         ("pattern.curve_to_curve_points", vec![]),
+        (
+            "pattern.set_handle",
+            vec![
+                ("end", Value::Choice("start".to_owned())),
+                ("offset", Value::Point(dvec2(0.0, 30.0))),
+            ],
+        ),
     ];
     for (id, extra) in cases {
         let mut s = pattern_session();
         let seg = if id == "pattern.straighten_segment" {
             spline_piece_segment(&mut s)
-        } else if id == "pattern.curve_to_curve_points" {
+        } else if id == "pattern.curve_to_curve_points" || id == "pattern.set_handle" {
             bezier_piece_segment(&mut s)
         } else {
             line_piece(&mut s).1

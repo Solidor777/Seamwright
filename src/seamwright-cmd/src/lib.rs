@@ -21,7 +21,10 @@ mod selection;
 mod session;
 mod tool;
 
-pub use command::{CommandContext, CommandDef, CommandError, CommandStatus, EnabledFn, RunFn};
+pub use command::{
+    CommandContext, CommandDef, CommandError, CommandStatus, EnabledFn, PromptField, PromptFn,
+    PromptLayout, RunFn, SuggestFn,
+};
 pub use format::{FormatDef, FormatDirection, ReadFn, WriteFn};
 pub use ids::{CommandId, FormatId, PanelId, ToolId};
 pub use keymap::{Action, Keymap, KeymapConflict};

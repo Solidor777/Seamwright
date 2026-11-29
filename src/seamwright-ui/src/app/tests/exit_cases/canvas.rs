@@ -134,6 +134,10 @@ pub(super) fn cases() -> Vec<Case> {
             let mode = shell.app().canvas_status().map(|status| status.mode);
             mode == Some(CanvasMode::Points) && document_unchanged(shell, before)
         }),
+        Case::new("canvas.mode_curvature").check(|shell, before| {
+            let mode = shell.app().canvas_status().map(|status| status.mode);
+            mode == Some(CanvasMode::Curvature) && document_unchanged(shell, before)
+        }),
         Case::new("canvas.toggle_grid").check(|shell, before| {
             let expected = CanvasSettings {
                 show_grid: !before.settings.show_grid,
@@ -179,6 +183,41 @@ pub(super) fn cases() -> Vec<Case> {
         Case::new("canvas.toggle_lasso").check(|shell, before| {
             let expected = CanvasSettings {
                 lasso: !before.settings.lasso,
+                ..before.settings.clone()
+            };
+            settings_are(shell, before, expected)
+        }),
+        Case::new("canvas.toggle_snap").check(|shell, before| {
+            let expected = CanvasSettings {
+                snap_geometry: !before.settings.snap_geometry,
+                ..before.settings.clone()
+            };
+            settings_are(shell, before, expected)
+        }),
+        Case::new("canvas.toggle_grid_snap").check(|shell, before| {
+            let expected = CanvasSettings {
+                snap_grid: !before.settings.snap_grid,
+                ..before.settings.clone()
+            };
+            settings_are(shell, before, expected)
+        }),
+        Case::new("canvas.toggle_smart_guides").check(|shell, before| {
+            let expected = CanvasSettings {
+                smart_guides: !before.settings.smart_guides,
+                ..before.settings.clone()
+            };
+            settings_are(shell, before, expected)
+        }),
+        Case::new("canvas.toggle_guide_snap").check(|shell, before| {
+            let expected = CanvasSettings {
+                snap_guides: !before.settings.snap_guides,
+                ..before.settings.clone()
+            };
+            settings_are(shell, before, expected)
+        }),
+        Case::new("canvas.toggle_reference_outline").check(|shell, before| {
+            let expected = CanvasSettings {
+                show_reference_outline: !before.settings.show_reference_outline,
                 ..before.settings.clone()
             };
             settings_are(shell, before, expected)

@@ -209,6 +209,25 @@ pub(crate) fn guide(tx: &mut Transaction<'_>, origin: DVec2, angle: f64) -> Obje
     tx.insert(&PatternKinds::new().guide, values).unwrap()
 }
 
+/// Every object that `piece` owns: its contours, their segments and the points of those
+/// segments.
+pub(crate) fn owned_by(geom: &PatternGeometry, piece: ObjectId) -> Vec<ObjectId> {
+    let Some(piece) = geom.piece(piece) else {
+        return Vec::new();
+    };
+    let mut owned = Vec::new();
+    for contour in std::iter::once(&piece.outline).chain(piece.internals.iter()) {
+        owned.push(contour.id);
+        for edge in &contour.edges {
+            owned.push(edge.segment);
+            owned.push(edge.start);
+            owned.push(edge.end);
+            owned.extend(edge.via.iter().copied());
+        }
+    }
+    owned
+}
+
 /// The total area in square millimetres of the fill triangles of `scene`.
 pub(crate) fn fill_area(scene: &CanvasScene) -> f64 {
     scene

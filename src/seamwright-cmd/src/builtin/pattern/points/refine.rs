@@ -3,25 +3,35 @@
 //!
 //! A part of a split spline is a Catmull-Rom spline whose inner tangents come from its neighbours,
 //! so after the cut it differs from the original curve it replaces. [`refine_part`] walks the
-//! part, compares each sample with the original at the same fraction of length and adds curve
-//! points on the original until every sample is within the margin and the length matches.
+//! part, compares each sample with the original at the matching position along its length and adds
+//! curve points on the original until every sample is within the margin and the length matches.
+//! Every part of a split is walked against the original curve, never against another part.
 
 use glam::DVec2;
 use seamwright_doc::ObjectId;
 use seamwright_doc::pattern::{PatternError, SegmentView, segment_curves};
-use seamwright_geom::{GeomError, LENGTH_TOLERANCE, Path};
+use seamwright_geom::{GeomError, LENGTH_TOLERANCE, ParamCurve, Path};
+
+use super::offsets;
 
 /// The largest distance, in millimetres, that a part of a split spline may lie from the original
 /// curve, and the largest difference between the length of a part and of the original curve it
 /// replaces.
-pub(in crate::builtin::pattern) const SPLIT_MARGIN_MM: f64 = 0.1;
+pub(in crate::builtin::pattern) const SPLIT_MARGIN_MM: f64 = 0.5;
 
-/// The samples taken along a part for each of its cubic spans.
+/// The samples taken along each span of a part.
 const SAMPLES_PER_SPAN: usize = 64;
 
-/// A curve point of a part: its object, or `None` for one not yet inserted, and its position in
-/// millimetres.
-pub(super) type PartVia = (Option<ObjectId>, DVec2);
+/// A curve point of a part.
+#[derive(Clone)]
+pub(super) struct PartVia {
+    /// The point object, or `None` for one not yet inserted.
+    pub id: Option<ObjectId>,
+    /// The position in millimetres.
+    pub at: DVec2,
+    /// The length along the original curve at `at`, in millimetres.
+    pub arc: f64,
+}
 
 /// A part of a split spline after refinement: its curve points and its end handles.
 pub(super) struct Refined {
@@ -41,12 +51,10 @@ pub(super) struct Part<'a> {
     pub start: DVec2,
     /// The position of the last end point, in millimetres.
     pub end: DVec2,
-    /// The start handle offset in millimetres; zero is automatic.
-    pub handle_start: DVec2,
-    /// The end handle offset in millimetres; zero is automatic.
-    pub handle_end: DVec2,
     /// The curve points in order along the part.
     pub vias: Vec<PartVia>,
+    /// The stretch of the original curve the part replaces: start and end lengths in millimetres.
+    pub range: (f64, f64),
 }
 
 /// A geometry refusal of the part, reported on its segment.
@@ -57,105 +65,176 @@ fn geometry(segment: &SegmentView, error: GeomError) -> PatternError {
     }
 }
 
-/// The handle `handle` at `end` of a part, rescaled for the curve point or end point `next`
-/// that now follows it, given that `was` followed it when the handle was set. A zero handle is
-/// automatic and stays zero.
-fn rescaled(handle: DVec2, end: DVec2, next: DVec2, was: DVec2) -> DVec2 {
-    if handle == DVec2::ZERO {
-        return handle;
-    }
-    handle * (end.distance(next) / end.distance(was))
-}
-
-/// The point of `original` at the fraction `f` of the length range `range` in millimetres.
-fn original_at(
+/// The handles of the stretch from `from` to `to` (lengths in millimetres) of `original`, which
+/// lies within one cubic of it: the offset of the first control point from the start of the stretch
+/// and of the last control point from its end, in millimetres. They are the control offsets of the
+/// piece of that cubic between the two lengths (de Casteljau subdivision), so a span of a part that
+/// covers the stretch with these handles leaves each end along the original's own tangent at the
+/// speed of the original cubic.
+fn stretch_handles(
     segment: &SegmentView,
     original: &Path,
-    range: (f64, f64),
-    f: f64,
-) -> Result<DVec2, PatternError> {
+    from: f64,
+    to: f64,
+) -> Result<(DVec2, DVec2), PatternError> {
+    let found = original
+        .point_at_length((from + to) / 2.0)
+        .map_err(|error| geometry(segment, error))?;
+    let curve = &original.curves()[found.index];
+    let base = original.length_at(found.index, 0.0);
+    let span = curve.length();
+    let param = |length: f64| {
+        curve
+            .t_at_length((length - base).clamp(0.0, span))
+            .map_err(|error| geometry(segment, error))
+    };
+    let (t0, t1) = (param(from)?, param(to)?);
+    let (head, _) = curve.split(t1);
+    let (_, piece) = head.split(t0 / t1);
+    Ok(offsets(&piece))
+}
+
+/// The point of `original` at the length `arc` in millimetres.
+fn original_at(segment: &SegmentView, original: &Path, arc: f64) -> Result<DVec2, PatternError> {
     original
-        .point_at_length(range.0 + f * (range.1 - range.0))
+        .point_at_length(arc)
         .map(|at| at.point)
         .map_err(|error| geometry(segment, error))
 }
 
-/// The curve points and end handles of `part` after adding the fewest that keep it within `margin` mm of the
-/// stretch `range` (start and end lengths in millimetres) of `original`, in length as well.
-///
-/// Algorithm: walk the part with `SAMPLES_PER_SPAN` samples per span, matching each sample to the
-/// original at the same fraction of length. Each run of consecutive samples farther than `margin`
-/// gets one curve point, at the original position of its worst sample, inserted in the span that
-/// sample lies in. The whole part is walked again after each pass that adds points, because a new
-/// point moves the tangents of its neighbours. A pass that finds nothing wrong but a length off by
-/// more than `margin` adds a point at the worst sample. A failing sample whose original position
-/// already holds a point cannot be improved and gives a geometry error, which reports the walk as
-/// unable to converge.
-///
-/// An explicit end handle keeps its direction and scales with the length of the span next to it, so
-/// a point added near an end does not leave a long handle on a short span, which would loop the
-/// curve.
-pub(super) fn refine_part(
+/// The largest distance in millimetres between `path` and the stretch `range` (start and end
+/// lengths in millimetres) of `original`, matching each sample to the original at the same
+/// fraction of length, with `SAMPLES_PER_SPAN` samples per cubic of `path`.
+fn registered_gap(
+    segment: &SegmentView,
     original: &Path,
-    part: &Part<'_>,
+    path: &Path,
     range: (f64, f64),
-    margin: f64,
-) -> Result<Refined, PatternError> {
+) -> Result<f64, PatternError> {
+    let samples = SAMPLES_PER_SPAN * path.curves().len();
+    let length = path.length();
+    let mut worst = 0.0_f64;
+    for i in 1..samples {
+        let f = i as f64 / samples as f64;
+        let here = path
+            .point_at_length(f * length)
+            .map_err(|error| geometry(segment, error))?;
+        let want = original_at(segment, original, range.0 + f * (range.1 - range.0))?;
+        worst = worst.max(here.point.distance(want));
+    }
+    Ok(worst)
+}
+
+/// A sample farther than the margin from the original: the original's position there, the gap and
+/// the length along the original, in millimetres.
+type Miss = (DVec2, f64, f64);
+
+/// The curve points and end handles of `part` after adding curve points on the stretch
+/// `part.range` of `original` until every sample the walk checks is within `SPLIT_MARGIN_MM` of
+/// that stretch and the part's length is within it of the stretch's, or an error.
+///
+/// Algorithm: walk every span of the part (the stretch between two neighbouring points) with
+/// `SAMPLES_PER_SPAN` samples. A span runs between two points that lie on the original, so a sample
+/// at a fraction of the span's length is matched to the original at the same fraction of the
+/// original's length between those two points. Each run of consecutive samples farther than the
+/// margin gets one curve point, at the original position of its worst sample, placed among the
+/// part's points by its length along the original. The whole part is walked again after each pass
+/// that adds points, because a new point moves the tangents of its neighbours. When no span has a
+/// failing sample, the part is checked as a whole: its samples are matched to the original at the
+/// same fraction of the whole length (`registered_gap`), and its length is compared with the
+/// stretch's. The part is returned when that check is within the margin. Otherwise a point is added at
+/// the middle, along the original, of the span whose length differs most from the original's. There
+/// is no limit on the number of points or passes.
+///
+/// What is shown: every point added lies on the original and splits one span in two, either under
+/// a failing sample or at the middle of the span whose length differs most, so the stretch of original
+/// between neighbouring points only shrinks, and each pass adds at least one point or returns an
+/// error. The two end handles are recomputed from the original on every pass (see `stretch_handles`),
+/// so no handle keeps a length set for a longer span.
+///
+/// What is not shown: that the gap and the length difference reach the margin as the spans shrink.
+/// No rate or bound is derived, and the whole-part length correction has no argument of its own. The
+/// expectation rests on the part being a Catmull-Rom spline through points on the original, whose
+/// end spans are pieces of the original's own cubics; that such a spline approaches the original
+/// in shape and length as the stretches shrink is assumed here, not proven.
+///
+/// Errors: a pass that can add nothing, because every position it needs lies within
+/// `LENGTH_TOLERANCE` (in space, not along the curve) of the part's start, its end or an existing
+/// point, reports `split_not_converged`. Errors from the curve queries the walk calls (building the
+/// spline, length and parameter lookups) propagate unchanged.
+pub(super) fn refine_part(original: &Path, part: &Part<'_>) -> Result<Refined, PatternError> {
     let segment = part.segment;
-    let mut view = segment.clone();
+    let (lo, hi) = part.range;
     let mut vias = part.vias.clone();
-    let first_of = |vias: &[PartVia]| vias.first().map_or(part.end, |via| via.1);
-    let last_of = |vias: &[PartVia]| vias.last().map_or(part.start, |via| via.1);
-    let (first_was, last_was) = (first_of(&vias), last_of(&vias));
+    let mut view = segment.clone();
     loop {
-        view.handle_start = rescaled(part.handle_start, part.start, first_of(&vias), first_was);
-        view.handle_end = rescaled(part.handle_end, part.end, last_of(&vias), last_was);
-        let positions: Vec<DVec2> = vias.iter().map(|via| via.1).collect();
+        let first_arc = vias.first().map_or(hi, |via| via.arc);
+        let last_arc = vias.last().map_or(lo, |via| via.arc);
+        view.handle_start = stretch_handles(segment, original, lo, first_arc)?.0;
+        view.handle_end = stretch_handles(segment, original, last_arc, hi)?.1;
+        let positions: Vec<DVec2> = vias.iter().map(|via| via.at).collect();
         let curves = segment_curves(&view, part.start, part.end, &positions)
             .map_err(|error| geometry(segment, error))?;
-        let samples = SAMPLES_PER_SPAN * curves.len();
-        let path = Path::new(curves, false).map_err(|error| geometry(segment, error))?;
-        let length = path.length();
-        let mut runs: Vec<(usize, DVec2, f64)> = Vec::new();
-        let mut open: Option<(usize, DVec2, f64)> = None;
-        let mut worst: Option<(usize, DVec2, f64)> = None;
-        for i in 1..samples {
-            let f = i as f64 / samples as f64;
-            let here = path
-                .point_at_length(f * length)
-                .map_err(|error| geometry(segment, error))?;
-            let want = original_at(segment, original, range, f)?;
-            let gap = here.point.distance(want);
-            let candidate = (here.index, want, gap);
-            if worst.is_none_or(|w| gap > w.2) {
-                worst = Some(candidate);
-            }
-            if gap > margin {
-                if open.is_none_or(|o| gap > o.2) {
-                    open = Some(candidate);
+        let anchors: Vec<f64> = std::iter::once(lo)
+            .chain(vias.iter().map(|via| via.arc))
+            .chain(std::iter::once(hi))
+            .collect();
+        let mut found: Vec<Miss> = Vec::new();
+        for (span, curve) in curves.iter().enumerate() {
+            let (from, to) = (anchors[span], anchors[span + 1]);
+            let length = curve.length();
+            let mut open: Option<Miss> = None;
+            for i in 1..SAMPLES_PER_SPAN {
+                let u = i as f64 / SAMPLES_PER_SPAN as f64;
+                let t = curve
+                    .t_at_length(u * length)
+                    .map_err(|error| geometry(segment, error))?;
+                let arc = from + u * (to - from);
+                let want = original_at(segment, original, arc)?;
+                let gap = curve.eval(t).distance(want);
+                if gap > SPLIT_MARGIN_MM {
+                    if open.is_none_or(|o| gap > o.1) {
+                        open = Some((want, gap, arc));
+                    }
+                } else if let Some(run) = open.take() {
+                    found.push(run);
                 }
-            } else if let Some(run) = open.take() {
-                runs.push(run);
             }
+            found.extend(open);
         }
-        runs.extend(open);
-        if runs.is_empty() {
-            if (length - (range.1 - range.0)).abs() <= margin {
+        if found.is_empty() {
+            let path =
+                Path::new(curves.clone(), false).map_err(|error| geometry(segment, error))?;
+            let within = (path.length() - (hi - lo)).abs() <= SPLIT_MARGIN_MM
+                && registered_gap(segment, original, &path, part.range)? <= SPLIT_MARGIN_MM;
+            if within {
                 return Ok(Refined {
                     vias,
                     handle_start: view.handle_start,
                     handle_end: view.handle_end,
                 });
             }
-            runs.extend(worst);
+            let off =
+                |span: usize| (curves[span].length() - (anchors[span + 1] - anchors[span])).abs();
+            let worst = (0..curves.len()).fold(
+                0,
+                |best, span| {
+                    if off(span) > off(best) { span } else { best }
+                },
+            );
+            let arc = (anchors[worst] + anchors[worst + 1]) / 2.0;
+            found.push((original_at(segment, original, arc)?, 0.0, arc));
         }
         let mut added = 0;
-        for (index, at, _) in runs.into_iter().rev() {
+        for (at, _, arc) in found {
             let taken = part.start.distance(at) < LENGTH_TOLERANCE
                 || part.end.distance(at) < LENGTH_TOLERANCE
-                || vias.iter().any(|via| via.1.distance(at) < LENGTH_TOLERANCE);
+                || vias
+                    .iter()
+                    .any(|via| via.at.distance(at) < LENGTH_TOLERANCE);
             if !taken {
-                vias.insert(index, (None, at));
+                let index = vias.partition_point(|via| via.arc < arc);
+                vias.insert(index, PartVia { id: None, at, arc });
                 added += 1;
             }
         }

@@ -26,11 +26,11 @@ use seamwright_doc::{Document, ObjectId, ParamSchema, ParamType, ParamValues, Tr
 use seamwright_geom::{ParamCurve, Path};
 
 use super::create::{choice, choice_type, def, id, pn};
-use super::ops::{check_pieces, ensure_unlocked, object, targets};
+use super::ops::{check_pieces, ensure_unlocked, object, read_point, targets};
 use super::points::{SegmentData, joining, keep_curve, offsets, write_shape};
 use crate::{
-    CommandContext, CommandDef, CommandError, KeyChord, Registrar, RegistryError, Selection,
-    Session,
+    CommandContext, CommandDef, CommandError, KeyChord, PromptField, PromptLayout, Registrar,
+    RegistryError, Selection, Session,
 };
 
 #[cfg(test)]
@@ -242,13 +242,18 @@ fn delete_segment(
     remove_unreferenced(tx, points)
 }
 
-/// The curve points of `data` with their positions in millimetres.
-fn via_positions(data: &SegmentData) -> Vec<(ObjectId, DVec2)> {
+/// The curve points of `data` with their positions and their lengths along the segment, in
+/// millimetres, each length increased by `from`.
+fn via_positions(data: &SegmentData, from: f64) -> Vec<(ObjectId, DVec2, f64)> {
+    let mut run = from;
     data.view
         .via
         .iter()
         .zip(&data.curves)
-        .map(|(via, curve)| (*via, curve.end()))
+        .map(|(via, curve)| {
+            run += curve.length();
+            (*via, curve.end(), run)
+        })
         .collect()
 }
 
@@ -298,15 +303,15 @@ fn delete_via(
     let data = SegmentData::read(tx.document(), segment)?;
     let contour = contour_of_segment(tx.document(), segment);
     touched.extend(contour.and_then(|contour| piece_of_contour(tx.document(), contour)));
-    let kept: Vec<(ObjectId, DVec2)> = via_positions(&data)
+    let kept: Vec<(ObjectId, DVec2, f64)> = via_positions(&data, 0.0)
         .into_iter()
-        .filter(|(via, _)| *via != point)
+        .filter(|(via, _, _)| *via != point)
         .collect();
     let handles = (data.view.handle_start, data.view.handle_end);
     if curves == Curves::KeepShape {
         let original = data.path()?;
         let ends = (data.start, data.end);
-        let (vias, handles) = keep_curve(tx, &original, &data.view, ends, handles, kept)?;
+        let (vias, handles) = keep_curve(tx, &original, &data.view, ends, kept)?;
         write_shape(tx, segment, SegmentShape::Spline, handles, vias)?;
     } else if kept.is_empty() {
         let straight = handles == (DVec2::ZERO, DVec2::ZERO);
@@ -317,7 +322,7 @@ fn delete_via(
         };
         write_shape(tx, segment, shape, handles, Vec::new())?;
     } else {
-        let vias = kept.into_iter().map(|(via, _)| via).collect();
+        let vias = kept.into_iter().map(|(via, _, _)| via).collect();
         write_shape(tx, segment, SegmentShape::Spline, handles, vias)?;
     }
     tx.remove(point)?;
@@ -358,22 +363,12 @@ fn merged_shape(
             object: before.view.id,
             error,
         })?;
-        let start = match first {
-            Line => DVec2::ZERO,
-            Spline => before.view.handle_start,
-            _ => outer_start(before),
-        };
-        let end = match second {
-            Line => DVec2::ZERO,
-            Spline => after.view.handle_end,
-            _ => outer_end(after),
-        };
-        let mut positions = via_positions(before);
-        positions.extend(via_positions(after));
+        let mut positions = via_positions(before, 0.0);
+        positions.extend(via_positions(after, before.length()));
         let mut view = before.view.clone();
         view.shape = Spline;
         let ends = (before.start, after.end);
-        let (vias, handles) = keep_curve(tx, &original, &view, ends, (start, end), positions)?;
+        let (vias, handles) = keep_curve(tx, &original, &view, ends, positions)?;
         return Ok(Merged {
             shape: Spline,
             handles,
@@ -512,52 +507,57 @@ fn delete_point(
     Ok(())
 }
 
-/// Whether deleting `objects` changes a curve: one of them is a curve point, or a vertex whose
-/// two segments are not both lines, and neither it nor its segment, contour or piece is deleted
-/// whole by the same run.
-fn changes_a_curve(doc: &Document, objects: &[ObjectId]) -> bool {
+/// What each curve change of deleting `objects` is: `true` for a vertex that is a sharp corner,
+/// `false` for a curve point or a smooth vertex. A change is a curve point, or a vertex whose two
+/// segments are not both lines, that neither it nor its segment, contour or piece is deleted whole
+/// by the same run. A vertex is sharp when its point object has `smooth` unset; a curve point
+/// always passes smoothly.
+fn curve_changes(doc: &Document, objects: &[ObjectId]) -> Vec<bool> {
     let kinds = PatternKinds::new();
     let listed = |id: Option<ObjectId>| id.is_some_and(|id| objects.contains(&id));
-    objects.iter().any(|&id| {
-        if doc.object(id).is_none_or(|o| *o.kind() != kinds.point) {
-            return false;
-        }
-        let (segment, contour, curve) = match segment_with_via(doc, id) {
-            Some(segment) => (Some(segment), contour_of_segment(doc, segment), true),
-            None => {
-                let contour = contour_with_vertex(doc, id);
-                let joined = contour.and_then(|contour| joining(doc, contour, id).ok().flatten());
-                let curved = joined.is_some_and(|(before, after)| {
-                    before.view.shape != SegmentShape::Line
-                        || after.view.shape != SegmentShape::Line
-                });
-                (None, contour, curved)
+    objects
+        .iter()
+        .filter_map(|&id| {
+            if doc.object(id).is_none_or(|o| *o.kind() != kinds.point) {
+                return None;
             }
-        };
-        let piece = contour.and_then(|contour| piece_of_contour(doc, contour));
-        curve && !listed(segment) && !listed(contour) && !listed(piece)
-    })
+            let (segment, contour, sharp) = match segment_with_via(doc, id) {
+                Some(segment) => (Some(segment), contour_of_segment(doc, segment), Some(false)),
+                None => {
+                    let contour = contour_with_vertex(doc, id);
+                    let joined =
+                        contour.and_then(|contour| joining(doc, contour, id).ok().flatten());
+                    let curved = joined.is_some_and(|(before, after)| {
+                        before.view.shape != SegmentShape::Line
+                            || after.view.shape != SegmentShape::Line
+                    });
+                    let sharp = curved.then(|| read_point(doc, id).is_ok_and(|p| !p.smooth));
+                    (None, contour, sharp)
+                }
+            };
+            let piece = contour.and_then(|contour| piece_of_contour(doc, contour));
+            let whole = listed(segment) || listed(contour) || listed(piece);
+            sharp.filter(|_| !whole)
+        })
+        .collect()
 }
 
-/// Whether deleting the active selection would change a curve, so that an interface asks how to
-/// treat it first. An empty selection and a session with no active document give false.
-///
-/// # Examples
-///
-/// ```
-/// use std::sync::Arc;
-///
-/// use seamwright_cmd::Session;
-/// use seamwright_cmd::builtin::builtin_registry;
-/// use seamwright_cmd::builtin::pattern::delete_asks_for_curves;
-///
-/// let session = Session::new(Arc::new(builtin_registry().unwrap()));
-/// assert!(!delete_asks_for_curves(&session));
-/// ```
-pub fn delete_asks_for_curves(session: &Session) -> bool {
-    session
-        .active_document()
-        .is_some_and(|open| changes_a_curve(open.editor().document(), open.selection().ids()))
+/// The parameter prompt of a delete of the active selection. A delete that changes no curve opens
+/// none. Otherwise the prompt shows `curves`: both answers, or only `change` when any vertex
+/// deleted is a sharp corner, because one answer applies to every curve the delete changes and
+/// `keep_shape` cannot follow a corner.
+fn delete_prompt(session: &Session) -> Option<PromptLayout> {
+    let open = session.active_document()?;
+    let changes = curve_changes(open.editor().document(), open.selection().ids());
+    if changes.is_empty() {
+        return None;
+    }
+    let field = PromptField::new(CURVES);
+    Some(PromptLayout::new(vec![if changes.contains(&true) {
+        field.with_choices(&[CHANGE])
+    } else {
+        field
+    }]))
 }
 
 /// Deletes the listed objects, or the selection, with their dependents.
@@ -651,6 +651,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
     registrar.command(
         CommandDef::new(id(CMD_DELETE), "Delete", run_delete)
             .with_params(schema)
-            .with_shortcut(shortcut),
+            .with_shortcut(shortcut)
+            .with_prompt(delete_prompt),
     )
 }
