@@ -5,9 +5,10 @@ use glam::dvec2;
 use seamwright_doc::Value;
 use seamwright_doc::pattern::measure::DistanceMode;
 
-use super::assert_close;
+use super::{assert_close, assert_point_close};
 use crate::canvas::CanvasSettings;
-use crate::fixtures::{Shell, undo_len};
+use crate::canvas::measure::dimensions;
+use crate::fixtures::{Shell, pattern_geometry, undo_len};
 
 /// Creates a 100 by 50 millimetre rectangle piece, zooms to fit it and switches to measure mode.
 fn measuring_a_rectangle() -> Shell {
@@ -67,4 +68,38 @@ fn the_internal_distance_display_is_a_setting() {
     };
     assert_eq!(shell.app().canvas_settings(), expected);
     assert_eq!(undo_len(&shell), undo);
+}
+
+/// Each drawn dimension line of an internal triangle starts at the extreme point of the triangle
+/// on its side and has the length its label states. The outline is 200 by 100 millimetres and the
+/// triangle has the vertices (30, 20), (90, 40) and (50, 70), so the left and bottom lines start
+/// at (30, 20), the right line at (90, 40) and the top line at (50, 70).
+#[test]
+fn dimension_lines_start_at_the_extreme_points_and_have_their_labelled_length() {
+    let mut shell = Shell::start();
+    let size = [("width", Value::mm(200.0)), ("height", Value::mm(100.0))];
+    shell.run_pattern("pattern.create_rectangle", &size);
+    let vertices = Value::List(
+        [(30.0, 20.0), (90.0, 40.0), (50.0, 70.0)]
+            .iter()
+            .map(|(x, y)| Value::Point(dvec2(*x, *y)))
+            .collect(),
+    );
+    shell.run_pattern("pattern.add_internal_polygon", &[("vertices", vertices)]);
+    let geometry = pattern_geometry(&shell);
+    let triangle = geometry.pieces()[0].internals[0].id;
+    let lines = dimensions(&geometry, &[triangle], DistanceMode::ToOutline);
+    let expected = [
+        (dvec2(30.0, 20.0), dvec2(0.0, 20.0), 30.0),
+        (dvec2(90.0, 40.0), dvec2(200.0, 40.0), 110.0),
+        (dvec2(50.0, 70.0), dvec2(50.0, 100.0), 30.0),
+        (dvec2(30.0, 20.0), dvec2(30.0, 0.0), 20.0),
+    ];
+    assert_eq!(lines.len(), expected.len());
+    for (line, (from, to, length)) in lines.iter().zip(expected) {
+        assert_point_close(line.from, from, 1e-9);
+        assert_point_close(line.to, to, 1e-9);
+        assert_close(line.length, length, 1e-9);
+        assert_close(line.from.distance(line.to), line.length, 1e-9);
+    }
 }
