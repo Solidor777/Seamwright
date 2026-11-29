@@ -185,3 +185,53 @@ fn a_conic_arc_and_a_rotated_copy_meet_at_the_ends_of_the_shared_arc() {
         );
     }
 }
+
+/// Two cubics that cross once give the same point as the plain subdivision, without any piece
+/// being taken for an overlap, and the subdivision refines a few cells.
+#[test]
+fn two_crossing_cubics_meet_once_with_bounded_work() {
+    let a = Curve::Cubic(arch(50.0));
+    let b = Curve::Cubic(
+        CubicBez::new(
+            dvec2(0.0, -20.0),
+            dvec2(20.0, 40.0),
+            dvec2(30.0, -40.0),
+            dvec2(50.0, 20.0),
+        )
+        .unwrap(),
+    );
+    let cells = candidates(&a, &b);
+    assert!(cells.covered.is_empty());
+    assert!(cells.leaves.len() < 20, "{} leaves", cells.leaves.len());
+    let hits = a.intersect(&b);
+    assert_eq!(hits.len(), 1);
+    let point = a.eval(hits[0].0);
+    assert!(point.distance(dvec2(18.502529, 3.472327)) < 2e-6);
+    assert!(point.distance(b.eval(hits[0].1)) < 1e-6);
+}
+
+/// Circles of 300 mm and 300.5 mm radius touching internally meet at the contact and at the point
+/// 0.0004 mm from it that the plain subdivision also reports; no piece is taken for an overlap.
+#[test]
+fn circles_touching_internally_keep_their_two_hits() {
+    let small = Curve::Conic(ellipse(dvec2(0.0, 0.0), 300.0, 300.0, 0.0).unwrap()[1]);
+    let large = Curve::Conic(ellipse(dvec2(0.5, 0.0), 300.5, 300.5, 0.0).unwrap()[1]);
+    assert!(candidates(&small, &large).covered.is_empty());
+    let mut hits = small.intersect(&large);
+    hits.sort_by(|x, y| x.0.total_cmp(&y.0));
+    assert_eq!(hits.len(), 2);
+    assert!(small.eval(hits[0].0).distance(dvec2(-300.0, 0.000405)) < 2e-6);
+    assert!(small.eval(hits[1].0).distance(dvec2(-300.0, 0.0)) < 2e-6);
+}
+
+/// A cubic against a copy of its first half moved by 1e-7 mm is not an overlap, so it has no
+/// covered piece, and it meets the cubic at the same four points as the plain subdivision.
+#[test]
+fn a_copy_off_by_a_hair_is_not_covered() {
+    let whole = Curve::Cubic(arch(100.0));
+    let h = arch(100.0).split(0.5).0;
+    let up = dvec2(0.0, 1e-7);
+    let off = Curve::Cubic(CubicBez::new(h.p0 + up, h.p1 + up, h.p2 + up, h.p3 + up).unwrap());
+    assert!(candidates(&whole, &off).covered.is_empty());
+    assert_eq!(whole.intersect(&off).len(), 4);
+}
