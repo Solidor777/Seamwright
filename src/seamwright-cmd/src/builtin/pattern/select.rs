@@ -12,11 +12,10 @@ use seamwright_doc::pattern::{
 };
 use seamwright_doc::{Document, ObjectId, ParamName, ParamSchema, ParamType, ParamValues, Value};
 
+use super::chord;
 use super::create::{choice, choice_type, def, id, missing, pn};
 use super::ops::{ensure_unlocked, targets};
-use crate::{
-    CommandContext, CommandDef, CommandError, KeyChord, Registrar, RegistryError, Selection,
-};
+use crate::{CommandContext, CommandDef, CommandError, Registrar, RegistryError, Selection};
 
 #[cfg(test)]
 mod tests;
@@ -253,11 +252,6 @@ fn unlock_all(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<
     let (_, document) = active(context)?;
     let objects = category_objects(&document, choice(params, CATEGORY)?)?;
     set_locked(context, &objects, false)
-}
-
-/// The default shortcut with the chord text `text`.
-fn chord(text: &str) -> KeyChord {
-    KeyChord::parse(text).expect("the shortcuts of this module are chord text")
 }
 
 /// A command with no parameters.

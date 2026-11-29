@@ -336,10 +336,9 @@ impl Path {
             .fold(self.curves[0].bounds(), |all, c| all.union(c.bounds()))
     }
 
-    /// The point on the side of this path that `direction` faces, where a measurement from that side
-    /// starts. `direction`
-    /// is a unit axis vector pointing out of the bounds: `-X` for the left side, `X` for the
-    /// right, `Y` for the top and `-Y` for the bottom.
+    /// The point on the side of this path that `direction` faces, where a measurement from that
+    /// side starts. `direction` is a unit axis vector pointing out of the bounds: `-X` for the
+    /// left side, `X` for the right, `Y` for the top and `-Y` for the bottom.
     ///
     /// The coordinate across the side is the exact bound of the path on that side. The coordinate
     /// along the side is the middle of the stretch of the path that lies on the side: a single

@@ -853,11 +853,27 @@ impl Shell {
         let app = ShellApp::new(configure(config)).unwrap();
         let copied = Rc::new(RefCell::new(None));
         let sink = Rc::clone(&copied);
+        let clipboard = Rc::clone(&copied);
+        let answer = Rc::new(RefCell::new(None));
+        let held = Rc::clone(&answer);
         let harness = Harness::builder()
             .with_size(egui::vec2(1280.0, 800.0))
             .build_ui_state(
                 move |ui, app: &mut ShellApp| {
+                    if let Some(text) = held.borrow_mut().take() {
+                        ui.ctx()
+                            .input_mut(|input| input.events.push(Event::Paste(text)));
+                    }
                     app.frame(ui);
+                    let asked = ui.ctx().viewport(|viewport| {
+                        let paste = |command: &egui::ViewportCommand| {
+                            matches!(command, egui::ViewportCommand::RequestPaste)
+                        };
+                        viewport.commands.iter().any(paste)
+                    });
+                    if asked {
+                        *held.borrow_mut() = clipboard.borrow().clone();
+                    }
                     ui.ctx().output(|output| {
                         for command in &output.commands {
                             if let egui::OutputCommand::CopyText(text) = command {
@@ -1221,6 +1237,11 @@ impl Shell {
         self.send(Event::Paste(text.to_owned()));
     }
 
+    /// Puts `text` on the system clipboard the shell reads when it asks the toolkit for a paste.
+    pub(crate) fn set_system_clipboard(&mut self, text: &str) {
+        *self.copied.borrow_mut() = Some(text.to_owned());
+    }
+
     /// The text of the latest copy-text output the shell produced, or `None` when it has
     /// produced none.
     pub(crate) fn copied_text(&self) -> Option<String> {
@@ -1391,11 +1412,30 @@ impl Shell {
     /// Runs the command `id` from the command palette, types `values` into the prompt it opens
     /// and runs it.
     pub(crate) fn answer_command(&mut self, id: &str, values: &[(&str, &str)]) {
+        self.run_from_palette(id);
+        self.answer_prompt(values);
+    }
+
+    /// Chooses the command `id` in the command palette, then runs frames until idle. Its parameter
+    /// prompt, if it opens one, stays open.
+    pub(crate) fn run_from_palette(&mut self, id: &str) {
         let label = self.palette_label(id);
         self.press("Mod+Shift+P");
         self.type_text(&label);
         self.press("Enter");
-        self.answer_prompt(values);
+    }
+
+    /// Clicks the menu entry of the command `id`, opening each menu and submenu on the way, then
+    /// runs frames until idle.
+    pub(crate) fn click_menu_entry(&mut self, id: &str) {
+        for label in self.menu_path(id) {
+            self.click(&label);
+        }
+    }
+
+    /// The text the field labelled `label` holds, or `None` when it holds none.
+    pub(crate) fn field_text(&self, label: &str) -> Option<String> {
+        self.field(label).accesskit_node().value()
     }
 
     /// The right edge on screen of the node labelled `label`, in points.

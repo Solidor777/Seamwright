@@ -6,7 +6,7 @@ use glam::dvec2;
 use seamwright_doc::{ObjectId, Value};
 
 use super::assert_close;
-use crate::canvas::snapping::parse_snap_step;
+use crate::canvas::snapping::{parse_snap_step, snap_step_text};
 use crate::fixtures::{
     Shell, handle_world, pattern_geometry, piece_bounds, shell_bezier_triangle, shell_rect,
     undo_len,
@@ -288,6 +288,32 @@ fn the_step_text_reads_numbers_and_fractions() {
     ] {
         assert_eq!(parse_snap_step(refused), None, "{refused}");
     }
+}
+
+/// The snap step field opens with the current step, and shows the step just set the next time.
+#[test]
+fn the_snap_step_field_opens_with_the_current_step() {
+    let mut shell = Shell::start();
+    shell.run_from_palette("canvas.set_snap_step");
+    assert_eq!(shell.field_text("Snap step").as_deref(), Some("25"));
+    shell.answer_prompt(&[("Snap step", "2 1/2")]);
+    shell.run_from_palette("canvas.set_snap_step");
+    assert_eq!(shell.field_text("Snap step").as_deref(), Some("2.5"));
+}
+
+/// The field text is the step in the display unit, trimmed of trailing zeros, and reads back as
+/// the same step.
+#[test]
+fn the_snap_step_text_is_in_the_display_unit() {
+    let inches = DisplayUnits {
+        length: LengthUnit::Inch,
+        ..DisplayUnits::default()
+    };
+    assert_eq!(snap_step_text(6.35, &inches), "0.25");
+    assert_eq!(snap_step_text(25.4, &inches), "1");
+    assert_eq!(snap_step_text(100.0, &DisplayUnits::default()), "100");
+    let text = snap_step_text(1.0 / 3.0, &DisplayUnits::default());
+    assert_close(parse_snap_step(&text).unwrap(), 1.0 / 3.0, 1e-6);
 }
 
 /// The inch is 25.4 millimetres, so a quarter inch is 6.35 millimetres.

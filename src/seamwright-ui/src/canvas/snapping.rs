@@ -10,13 +10,13 @@ use std::collections::BTreeSet;
 
 use egui::Event;
 use glam::DVec2;
-use seamwright_doc::ObjectId;
 use seamwright_doc::pattern::PatternGeometry;
+use seamwright_doc::{ObjectId, Unit};
 use seamwright_render::canvas::snap::{SnapKind, SnapOutcome, SnapSettings, snap};
 use seamwright_render::canvas::{Marker, OverlayInput, PointShape, Viewport};
 
 use super::settings::CanvasSettings;
-use crate::{Strings, Text};
+use crate::{DisplayUnits, Strings, Text};
 
 /// The distance from the pointer within which a snap candidate applies, in screen points.
 pub(super) const TOLERANCE_POINTS: f64 = 8.0;
@@ -65,6 +65,15 @@ pub(super) fn parse_snap_step(text: &str) -> Option<f64> {
         _ => return None,
     };
     (value.is_finite() && value > 0.0).then_some(value)
+}
+
+/// The text the snap step field opens with: `step_mm` millimetres in the display length unit, with
+/// at most six decimals and no trailing zeros, so that `parse_snap_step` reads it back as the
+/// same step to within the display rounding.
+pub(super) fn snap_step_text(step_mm: f64, units: &DisplayUnits) -> String {
+    let shown = units.to_display(Unit::Millimetre, step_mm);
+    let text = format!("{shown:.6}");
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 /// Whether Mod is held: the modifiers of the last button or key event of `events`, else

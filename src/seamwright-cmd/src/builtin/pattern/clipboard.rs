@@ -18,6 +18,7 @@ use seamwright_doc::pattern::{
 use seamwright_doc::{Fragment, ObjectId, ParamDef, ParamSchema, ParamType, ParamValues, Value};
 use seamwright_geom::{Aabb, reflection_across, rotation_about};
 
+use super::chord;
 use super::create::{
     ANGLE, COUNT, INTERVAL, choice, choice_type, copies_defs, def, id, missing, number, pn, point,
 };
@@ -25,9 +26,7 @@ use super::ops::{
     check_inside, check_pieces, extent_along, objects_bounds, replica_offsets, resolve_points,
     target_piece, transform_points,
 };
-use crate::{
-    CommandContext, CommandDef, CommandError, KeyChord, Registrar, RegistryError, Selection,
-};
+use crate::{CommandContext, CommandDef, CommandError, Registrar, RegistryError, Selection};
 
 #[cfg(test)]
 mod tests;
@@ -247,11 +246,6 @@ fn run_paste(
     })?;
     cx.set_selection(Selection::from_ids(created));
     Ok(())
-}
-
-/// The default shortcut with the chord text `text`.
-fn chord(text: &str) -> KeyChord {
-    KeyChord::parse(text).expect("the shortcuts of this module are chord text")
 }
 
 /// The parameters every paste command has: the placement, its point, and the copy parameters.
