@@ -32,6 +32,8 @@
 - Give the file picker a parent window, so the system keeps it above the application window; make a second call of the log setup with a folder keep the live log and not rotate it.
 - Run the file picker, the log file and the hidden console on Linux and macOS; none has run on those targets, and the first Linux CI run may need the packages the file picker crate links against.
 
+- Make `Curve::intersect` fast for two curves that run within 1e-9 mm to 1e-6 mm of each other along a stretch: they subdivide to the leaf size along the whole stretch (about 30 ms at 100 mm, seconds at 1000 mm).
+
 ## Owner rulings pending
 
 - Whether to add the line saying the project instruction file overrides other instructions back to that file.
