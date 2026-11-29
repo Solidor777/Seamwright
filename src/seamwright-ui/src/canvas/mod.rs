@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use glam::DVec2;
 use seamwright_cmd::{
-    CommandContext, CommandDef, CommandError, CommandId, DockSide, KeyChord, MessageDef, Mod,
-    PanelContent, PanelDef, PanelId, Registrar, RegistryError, Selection,
+    CommandContext, CommandDef, CommandError, CommandId, DockSide, InterfaceSettings, KeyChord,
+    MessageDef, Mod, PanelContent, PanelDef, PanelId, Registrar, RegistryError, Selection, Session,
 };
 use seamwright_doc::pattern::measure::DistanceMode;
 use seamwright_doc::{
@@ -770,19 +770,62 @@ impl CanvasMod {
     }
 }
 
-/// The value a field of the prompt of `command` opens with in place of the parameter's default:
-/// the parameter's name and value, or `None` when every field opens with its default. The snap
-/// step field shows the current step in the display length unit. The command hooks see only the
-/// session, so the shell asks this function, which has the canvas settings.
-pub(crate) fn prompt_start(
-    command: &CommandId,
+/// The name, in the interface settings a prompt reads, of the grid spacing in millimetres.
+const SETTING_GRID_SPACING: &str = "canvas.grid_spacing";
+
+/// The name, in the interface settings a prompt reads, of the snap step in millimetres.
+const SETTING_SNAP_STEP: &str = "canvas.snap_step";
+
+/// The canvas settings as the interface settings a command's prompt reads: every distance in
+/// millimetres and every on-off setting as a bool, each under `canvas.` and the setting's name,
+/// with the length of the display length unit.
+pub(crate) fn interface_settings(
     settings: &CanvasSettings,
     units: &DisplayUnits,
-) -> Option<(ParamName, Value)> {
-    (command.to_string() == CMD_SET_SNAP_STEP).then(|| {
-        let text = snap_step_text(settings.snap_step, units);
-        (param_name(PARAM_SNAP_STEP), Value::Text(text))
-    })
+) -> InterfaceSettings {
+    let flags = [
+        ("canvas.grid_auto", settings.grid_auto),
+        ("canvas.show_grid", settings.show_grid),
+        ("canvas.show_rulers", settings.show_rulers),
+        ("canvas.show_guides", settings.show_guides),
+        ("canvas.show_names", settings.show_names),
+        ("canvas.show_lengths", settings.show_lengths),
+        (
+            "canvas.show_reference_outline",
+            settings.show_reference_outline,
+        ),
+        ("canvas.autopan", settings.autopan),
+        ("canvas.lasso", settings.lasso),
+        ("canvas.snap_geometry", settings.snap_geometry),
+        ("canvas.snap_grid", settings.snap_grid),
+        ("canvas.smart_guides", settings.smart_guides),
+        ("canvas.snap_guides", settings.snap_guides),
+    ];
+    let distances = [
+        (SETTING_GRID_SPACING, settings.grid_spacing),
+        (SETTING_SNAP_STEP, settings.snap_step),
+        ("canvas.nudge_step", settings.nudge_step),
+        ("canvas.nudge_large_step", settings.nudge_large_step),
+    ];
+    let mut interface = InterfaceSettings::new(units.from_display(Unit::Millimetre, 1.0));
+    for (name, value) in flags {
+        interface = interface.with(name, Value::Bool(value));
+    }
+    for (name, millimetres) in distances {
+        interface = interface.with(name, Value::mm(millimetres));
+    }
+    interface
+}
+
+/// The values the prompt of `canvas.set_snap_step` opens with: the snap step field shows the
+/// current step in the display length unit.
+fn snap_step_start(_session: &Session, interface: &InterfaceSettings) -> ParamValues {
+    let mut values = ParamValues::new();
+    if let Some(Value::Number { value, .. }) = interface.get(SETTING_SNAP_STEP) {
+        let text = snap_step_text(interface.to_display_length(*value));
+        values.insert(param_name(PARAM_SNAP_STEP), Value::Text(text));
+    }
+    values
 }
 
 impl CanvasMod {
@@ -809,6 +852,7 @@ impl CanvasMod {
         };
         CommandDef::new(command_id(CMD_SET_SNAP_STEP), "Snap Step…", run)
             .with_params(single(required(PARAM_SNAP_STEP, "Snap step", ty)))
+            .with_start(snap_step_start)
     }
 }
 

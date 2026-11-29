@@ -40,3 +40,8 @@ Files: `invoke` (`FileDialogs`, `ParamPrompt`, `PromptAnswer`, path helpers), `s
 - Reach tests press real Tab and Shift+Tab.
 - A point editor uses `horizontal_wrapped`, so its two fields wrap inside a narrow properties panel instead of clipping. The toolbar row (`show_toolbar`) is `horizontal_wrapped` because a mod may add any number of buttons. The tool options row does not wrap; it fits at 800 logical pixels.
 - The property panel scrolls a field that gains the keyboard focus into view (`Response::scroll_to_me`); egui's scroll area does not follow Tab by itself.
+
+## Start values and the system clipboard read
+
+- `ShellApp::apply_start` runs the `CommandDef::start` function (`StartFn`) of a command whose parameter prompt opens, on both prompt paths (`ParamPrompt::laid_out` and `ParamPrompt::new`), and gives each returned value to `ParamPrompt::start_with`. The function gets the session and the `InterfaceSettings` that `canvas::interface_settings` builds from `CanvasSettings` and `DisplayUnits` at that moment: every canvas distance in millimetres under `canvas.<setting>`, every canvas on-off setting as a bool, and the millimetres in one display length unit (`to_display_length`). `canvas.set_snap_step` uses it (`snap_step_start`). A new canvas setting a prompt should see is a line in `interface_settings`.
+- `SystemClipboard::must_read` takes the `CommandDef` and is true when it sets `reads_system_clipboard` and no paste event was just read. The shell names no paste command id. A mod command that sets the option gets the same read (`clipboard/tests.rs`, `MarkMod`).

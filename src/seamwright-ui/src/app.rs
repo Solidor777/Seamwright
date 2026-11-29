@@ -16,13 +16,14 @@ use seamwright_cmd::builtin::{
 };
 use seamwright_cmd::recovery::{CrashedRun, RecoveryStore};
 use seamwright_cmd::{
-    Action, CommandError, CommandId, DocumentHandle, Key, Keymap, Mod, PanelId, PickKind, Platform,
-    RegistryError, Session, ToolId, ToolInput,
+    Action, CommandDef, CommandError, CommandId, DocumentHandle, Key, Keymap, Mod, PanelId,
+    PickKind, Platform, RegistryError, Session, ToolId, ToolInput,
 };
 use seamwright_doc::{ParamName, ParamType, ParamValues, Value};
 
 use crate::canvas::{
-    CANVAS_FILE, CANVAS_TAG, CanvasSettings, CanvasShared, CanvasUiMod, prompt_start, status_text,
+    CANVAS_FILE, CANVAS_TAG, CanvasSettings, CanvasShared, CanvasUiMod, interface_settings,
+    status_text,
 };
 use crate::clipboard::SystemClipboard;
 use crate::dock::{Dock, LAYOUTS_FILE, LayoutProblem};
@@ -1046,7 +1047,7 @@ impl ShellApp {
             self.status = Some(self.strings.format(Text::StatusUnavailable, &args));
             return;
         };
-        if self.clipboard.must_read(command) {
+        if self.clipboard.must_read(def) {
             self.clipboard.wait_for(command.clone());
             return;
         }
@@ -1054,7 +1055,9 @@ impl ShellApp {
             match decide(&self.session) {
                 Some(layout) => {
                     let title = self.command_name(command);
-                    self.prompt = Some(ParamPrompt::laid_out(def, title, &layout));
+                    let mut prompt = ParamPrompt::laid_out(def, title, &layout);
+                    self.apply_start(def, &mut prompt);
+                    self.prompt = Some(prompt);
                 }
                 None => self.run_invoked(command, &ParamValues::new()),
             }
@@ -1096,11 +1099,20 @@ impl ShellApp {
             return;
         }
         let mut prompt = ParamPrompt::new(def, title);
-        let settings = self.canvas.settings();
-        if let Some((name, value)) = prompt_start(command, &settings, &self.preferences.units) {
+        self.apply_start(def, &mut prompt);
+        self.prompt = Some(prompt);
+    }
+
+    /// Makes the fields of `prompt` open with the values the command's start function
+    /// (`CommandDef::start`) proposes from the canvas settings and the display units.
+    fn apply_start(&self, def: &CommandDef, prompt: &mut ParamPrompt) {
+        let Some(start) = def.start else {
+            return;
+        };
+        let interface = interface_settings(&self.canvas.settings(), &self.preferences.units);
+        for (name, value) in start(&self.session, &interface) {
             prompt.start_with(&name, value);
         }
-        self.prompt = Some(prompt);
     }
 
     /// Looks at the open file picker. An answer runs the command it was opened for, on the

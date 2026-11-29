@@ -1,16 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The bridge between the session's pattern clipboard and the system clipboard.
 
-use seamwright_cmd::builtin::pattern::{CMD_MIRROR_PASTE, CMD_PASTE};
-use seamwright_cmd::{CommandId, Session};
+use seamwright_cmd::{CommandDef, CommandId, Session};
 use seamwright_doc::Fragment;
 
 #[cfg(test)]
 mod tests;
-
-/// The commands that paste the session clipboard, and so run only after the system clipboard has
-/// been read.
-const PASTE_COMMANDS: [&str; 2] = [CMD_PASTE, CMD_MIRROR_PASTE];
 
 /// The frames a paste request waits for the toolkit's paste event, the frame that sent it
 /// included. The toolkit answers in the next frame; a request that sees no event in that time
@@ -55,10 +50,10 @@ impl SystemClipboard {
         }
     }
 
-    /// Whether starting `command` must first read the system clipboard: it pastes the session
-    /// clipboard and no paste event has just been read.
-    pub(crate) fn must_read(&self, command: &CommandId) -> bool {
-        !self.checked && PASTE_COMMANDS.contains(&command.to_string().as_str())
+    /// Whether starting `command` must first read the system clipboard: it declares
+    /// `CommandDef::reads_system_clipboard` and no paste event has just been read.
+    pub(crate) fn must_read(&self, command: &CommandDef) -> bool {
+        !self.checked && command.reads_system_clipboard
     }
 
     /// Holds `command` until the toolkit delivers the system clipboard's text. A command held

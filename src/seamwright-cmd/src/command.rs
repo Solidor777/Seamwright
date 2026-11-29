@@ -4,13 +4,14 @@
 //! A command is the only way code outside this crate edits an open document. Everything one run
 //! of a command edits becomes one undo step, labelled with the message keyed by the command's id.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use seamwright_doc::{
     Document, EditError, Editor, Fragment, GestureId, LoadWarning, Message, ParamSchema,
-    ParamValues, ReadError, SchemaError, Transaction, WriteError,
+    ParamValues, ReadError, SchemaError, Transaction, Value, WriteError,
 };
 
 use crate::{CommandId, DocumentHandle, KeyChord, Selection, Session};
@@ -26,6 +27,107 @@ pub type RunFn =
 /// values typed so far, or `None` when it has no proposal. A parameter prompt shows a button that
 /// calls it and puts the returned values in their fields.
 pub type SuggestFn = fn(&Document, &Selection, &ParamValues) -> Option<ParamValues>;
+
+/// Interface settings a command's prompt can read before it opens: named values in stored units
+/// (lengths in millimetres, angles in radians) and the length of the unit the interface shows
+/// lengths in.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::InterfaceSettings;
+/// use seamwright_doc::Value;
+///
+/// let settings = InterfaceSettings::new(25.4).with("canvas.snap_step", Value::mm(50.8));
+/// assert_eq!(settings.get("canvas.snap_step"), Some(&Value::mm(50.8)));
+/// assert_eq!(settings.get("canvas.unknown"), None);
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub struct InterfaceSettings {
+    /// The values by name.
+    values: BTreeMap<String, Value>,
+    /// The length of one display length unit, in millimetres.
+    length_unit_mm: f64,
+}
+
+impl InterfaceSettings {
+    /// Settings with no values, for an interface that shows lengths in a unit of
+    /// `length_unit_mm` millimetres.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::InterfaceSettings;
+    ///
+    /// assert_eq!(InterfaceSettings::new(10.0).length_unit_mm(), 10.0);
+    /// ```
+    pub fn new(length_unit_mm: f64) -> InterfaceSettings {
+        InterfaceSettings {
+            values: BTreeMap::new(),
+            length_unit_mm,
+        }
+    }
+
+    /// These settings with `value` stored under `name`, replacing an earlier value of that name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::InterfaceSettings;
+    /// use seamwright_doc::Value;
+    ///
+    /// let settings = InterfaceSettings::new(1.0).with("canvas.show_grid", Value::Bool(true));
+    /// assert_eq!(settings.get("canvas.show_grid"), Some(&Value::Bool(true)));
+    /// ```
+    pub fn with(mut self, name: &str, value: Value) -> InterfaceSettings {
+        self.values.insert(name.to_owned(), value);
+        self
+    }
+
+    /// The value stored under `name`, if any.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::InterfaceSettings;
+    ///
+    /// assert_eq!(InterfaceSettings::new(1.0).get("canvas.snap_step"), None);
+    /// ```
+    pub fn get(&self, name: &str) -> Option<&Value> {
+        self.values.get(name)
+    }
+
+    /// The length of one display length unit, in millimetres.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::InterfaceSettings;
+    ///
+    /// assert_eq!(InterfaceSettings::new(25.4).length_unit_mm(), 25.4);
+    /// ```
+    pub fn length_unit_mm(&self) -> f64 {
+        self.length_unit_mm
+    }
+
+    /// `millimetres` as a number of display length units.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::InterfaceSettings;
+    ///
+    /// assert_eq!(InterfaceSettings::new(25.4).to_display_length(50.8), 2.0);
+    /// ```
+    pub fn to_display_length(&self, millimetres: f64) -> f64 {
+        millimetres / self.length_unit_mm
+    }
+}
+
+/// Proposes the values a command's parameter prompt opens with in place of the parameters'
+/// defaults, from the session and the interface settings. A parameter the returned map does not
+/// name keeps its default.
+pub type StartFn = fn(&Session, &InterfaceSettings) -> ParamValues;
 
 /// One parameter a command's parameter prompt shows.
 ///
@@ -156,6 +258,12 @@ pub struct CommandDef {
     /// itself. Without it the prompt opens when a parameter has no default or the command has a
     /// `suggest` function.
     pub prompt: Option<PromptFn>,
+    /// Proposes the values the parameter prompt opens with, from the interface settings.
+    pub start: Option<StartFn>,
+    /// Whether the interface reads the system clipboard before it runs the command: text there
+    /// that is a pattern fragment becomes the session clipboard and the command then runs; other
+    /// text runs nothing and shows a status message.
+    pub reads_system_clipboard: bool,
 }
 
 impl CommandDef {
@@ -189,6 +297,8 @@ impl CommandDef {
             internal: false,
             suggest: None,
             prompt: None,
+            start: None,
+            reads_system_clipboard: false,
         }
     }
 
@@ -248,6 +358,42 @@ impl CommandDef {
     /// ```
     pub fn with_prompt(mut self, prompt: PromptFn) -> CommandDef {
         self.prompt = Some(prompt);
+        self
+    }
+
+    /// Sets the function that proposes the values the parameter prompt opens with.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    /// use seamwright_doc::ParamValues;
+    ///
+    /// let id = CommandId::parse("notes.clear").unwrap();
+    /// let clear = CommandDef::new(id, "Clear notes", |_, _| Ok(()));
+    /// assert!(clear.start.is_none());
+    /// let clear = clear.with_start(|_, _| ParamValues::new());
+    /// assert!(clear.start.is_some());
+    /// ```
+    pub fn with_start(mut self, start: StartFn) -> CommandDef {
+        self.start = Some(start);
+        self
+    }
+
+    /// Marks the command as one that needs the system clipboard read before it runs.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    ///
+    /// let id = CommandId::parse("notes.paste").unwrap();
+    /// let paste = CommandDef::new(id, "Paste notes", |_, _| Ok(()));
+    /// assert!(!paste.reads_system_clipboard);
+    /// assert!(paste.with_system_clipboard_read().reads_system_clipboard);
+    /// ```
+    pub fn with_system_clipboard_read(mut self) -> CommandDef {
+        self.reads_system_clipboard = true;
         self
     }
 

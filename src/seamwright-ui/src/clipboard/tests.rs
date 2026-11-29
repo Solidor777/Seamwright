@@ -1,9 +1,56 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the system clipboard bridge.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use glam::{DVec2, dvec2};
+use seamwright_cmd::{CommandDef, CommandId, Mod, Registrar, RegistryError};
 
 use crate::fixtures::{Shell, piece_count, shell_rect};
+
+/// The runs of `mark.paste`.
+static MARK_RUNS: AtomicUsize = AtomicUsize::new(0);
+
+/// A mod with one command that declares it reads the system clipboard.
+struct MarkMod;
+
+impl Mod for MarkMod {
+    /// The namespace of the mod.
+    fn namespace(&self) -> &str {
+        "mark"
+    }
+
+    /// Registers `mark.paste`, which counts its runs.
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        let id = CommandId::parse("mark.paste").unwrap();
+        registrar.command(
+            CommandDef::new(id, "Mark paste", |_context, _params| {
+                MARK_RUNS.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            })
+            .with_system_clipboard_read(),
+        )
+    }
+}
+
+/// A mod's command that declares `reads_system_clipboard` gets the same system clipboard read as
+/// Paste: it runs after a fragment is there and not after foreign text.
+#[test]
+fn a_mod_command_can_declare_that_it_reads_the_system_clipboard() {
+    let mut source = Shell::start();
+    shell_rect(&mut source, DVec2::ZERO, dvec2(100.0, 50.0));
+    source.press("Mod+C");
+    let text = source.copied_text().unwrap();
+    let mut shell = Shell::start_owned(|config| config.with_mod(Box::new(MarkMod)));
+    shell.set_system_clipboard("plain words from a mail program");
+    shell.run_from_palette("mark.paste");
+    assert_eq!(MARK_RUNS.load(Ordering::SeqCst), 0);
+    assert!(shell.has("The clipboard holds no pattern pieces."));
+    shell.set_system_clipboard(&text);
+    shell.run_from_palette("mark.paste");
+    assert_eq!(MARK_RUNS.load(Ordering::SeqCst), 1);
+    assert!(shell.app().session().clipboard().is_some());
+}
 
 /// Mod+C puts the fragment's JSON text in the system clipboard output.
 #[test]
