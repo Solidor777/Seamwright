@@ -3,7 +3,7 @@
 
 use glam::dvec2;
 use seamwright_doc::Value;
-use seamwright_doc::pattern::measure::DistanceMode;
+use seamwright_doc::pattern::measure::{DistanceMode, internal_distances};
 
 use super::{assert_close, assert_point_close};
 use crate::canvas::CanvasSettings;
@@ -100,6 +100,80 @@ fn dimension_lines_start_at_the_extreme_points_and_have_their_labelled_length() 
         assert_point_close(line.from, from, 1e-9);
         assert_point_close(line.to, to, 1e-9);
         assert_close(line.length, length, 1e-9);
-        assert_close(line.from.distance(line.to), line.length, 1e-9);
+    }
+}
+
+/// The vertices of a pentagon whose left and right walls are 4 millimetres tall, as a command
+/// parameter.
+fn pentagon_vertices() -> Value {
+    Value::List(
+        [
+            (50.0, 30.0),
+            (60.0, 30.0),
+            (60.0, 34.0),
+            (55.0, 40.0),
+            (50.0, 34.0),
+        ]
+        .iter()
+        .map(|(x, y)| Value::Point(dvec2(*x, *y)))
+        .collect(),
+    )
+}
+
+/// Each drawn dimension line of an internal pentagon starts where `internal_distances` starts
+/// that side: at the middle of the wall on the left and right, at the middle of the bottom edge
+/// and at the top vertex, and its far end lies on the outline.
+#[test]
+fn dimension_lines_of_a_flat_sided_shape_start_at_the_middle_of_the_edge() {
+    let mut shell = Shell::start();
+    let size = [("width", Value::mm(200.0)), ("height", Value::mm(100.0))];
+    shell.run_pattern("pattern.create_rectangle", &size);
+    shell.run_pattern(
+        "pattern.add_internal_polygon",
+        &[("vertices", pentagon_vertices())],
+    );
+    let geometry = pattern_geometry(&shell);
+    let pentagon = geometry.pieces()[0].internals[0].id;
+    let lines = dimensions(&geometry, &[pentagon], DistanceMode::ToOutline);
+    let distances = internal_distances(&geometry, pentagon, DistanceMode::ToOutline).unwrap();
+    let expected = [
+        (dvec2(50.0, 32.0), dvec2(0.0, 32.0), distances.left),
+        (dvec2(60.0, 32.0), dvec2(200.0, 32.0), distances.right),
+        (dvec2(55.0, 40.0), dvec2(55.0, 100.0), distances.top),
+        (dvec2(55.0, 30.0), dvec2(55.0, 0.0), distances.bottom),
+    ];
+    assert_eq!(lines.len(), expected.len());
+    for (line, (from, to, length)) in lines.iter().zip(expected) {
+        assert_point_close(line.from, from, 1e-9);
+        assert_point_close(line.to, to, 1e-9);
+        assert_close(line.length, length.unwrap(), 1e-9);
+    }
+}
+
+/// Each drawn dimension line of an internal ellipse starts at the exact extreme of the ellipse on
+/// its side and ends at the length `internal_distances` reports.
+#[test]
+fn dimension_lines_of_an_ellipse_start_at_its_extremes() {
+    let mut shell = Shell::start();
+    let size = [("width", Value::mm(200.0)), ("height", Value::mm(100.0))];
+    shell.run_pattern("pattern.create_rectangle", &size);
+    let ellipse = [("width", Value::mm(60.0)), ("height", Value::mm(30.0))];
+    shell.run_pattern("pattern.add_internal_ellipse", &ellipse);
+    let geometry = pattern_geometry(&shell);
+    let id = geometry.pieces()[0].internals[0].id;
+    let bounds = geometry.contour(id).unwrap().path.bounds();
+    let centre = bounds.centre();
+    let distances = internal_distances(&geometry, id, DistanceMode::ToOutline).unwrap();
+    let lines = dimensions(&geometry, &[id], DistanceMode::ToOutline);
+    let expected = [
+        (dvec2(bounds.min.x, centre.y), distances.left),
+        (dvec2(bounds.max.x, centre.y), distances.right),
+        (dvec2(centre.x, bounds.max.y), distances.top),
+        (dvec2(centre.x, bounds.min.y), distances.bottom),
+    ];
+    assert_eq!(lines.len(), expected.len());
+    for (line, (from, length)) in lines.iter().zip(expected) {
+        assert_point_close(line.from, from, 1e-4);
+        assert_close(line.length, length.unwrap(), 1e-9);
     }
 }

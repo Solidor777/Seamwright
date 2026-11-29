@@ -210,13 +210,23 @@ pub(crate) fn insert_rect_piece(
     size: DVec2,
     name: &str,
 ) -> ObjectId {
-    let kinds = PatternKinds::new();
     let corners = [
         min,
         min + dvec2(size.x, 0.0),
         min + size,
         min + dvec2(0.0, size.y),
     ];
+    insert_polygon_piece(tx, &corners, name)
+}
+
+/// Inserts a piece named `name` whose outline has straight sides through `corners` (millimetres,
+/// in order) and returns its id.
+pub(crate) fn insert_polygon_piece(
+    tx: &mut Transaction<'_>,
+    corners: &[DVec2],
+    name: &str,
+) -> ObjectId {
+    let kinds = PatternKinds::new();
     let points: Vec<ObjectId> = corners.iter().map(|c| insert_point(tx, *c)).collect();
     let segments: Vec<ObjectId> = (0..points.len())
         .map(|i| insert_line(tx, points[i], points[(i + 1) % points.len()]))

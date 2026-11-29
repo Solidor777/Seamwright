@@ -7,9 +7,7 @@
 //! and angles are radians.
 
 use glam::{DAffine2, DVec2};
-use seamwright_geom::{
-    Curve, LineSeg, ParamCurve, Path, PathPoint, reflection_across, rotation_about,
-};
+use seamwright_geom::{Curve, LineSeg, Path, PathPoint, reflection_across, rotation_about};
 
 use super::{ContourGeom, ContourRole, PatternError, PatternGeometry};
 use crate::ObjectId;
@@ -187,75 +185,14 @@ fn ray_distance(
         .min_by(f64::total_cmp))
 }
 
-/// How far from a side of its bounds a point may lie and still count as on that side, in
-/// millimetres.
-const ON_SIDE_MM: f64 = 1e-6;
-
-/// The number of equal parameter steps in which one curve is scanned for its extreme point.
-const EXTREME_SCAN_STEPS: usize = 64;
-
-/// The number of golden-section steps that narrow the scan's best step to the extreme point.
-const EXTREME_REFINE_STEPS: usize = 80;
-
-/// The point of the closed `path` that lies on the side of its exact bounds that `direction` (a
-/// unit axis vector, pointing out of the bounds) faces. When a whole edge lies on that side the
-/// point is the one of it nearest the middle of the side; otherwise it is the single point
-/// furthest along `direction`.
-///
-/// Algorithm: the nearest path point to the middle of the side answers when it lies on the side.
-/// Otherwise each curve is scanned at equal parameter steps for the point furthest along
-/// `direction`, and the best step is narrowed by golden-section search (Kiefer 1953), which suits
-/// a quantity that rises and then falls over the step.
-fn extreme_point(path: &Path, direction: DVec2) -> DVec2 {
-    let bounds = path.bounds();
-    let corner = DVec2::select(direction.cmpgt(DVec2::ZERO), bounds.max, bounds.min);
-    let reach = corner.dot(direction);
-    let centre = bounds.centre();
-    let middle = centre + direction * (reach - centre.dot(direction));
-    let nearest = path.closest(middle).point;
-    if reach - nearest.dot(direction) <= ON_SIDE_MM {
-        return nearest;
-    }
-    let along = |curve: &Curve, t: f64| curve.eval(t).dot(direction);
-    let mut best = (f64::NEG_INFINITY, nearest);
-    for curve in path.curves() {
-        let steps = EXTREME_SCAN_STEPS as f64;
-        let scanned = (0..=EXTREME_SCAN_STEPS)
-            .map(|k| k as f64 / steps)
-            .max_by(|a, b| along(curve, *a).total_cmp(&along(curve, *b)))
-            .unwrap_or(0.0);
-        let (mut low, mut high) = (
-            (scanned - 1.0 / steps).max(0.0),
-            (scanned + 1.0 / steps).min(1.0),
-        );
-        let ratio = (5.0_f64.sqrt() - 1.0) / 2.0;
-        for _ in 0..EXTREME_REFINE_STEPS {
-            let a = high - ratio * (high - low);
-            let b = low + ratio * (high - low);
-            if along(curve, a) < along(curve, b) {
-                low = a;
-            } else {
-                high = b;
-            }
-        }
-        let t = (low + high) / 2.0;
-        let point = curve.eval(t);
-        if point.dot(direction) > best.0 {
-            best = (point.dot(direction), point);
-        }
-    }
-    best.1
-}
-
 /// The distances from `object`, an internal or hole contour or a point of a piece, to the outline
 /// of its piece. Each distance is measured along a horizontal or vertical ray to the nearest
 /// crossing with the outline.
 ///
-/// With [`DistanceMode::ToOutline`] the left ray starts at the point of the contour that lies on
-/// the left side of its exact bounds, its leftmost point, and likewise for the right, top and
-/// bottom rays. When a whole edge of the contour lies on a side, the ray starts at the point of
-/// that edge nearest the middle of the side. With
-/// [`DistanceMode::ToCentre`] all four rays start at the centre of the contour's bounds. A point
+/// With [`DistanceMode::ToOutline`] each ray starts at `Path::side_start` of the contour for its
+/// side: the exact bound of the contour on that side, and along the side the middle of the stretch
+/// of the contour that lies on it, which is the extreme point for a vertex or a curve and the
+/// middle of a straight edge on the side. With [`DistanceMode::ToCentre`] all four rays start at the centre of the contour's bounds. A point
 /// starts all four rays at itself.
 ///
 /// # Errors
@@ -298,7 +235,7 @@ pub fn internal_distances(
             DistanceMode::ToCentre => [bounds.centre(); 4],
             DistanceMode::ToOutline if contour.closed => {
                 [DVec2::NEG_X, DVec2::X, DVec2::Y, DVec2::NEG_Y]
-                    .map(|direction| extreme_point(&contour.path, direction))
+                    .map(|direction| contour.path.side_start(direction))
             }
             DistanceMode::ToOutline => return Err(out_of_range("mode")),
         }

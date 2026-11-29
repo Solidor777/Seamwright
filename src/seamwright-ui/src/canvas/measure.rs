@@ -13,7 +13,6 @@ use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::pattern::measure::{
     AlongLengths, DistanceMode, contour_position, internal_distances, length_along,
 };
-use seamwright_geom::{Curve, ParamCurve, Path};
 use seamwright_render::canvas::{Marker, OverlayInput, PointShape, Viewport};
 
 use super::select::{CLICK_SLOP_POINTS, tolerance_mm, world_of};
@@ -232,70 +231,9 @@ pub(super) struct Dimension {
     pub(super) length: f64,
 }
 
-/// How far from a side of its bounds a point may lie and still count as on that side, in
-/// millimetres.
-const ON_SIDE_MM: f64 = 1e-6;
-
-/// The number of equal parameter steps in which one curve is scanned for its extreme point.
-const EXTREME_SCAN_STEPS: usize = 64;
-
-/// The number of golden-section steps that narrow the scan's best step to the extreme point.
-const EXTREME_REFINE_STEPS: usize = 80;
-
-/// The point of the closed `path` that lies on the side of its exact bounds that `direction` (a
-/// unit axis vector, pointing out of the bounds) faces. It is the rule `internal_distances`
-/// applies to a contour, so that a drawn line starts where its number was measured. When a whole edge lies on that side the
-/// point is the one of it nearest the middle of the side; otherwise it is the single point
-/// furthest along `direction`.
-///
-/// Algorithm: the nearest path point to the middle of the side answers when it lies on the side.
-/// Otherwise each curve is scanned at equal parameter steps for the point furthest along
-/// `direction`, and the best step is narrowed by golden-section search (Kiefer 1953), which suits
-/// a quantity that rises and then falls over the step.
-fn extreme_point(path: &Path, direction: DVec2) -> DVec2 {
-    let bounds = path.bounds();
-    let corner = DVec2::select(direction.cmpgt(DVec2::ZERO), bounds.max, bounds.min);
-    let reach = corner.dot(direction);
-    let centre = bounds.centre();
-    let middle = centre + direction * (reach - centre.dot(direction));
-    let nearest = path.closest(middle).point;
-    if reach - nearest.dot(direction) <= ON_SIDE_MM {
-        return nearest;
-    }
-    let along = |curve: &Curve, t: f64| curve.eval(t).dot(direction);
-    let mut best = (f64::NEG_INFINITY, nearest);
-    for curve in path.curves() {
-        let steps = EXTREME_SCAN_STEPS as f64;
-        let scanned = (0..=EXTREME_SCAN_STEPS)
-            .map(|k| k as f64 / steps)
-            .max_by(|a, b| along(curve, *a).total_cmp(&along(curve, *b)))
-            .unwrap_or(0.0);
-        let (mut low, mut high) = (
-            (scanned - 1.0 / steps).max(0.0),
-            (scanned + 1.0 / steps).min(1.0),
-        );
-        let ratio = (5.0_f64.sqrt() - 1.0) / 2.0;
-        for _ in 0..EXTREME_REFINE_STEPS {
-            let a = high - ratio * (high - low);
-            let b = low + ratio * (high - low);
-            if along(curve, a) < along(curve, b) {
-                low = a;
-            } else {
-                high = b;
-            }
-        }
-        let t = (low + high) / 2.0;
-        let point = curve.eval(t);
-        if point.dot(direction) > best.0 {
-            best = (point.dot(direction), point);
-        }
-    }
-    best.1
-}
-
 /// Where the four rays of `internal_distances` for `object` start in `mode`, in the order left,
 /// right, top, bottom, or `None` when the geometry holds no contour or point `object`. The rule
-/// is the one `internal_distances` documents.
+/// is `Path::side_start` of the contour, which `internal_distances` measures from.
 fn ray_starts(
     geometry: &PatternGeometry,
     object: ObjectId,
@@ -310,7 +248,7 @@ fn ray_starts(
         DistanceMode::ToCentre => Some([centre; 4]),
         DistanceMode::ToOutline => Some(
             [DVec2::NEG_X, DVec2::X, DVec2::Y, DVec2::NEG_Y]
-                .map(|direction| extreme_point(&contour.path, direction)),
+                .map(|direction| contour.path.side_start(direction)),
         ),
     }
 }

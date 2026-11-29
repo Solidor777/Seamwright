@@ -15,6 +15,13 @@ const CONTAINS_TOLERANCE: f64 = 1e-4;
 /// Crossings closer than this, in millimetres, are one crossing.
 const CROSSING_MERGE_DISTANCE: f64 = 1e-3;
 
+/// How far from a side of the path's bounds a piece of the path may reach short of the side and
+/// still count as on it, in millimetres.
+const ON_SIDE_TOLERANCE: f64 = 1e-12;
+
+/// The deepest halving of a curve when it is searched for its stretch on a side.
+const SIDE_SEARCH_DEPTH: u32 = 64;
+
 /// Relative tolerance of the area integral, as a multiple of the squared coordinate extent.
 const AREA_RELATIVE_TOLERANCE: f64 = 1e-12;
 
@@ -325,6 +332,76 @@ impl Path {
         self.curves[1..]
             .iter()
             .fold(self.curves[0].bounds(), |all, c| all.union(c.bounds()))
+    }
+
+    /// The point on the side of this path that `direction` faces, where a measurement from that side
+    /// starts. `direction`
+    /// is a unit axis vector pointing out of the bounds: `-X` for the left side, `X` for the
+    /// right, `Y` for the top and `-Y` for the bottom.
+    ///
+    /// The coordinate across the side is the exact bound of the path on that side. The coordinate
+    /// along the side is the middle of the stretch of the path that lies on the side: a single
+    /// extreme point is its own stretch, and a straight edge on the side gives the middle of the
+    /// edge. When several separate stretches lie on the side, the middle is that of the span from
+    /// the first to the last of them.
+    ///
+    /// Algorithm: each curve is halved by parameter, keeping a half only while its exact bounds
+    /// reach the side to within 1e-12 mm and stopping at a half that lies on the side. The along
+    /// range of the kept halves is the stretch. A curved extreme is found to about
+    /// `sqrt(2 R 1e-12)` mm along the side for a radius of curvature of `R` mm.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glam::{DVec2, dvec2};
+    /// use seamwright_geom::{Curve, LineSeg, Path};
+    ///
+    /// let p = [dvec2(0.0, 0.0), dvec2(10.0, 0.0), dvec2(10.0, 4.0), dvec2(0.0, 4.0)];
+    /// let rectangle = Path::new(
+    ///     (0..4).map(|i| Curve::Line(LineSeg::new(p[i], p[(i + 1) % 4]).unwrap())).collect(),
+    ///     true,
+    /// )
+    /// .unwrap();
+    /// assert_eq!(rectangle.side_start(DVec2::NEG_X), dvec2(0.0, 2.0));
+    /// ```
+    pub fn side_start(&self, direction: DVec2) -> DVec2 {
+        let bounds = self.bounds();
+        let corner = DVec2::select(direction.cmpgt(DVec2::ZERO), bounds.max, bounds.min);
+        let reach = corner.dot(direction);
+        let along = direction.perp();
+        let mut stretch = (f64::INFINITY, f64::NEG_INFINITY);
+        for curve in &self.curves {
+            Self::stretch_on_side(curve, direction, reach, SIDE_SEARCH_DEPTH, &mut stretch);
+        }
+        direction * reach + along * ((stretch.0 + stretch.1) / 2.0)
+    }
+
+    /// Widens `stretch`, the lowest and highest coordinate along the side, by the part of `curve`
+    /// that lies on the side of the path's bounds at `reach` in `direction`.
+    fn stretch_on_side(
+        curve: &Curve,
+        direction: DVec2,
+        reach: f64,
+        depth: u32,
+        stretch: &mut (f64, f64),
+    ) {
+        let bounds = curve.bounds();
+        let positive = direction.cmpgt(DVec2::ZERO);
+        let far = DVec2::select(positive, bounds.max, bounds.min).dot(direction);
+        let near = DVec2::select(positive, bounds.min, bounds.max).dot(direction);
+        if reach - far > ON_SIDE_TOLERANCE {
+            return;
+        }
+        if far - near <= ON_SIDE_TOLERANCE || depth == 0 {
+            let along = direction.perp();
+            let (low, high) = (bounds.min.dot(along), bounds.max.dot(along));
+            stretch.0 = stretch.0.min(low.min(high));
+            stretch.1 = stretch.1.max(low.max(high));
+            return;
+        }
+        let (first, second) = curve.split(0.5);
+        Self::stretch_on_side(&first, direction, reach, depth - 1, stretch);
+        Self::stretch_on_side(&second, direction, reach, depth - 1, stretch);
     }
 
     /// The enclosed area in square millimetres, counter-clockwise positive; `None` for an
