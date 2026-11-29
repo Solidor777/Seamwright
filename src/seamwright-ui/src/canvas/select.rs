@@ -55,6 +55,7 @@ pub(super) fn filter_for(mode: CanvasMode) -> PickFilter {
             segments: true,
             ..PickFilter::default()
         },
+        CanvasMode::Measure | CanvasMode::Walk => PickFilter::default(),
     }
 }
 
@@ -465,7 +466,7 @@ pub(super) fn cycle(
             .flat_map(|piece| std::iter::once(&piece.outline).chain(&piece.internals))
     };
     let candidates: Vec<ObjectId> = match mode {
-        CanvasMode::Pieces => geometry
+        CanvasMode::Pieces | CanvasMode::Measure | CanvasMode::Walk => geometry
             .pieces()
             .iter()
             .map(|piece| piece.id)

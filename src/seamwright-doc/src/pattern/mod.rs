@@ -9,6 +9,7 @@
 mod error;
 mod geometry;
 mod kinds;
+pub mod measure;
 mod views;
 
 pub use error::{ERROR_KEYS, PatternError, PatternIssue, Severity};

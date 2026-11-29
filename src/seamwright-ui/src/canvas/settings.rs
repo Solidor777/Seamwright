@@ -4,9 +4,10 @@
 //! The body of the file holds `grid_spacing` (millimetres), `grid_auto`, `show_grid`,
 //! `show_rulers`, `show_guides`, `show_names`, `show_lengths`, `show_reference_outline`, `piece_style`, `autopan`,
 //! `lasso`, `nudge_step` and `nudge_large_step` (both millimetres), `snap_geometry`, `snap_grid`,
-//! `smart_guides` and `snap_guides`. A field that is
+//! `smart_guides`, `snap_guides` and `distance_display` (`off`, `outline` or `centre`). A field that is
 //! absent takes its default, so a file written by an older build stays readable.
 
+use seamwright_doc::pattern::measure::DistanceMode;
 use seamwright_render::canvas::PieceStyle;
 use serde_json::{Map, Value as Json, json};
 
@@ -42,6 +43,27 @@ pub(super) fn style_from(id: &str) -> Option<PieceStyle> {
     PIECE_STYLES
         .into_iter()
         .find(|style| style_id(*style) == id)
+}
+
+/// The name of the internal distance display `mode` in a settings file and in the display choice:
+/// `off` for none.
+pub(super) fn distance_id(mode: Option<DistanceMode>) -> &'static str {
+    match mode {
+        None => "off",
+        Some(DistanceMode::ToOutline) => "outline",
+        Some(DistanceMode::ToCentre) => "centre",
+    }
+}
+
+/// The internal distance display named `id`: `Some(None)` for `off`, and `None` for a name that
+/// is not one of the three.
+pub(super) fn distance_from(id: &str) -> Option<Option<DistanceMode>> {
+    match id {
+        "off" => Some(None),
+        "outline" => Some(Some(DistanceMode::ToOutline)),
+        "centre" => Some(Some(DistanceMode::ToCentre)),
+        _ => None,
+    }
 }
 
 /// What the user chose to show on the canvas.
@@ -84,6 +106,9 @@ pub(crate) struct CanvasSettings {
     pub(crate) smart_guides: bool,
     /// Whether pointer positions snap to guides and their crossings.
     pub(crate) snap_guides: bool,
+    /// Which distances from a selected internal contour or point to the outline are drawn, or
+    /// `None` for none.
+    pub(crate) distance_display: Option<DistanceMode>,
 }
 
 impl Default for CanvasSettings {
@@ -106,6 +131,7 @@ impl Default for CanvasSettings {
             snap_grid: false,
             smart_guides: true,
             snap_guides: true,
+            distance_display: None,
         }
     }
 }
@@ -155,6 +181,7 @@ impl CanvasSettings {
             "snap_grid": self.snap_grid,
             "smart_guides": self.smart_guides,
             "snap_guides": self.snap_guides,
+            "distance_display": distance_id(self.distance_display),
         });
         match json {
             Json::Object(body) => body,
@@ -180,6 +207,13 @@ impl CanvasSettings {
                 .and_then(style_from)
                 .ok_or_else(|| refused("piece_style"))?,
         };
+        let distance_display = match body.get("distance_display") {
+            None => defaults.distance_display,
+            Some(json) => json
+                .as_str()
+                .and_then(distance_from)
+                .ok_or_else(|| refused("distance_display"))?,
+        };
         Ok(CanvasSettings {
             grid_spacing,
             grid_auto: flag(body, "grid_auto", defaults.grid_auto)?,
@@ -202,6 +236,7 @@ impl CanvasSettings {
             snap_grid: flag(body, "snap_grid", defaults.snap_grid)?,
             smart_guides: flag(body, "smart_guides", defaults.smart_guides)?,
             snap_guides: flag(body, "snap_guides", defaults.snap_guides)?,
+            distance_display,
         })
     }
 }

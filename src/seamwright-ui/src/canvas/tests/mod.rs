@@ -9,6 +9,7 @@ mod curves;
 mod delete;
 mod exit;
 mod guides;
+mod measure;
 mod navigation;
 mod points;
 mod selection;
@@ -17,6 +18,7 @@ mod tools;
 mod transform;
 mod transform_panel;
 mod view;
+mod walk;
 
 /// Asserts that `a` and `b` differ by at most `tolerance`.
 fn assert_close(a: f64, b: f64, tolerance: f64) {

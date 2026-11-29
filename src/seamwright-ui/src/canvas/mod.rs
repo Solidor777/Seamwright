@@ -13,6 +13,7 @@ use seamwright_cmd::{
     CommandContext, CommandDef, CommandError, CommandId, DockSide, KeyChord, Mod, PanelContent,
     PanelDef, PanelId, Registrar, RegistryError, Selection,
 };
+use seamwright_doc::pattern::measure::DistanceMode;
 use seamwright_doc::{
     ChoiceOption, ParamDef, ParamName, ParamSchema, ParamType, ParamValues, SchemaError, Unit,
     Value,
@@ -24,6 +25,7 @@ use crate::{DisplayUnits, Menu, Strings, Text, UiMod, UiRegistrar, UiRegistryErr
 mod drag;
 mod guides;
 mod hold;
+mod measure;
 mod navigation;
 mod overlap;
 mod paint;
@@ -36,6 +38,7 @@ mod tool_input;
 mod transform_frame;
 mod transform_panel;
 mod view;
+mod walk;
 
 #[cfg(test)]
 mod tests;
@@ -48,7 +51,7 @@ pub(crate) use shared::{CanvasMode, CanvasRequest, CanvasShared};
 #[cfg(test)]
 pub(crate) use transform_frame::rotate_handle;
 
-use settings::{PIECE_STYLES, style_from, style_id};
+use settings::{PIECE_STYLES, distance_from, distance_id, style_from, style_id};
 use transform_panel::TransformPanelView;
 use view::CanvasView;
 
@@ -81,6 +84,29 @@ pub(crate) const CMD_MODE_POINTS: &str = "canvas.mode_points";
 
 /// The id of the command that makes a drag on a segment bend it.
 pub(crate) const CMD_MODE_CURVATURE: &str = "canvas.mode_curvature";
+
+/// The id of the command that makes two clicks measure the distance between two points.
+pub(crate) const CMD_MODE_MEASURE: &str = "canvas.mode_measure";
+
+/// The id of the command that makes clicks on two outlines start a walk of one piece along the
+/// other.
+pub(crate) const CMD_MODE_WALK: &str = "canvas.mode_walk";
+
+/// The id of the command that advances the walk by one nudge step.
+pub(crate) const CMD_WALK_FORWARD: &str = "canvas.walk_forward";
+
+/// The id of the command that steps the walk back by one nudge step.
+pub(crate) const CMD_WALK_BACK: &str = "canvas.walk_back";
+
+/// The id of the command that walks the moving piece against its path direction, or with it
+/// again.
+pub(crate) const CMD_WALK_REVERSE: &str = "canvas.walk_reverse";
+
+/// The id of the command that reflects the walking piece, or stops reflecting it.
+pub(crate) const CMD_WALK_MIRROR: &str = "canvas.walk_mirror";
+
+/// The id of the command that sets which internal distances the canvas shows.
+pub(crate) const CMD_SET_DISTANCE_DISPLAY: &str = "canvas.set_distance_display";
 
 /// The id of the command that selects the next pickable object.
 pub(crate) const CMD_SELECT_NEXT: &str = "canvas.select_next";
@@ -166,6 +192,9 @@ pub(crate) const CMD_SET_NUDGE_STEPS: &str = "canvas.set_nudge_steps";
 /// The id of the panel that shows and edits the position and size of the selection.
 pub(crate) const PANEL_TRANSFORM: &str = "canvas.transform";
 
+/// The name of the distance display mode parameter.
+const PARAM_MODE: &str = "mode";
+
 /// The name of the zoom percentage parameter.
 const PARAM_PERCENT: &str = "percent";
 
@@ -210,7 +239,7 @@ type SimpleCommand = (
 
 /// The commands that take no parameter, in the order the View menu lists them. The three
 /// commands that take a parameter are registered separately.
-const SIMPLE_COMMANDS: [SimpleCommand; 31] = [
+const SIMPLE_COMMANDS: [SimpleCommand; 37] = [
     (
         CMD_ZOOM_IN,
         "Zoom In",
@@ -258,6 +287,42 @@ const SIMPLE_COMMANDS: [SimpleCommand; 31] = [
         "Edit Curvature",
         Some("C"),
         CanvasRequest::SetMode(CanvasMode::Curvature),
+    ),
+    (
+        CMD_MODE_MEASURE,
+        "Measure",
+        Some("M"),
+        CanvasRequest::SetMode(CanvasMode::Measure),
+    ),
+    (
+        CMD_MODE_WALK,
+        "Walk Pieces",
+        Some("W"),
+        CanvasRequest::SetMode(CanvasMode::Walk),
+    ),
+    (
+        CMD_WALK_FORWARD,
+        "Walk Forward",
+        Some("Period"),
+        CanvasRequest::WalkStep { forward: true },
+    ),
+    (
+        CMD_WALK_BACK,
+        "Walk Back",
+        Some("Comma"),
+        CanvasRequest::WalkStep { forward: false },
+    ),
+    (
+        CMD_WALK_REVERSE,
+        "Reverse Walk Direction",
+        None,
+        CanvasRequest::ToggleWalkReverse,
+    ),
+    (
+        CMD_WALK_MIRROR,
+        "Mirror Walking Piece",
+        None,
+        CanvasRequest::ToggleWalkMirror,
     ),
     (
         CMD_SELECT_NEXT,
@@ -427,7 +492,7 @@ const SIMPLE_COMMANDS: [SimpleCommand; 31] = [
 const EDIT_ORDER: [&str; 3] = [CMD_SELECT_NEXT, CMD_SELECT_PREVIOUS, CMD_CLEAR_SELECTION];
 
 /// Every canvas command in the order the View menu lists them.
-const MENU_ORDER: [&str; 25] = [
+const MENU_ORDER: [&str; 32] = [
     CMD_ZOOM_IN,
     CMD_ZOOM_OUT,
     CMD_ZOOM_FIT,
@@ -437,6 +502,12 @@ const MENU_ORDER: [&str; 25] = [
     CMD_MODE_PIECES,
     CMD_MODE_POINTS,
     CMD_MODE_CURVATURE,
+    CMD_MODE_MEASURE,
+    CMD_MODE_WALK,
+    CMD_WALK_FORWARD,
+    CMD_WALK_BACK,
+    CMD_WALK_REVERSE,
+    CMD_WALK_MIRROR,
     CMD_TOGGLE_GRID,
     CMD_TOGGLE_GRID_AUTO,
     CMD_TOGGLE_RULERS,
@@ -453,6 +524,7 @@ const MENU_ORDER: [&str; 25] = [
     CMD_SET_PIECE_STYLE,
     CMD_SET_GRID_SPACING,
     CMD_SET_NUDGE_STEPS,
+    CMD_SET_DISTANCE_DISPLAY,
 ];
 
 /// The command id `text`, one of the constants of this module.
@@ -608,6 +680,35 @@ impl CanvasMod {
             .with_params(single(required(PARAM_STYLE, "Style", ty)))
     }
 
+    /// The command that sets which internal distances the canvas shows.
+    fn set_distance_display(&self) -> CommandDef {
+        let shared = self.shared.clone();
+        let run = move |_context: &mut CommandContext<'_>, params: &ParamValues| {
+            let chosen = match params.get(&param_name(PARAM_MODE)) {
+                Some(Value::Choice(id)) => distance_from(id),
+                _ => None,
+            };
+            let mode = chosen.ok_or_else(|| missing(PARAM_MODE))?;
+            shared.post(CanvasRequest::SetDistanceDisplay(mode));
+            Ok(())
+        };
+        let options = [
+            None,
+            Some(DistanceMode::ToOutline),
+            Some(DistanceMode::ToCentre),
+        ]
+        .into_iter()
+        .map(|mode| style_option(distance_id(mode)))
+        .collect();
+        let ty = ParamType::Choice { options };
+        CommandDef::new(
+            command_id(CMD_SET_DISTANCE_DISPLAY),
+            "Internal Distances…",
+            run,
+        )
+        .with_params(single(required(PARAM_MODE, "Mode", ty)))
+    }
+
     /// The command that sets the distance of a small and a large nudge.
     fn set_nudge_steps(&self) -> CommandDef {
         let shared = self.shared.clone();
@@ -676,6 +777,7 @@ impl Mod for CanvasMod {
         registrar.command(self.set_piece_style())?;
         registrar.command(self.set_grid_spacing())?;
         registrar.command(self.set_nudge_steps())?;
+        registrar.command(self.set_distance_display())?;
         let id = PanelId::parse(PANEL_CANVAS).expect("the panel id constant is a qualified name");
         registrar.panel(PanelDef {
             id,
