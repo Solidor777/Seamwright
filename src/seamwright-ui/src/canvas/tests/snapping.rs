@@ -5,7 +5,10 @@ use egui::Modifiers;
 use glam::dvec2;
 use seamwright_doc::{ObjectId, Value};
 
-use crate::fixtures::{Shell, pattern_geometry, piece_bounds, shell_rect, undo_len};
+use crate::fixtures::{
+    Shell, handle_world, pattern_geometry, piece_bounds, shell_bezier_triangle, shell_rect,
+    undo_len,
+};
 
 /// A polygon whose first click is 1 mm from a rectangle corner starts exactly on that corner.
 #[test]
@@ -148,4 +151,39 @@ fn snap_toggles_record_no_undo_step() {
     assert_eq!(after.smart_guides, !settings.smart_guides);
     assert_eq!(after.snap_guides, !settings.snap_guides);
     assert_eq!(undo_len(&shell), before);
+}
+
+/// A vertex pressed 1 mm off-centre and dropped near another vertex ends on it exactly: the
+/// vertex's own position snaps, not the pointer.
+#[test]
+fn a_vertex_pressed_off_centre_lands_exactly_on_its_target() {
+    let mut shell = Shell::start();
+    let piece = shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(100.0, 50.0));
+    shell_rect(&mut shell, dvec2(200.0, 0.0), dvec2(50.0, 50.0));
+    let corner = vertex_at(&shell, piece, dvec2(100.0, 50.0));
+    shell.press("D");
+    shell.canvas_drag(dvec2(101.0, 51.0), dvec2(201.0, 1.0), Modifiers::default());
+    let at = pattern_geometry(&shell).point(corner).unwrap();
+    assert_eq!(at, dvec2(200.0, 0.0));
+}
+
+/// A handle pressed off-centre keeps its offset from the pointer and snaps by its own end: of two
+/// vertices, the one nearer the handle wins even though the pointer is nearer the other.
+#[test]
+fn a_dragged_handle_snaps_by_its_own_end() {
+    let mut shell = Shell::start();
+    let (_, segment) = shell_bezier_triangle(&mut shell);
+    let handle = handle_world(&shell, segment);
+    let end = handle + dvec2(40.0, 30.0);
+    shell_rect(&mut shell, end + dvec2(0.0, 2.0), dvec2(50.0, 50.0));
+    shell_rect(&mut shell, end + dvec2(7.0, 0.0), dvec2(50.0, 50.0));
+    shell.press("D");
+    shell.select(&[segment]);
+    shell.canvas_drag(
+        handle + dvec2(5.0, 0.0),
+        end + dvec2(5.0, 0.0),
+        Modifiers::default(),
+    );
+    let at = handle_world(&shell, segment);
+    assert!((at - (end + dvec2(0.0, 2.0))).length() < 1e-6, "{at}");
 }

@@ -12,7 +12,7 @@ use seamwright_doc::ObjectId;
 use seamwright_doc::pattern::{ContourGeom, PatternGeometry};
 use seamwright_geom::{Curve, ParamCurve};
 
-use super::Viewport;
+use super::{Viewport, grid_step};
 
 #[cfg(test)]
 mod tests;
@@ -31,6 +31,7 @@ const PARALLEL_EPSILON: f64 = 1e-12;
 ///     geometry: true,
 ///     grid: false,
 ///     grid_spacing: 10.0,
+///     grid_auto: true,
 ///     smart_guides: true,
 ///     guides: true,
 ///     tolerance_px: 8.0,
@@ -42,10 +43,13 @@ pub struct SnapSettings {
     /// Whether vertices, curve points, midpoints, intersections and points on lines are
     /// candidates.
     pub geometry: bool,
-    /// Whether the nearest grid node is a candidate.
+    /// Whether the nearest node of the grid as drawn at the current zoom (`grid_step`) is a
+    /// candidate; no node is offered while the drawn grid hides its lines.
     pub grid: bool,
-    /// The distance between grid nodes, in millimetres.
+    /// The distance between grid nodes at the grid's finest, in millimetres.
     pub grid_spacing: f64,
+    /// Whether the grid steps by powers of ten when zoomed out, as the drawn grid does.
+    pub grid_auto: bool,
     /// Whether the result aligns with the x or y of nearby vertices.
     pub smart_guides: bool,
     /// Whether guide lines and the crossings of two guide lines are candidates.
@@ -355,6 +359,7 @@ fn aligned_vertex(vertices: &[DVec2], cursor: DVec2, axis: usize, tolerance: f64
 ///     geometry: true,
 ///     grid: true,
 ///     grid_spacing: 10.0,
+///     grid_auto: true,
 ///     smart_guides: false,
 ///     guides: true,
 ///     tolerance_px: 8.0,
@@ -389,8 +394,9 @@ pub fn snap(
     if settings.guides {
         offer_guides(geom, exclude, &mut arbiter);
     }
-    if settings.grid && settings.grid_spacing.is_finite() && settings.grid_spacing > 0.0 {
-        let step = settings.grid_spacing;
+    if settings.grid
+        && let Some(step) = grid_step(view, settings.grid_spacing, settings.grid_auto)
+    {
         arbiter.offer(Candidate {
             at: (cursor / step).round() * step,
             kind: SnapKind::Grid,

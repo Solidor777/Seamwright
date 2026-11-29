@@ -27,6 +27,7 @@ fn snap_settings(settings: &CanvasSettings) -> SnapSettings {
         geometry: settings.snap_geometry,
         grid: settings.snap_grid,
         grid_spacing: settings.grid_spacing,
+        grid_auto: settings.grid_auto,
         smart_guides: settings.smart_guides,
         guides: settings.snap_guides,
         tolerance_px: TOLERANCE_POINTS,

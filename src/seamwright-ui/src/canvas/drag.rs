@@ -7,7 +7,9 @@
 //! selection when the pressed object belongs to it, else the pressed object alone. Shift
 //! constrains the total offset from the press to the nearest 45 degree direction.
 //!
-//! The grabbed point is the press position plus the offset. While the drag runs the canvas shows
+//! The grabbed point is the position that snaps. When the press lands on a vertex, curve point or
+//! handle it is that point's own position moved by the drag, so a point pressed off-centre still
+//! lands exactly on its target; otherwise it is the press position plus the offset. While the drag runs the canvas shows
 //! the snap candidate for it; the release moves the objects once more, in the same gesture, so
 //! the grabbed point lands on the candidate. Objects being dragged are never snapping targets.
 //!
@@ -26,7 +28,7 @@ use seamwright_cmd::builtin::pattern::{
 use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};
 use seamwright_render::canvas::snap::constrain_angle;
-use seamwright_render::canvas::{HandleEnd, PickTarget, Viewport, pick, target_id};
+use seamwright_render::canvas::{HandleEnd, PickTarget, Viewport, handle_point, pick, target_id};
 
 use super::command_id;
 use super::guides::{delete_params, move_params};
@@ -117,6 +119,9 @@ struct Pressed {
     start_world: DVec2,
     /// The object the press picked.
     hit: PickTarget,
+    /// The own position of the pressed vertex, curve point or handle minus the press position,
+    /// in millimetres; zero for any other press.
+    grab_offset: DVec2,
     /// The objects the drag moves, once it has started.
     objects: Vec<ObjectId>,
     /// The offset from the press that the document already holds, in millimetres.
@@ -130,8 +135,9 @@ struct Pressed {
     /// The objects and everything they own, which the grabbed point does not snap to. Empty
     /// until the drag starts.
     exclude: BTreeSet<ObjectId>,
-    /// The grabbed point in millimetres: the press position plus the offset, or the pointer for
-    /// a handle drag. `None` until the drag starts, and for a bend.
+    /// The grabbed point in millimetres: the pressed point's own position moved by the drag, or
+    /// the press position plus the offset for any other press. `None` until the drag starts, and
+    /// for a bend.
     grabbed: Option<DVec2>,
 }
 
@@ -166,9 +172,14 @@ impl DragState {
                     frame.selection,
                 )
             })?;
+            let grab_offset = frame
+                .geometry
+                .and_then(|geometry| own_position(geometry, hit))
+                .map_or(DVec2::ZERO, |own| own - at);
             Some(Pressed {
                 start_world: at,
                 hit,
+                grab_offset,
                 objects: Vec::new(),
                 applied: DVec2::ZERO,
                 handle_offset: None,
@@ -222,6 +233,16 @@ impl DragState {
     /// started.
     pub(super) fn reference(&self) -> &[Vec<DVec2>] {
         &self.reference
+    }
+}
+
+/// The position in millimetres of the vertex, curve point or handle that `hit` is, or [`None`] for
+/// any other target.
+fn own_position(geometry: &PatternGeometry, hit: PickTarget) -> Option<DVec2> {
+    match hit {
+        PickTarget::Point(id) => geometry.point(id),
+        PickTarget::Handle { segment, end } => handle_point(geometry, segment, end),
+        _ => None,
     }
 }
 
@@ -378,7 +399,7 @@ fn step(
         return;
     }
     if let PickTarget::Handle { segment, end } = hold.data.hit {
-        let target = world_of(frame.view, frame.rect, hold.current);
+        let target = world_of(frame.view, frame.rect, hold.current) + hold.data.grab_offset;
         hold.data.grabbed = Some(target);
         handle_step(hold, frame, (segment, end), target, effects);
         return;
@@ -395,7 +416,7 @@ fn step(
     } else {
         cursor - start
     };
-    hold.data.grabbed = Some(start + offset);
+    hold.data.grabbed = Some(start + offset + hold.data.grab_offset);
     let delta = offset - hold.data.applied;
     if delta == DVec2::ZERO {
         return;
