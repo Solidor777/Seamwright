@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of curve intersection.
 
+use super::candidates;
+use crate::conic::ellipse;
 use crate::cubic::CubicBez;
 use crate::curve::Curve;
 use crate::curve_trait::ParamCurve;
 use crate::fixtures::assert_close;
 use crate::line::LineSeg;
+use crate::transform::rotation_about;
 use glam::dvec2;
 
 /// A horizontal line meets an arch where the cubic's analytic roots are.
@@ -106,4 +109,79 @@ fn a_cubic_and_its_half_meet_at_the_ends_of_the_half() {
     assert_close(hits[1].0, 0.5, 1e-4);
     assert_close(hits[0].1, 0.0, 1e-4);
     assert_close(hits[1].1, 1.0, 1e-4);
+}
+
+/// A cubic of the given size in millimetres, an arch with an S bend.
+fn arch(size: f64) -> CubicBez {
+    CubicBez::new(
+        dvec2(0.0, 0.0),
+        dvec2(0.3 * size, 0.5 * size),
+        dvec2(0.6 * size, -0.5 * size),
+        dvec2(size, 0.0),
+    )
+    .unwrap()
+}
+
+/// Asserts that `hits` are two, sorted by the first parameter, whose points on `a` lie within
+/// 2e-3 mm of `expected`, and whose points on `b` lie on those same points within 1e-6 mm.
+fn assert_overlap_ends(a: &Curve, b: &Curve, hits: &[(f64, f64)], expected: [glam::DVec2; 2]) {
+    assert_eq!(hits.len(), 2);
+    for (hit, want) in hits.iter().zip(expected) {
+        assert!(a.eval(hit.0).distance(want) < 2e-3);
+        assert!(a.eval(hit.0).distance(b.eval(hit.1)) < 1e-6);
+    }
+}
+
+/// A cubic against its first half at 100 mm and 1000 mm returns the half's two ends, and the
+/// subdivision refines and covers a bounded number of cells whatever the length.
+#[test]
+fn a_cubic_and_its_half_do_bounded_work_at_any_size() {
+    for size in [100.0, 1000.0] {
+        let whole = Curve::Cubic(arch(size));
+        let half = Curve::Cubic(arch(size).split(0.5).0);
+        let cells = candidates(&whole, &half);
+        assert!(cells.leaves.len() < 100, "{} leaves", cells.leaves.len());
+        assert!(cells.covered.len() < 20, "{} covered", cells.covered.len());
+        let mut hits = whole.intersect(&half);
+        hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_overlap_ends(&whole, &half, &hits, [half.start(), half.end()]);
+        let mut swapped = half.intersect(&whole);
+        swapped.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_overlap_ends(&half, &whole, &swapped, [half.start(), half.end()]);
+    }
+}
+
+/// A cubic against a piece in its middle returns the piece's two ends.
+#[test]
+fn a_cubic_and_a_middle_piece_meet_at_the_ends_of_the_piece() {
+    let whole = Curve::Cubic(arch(1000.0));
+    let (_, rest) = arch(1000.0).split(0.25);
+    let piece = Curve::Cubic(rest.split(1.0 / 3.0).0);
+    let mut hits = whole.intersect(&piece);
+    hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_overlap_ends(&whole, &piece, &hits, [piece.start(), piece.end()]);
+}
+
+/// A quarter of a circle and a copy of the circle turned by 45 degrees share a 45 degree arc,
+/// whatever the radius; the result is the arc's two ends with bounded work.
+#[test]
+fn a_conic_arc_and_a_rotated_copy_meet_at_the_ends_of_the_shared_arc() {
+    for radius in [100.0, 1000.0] {
+        let quarters = ellipse(dvec2(0.0, 0.0), radius, radius, 0.0).unwrap();
+        let turn = rotation_about(dvec2(0.0, 0.0), std::f64::consts::FRAC_PI_4);
+        let a = Curve::Conic(quarters[0]);
+        let b = a.transformed(&turn);
+        let cells = candidates(&a, &b);
+        assert!(cells.leaves.len() < 100, "{} leaves", cells.leaves.len());
+        assert!(cells.covered.len() < 20, "{} covered", cells.covered.len());
+        let mut hits = a.intersect(&b);
+        hits.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let half_diagonal = radius * std::f64::consts::FRAC_1_SQRT_2;
+        assert_overlap_ends(
+            &a,
+            &b,
+            &hits,
+            [dvec2(half_diagonal, half_diagonal), dvec2(0.0, radius)],
+        );
+    }
 }

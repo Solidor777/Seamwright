@@ -37,6 +37,26 @@ const ACCEPT_DISTANCE: f64 = LENGTH_TOLERANCE;
 /// each axis, so four leaf sizes holds every neighbour with margin.
 const OVERLAP_STEP: f64 = 4.0 * LEAF_SIZE;
 
+/// Largest distance, in millimetres, between a point of a piece and the other curve for the piece
+/// to count as lying on it. It is far under `ACCEPT_DISTANCE` so that a curve that only grazes
+/// another (a line tangent to a circle stays within 1e-9 mm of a circle of 50 mm radius for under 0.001 mm) is refined,
+/// not taken for an overlap; rounding in a moved copy is about 1e-12 mm.
+const COVER_DISTANCE: f64 = 1e-9;
+
+/// Number of evenly spaced parameters, ends included, at which a piece of one curve is checked
+/// against the other curve to decide that it lies on it.
+const COVER_SAMPLES: usize = 7;
+
+/// The cells of the subdivision that need no further work.
+struct Cells {
+    /// Parameter pairs, in the two curves' own parametrisations, of the cells small enough to
+    /// refine.
+    leaves: Vec<(f64, f64)>,
+    /// Pieces of the first curve that lie on the second: the end parameters of the piece and the
+    /// parameters of the second curve at those two ends.
+    covered: Vec<[(f64, f64); 2]>,
+}
+
 /// Box of the control points of the piece of `curve` over the parameter range `[a, b]`.
 ///
 /// The piece keeps the parametrisation of `curve`, so the box bounds `eval(t)` for `t` in
@@ -77,9 +97,37 @@ fn bounds(points: &[DVec2]) -> Aabb {
     Aabb { min, max }
 }
 
-/// Parameter pairs, in the two curves' own parametrisations, of the cells small enough to refine.
-fn candidates(a: &Curve, b: &Curve) -> Vec<(f64, f64)> {
-    let mut found = Vec::new();
+/// The two ends of the piece of `a` over `[a0, a1]` as parameter pairs `(t_a, t_b)` when that
+/// piece lies on `b`: `COVER_SAMPLES` points of it, ends included, are each within
+/// `COVER_DISTANCE` of their closest point on `b`. The middle point is checked first so that
+/// a piece that does not lie on `b` is rejected after one closest-point search.
+fn lies_on(a: &Curve, b: &Curve, a0: f64, a1: f64) -> Option<[(f64, f64); 2]> {
+    let on_b = |t: f64| {
+        let near = b.closest(a.eval(t));
+        (near.distance <= COVER_DISTANCE).then_some((t, near.t))
+    };
+    on_b(0.5 * (a0 + a1))?;
+    let mut ends = [(0.0, 0.0); 2];
+    for k in 0..COVER_SAMPLES {
+        let t = a0 + (a1 - a0) * k as f64 / (COVER_SAMPLES - 1) as f64;
+        let hit = on_b(t)?;
+        if k == 0 {
+            ends[0] = hit;
+        } else if k == COVER_SAMPLES - 1 {
+            ends[1] = hit;
+        }
+    }
+    Some(ends)
+}
+
+/// Subdivides the parameter ranges of `a` and `b` into the cells that must be refined and the
+/// pieces of `a` that lie on `b`. A piece that lies on `b` is not subdivided further, so the
+/// work along an overlap does not grow with its length.
+fn candidates(a: &Curve, b: &Curve) -> Cells {
+    let mut found = Cells {
+        leaves: Vec::new(),
+        covered: Vec::new(),
+    };
     let mut stack = vec![(0.0, 1.0, 0.0, 1.0, 0_u32)];
     while let Some((a0, a1, b0, b1, depth)) = stack.pop() {
         let box_a = range_box(a, a0, a1);
@@ -90,7 +138,11 @@ fn candidates(a: &Curve, b: &Curve) -> Vec<(f64, f64)> {
         let small_a = box_a.size().max_element() < LEAF_SIZE;
         let small_b = box_b.size().max_element() < LEAF_SIZE;
         if (small_a && small_b) || depth >= MAX_DEPTH {
-            found.push((0.5 * (a0 + a1), 0.5 * (b0 + b1)));
+            found.leaves.push((0.5 * (a0 + a1), 0.5 * (b0 + b1)));
+            continue;
+        }
+        if !small_a && let Some(ends) = lies_on(a, b, a0, a1) {
+            found.covered.push(ends);
             continue;
         }
         let (a_mid, b_mid) = (0.5 * (a0 + a1), 0.5 * (b0 + b1));
@@ -202,35 +254,45 @@ fn same_curve(a: &Curve, b: &Curve) -> Option<bool> {
     }
 }
 
-/// Keeps only the two ends of every run of three or more hits that follow each other along
-/// `curve` at `OVERLAP_STEP` or less. Curves that overlap produce such a run, one hit per leaf
-/// cell, and the ends are where the overlap starts and stops. The order of the other hits is kept.
-fn collapse_overlaps(curve: &Curve, hits: &mut Vec<(f64, f64)>) {
-    let mut order: Vec<usize> = (0..hits.len()).collect();
-    order.sort_by(|&i, &j| hits[i].0.total_cmp(&hits[j].0));
-    let mut drop = vec![false; hits.len()];
+/// The hits of an intersection, from the refined leaf hits and the covered pieces, with every
+/// overlap reduced to its two ends. Hits and pieces are ordered by the parameter of `curve`
+/// (the first curve). A run is a chain of hits and pieces, each starting at most `OVERLAP_STEP`
+/// from where the previous ones end along `curve`. A run holding a piece, or three or more hits,
+/// is an overlap and gives its first and last end; any other run gives its hits.
+fn merge_overlaps(
+    curve: &Curve,
+    hits: &[(f64, f64)],
+    covered: &[[(f64, f64); 2]],
+) -> Vec<(f64, f64)> {
+    let mut items: Vec<[(f64, f64); 2]> = hits.iter().map(|&h| [h, h]).collect();
+    items.extend_from_slice(covered);
+    items.sort_by(|x, y| x[0].0.total_cmp(&y[0].0));
+    let mut out = Vec::new();
     let mut start = 0;
-    for next in 1..=order.len() {
-        let continues = next < order.len()
-            && curve
-                .eval(hits[order[next - 1]].0)
-                .distance(curve.eval(hits[order[next]].0))
-                <= OVERLAP_STEP;
+    let mut last_end = 0;
+    for next in 1..=items.len() {
+        let continues = next < items.len() && {
+            let end = items[last_end][1].0;
+            let begin = items[next][0].0;
+            begin <= end || curve.eval(end).distance(curve.eval(begin)) <= OVERLAP_STEP
+        };
         if continues {
+            if items[next][1].0 > items[last_end][1].0 {
+                last_end = next;
+            }
             continue;
         }
-        if next - start >= 3 {
-            for &index in &order[start + 1..next - 1] {
-                drop[index] = true;
-            }
+        let run = &items[start..next];
+        if run.len() >= 3 || run.iter().any(|item| item[0] != item[1]) {
+            out.push(items[start][0]);
+            out.push(items[last_end][1]);
+        } else {
+            out.extend(run.iter().map(|item| item[0]));
         }
         start = next;
+        last_end = next;
     }
-    let mut index = 0;
-    hits.retain(|_| {
-        index += 1;
-        !drop[index - 1]
-    });
+    out
 }
 
 /// Intersection of two segments by Cramer's rule; parallel segments give none.
@@ -260,9 +322,12 @@ impl Curve {
     /// then Newton iteration on `A(s) - B(t) = 0` to a parameter step of 1e-12. Results whose
     /// points lie within 1e-6 mm of each other are one intersection. Curves that coincide along
     /// a stretch have no isolated crossing there; the result holds the two ends of the stretch,
-    /// at the parameters of its first and last subdivision cell, and nothing between them. Two
-    /// curves of one kind with the same control points, forwards or backwards, are known to
-    /// coincide without subdividing, and meet at their two ends exactly.
+    /// at the parameters of its first and last subdivision cell, and nothing between them. A
+    /// piece of this curve that lies on the other curve (seven points within 1e-9 mm of it) is not
+    /// subdivided, so the work does not grow with the length of an overlap. Two curves of one kind
+    /// with the same control points, forwards or backwards, meet at their two ends exactly. Two
+    /// lines that lie on one line have no result: the closed form treats parallel segments as
+    /// disjoint.
     ///
     /// # Examples
     ///
@@ -289,17 +354,18 @@ impl Curve {
                 vec![(0.0, 0.0), (1.0, 1.0)]
             };
         }
-        let refined: Vec<(f64, f64)> = candidates(self, other)
+        let cells = candidates(self, other);
+        let refined: Vec<(f64, f64)> = cells
+            .leaves
             .into_iter()
             .filter_map(|start| refine(self, other, start))
             .collect();
         let points: Vec<DVec2> = refined.iter().map(|&(s, _)| self.eval(s)).collect();
-        let mut hits: Vec<(f64, f64)> = first_of_each(&points)
+        let hits: Vec<(f64, f64)> = first_of_each(&points)
             .into_iter()
             .map(|index| refined[index])
             .collect();
-        collapse_overlaps(self, &mut hits);
-        hits
+        merge_overlaps(self, &hits, &cells.covered)
     }
 }
 
