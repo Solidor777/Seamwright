@@ -82,7 +82,6 @@
 
 ## Geometry
 
-- Decide how `Curve::intersect` treats two exactly coincident curved curves, which today runs for minutes; settle it when paste in place or offset callers can produce such curves.
 
 ## Pattern annotation
 
