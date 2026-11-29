@@ -23,6 +23,7 @@ Under `seamwright_render::canvas`, each with its own tests beside it: `viewport`
 - **`gpu::CanvasRenderer`** (module `seamwright_render::canvas::gpu`): draws a `CanvasScene` with wgpu into a render pass the caller supplies. Two layers, `Layer::Document` then `Layer::Overlay`; `upload` replaces a layer's buffers (they grow, never shrink), `set_view` sets its `ViewUniform`, `paint` draws document fills, lines, points, then the overlay's. One WGSL file, `canvas.wgsl`, with a vertex and fragment entry point per primitive.
 - **`grid_step`**: the drawn grid step in millimetres for a spacing and auto-adjust flag at the view's zoom, or `None` when no lines are drawn; the one place the rule lives.
 - **`handle_point`**: the position of a Bezier or conic segment's handle; the pick and the overlay use it, and a handle drag reads it for its grabbed point.
+- **Rulers are not drawn here.** The interface crate computes ticks in display units and paints the strips (`canvas/rulers.rs`); this crate supplies only `guide_lines`, `grid_step` and `snap`.
 - **`grid_lines`**: grid lines as `LineInstance` values, built each time the overlay scene is rebuilt; they are not part of the document scene.
 - **`guide_lines`**: one `LineInstance` per guide, each reaching past the corners of `Viewport::visible` (colour `palette.guide`, `palette.locked` when `is_locked`), none when `DisplayOptions::show_guides` is off. It depends on the visible box, so the interface crate builds it with the overlay scene; `build_scene` draws no guide.
 
