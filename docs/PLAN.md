@@ -29,6 +29,7 @@
 - Import an avatar mesh from OBJ and glTF with scale and unit handling.
 - Build piece meshing: constrained triangulation of outlines, internal lines and holes at a set particle distance.
 - Add piece placement around the body: gizmo, bounding volumes and placement points on the avatar, reset placement.
+- Add typed 3D position and 3D rotation of a piece, beside its typed 2D position.
 - Add sewing relations: segment to segment and free spans, direction reversal, length mismatch check.
 - Build the CPU reference solver: membrane, bending, gravity, seam springs, pins, body collision from a signed-distance field.
 - Add simulation control: run, pause, reset, drag cloth while running.
