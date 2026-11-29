@@ -16,8 +16,10 @@ const CONTAINS_TOLERANCE: f64 = 1e-4;
 const CROSSING_MERGE_DISTANCE: f64 = 1e-3;
 
 /// How far from a side of the path's bounds a piece of the path may reach short of the side and
-/// still count as on it, in millimetres.
-const ON_SIDE_TOLERANCE: f64 = 1e-12;
+/// still count as on it, as a multiple of the largest coordinate magnitude of the path (at least
+/// 1 mm). Rounding in `split` and `bounds` grows with the coordinates, so an absolute tolerance
+/// would prune every half of a curve laid out far from the origin.
+const ON_SIDE_RELATIVE_TOLERANCE: f64 = 1e-12;
 
 /// The deepest halving of a curve when it is searched for its stretch on a side.
 const SIDE_SEARCH_DEPTH: u32 = 64;
@@ -346,9 +348,15 @@ impl Path {
     /// the first to the last of them.
     ///
     /// Algorithm: each curve is halved by parameter, keeping a half only while its exact bounds
-    /// reach the side to within 1e-12 mm and stopping at a half that lies on the side. The along
-    /// range of the kept halves is the stretch. A curved extreme is found to about
-    /// `sqrt(2 R 1e-12)` mm along the side for a radius of curvature of `R` mm.
+    /// reach the side to within `1e-12 L` mm and stopping at a half that lies on the side, where
+    /// `L` is the largest coordinate magnitude of the path (at least 1 mm). The along range of the
+    /// kept halves is the stretch. Pruning by bounds is used because the bounds of a curve are
+    /// exact and a half that holds the extreme always reaches the side, so no extreme is missed
+    /// and no curve kind needs its own extreme formula. The tolerance is relative because rounding
+    /// in the split and the bounds grows with the coordinates; an absolute one prunes every half
+    /// of a curved path laid out a metre or more from the origin. The across coordinate is the
+    /// exact bound. A curved extreme is found to about `sqrt(2 R 1e-12 L)` mm along the side for a
+    /// radius of curvature of `R` mm.
     ///
     /// # Examples
     ///
@@ -369,19 +377,33 @@ impl Path {
         let corner = DVec2::select(direction.cmpgt(DVec2::ZERO), bounds.max, bounds.min);
         let reach = corner.dot(direction);
         let along = direction.perp();
+        let extent = bounds
+            .min
+            .abs()
+            .max(bounds.max.abs())
+            .max_element()
+            .max(1.0);
+        let tolerance = ON_SIDE_RELATIVE_TOLERANCE * extent;
         let mut stretch = (f64::INFINITY, f64::NEG_INFINITY);
         for curve in &self.curves {
-            Self::stretch_on_side(curve, direction, reach, SIDE_SEARCH_DEPTH, &mut stretch);
+            Self::stretch_on_side(
+                curve,
+                direction,
+                (reach, tolerance),
+                SIDE_SEARCH_DEPTH,
+                &mut stretch,
+            );
         }
         direction * reach + along * ((stretch.0 + stretch.1) / 2.0)
     }
 
     /// Widens `stretch`, the lowest and highest coordinate along the side, by the part of `curve`
-    /// that lies on the side of the path's bounds at `reach` in `direction`.
+    /// that lies on the side of the path's bounds at `reach` in `direction`, within `tolerance`
+    /// millimetres.
     fn stretch_on_side(
         curve: &Curve,
         direction: DVec2,
-        reach: f64,
+        (reach, tolerance): (f64, f64),
         depth: u32,
         stretch: &mut (f64, f64),
     ) {
@@ -389,10 +411,10 @@ impl Path {
         let positive = direction.cmpgt(DVec2::ZERO);
         let far = DVec2::select(positive, bounds.max, bounds.min).dot(direction);
         let near = DVec2::select(positive, bounds.min, bounds.max).dot(direction);
-        if reach - far > ON_SIDE_TOLERANCE {
+        if reach - far > tolerance {
             return;
         }
-        if far - near <= ON_SIDE_TOLERANCE || depth == 0 {
+        if far - near <= tolerance || depth == 0 {
             let along = direction.perp();
             let (low, high) = (bounds.min.dot(along), bounds.max.dot(along));
             stretch.0 = stretch.0.min(low.min(high));
@@ -400,8 +422,8 @@ impl Path {
             return;
         }
         let (first, second) = curve.split(0.5);
-        Self::stretch_on_side(&first, direction, reach, depth - 1, stretch);
-        Self::stretch_on_side(&second, direction, reach, depth - 1, stretch);
+        Self::stretch_on_side(&first, direction, (reach, tolerance), depth - 1, stretch);
+        Self::stretch_on_side(&second, direction, (reach, tolerance), depth - 1, stretch);
     }
 
     /// The enclosed area in square millimetres, counter-clockwise positive; `None` for an
