@@ -18,7 +18,8 @@ use seamwright_cmd::builtin::pattern::{
     TOOL_RECTANGLE, TOOL_ROUND_CORNER,
 };
 use seamwright_cmd::{Action, PreviewShape, Selection, ToolId};
-use seamwright_doc::{ObjectId, ParamValues, Value, pattern::PatternGeometry};
+use seamwright_doc::pattern::measure::WalkPose;
+use seamwright_doc::{ObjectId, ParamValues, Unit, Value, pattern::PatternGeometry};
 use seamwright_geom::Aabb;
 use seamwright_render::canvas::{
     CanvasPalette, CanvasScene, DisplayOptions, OverlayInput, SceneKey, Viewport, build_overlay,
@@ -27,6 +28,7 @@ use seamwright_render::canvas::{
 
 use super::drag::{self, DragFrame, DragState};
 use super::guides::{self, Placing};
+use super::measure::{MeasureState, PointerFrame, dimensions};
 use super::navigation::{ACTUAL_ZOOM, ZOOM_STEP, autopan_delta, wheel_factor, wheel_pan};
 use super::overlap::{OverlapList, OverlapOutcome, show as show_overlap};
 use super::paint::{LabelText, Layers, paint_cpu, paint_gpu, paint_labels};
@@ -39,6 +41,7 @@ use super::shared::{Backend, CanvasMode, CanvasRequest, CanvasShared, CanvasStat
 use super::snapping::{Feedback, Snapper, Source, mod_held, shift_held};
 use super::tool_input::{ToolFrame, ToolState, constrain, pointer_pick};
 use super::transform_frame::{FrameInput, FrameState};
+use super::walk::WalkState;
 use super::{
     CMD_MODE_PIECES, CMD_MODE_POINTS, CMD_ZOOM_FIT, CMD_ZOOM_SELECTION, command_id, param_name,
     zoom_percent_text, zoom_to_params,
@@ -47,6 +50,7 @@ use crate::document_area::show_context_menu_with;
 use crate::icons::ICON_FAMILY;
 use crate::navigation::{PointerButton, WheelAction};
 use crate::shortcuts::{key_of, modifiers_of};
+use crate::units::display_number;
 use crate::{Icon, PanelContext, PanelView, Text, labels};
 use seamwright_cmd::builtin::pattern::{CMD_LOCK, CMD_UNLOCK};
 use seamwright_render::canvas::PickTarget;
@@ -224,6 +228,10 @@ pub(super) struct CanvasView {
     frame: FrameState,
     /// What the pointer is drawing with the running tool.
     tool: ToolState,
+    /// The two points measure mode has set.
+    measure: MeasureState,
+    /// The walk that walk mode has set up.
+    walk: WalkState,
     /// Where the tool strip was drawn in the last frame.
     strip: Option<Rect>,
     /// The part of the canvas area inside the rulers, or the whole area while they are hidden.
@@ -262,6 +270,8 @@ impl CanvasView {
             drag: DragState::default(),
             frame: FrameState::default(),
             tool: ToolState::default(),
+            measure: MeasureState::default(),
+            walk: WalkState::default(),
             strip: None,
             canvas_area: Rect::NOTHING,
             ruler_origin: DVec2::ZERO,
@@ -305,6 +315,8 @@ impl CanvasView {
             self.fitted = fitted;
             self.revision = None;
             self.geometry = None;
+            self.measure.clear();
+            self.walk.clear();
         }
         let (Some(handle), Some(open)) = (handle, session.active_document()) else {
             self.geometry = None;
@@ -395,7 +407,19 @@ impl CanvasView {
                         cx.set_selection(Selection::from_ids([id]));
                     }
                 }
-                CanvasRequest::SetMode(mode) => self.mode = mode,
+                CanvasRequest::SetMode(mode) => {
+                    if mode != self.mode {
+                        self.measure.clear();
+                        self.walk.clear();
+                    }
+                    self.mode = mode;
+                }
+                CanvasRequest::WalkStep { forward } => {
+                    let step = self.shared.settings().nudge_step;
+                    self.walk.step(if forward { step } else { -step });
+                }
+                CanvasRequest::ToggleWalkReverse => self.walk.toggle_reverse(),
+                CanvasRequest::ToggleWalkMirror => self.walk.toggle_mirror(),
                 CanvasRequest::Nudge { direction, large } => {
                     let settings = self.shared.settings();
                     let step = if large {
@@ -511,6 +535,9 @@ impl CanvasView {
         rect: Rect,
         response: &egui::Response,
     ) {
+        if matches!(self.mode, CanvasMode::Measure | CanvasMode::Walk) {
+            return;
+        }
         let events = ui.input(|input| input.events.clone());
         let time = ui.input(|input| input.time);
         let geometry = self.geometry();
@@ -570,6 +597,119 @@ impl CanvasView {
         if let Some(ids) = self.select.update(&frame) {
             cx.set_selection(Selection::from_ids(ids));
         }
+    }
+
+    /// Reads this frame's pointer events for measure mode or walk mode, unless a tool runs and
+    /// owns the pointer.
+    fn measure_walk(
+        &mut self,
+        ui: &Ui,
+        cx: &PanelContext<'_>,
+        rect: Rect,
+        response: &egui::Response,
+    ) {
+        if !matches!(self.mode, CanvasMode::Measure | CanvasMode::Walk)
+            || cx.session().active_tool().is_some()
+        {
+            return;
+        }
+        let events = ui.input(|input| input.events.clone());
+        let geometry = self.geometry();
+        let settings = self.shared.settings();
+        let held = mod_held(&events, ui.input(|input| input.modifiers.command));
+        let pointer = self.pointer_over_canvas(ui, response);
+        let frame = PointerFrame {
+            events: &events,
+            rect,
+            view: &self.view,
+            geometry: geometry.as_deref(),
+            pointer,
+            active: self.pan_from.is_none(),
+            snap: Snapper::new(geometry.as_deref(), &self.view, &settings, held),
+        };
+        match self.mode {
+            CanvasMode::Measure => self.measure.update(&frame),
+            _ => self.walk.update(&frame),
+        }
+    }
+
+    /// The pose of the walk, in walk mode once both starts are set.
+    fn current_walk(&self) -> Option<WalkPose> {
+        if self.mode != CanvasMode::Walk {
+            return None;
+        }
+        let geometry = self.geometry()?;
+        self.walk.pose(&geometry)
+    }
+
+    /// The text notes of this frame with the pattern position each hangs from, in millimetres:
+    /// the measurement readout, the walk readout and the lengths of the internal distance
+    /// display.
+    fn notes(&self, cx: &PanelContext<'_>, walk: Option<&WalkPose>) -> Vec<(DVec2, String)> {
+        let strings = cx.strings();
+        let units = cx.units();
+        let length = |mm: f64| display_number(units, Unit::Millimetre, mm);
+        let geometry = self.geometry();
+        let mut notes = Vec::new();
+        let reading = (self.mode == CanvasMode::Measure)
+            .then(|| self.measure.reading(geometry.as_deref(), &self.view))
+            .flatten();
+        if let Some(reading) = reading {
+            let offset = reading.offset();
+            let (distance, dx, dy) = (
+                length(reading.distance()),
+                length(offset.x),
+                length(offset.y),
+            );
+            let angle = display_number(units, Unit::Radian, reading.angle());
+            let args = [
+                ("distance", distance.as_str()),
+                ("dx", dx.as_str()),
+                ("dy", dy.as_str()),
+                ("angle", angle.as_str()),
+            ];
+            let mut text = strings.format(Text::MeasureReadout, &args);
+            if let Some(along) = reading.along {
+                let forward = length(along.forward);
+                let line = match along.backward {
+                    Some(backward) => {
+                        let backward = length(backward);
+                        let args = [
+                            ("forward", forward.as_str()),
+                            ("backward", backward.as_str()),
+                        ];
+                        strings.format(Text::MeasureAlong, &args)
+                    }
+                    None => {
+                        strings.format(Text::MeasureAlongOpen, &[("forward", forward.as_str())])
+                    }
+                };
+                text = format!("{text}\n{line}");
+            }
+            notes.push(((reading.from + reading.to) / 2.0, text));
+        }
+        if let (Some(pose), Some(geometry)) = (walk, geometry.as_deref()) {
+            let walked = length(self.walk.walked());
+            let gap = self
+                .walk
+                .gap(geometry)
+                .map_or_else(|| strings.text(Text::WalkNoMark).to_owned(), length);
+            let args = [("walked", walked.as_str()), ("gap", gap.as_str())];
+            notes.push((pose.fixed_point, strings.format(Text::WalkReadout, &args)));
+        }
+        if let (Some(mode), Some(geometry)) =
+            (self.shared.settings().distance_display, geometry.as_deref())
+        {
+            let selection = cx
+                .session()
+                .active_document()
+                .map(|open| open.selection().ids().to_vec())
+                .unwrap_or_default();
+            for line in dimensions(geometry, &selection, mode) {
+                notes.push(((line.from + line.to) / 2.0, length(line.length)));
+            }
+        }
+        notes
     }
 
     /// Runs the point edits that this frame's clicks asked for: adding a point on a segment, or a
@@ -724,7 +864,7 @@ impl CanvasView {
         ui: &Ui,
         cx: &PanelContext<'_>,
         rect: Rect,
-        (cursor, feedback): (Option<DVec2>, Option<&Feedback>),
+        (cursor, feedback, walk): (Option<DVec2>, Option<&Feedback>, Option<&WalkPose>),
     ) -> OverlayInput {
         let selection = cx
             .session()
@@ -779,6 +919,17 @@ impl CanvasView {
             let selected = input.selection.clone();
             self.frame
                 .draw(&mut input, &geometry, &selected, self.mode, &self.view);
+            match self.mode {
+                CanvasMode::Measure => self.measure.add_to(&mut input),
+                CanvasMode::Walk => self.walk.add_to(&mut input, &geometry, walk),
+                _ => {}
+            }
+            if let Some(mode) = self.shared.settings().distance_display {
+                let lines = dimensions(&geometry, &selected, mode);
+                for line in lines {
+                    input.preview_lines.push((vec![line.from, line.to], false));
+                }
+            }
         }
         input
     }
@@ -1132,6 +1283,7 @@ impl PanelView for CanvasView {
         self.select(ui, cx, rect, &response);
         self.run_point_edits(cx);
         self.tool_gesture(ui, cx, rect, &response);
+        self.measure_walk(ui, cx, rect, &response);
 
         let cursor = response.hover_pos().map(|pos| {
             let local = pos - rect.min;
@@ -1139,7 +1291,8 @@ impl PanelView for CanvasView {
                 .to_world(dvec2(f64::from(local.x), f64::from(local.y)))
         });
         let feedback = self.snap_feedback(ui, cx, cursor);
-        let overlay = self.overlay_input(ui, cx, rect, (cursor, feedback.as_ref()));
+        let walk = self.current_walk();
+        let overlay = self.overlay_input(ui, cx, rect, (cursor, feedback.as_ref(), walk.as_ref()));
         let layers = self.layers(&settings, dark, overlay);
         let painter = ui.painter_at(rect);
         let background = palette.background.0;
@@ -1201,6 +1354,24 @@ impl PanelView for CanvasView {
             );
         }
 
+        let note_colour = palette.text.0;
+        for (at, words) in self.notes(cx, walk.as_ref()) {
+            let screen = self.view.to_screen(at);
+            let at = rect.min + vec2(screen.x as f32, screen.y as f32) + SNAP_LABEL_OFFSET;
+            painter.with_clip_rect(rect).text(
+                at,
+                egui::Align2::LEFT_BOTTOM,
+                words,
+                egui::FontId::proportional(12.0),
+                egui::Color32::from_rgba_premultiplied(
+                    note_colour[0],
+                    note_colour[1],
+                    note_colour[2],
+                    note_colour[3],
+                ),
+            );
+        }
+
         let drawn_pieces = self.document.as_ref().map_or(0, |cache| cache.pieces);
         self.shared.set_status(CanvasStatus {
             mode: self.mode,
@@ -1210,6 +1381,11 @@ impl PanelView for CanvasView {
             drawn_pieces,
             hover: self.select.hover,
             overlay_lines: layers.overlay.lines.len(),
+            measurement: (self.mode == CanvasMode::Measure)
+                .then(|| self.measure.reading(self.geometry().as_deref(), &self.view))
+                .flatten()
+                .map(|reading| (reading.distance(), reading.along)),
+            walk,
         });
         self.zoom_field(ui, cx, rect);
         self.tool_strip(ui, cx, rect);

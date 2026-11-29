@@ -9,6 +9,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use glam::DVec2;
+use seamwright_doc::pattern::measure::{AlongLengths, DistanceMode, WalkPose};
 use seamwright_render::canvas::{PickTarget, PieceStyle, Viewport};
 
 use super::settings::CanvasSettings;
@@ -22,6 +23,11 @@ pub(crate) enum CanvasMode {
     Points,
     /// The segments of the pieces; a drag on a segment bends it.
     Curvature,
+    /// Two clicks read the distance between two points and, on one contour, the lengths along it.
+    Measure,
+    /// Two clicks on outlines set up a walk of one piece along another, which a drag or the walk
+    /// commands advance.
+    Walk,
 }
 
 /// How the canvas is drawn.
@@ -51,6 +57,11 @@ pub(crate) struct CanvasStatus {
     pub(crate) hover: Option<PickTarget>,
     /// The number of lines in the overlay scene: the grid, the highlights and the previews.
     pub(crate) overlay_lines: usize,
+    /// The straight distance in millimetres between the two measured points and, when both lie
+    /// on one contour, the lengths along it; `None` until two points are set.
+    pub(crate) measurement: Option<(f64, Option<AlongLengths>)>,
+    /// The pose of the walking piece, or `None` until a walk is set up.
+    pub(crate) walk: Option<WalkPose>,
 }
 
 /// One thing a canvas command asks of the canvas.
@@ -112,6 +123,17 @@ pub(crate) enum CanvasRequest {
         /// Whether the move is the large step.
         large: bool,
     },
+    /// Show the internal distances in this mode, or none.
+    SetDistanceDisplay(Option<DistanceMode>),
+    /// Advance the walk by one nudge step along the fixed outline, or step it back.
+    WalkStep {
+        /// Whether the walk advances.
+        forward: bool,
+    },
+    /// Walk the moving piece against its path direction, or with it again.
+    ToggleWalkReverse,
+    /// Reflect the walking piece, or stop reflecting it.
+    ToggleWalkMirror,
     /// Set the small and large nudge steps, both in millimetres.
     SetNudgeSteps {
         /// The small step in millimetres.
@@ -170,6 +192,7 @@ impl CanvasShared {
             CanvasRequest::ToggleSnapGuides => settings.snap_guides = !settings.snap_guides,
             CanvasRequest::SetPieceStyle(style) => settings.piece_style = style,
             CanvasRequest::SetGridSpacing(spacing) => settings.grid_spacing = spacing,
+            CanvasRequest::SetDistanceDisplay(mode) => settings.distance_display = mode,
             CanvasRequest::SetNudgeSteps { step, large } => {
                 settings.nudge_step = step;
                 settings.nudge_large_step = large;

@@ -3,22 +3,13 @@
 
 use super::*;
 use crate::fixtures::{
-    assert_close, assert_point_close, insert_line, insert_point, insert_rect_piece, label, p as pn,
-    pattern_catalog,
+    assert_close, assert_point_close, doc_with, insert_internal_rect, insert_point,
+    insert_rect_piece, p as pn,
 };
 use crate::pattern::PatternKinds;
-use crate::{EditError, Editor, ParamValues, Transaction, Value};
+use crate::{ParamValues, Transaction, Value};
 use glam::dvec2;
 use seamwright_geom::GeomError;
-
-/// Runs `build` as one edit on a fresh pattern document and returns the document with its result.
-fn doc_with<R>(build: impl FnOnce(&mut Transaction<'_>) -> R) -> (Document, R) {
-    let mut ed = Editor::new(pattern_catalog());
-    let result = ed
-        .edit(&label(), None, |tx| Ok::<_, EditError>(build(tx)))
-        .unwrap();
-    (ed.document().clone(), result)
-}
 
 /// Like `doc_with`, for a closure that returns two ids.
 fn doc_with2(
@@ -56,44 +47,6 @@ fn first_vertex(tx: &Transaction<'_>, contour: ObjectId) -> ObjectId {
     SegmentView::read(tx.document().object(first).unwrap())
         .unwrap()
         .start
-}
-
-/// Inserts a closed rectangle contour with the role `role`, appends it to the internals of
-/// `piece` and returns its id.
-fn insert_internal_rect(
-    tx: &mut Transaction<'_>,
-    piece: ObjectId,
-    min: DVec2,
-    size: DVec2,
-    role: &str,
-) -> ObjectId {
-    let kinds = PatternKinds::new();
-    let corners = [
-        min,
-        min + dvec2(size.x, 0.0),
-        min + size,
-        min + dvec2(0.0, size.y),
-    ];
-    let points: Vec<ObjectId> = corners.iter().map(|c| insert_point(tx, *c)).collect();
-    let segments: Vec<ObjectId> = (0..4)
-        .map(|i| insert_line(tx, points[i], points[(i + 1) % 4]))
-        .collect();
-    let contour = tx
-        .insert(
-            &kinds.contour,
-            ParamValues::from([
-                (pn("segments"), Value::RefList(segments)),
-                (pn("role"), Value::Choice(role.to_owned())),
-            ]),
-        )
-        .unwrap();
-    let mut internals = PieceView::read(tx.document().object(piece).unwrap())
-        .unwrap()
-        .internals;
-    internals.push(contour);
-    tx.set(piece, &pn("internals"), Value::RefList(internals))
-        .unwrap();
-    contour
 }
 
 /// A rectangle piece assembles with owners, lengths and bounds.

@@ -204,6 +204,19 @@ define_texts! {
     SnapOnSegment => "canvas.snap_on_segment",
     /// The snap target: a grid node.
     SnapGrid => "canvas.snap_grid",
+    /// The measurement readout: the straight distance, the offsets along x and y and the angle.
+    /// Placeholders: `distance`, `dx`, `dy`, `angle`, each with its unit.
+    MeasureReadout => "canvas.measure_readout",
+    /// The lengths along a closed contour between two measured points. Placeholders: `forward`,
+    /// `backward`, each with its unit.
+    MeasureAlong => "canvas.measure_along",
+    /// The length along an open contour between two measured points. Placeholder: `forward`, with
+    /// its unit.
+    MeasureAlongOpen => "canvas.measure_along_open",
+    /// The walk readout. Placeholders: `walked` and `gap`, each with its unit or the no-mark text.
+    WalkReadout => "canvas.walk_readout",
+    /// The gap of the walk readout when there is no next mark to compare.
+    WalkNoMark => "canvas.walk_no_mark",
     /// The label of a piece that has no name.
     CanvasUnnamedPiece => "canvas.unnamed_piece",
     /// The zoom of the canvas as a percentage of the true size. Placeholder: `percent`.

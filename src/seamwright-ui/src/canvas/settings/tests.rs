@@ -3,6 +3,8 @@
 
 use serde_json::{Map, Value as Json};
 
+use seamwright_doc::pattern::measure::DistanceMode;
+
 use super::{CanvasSettings, PIECE_STYLES};
 
 /// The object that the JSON text `text` holds.
@@ -51,7 +53,28 @@ fn settings_round_trip_through_json() {
             snap_grid: true,
             smart_guides: false,
             snap_guides: false,
+            distance_display: Some(DistanceMode::ToOutline),
         };
         assert_eq!(CanvasSettings::from_json(&settings.to_json()), Ok(settings));
     }
+}
+
+/// Each internal distance display survives a write and a read, and a name outside the three is
+/// refused with the field's name.
+#[test]
+fn the_distance_display_round_trips_and_refuses_unknown_names() {
+    for mode in [
+        None,
+        Some(DistanceMode::ToOutline),
+        Some(DistanceMode::ToCentre),
+    ] {
+        let settings = CanvasSettings {
+            distance_display: mode,
+            ..CanvasSettings::default()
+        };
+        assert_eq!(CanvasSettings::from_json(&settings.to_json()), Ok(settings));
+    }
+    let body = object(r#"{"distance_display": "inside"}"#);
+    let refused = CanvasSettings::from_json(&body).unwrap_err();
+    assert!(refused.contains("distance_display"), "{refused}");
 }

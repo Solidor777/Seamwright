@@ -4,6 +4,7 @@
 use glam::dvec2;
 use seamwright_cmd::Selection;
 use seamwright_doc::pattern::PatternGeometry;
+use seamwright_doc::pattern::measure::DistanceMode;
 use seamwright_doc::{ObjectId, Value};
 
 use super::{Before, Case};
@@ -22,6 +23,61 @@ fn zoom(shell: &Shell) -> f64 {
         .app()
         .canvas_status()
         .map_or(0.0, |status| status.view.zoom)
+}
+
+/// Creates two squares apart, zooms to fit them, switches to walk mode and sets up a walk from
+/// the corner of one to the corner of the other.
+fn walk_setup(shell: &mut Shell) {
+    let size = [("width", Value::mm(100.0)), ("height", Value::mm(100.0))];
+    shell.run_pattern("pattern.create_rectangle", &size);
+    let far = [
+        ("width", Value::mm(100.0)),
+        ("height", Value::mm(100.0)),
+        ("corner", Value::Point(dvec2(200.0, 0.0))),
+    ];
+    shell.run_pattern("pattern.create_rectangle", &far);
+    shell.run_command("canvas.zoom_fit");
+    shell.run_command("canvas.mode_walk");
+    shell.canvas_click(dvec2(0.0, 0.0));
+    shell.canvas_click(dvec2(200.0, 0.0));
+}
+
+/// The walk pose the canvas last reported.
+fn pose(shell: &Shell) -> Option<seamwright_doc::pattern::measure::WalkPose> {
+    shell.app().canvas_status().and_then(|status| status.walk)
+}
+
+/// Whether the walking point moved `distance` millimetres from where it was before and the
+/// document did not change.
+fn walked(shell: &Shell, before: &Before, distance: f64) -> bool {
+    let was = before
+        .canvas
+        .as_ref()
+        .and_then(|status| status.walk.clone());
+    match (pose(shell), was) {
+        (Some(now), Some(was)) => {
+            (now.fixed_point.distance(was.fixed_point) - distance.abs()).abs() < 1e-6
+                && document_unchanged(shell, before)
+        }
+        _ => false,
+    }
+}
+
+/// Whether the walk's transform changed with the reverse or mirror flip, and the document did
+/// not. `reverse` and `mirror` name the flip that ran.
+fn walk_flag(shell: &Shell, before: &Before, reverse: bool, mirror: bool) -> bool {
+    let was = before
+        .canvas
+        .as_ref()
+        .and_then(|status| status.walk.clone());
+    match (pose(shell), was) {
+        (Some(now), Some(was)) => {
+            (reverse || mirror)
+                && now.transform != was.transform
+                && document_unchanged(shell, before)
+        }
+        _ => false,
+    }
 }
 
 /// Whether the zoom changed and the document did not.
@@ -138,6 +194,35 @@ pub(super) fn cases() -> Vec<Case> {
             let mode = shell.app().canvas_status().map(|status| status.mode);
             mode == Some(CanvasMode::Curvature) && document_unchanged(shell, before)
         }),
+        Case::new("canvas.mode_measure").check(|shell, before| {
+            let mode = shell.app().canvas_status().map(|status| status.mode);
+            mode == Some(CanvasMode::Measure) && document_unchanged(shell, before)
+        }),
+        Case::new("canvas.mode_walk").check(|shell, before| {
+            let mode = shell.app().canvas_status().map(|status| status.mode);
+            mode == Some(CanvasMode::Walk) && document_unchanged(shell, before)
+        }),
+        Case::new("canvas.walk_forward")
+            .setup(|shell, _| walk_setup(shell))
+            .check(|shell, before| walked(shell, before, 1.0)),
+        Case::new("canvas.walk_back")
+            .setup(|shell, _| walk_setup(shell))
+            .check(|shell, before| walked(shell, before, -1.0)),
+        Case::new("canvas.walk_reverse")
+            .setup(|shell, _| walk_setup(shell))
+            .check(|shell, before| walk_flag(shell, before, true, false)),
+        Case::new("canvas.walk_mirror")
+            .setup(|shell, _| walk_setup(shell))
+            .check(|shell, before| walk_flag(shell, before, false, true)),
+        Case::new("canvas.set_distance_display")
+            .values(&[("Mode", "From centre")])
+            .check(|shell, before| {
+                let expected = CanvasSettings {
+                    distance_display: Some(DistanceMode::ToCentre),
+                    ..before.settings.clone()
+                };
+                settings_are(shell, before, expected)
+            }),
         Case::new("canvas.toggle_grid").check(|shell, before| {
             let expected = CanvasSettings {
                 show_grid: !before.settings.show_grid,

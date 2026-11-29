@@ -19,7 +19,7 @@ use super::settings::CanvasSettings;
 use crate::{Strings, Text};
 
 /// The distance from the pointer within which a snap candidate applies, in screen points.
-const TOLERANCE_POINTS: f64 = 8.0;
+pub(super) const TOLERANCE_POINTS: f64 = 8.0;
 
 /// The snap settings that the canvas settings `settings` ask for.
 fn snap_settings(settings: &CanvasSettings) -> SnapSettings {
