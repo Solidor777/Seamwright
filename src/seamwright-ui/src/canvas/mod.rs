@@ -22,10 +22,12 @@ use crate::units::display_number;
 use crate::{DisplayUnits, Menu, Strings, Text, UiMod, UiRegistrar, UiRegistryError};
 
 mod drag;
+mod guides;
 mod hold;
 mod navigation;
 mod overlap;
 mod paint;
+mod rulers;
 mod select;
 mod settings;
 mod shared;
@@ -97,6 +99,9 @@ pub(crate) const CMD_TOGGLE_GRID_AUTO: &str = "canvas.toggle_grid_auto";
 
 /// The id of the command that shows or hides the rulers.
 pub(crate) const CMD_TOGGLE_RULERS: &str = "canvas.toggle_rulers";
+
+/// The id of the command that shows or hides the guide lines.
+pub(crate) const CMD_TOGGLE_GUIDES: &str = "canvas.toggle_guides";
 
 /// The id of the command that shows or hides the piece names.
 pub(crate) const CMD_TOGGLE_NAMES: &str = "canvas.toggle_names";
@@ -205,7 +210,7 @@ type SimpleCommand = (
 
 /// The commands that take no parameter, in the order the View menu lists them. The three
 /// commands that take a parameter are registered separately.
-const SIMPLE_COMMANDS: [SimpleCommand; 30] = [
+const SIMPLE_COMMANDS: [SimpleCommand; 31] = [
     (
         CMD_ZOOM_IN,
         "Zoom In",
@@ -283,6 +288,12 @@ const SIMPLE_COMMANDS: [SimpleCommand; 30] = [
         "Show Rulers",
         None,
         CanvasRequest::ToggleRulers,
+    ),
+    (
+        CMD_TOGGLE_GUIDES,
+        "Show Guides",
+        None,
+        CanvasRequest::ToggleGuides,
     ),
     (
         CMD_TOGGLE_NAMES,
@@ -416,7 +427,7 @@ const SIMPLE_COMMANDS: [SimpleCommand; 30] = [
 const EDIT_ORDER: [&str; 3] = [CMD_SELECT_NEXT, CMD_SELECT_PREVIOUS, CMD_CLEAR_SELECTION];
 
 /// Every canvas command in the order the View menu lists them.
-const MENU_ORDER: [&str; 24] = [
+const MENU_ORDER: [&str; 25] = [
     CMD_ZOOM_IN,
     CMD_ZOOM_OUT,
     CMD_ZOOM_FIT,
@@ -429,6 +440,7 @@ const MENU_ORDER: [&str; 24] = [
     CMD_TOGGLE_GRID,
     CMD_TOGGLE_GRID_AUTO,
     CMD_TOGGLE_RULERS,
+    CMD_TOGGLE_GUIDES,
     CMD_TOGGLE_NAMES,
     CMD_TOGGLE_LENGTHS,
     CMD_TOGGLE_REFERENCE_OUTLINE,

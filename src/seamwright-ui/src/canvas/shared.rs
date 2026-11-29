@@ -80,6 +80,8 @@ pub(crate) enum CanvasRequest {
     ToggleGridAuto,
     /// Show or hide the rulers.
     ToggleRulers,
+    /// Show or hide the guide lines.
+    ToggleGuides,
     /// Show or hide the piece names.
     ToggleNames,
     /// Show or hide the segment lengths.
@@ -154,6 +156,7 @@ impl CanvasShared {
             CanvasRequest::ToggleGrid => settings.show_grid = !settings.show_grid,
             CanvasRequest::ToggleGridAuto => settings.grid_auto = !settings.grid_auto,
             CanvasRequest::ToggleRulers => settings.show_rulers = !settings.show_rulers,
+            CanvasRequest::ToggleGuides => settings.show_guides = !settings.show_guides,
             CanvasRequest::ToggleNames => settings.show_names = !settings.show_names,
             CanvasRequest::ToggleLengths => settings.show_lengths = !settings.show_lengths,
             CanvasRequest::ToggleReferenceOutline => {

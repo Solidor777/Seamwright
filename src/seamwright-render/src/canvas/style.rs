@@ -173,6 +173,8 @@ pub struct DisplayOptions {
     pub show_names: bool,
     /// Whether each edge shows its length.
     pub show_lengths: bool,
+    /// Whether guide lines are drawn.
+    pub show_guides: bool,
 }
 
 impl Default for DisplayOptions {
@@ -182,6 +184,7 @@ impl Default for DisplayOptions {
             show_vertices: false,
             show_names: true,
             show_lengths: false,
+            show_guides: true,
         }
     }
 }

@@ -1099,11 +1099,11 @@ impl Shell {
         self.click_document_area(egui::PointerButton::Secondary, middle);
     }
 
-    /// Presses and releases the primary button 20 logical pixels inside the top left corner of
-    /// the node labelled "Pattern canvas", which is clear of the command palette, then runs
-    /// frames until idle.
+    /// Presses and releases the primary button 40 logical pixels inside the top left corner of
+    /// the node labelled "Pattern canvas", which is clear of the rulers and the command palette,
+    /// then runs frames until idle.
     pub(crate) fn primary_click_document_area(&mut self) {
-        let corner = |rect: egui::Rect| rect.left_top() + egui::vec2(20.0, 20.0);
+        let corner = |rect: egui::Rect| rect.left_top() + egui::vec2(40.0, 40.0);
         self.click_document_area(egui::PointerButton::Primary, corner);
     }
 

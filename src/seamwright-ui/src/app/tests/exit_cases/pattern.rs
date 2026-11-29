@@ -3,7 +3,9 @@
 
 use glam::dvec2;
 use seamwright_cmd::Selection;
-use seamwright_doc::pattern::{ContourRole, PatternGeometry, PieceGeom, SegmentShape, SegmentView};
+use seamwright_doc::pattern::{
+    ContourRole, GuideView, PatternGeometry, PieceGeom, SegmentShape, SegmentView,
+};
 use seamwright_doc::{ObjectId, Value};
 
 use super::{Before, Case, click_menu, properties_toggle};
@@ -125,6 +127,42 @@ fn rectangle_with_segment_selected(shell: &mut Shell) {
     big_rectangle(shell);
     let bottom = first_piece(shell).unwrap().outline.edges[0].segment;
     select_and_hide_properties(shell, vec![bottom]);
+}
+
+/// The guides of the active document, in ascending id order.
+fn guides(shell: &Shell) -> Vec<GuideView> {
+    shell
+        .app()
+        .session()
+        .active_document()
+        .map_or_else(Vec::new, |open| {
+            PatternGeometry::build(open.editor().document())
+                .guides()
+                .to_vec()
+        })
+}
+
+/// Adds a horizontal guide at y = 10 mm, which becomes the selection, and hides the properties
+/// panel.
+fn guide_selected(shell: &mut Shell) {
+    shell.run_pattern(
+        "pattern.add_guide",
+        &[("origin", Value::Point(dvec2(0.0, 10.0)))],
+    );
+    let selected = guides(shell)[0].id;
+    select_and_hide_properties(shell, vec![selected]);
+}
+
+/// Creates the big rectangle and selects its first two vertices.
+fn rectangle_with_two_vertices_selected(shell: &mut Shell) {
+    big_rectangle(shell);
+    let vertices = first_piece(shell).unwrap().outline.vertices();
+    select_and_hide_properties(shell, vec![vertices[0], vertices[1]]);
+}
+
+/// Whether the command added one undo step to the snapshot's document.
+fn one_step_added(shell: &Shell, before: &Before) -> bool {
+    Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
 }
 
 /// The number of segments of the freehand circle `freehand_circle_selected` draws.
@@ -572,6 +610,37 @@ pub(super) fn cases() -> Vec<Case> {
                 outline_shapes(shell).len() < FREEHAND_EDGES
                     && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
             }),
+        Case::new("pattern.add_guide")
+            .values(&[("Origin X", "0"), ("Origin Y", "10")])
+            .check(|shell, before| {
+                let all = guides(shell);
+                all.len() == 1 && all[0].origin == dvec2(0.0, 10.0) && one_step_added(shell, before)
+            }),
+        Case::new("pattern.add_guide_along_segment")
+            .setup(|shell, _| rectangle_with_segment_selected(shell))
+            .check(|shell, before| guides(shell).len() == 1 && one_step_added(shell, before)),
+        Case::new("pattern.add_guide_through_points")
+            .setup(|shell, _| rectangle_with_two_vertices_selected(shell))
+            .check(|shell, before| guides(shell).len() == 1 && one_step_added(shell, before)),
+        Case::new("pattern.move_guide")
+            .setup(|shell, _| guide_selected(shell))
+            .values(&[("Distance", "5")])
+            .check(|shell, before| {
+                guides(shell)[0].origin == dvec2(0.0, 15.0) && one_step_added(shell, before)
+            }),
+        Case::new("pattern.flip_guide")
+            .setup(|shell, _| guide_selected(shell))
+            .check(|shell, before| {
+                guides(shell)[0].angle == std::f64::consts::FRAC_PI_2
+                    && one_step_added(shell, before)
+            }),
+        Case::new("pattern.offset_guides")
+            .setup(|shell, _| guide_selected(shell))
+            .values(&[("Interval", "10")])
+            .check(|shell, before| guides(shell).len() == 2 && one_step_added(shell, before)),
+        Case::new("pattern.delete_all_guides")
+            .setup(|shell, _| guide_selected(shell))
+            .check(|shell, before| guides(shell).is_empty() && one_step_added(shell, before)),
         Case::new("pattern.curve_to_curve_points")
             .setup(|shell, _| bezier_with_segment_selected(shell))
             .check(|shell, before| {

@@ -38,6 +38,9 @@ const INNER_WIDTH: f32 = 1.0;
 /// The grid line width in points.
 const GRID_WIDTH: f32 = 1.0;
 
+/// The guide line width in points.
+const GUIDE_WIDTH: f32 = 1.0;
+
 /// The radius in points of a vertex marker.
 const VERTEX_RADIUS: f32 = 3.0;
 
@@ -429,6 +432,54 @@ pub fn build_scene(
         }
     }
     scene
+}
+
+/// The guide lines across the visible box of `view`, positions relative to `origin`, or no lines
+/// when `options.show_guides` is off.
+///
+/// Each guide is one line through its origin along its direction that reaches past every corner
+/// of the visible box. A locked guide takes the locked colour, any other the guide colour. The
+/// lines depend on the visible box, so a caller rebuilds them with the overlay scene, not with the
+/// document scene.
+///
+/// # Examples
+///
+/// ```
+/// use glam::{DVec2, dvec2};
+/// use seamwright_render::canvas::{CanvasPalette, DisplayOptions, Viewport, guide_lines};
+/// use seamwright_doc::Document;
+/// use seamwright_doc::pattern::PatternGeometry;
+///
+/// let view = Viewport::new(dvec2(100.0, 100.0));
+/// let geometry = PatternGeometry::build(&Document::new());
+/// let lines = guide_lines(&geometry, &view, &DisplayOptions::default(), DVec2::ZERO, &CanvasPalette::light());
+/// assert!(lines.is_empty());
+/// ```
+pub fn guide_lines(
+    geom: &PatternGeometry,
+    view: &Viewport,
+    options: &DisplayOptions,
+    origin: DVec2,
+    palette: &CanvasPalette,
+) -> Vec<LineInstance> {
+    if !options.show_guides {
+        return Vec::new();
+    }
+    let visible = view.visible();
+    let reach = visible.size().length();
+    geom.guides()
+        .iter()
+        .map(|guide| {
+            let direction = dvec2(guide.angle.cos(), guide.angle.sin());
+            let foot = guide.origin + direction * direction.dot(visible.centre() - guide.origin);
+            LineInstance {
+                a: rel(foot - direction * reach, origin),
+                b: rel(foot + direction * reach, origin),
+                width: GUIDE_WIDTH,
+                colour: lock_colour(geom, guide.id, palette.guide, palette),
+            }
+        })
+        .collect()
 }
 
 /// The grid lines that cross the visible box of `view`, positions relative to `origin`.

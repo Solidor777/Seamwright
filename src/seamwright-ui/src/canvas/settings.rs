@@ -2,7 +2,7 @@
 //! The canvas settings: the grid, the labels and the piece style, kept in a settings file.
 //!
 //! The body of the file holds `grid_spacing` (millimetres), `grid_auto`, `show_grid`,
-//! `show_rulers`, `show_names`, `show_lengths`, `show_reference_outline`, `piece_style`, `autopan`,
+//! `show_rulers`, `show_guides`, `show_names`, `show_lengths`, `show_reference_outline`, `piece_style`, `autopan`,
 //! `lasso`, `nudge_step` and `nudge_large_step` (both millimetres), `snap_geometry`, `snap_grid`,
 //! `smart_guides` and `snap_guides`. A field that is
 //! absent takes its default, so a file written by an older build stays readable.
@@ -55,6 +55,8 @@ pub(crate) struct CanvasSettings {
     pub(crate) show_grid: bool,
     /// Whether the rulers are drawn.
     pub(crate) show_rulers: bool,
+    /// Whether guide lines are drawn.
+    pub(crate) show_guides: bool,
     /// Whether each piece shows its name.
     pub(crate) show_names: bool,
     /// Whether each segment shows its length.
@@ -91,6 +93,7 @@ impl Default for CanvasSettings {
             grid_auto: true,
             show_grid: true,
             show_rulers: true,
+            show_guides: true,
             show_names: true,
             show_lengths: false,
             show_reference_outline: true,
@@ -139,6 +142,7 @@ impl CanvasSettings {
             "grid_auto": self.grid_auto,
             "show_grid": self.show_grid,
             "show_rulers": self.show_rulers,
+            "show_guides": self.show_guides,
             "show_names": self.show_names,
             "show_lengths": self.show_lengths,
             "show_reference_outline": self.show_reference_outline,
@@ -181,6 +185,7 @@ impl CanvasSettings {
             grid_auto: flag(body, "grid_auto", defaults.grid_auto)?,
             show_grid: flag(body, "show_grid", defaults.show_grid)?,
             show_rulers: flag(body, "show_rulers", defaults.show_rulers)?,
+            show_guides: flag(body, "show_guides", defaults.show_guides)?,
             show_names: flag(body, "show_names", defaults.show_names)?,
             show_lengths: flag(body, "show_lengths", defaults.show_lengths)?,
             show_reference_outline: flag(

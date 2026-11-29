@@ -128,7 +128,7 @@ struct Transform {
 }
 
 /// `angle` in radians brought into the range `[0, PI)` of a guide angle.
-fn normalised(angle: f64) -> f64 {
+pub(super) fn normalised(angle: f64) -> f64 {
     let wrapped = angle.rem_euclid(PI);
     if wrapped >= PI { 0.0 } else { wrapped }
 }
@@ -149,7 +149,7 @@ fn pivot_of(
 }
 
 /// The document and geometry of the active document.
-fn active(cx: &CommandContext<'_>) -> Result<(Document, PatternGeometry), CommandError> {
+pub(super) fn active(cx: &CommandContext<'_>) -> Result<(Document, PatternGeometry), CommandError> {
     let open = cx
         .session()
         .active_document()

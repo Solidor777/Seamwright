@@ -10,20 +10,26 @@
 //! The grabbed point is the press position plus the offset. While the drag runs the canvas shows
 //! the snap candidate for it; the release moves the objects once more, in the same gesture, so
 //! the grabbed point lands on the candidate. Objects being dragged are never snapping targets.
+//!
+//! A guide moves along its normal with `pattern.move_guide` and does not snap. Releasing it
+//! outside the part of the canvas that holds guides cancels the gesture and deletes the guide.
 
 use std::f64::consts::FRAC_PI_4;
 
 use egui::{Event, Pos2, Rect};
-use glam::DVec2;
+use glam::{DVec2, dvec2};
 use std::collections::BTreeSet;
 
-use seamwright_cmd::builtin::pattern::{CMD_BEND_SEGMENT, CMD_MOVE, CMD_SET_HANDLE};
+use seamwright_cmd::builtin::pattern::{
+    CMD_BEND_SEGMENT, CMD_DELETE, CMD_MOVE, CMD_MOVE_GUIDE, CMD_SET_HANDLE,
+};
 use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};
 use seamwright_render::canvas::snap::constrain_angle;
 use seamwright_render::canvas::{HandleEnd, PickTarget, Viewport, pick, target_id};
 
 use super::command_id;
+use super::guides::{delete_params, move_params};
 use super::hold::{Hold, PressGate, read_events};
 use super::select::{filter_for, tolerance_mm, world_of};
 use super::shared::CanvasMode;
@@ -83,6 +89,8 @@ pub(super) struct DragFrame<'a> {
     pub(super) events: &'a [Event],
     /// The canvas area on screen.
     pub(super) rect: Rect,
+    /// The part of the canvas that holds guides: the area inside the rulers when they show.
+    pub(super) inner: Rect,
     /// The part of the pattern plane shown.
     pub(super) view: &'a Viewport,
     /// The geometry of the shown document, if any.
@@ -117,6 +125,8 @@ struct Pressed {
     handle_offset: Option<DVec2>,
     /// The point in millimetres the segment was last bent through, once a bend has run.
     bent_to: Option<DVec2>,
+    /// The distance in millimetres along its normal that a dragged guide already holds.
+    guide_moved: f64,
     /// The objects and everything they own, which the grabbed point does not snap to. Empty
     /// until the drag starts.
     exclude: BTreeSet<ObjectId>,
@@ -163,6 +173,7 @@ impl DragState {
                 applied: DVec2::ZERO,
                 handle_offset: None,
                 bent_to: None,
+                guide_moved: 0.0,
                 exclude: BTreeSet::new(),
                 grabbed: None,
             })
@@ -170,9 +181,20 @@ impl DragState {
         if let Some(hold) = &mut self.hold
             && hold.is_running()
         {
-            step(hold, frame, &mut self.reference, &mut effects);
-            if released {
-                correct(hold, frame, &mut effects);
+            if released && let Some(guide) = dropped_guide(hold, frame) {
+                if let Some(gesture) = hold.gesture {
+                    effects.push(Effect::Cancel(gesture));
+                }
+                effects.push(Effect::Run {
+                    command: CMD_DELETE,
+                    params: delete_params(guide),
+                    gesture: GestureId::fresh(),
+                });
+            } else {
+                step(hold, frame, &mut self.reference, &mut effects);
+                if released {
+                    correct(hold, frame, &mut effects);
+                }
             }
         }
         if released {
@@ -284,6 +306,46 @@ fn bend_step(hold: &mut Hold<Pressed>, frame: &DragFrame<'_>, effects: &mut Vec<
     });
 }
 
+/// The guide a released drag drops outside the part of the canvas that holds guides, if the
+/// running drag holds one.
+fn dropped_guide(hold: &Hold<Pressed>, frame: &DragFrame<'_>) -> Option<ObjectId> {
+    match hold.data.hit {
+        PickTarget::Guide(guide) if !frame.inner.contains(hold.current) => Some(guide),
+        _ => None,
+    }
+}
+
+/// Queues the `pattern.move_guide` run that brings the pressed guide to the pointer's distance
+/// along the guide's normal from where the press went down.
+fn guide_step(
+    hold: &mut Hold<Pressed>,
+    frame: &DragFrame<'_>,
+    guide: ObjectId,
+    effects: &mut Vec<Effect>,
+) {
+    let Some(angle) = frame
+        .geometry
+        .and_then(|geometry| geometry.guides().iter().find(|view| view.id == guide))
+        .map(|view| view.angle)
+    else {
+        return;
+    };
+    let normal = dvec2(-angle.sin(), angle.cos());
+    let cursor = world_of(frame.view, frame.rect, hold.current);
+    let total = normal.dot(cursor - hold.data.start_world);
+    let delta = total - hold.data.guide_moved;
+    if delta == 0.0 {
+        return;
+    }
+    hold.data.guide_moved = total;
+    let gesture = hold.gesture();
+    effects.push(Effect::Run {
+        command: CMD_MOVE_GUIDE,
+        params: move_params(guide, delta),
+        gesture,
+    });
+}
+
 /// Queues the move that brings the objects to the pointer, or the handle change when the press
 /// was on a handle: the first step also starts the gesture, selects the pressed object when it is
 /// not selected and, in point mode, keeps the outlines of the pieces it changes in `reference`.
@@ -310,6 +372,10 @@ fn step(
         if let Some(geometry) = frame.geometry {
             hold.data.exclude = excluded(geometry, &hold.data.objects);
         }
+    }
+    if let PickTarget::Guide(guide) = hold.data.hit {
+        guide_step(hold, frame, guide, effects);
+        return;
     }
     if let PickTarget::Handle { segment, end } = hold.data.hit {
         let target = world_of(frame.view, frame.rect, hold.current);

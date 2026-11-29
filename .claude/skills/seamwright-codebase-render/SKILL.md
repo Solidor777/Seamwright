@@ -9,7 +9,7 @@ The render crate turns the assembled pattern geometry into data the canvas draws
 
 ## Module map
 
-Under `seamwright_render::canvas`, each with its own tests beside it: `viewport` (`Viewport`), `style` (`Rgba`, `CanvasPalette`, `PieceStyle`, `DisplayOptions`), `scene` (`build_scene`, `scene_key`, `grid_lines`, the instance types), `pick` (`pick_all`, `pick`, `pick_any`, `box_select`, `lasso_select`), `overlay` (`build_overlay`, `OverlayInput`) and `gpu` (`CanvasRenderer`, `ViewUniform`, `canvas.wgsl`). The interface crate's `canvas` module is the only caller.
+Under `seamwright_render::canvas`, each with its own tests beside it: `viewport` (`Viewport`), `style` (`Rgba`, `CanvasPalette`, `PieceStyle`, `DisplayOptions`), `scene` (`build_scene`, `scene_key`, `grid_lines`, `guide_lines`, the instance types), `pick` (`pick_all`, `pick`, `pick_any`, `box_select`, `lasso_select`), `overlay` (`build_overlay`, `OverlayInput`) and `gpu` (`CanvasRenderer`, `ViewUniform`, `canvas.wgsl`). The interface crate's `canvas` module is the only caller.
 
 ## Seams
 
@@ -22,6 +22,7 @@ Under `seamwright_render::canvas`, each with its own tests beside it: `viewport`
 - **`snap::snap(geom, cursor, view, settings, exclude)`**: one arbiter. Candidates within `tolerance_px / view.zoom` mm of the cursor compete (vertices, via points, edge midpoints at half the edge length, crossings from `Curve::intersect` between curves whose expanded bounds hold the cursor, the nearest point on a curve, guides, guide crossings, the grid node); objects in `exclude` and anything `is_locked` are skipped. The winner has the best `SnapKind` (declaration order is the priority: Vertex, Intersection, Midpoint, CurvePoint, GuideCrossing, Guide, OnSegment, Grid), then the least distance. When no hit or a hit of kind `OnSegment` or `Grid` wins and `smart_guides` is set, x and y each take the coordinate of the nearest vertex whose coordinate is within the tolerance (independently), with one `SmartGuide` per axis; the `hit` is kept and `point` is the final position. Vertices for smart guides are used even when `geometry` is off. The grid node uses `grid_spacing` as given, not the auto-adjusted drawn spacing.
 - **`gpu::CanvasRenderer`** (module `seamwright_render::canvas::gpu`): draws a `CanvasScene` with wgpu into a render pass the caller supplies. Two layers, `Layer::Document` then `Layer::Overlay`; `upload` replaces a layer's buffers (they grow, never shrink), `set_view` sets its `ViewUniform`, `paint` draws document fills, lines, points, then the overlay's. One WGSL file, `canvas.wgsl`, with a vertex and fragment entry point per primitive.
 - **`grid_lines`**: grid lines as `LineInstance` values, built each time the overlay scene is rebuilt; they are not part of the document scene.
+- **`guide_lines`**: one `LineInstance` per guide, each reaching past the corners of `Viewport::visible` (colour `palette.guide`, `palette.locked` when `is_locked`), none when `DisplayOptions::show_guides` is off. It depends on the visible box, so the interface crate builds it with the overlay scene; `build_scene` draws no guide.
 
 ## Invariants
 
@@ -49,7 +50,7 @@ Under `seamwright_render::canvas`, each with its own tests beside it: `viewport`
 - The pattern plane is y up in millimetres; the canvas is y down in points. Only `Viewport` crosses between them.
 - A zoom of 1 is one point per millimetre. `MIN_ZOOM` and `MAX_ZOOM` bound it.
 - Colours are premultiplied alpha. The transparent style scales all four channels.
-- Locked objects draw in the locked colour ahead of the warning colour. `build_scene` reads `PatternGeometry::is_locked` for every drawn object: each edge is flattened and drawn on its own so a single locked segment takes the locked colour, and a locked vertex or via marker does too, as do all lines of a locked piece or contour. The scene draws no guides; if one is added it reads `is_locked` the same way.
+- Locked objects draw in the locked colour ahead of the warning colour. `build_scene` reads `PatternGeometry::is_locked` for every drawn object: each edge is flattened and drawn on its own so a single locked segment takes the locked colour, and a locked vertex or via marker does too, as do all lines of a locked piece or contour. `guide_lines` reads `is_locked` the same way.
 
 ## Tests and fixtures
 
