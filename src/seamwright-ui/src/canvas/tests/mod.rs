@@ -3,6 +3,7 @@
 
 use glam::DVec2;
 
+mod bodice;
 mod clipboard;
 mod curves;
 mod delete;
