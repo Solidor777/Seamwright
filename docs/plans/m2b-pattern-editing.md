@@ -52,7 +52,7 @@ Part A's Public interface summary is unchanged and in force; copy the blocks a t
 
 ### Canvas (`seamwright_render::canvas`)
 
-- Module `snap` (`constrain_angle` in Task 4, the rest in Task 9): `SnapSettings { pub geometry: bool, pub grid: bool, pub grid_spacing: f64, pub smart_guides: bool, pub guides: bool, pub tolerance_px: f64 }`; `SnapKind`: `Vertex`, `Intersection`, `Midpoint`, `CurvePoint`, `GuideCrossing`, `Guide`, `OnSegment`, `Grid`; `SnapHit { pub at: DVec2, pub kind: SnapKind, pub target: Option<ObjectId> }`; `SmartGuide { pub from: DVec2, pub to: DVec2 }`; `SnapOutcome { pub point: DVec2, pub hit: Option<SnapHit>, pub guides: Vec<SmartGuide> }`; `snap(geom: &PatternGeometry, cursor: DVec2, view: &Viewport, settings: &SnapSettings, exclude: &BTreeSet<ObjectId>) -> SnapOutcome`; `constrain_angle(anchor: DVec2, point: DVec2, step: f64) -> DVec2`.
+- Module `snap` (`constrain_angle` in Task 4, the rest in Task 9): `SnapSettings { pub geometry: bool, pub grid: bool, pub snap_step: f64, pub smart_guides: bool, pub guides: bool, pub tolerance_px: f64 }`; `SnapKind`: `Vertex`, `Intersection`, `Midpoint`, `CurvePoint`, `GuideCrossing`, `Guide`, `OnSegment`, `Grid`; `SnapHit { pub at: DVec2, pub kind: SnapKind, pub target: Option<ObjectId> }`; `SmartGuide { pub from: DVec2, pub to: DVec2 }`; `SnapOutcome { pub point: DVec2, pub hit: Option<SnapHit>, pub guides: Vec<SmartGuide> }`; `snap(geom: &PatternGeometry, cursor: DVec2, view: &Viewport, settings: &SnapSettings, exclude: &BTreeSet<ObjectId>) -> SnapOutcome`; `constrain_angle(anchor: DVec2, point: DVec2, step: f64) -> DVec2`.
 - `build_scene` draws guides from `PatternGeometry::guides` across the visible area (Task 11).
 
 ### Interface (`seamwright_ui`, crate-private)
@@ -1006,7 +1006,7 @@ Documented helpers: `line_segment_piece`, `conic_piece_segment` (a piece whose f
 - [ ] **Step 1: Write the failing tests** (`snap/tests.rs`, with the Part A render fixtures):
 
 ```rust
-fn settings() -> SnapSettings { SnapSettings { geometry: true, grid: true, grid_spacing: 10.0, smart_guides: true, guides: true, tolerance_px: 8.0 } }
+fn settings() -> SnapSettings { SnapSettings { geometry: true, grid: true, snap_step: 10.0, smart_guides: true, guides: true, tolerance_px: 8.0 } }
 fn view() -> Viewport { Viewport { centre: DVec2::ZERO, zoom: 2.0, size: dvec2(800.0, 800.0) } }
 
 #[test]
