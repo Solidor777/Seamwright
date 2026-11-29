@@ -38,6 +38,7 @@ fn settings_round_trip_through_json() {
             grid_auto: false,
             show_grid: false,
             show_rulers: false,
+            show_guides: false,
             show_names: false,
             show_lengths: true,
             show_reference_outline: false,

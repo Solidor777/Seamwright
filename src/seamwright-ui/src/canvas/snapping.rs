@@ -48,6 +48,21 @@ pub(super) fn mod_held(events: &[Event], held: bool) -> bool {
         .unwrap_or(held)
 }
 
+/// Whether Shift is held: the modifiers of the last button or key event of `events`, else
+/// `held`, the state the toolkit reports for the frame.
+pub(super) fn shift_held(events: &[Event], held: bool) -> bool {
+    events
+        .iter()
+        .rev()
+        .find_map(|event| match event {
+            Event::PointerButton { modifiers, .. } | Event::Key { modifiers, .. } => {
+                Some(modifiers.shift)
+            }
+            _ => None,
+        })
+        .unwrap_or(held)
+}
+
 /// Everything one frame needs to snap a pointer position.
 #[derive(Clone, Copy)]
 pub(super) struct Snapper<'a> {

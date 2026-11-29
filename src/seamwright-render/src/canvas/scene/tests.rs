@@ -4,10 +4,10 @@
 use glam::{DVec2, dvec2};
 use seamwright_doc::ObjectId;
 
-use super::{LabelKind, build_scene, grid_lines, scene_key};
+use super::{LabelKind, build_scene, grid_lines, guide_lines, scene_key};
 use crate::canvas::{CanvasPalette, DisplayOptions, PieceStyle, PointShape, Rgba, Viewport};
 use crate::fixtures::{
-    assert_close, fill_area, geometry_and, geometry_of, polygon_piece, rect_hole, rect_piece,
+    assert_close, fill_area, geometry_and, geometry_of, guide, polygon_piece, rect_hole, rect_piece,
 };
 
 /// A light scene of `geometry` at the default view.
@@ -295,4 +295,61 @@ fn pieces_are_drawn_in_id_order() {
         .collect();
     assert_eq!(ids.len(), 2);
     assert!(ids[0] < ids[1]);
+}
+
+/// A guide is one line through its origin that reaches past both ends of the visible box, in the
+/// guide colour; a locked guide takes the locked colour.
+#[test]
+fn guides_span_the_visible_box() {
+    let (g, ids) = geometry_and(|tx| {
+        let free = guide(tx, dvec2(0.0, 10.0), 0.0);
+        let held = guide(tx, dvec2(5.0, 0.0), std::f64::consts::FRAC_PI_2);
+        lock(tx, held);
+        (free, held)
+    });
+    let view = Viewport::new(dvec2(200.0, 100.0));
+    let palette = CanvasPalette::light();
+    let lines = guide_lines(&g, &view, &DisplayOptions::default(), DVec2::ZERO, &palette);
+    assert_eq!(lines.len(), 2);
+    let visible = view.visible();
+    let (horizontal, vertical) = (&lines[0], &lines[1]);
+    assert_eq!(horizontal.colour, palette.guide);
+    assert_eq!(vertical.colour, palette.locked);
+    assert_close(f64::from(horizontal.a[1]), 10.0, 1e-4);
+    assert_close(f64::from(horizontal.b[1]), 10.0, 1e-4);
+    assert!(f64::from(horizontal.a[0]) <= visible.min.x);
+    assert!(f64::from(horizontal.b[0]) >= visible.max.x);
+    assert_close(f64::from(vertical.a[0]), 5.0, 1e-4);
+    assert!(f64::from(vertical.a[1]).min(f64::from(vertical.b[1])) <= visible.min.y);
+    assert!(f64::from(vertical.a[1]).max(f64::from(vertical.b[1])) >= visible.max.y);
+    assert_ne!(ids.0, ids.1);
+}
+
+/// Guides follow the visible box: the same guide reaches a panned view.
+#[test]
+fn guide_lines_follow_the_view() {
+    let (g, _) = geometry_and(|tx| guide(tx, dvec2(0.0, 0.0), 0.0));
+    let mut view = Viewport::new(dvec2(100.0, 100.0));
+    view.centre = dvec2(5000.0, 0.0);
+    let lines = guide_lines(
+        &g,
+        &view,
+        &DisplayOptions::default(),
+        DVec2::ZERO,
+        &CanvasPalette::light(),
+    );
+    assert!(f64::from(lines[0].a[0]) <= view.visible().min.x);
+    assert!(f64::from(lines[0].b[0]) >= view.visible().max.x);
+}
+
+/// With guides hidden no line is drawn.
+#[test]
+fn hidden_guides_draw_nothing() {
+    let (g, _) = geometry_and(|tx| guide(tx, dvec2(0.0, 0.0), 0.0));
+    let options = DisplayOptions {
+        show_guides: false,
+        ..DisplayOptions::default()
+    };
+    let view = Viewport::new(dvec2(100.0, 100.0));
+    assert!(guide_lines(&g, &view, &options, DVec2::ZERO, &CanvasPalette::light()).is_empty());
 }

@@ -159,6 +159,13 @@ pub(super) fn cases() -> Vec<Case> {
             };
             settings_are(shell, before, expected)
         }),
+        Case::new("canvas.toggle_guides").check(|shell, before| {
+            let expected = CanvasSettings {
+                show_guides: !before.settings.show_guides,
+                ..before.settings.clone()
+            };
+            settings_are(shell, before, expected)
+        }),
         Case::new("canvas.toggle_names").check(|shell, before| {
             let expected = CanvasSettings {
                 show_names: !before.settings.show_names,

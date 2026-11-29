@@ -42,6 +42,7 @@ pub(super) fn filter_for(mode: CanvasMode) -> PickFilter {
         CanvasMode::Pieces => PickFilter {
             pieces: true,
             contours: true,
+            guides: true,
             ..PickFilter::default()
         },
         CanvasMode::Points => PickFilter {

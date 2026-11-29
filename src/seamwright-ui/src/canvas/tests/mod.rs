@@ -7,6 +7,7 @@ mod clipboard;
 mod curves;
 mod delete;
 mod exit;
+mod guides;
 mod navigation;
 mod points;
 mod selection;

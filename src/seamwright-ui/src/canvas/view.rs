@@ -12,8 +12,8 @@ use egui::{
 };
 use glam::{DVec2, dvec2};
 use seamwright_cmd::builtin::pattern::{
-    CMD_ADD_CURVE_POINT, CMD_ADD_POINT, CMD_CREATE_CIRCLE, CMD_CREATE_SPIRAL, CMD_MOVE,
-    TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE, TOOL_INTERNAL_POLYGON,
+    CMD_ADD_CURVE_POINT, CMD_ADD_GUIDE, CMD_ADD_POINT, CMD_CREATE_CIRCLE, CMD_CREATE_SPIRAL,
+    CMD_MOVE, TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE, TOOL_INTERNAL_POLYGON,
     TOOL_INTERNAL_RECTANGLE, TOOL_PASTE_HERE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON,
     TOOL_RECTANGLE, TOOL_ROUND_CORNER,
 };
@@ -22,19 +22,21 @@ use seamwright_doc::{ObjectId, ParamValues, Value, pattern::PatternGeometry};
 use seamwright_geom::Aabb;
 use seamwright_render::canvas::{
     CanvasPalette, CanvasScene, DisplayOptions, OverlayInput, SceneKey, Viewport, build_overlay,
-    build_scene, grid_lines, scene_key, target_id,
+    build_scene, grid_lines, guide_lines, scene_key, target_id,
 };
 
 use super::drag::{self, DragFrame, DragState};
+use super::guides::{self, Placing};
 use super::navigation::{ACTUAL_ZOOM, ZOOM_STEP, autopan_delta, wheel_factor, wheel_pan};
 use super::overlap::{OverlapList, OverlapOutcome, show as show_overlap};
 use super::paint::{LabelText, Layers, paint_cpu, paint_gpu, paint_labels};
+use super::rulers::{self, RulerEvent, RulerView};
 use super::select::{
     Frame, PointEdit, SelectState, UnlockKind, cycle, objects_params, unlock_target,
 };
 use super::settings::CanvasSettings;
 use super::shared::{Backend, CanvasMode, CanvasRequest, CanvasShared, CanvasStatus};
-use super::snapping::{Feedback, Snapper, Source, mod_held};
+use super::snapping::{Feedback, Snapper, Source, mod_held, shift_held};
 use super::tool_input::{ToolFrame, ToolState, constrain, pointer_pick};
 use super::transform_frame::{FrameInput, FrameState};
 use super::{
@@ -167,6 +169,8 @@ struct OverlayKey {
     view: Viewport,
     /// Whether the grid is shown.
     show: bool,
+    /// Whether the guide lines are shown.
+    guides: bool,
     /// The grid spacing in millimetres.
     spacing: f64,
     /// Whether the spacing follows the zoom.
@@ -222,6 +226,12 @@ pub(super) struct CanvasView {
     tool: ToolState,
     /// Where the tool strip was drawn in the last frame.
     strip: Option<Rect>,
+    /// The part of the canvas area inside the rulers, or the whole area while they are hidden.
+    canvas_area: Rect,
+    /// The pattern position the rulers count from, in millimetres.
+    ruler_origin: DVec2,
+    /// The line that previews the guide a ruler drag would place, in millimetres.
+    ruler_ghost: Option<Vec<DVec2>>,
     /// The width in points, from the left edge of the canvas, that the tool strip covered in the
     /// last frame plus its inset; `None` before the first frame draws it.
     strip_clearance: Option<f64>,
@@ -253,6 +263,9 @@ impl CanvasView {
             frame: FrameState::default(),
             tool: ToolState::default(),
             strip: None,
+            canvas_area: Rect::NOTHING,
+            ruler_origin: DVec2::ZERO,
+            ruler_ghost: None,
             strip_clearance: None,
             generation: 0,
             pan_from: None,
@@ -529,6 +542,7 @@ impl CanvasView {
         let moves = self.drag.update(&DragFrame {
             events: &events,
             rect,
+            inner: self.canvas_area,
             view: &self.view,
             geometry: geometry.as_deref(),
             mode: self.mode,
@@ -582,14 +596,67 @@ impl CanvasView {
         }
     }
 
-    /// The pointer position when the pointer is over the canvas and not over the tool strip.
+    /// Reads this frame's gestures on the rulers: the corner square sets or resets the ruler
+    /// origin, and a drag from a strip previews a guide and, on release inside the canvas, places
+    /// it with `pattern.add_guide`.
+    fn ruler_gestures(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut PanelContext<'_>,
+        rect: Rect,
+        settings: &CanvasSettings,
+    ) {
+        self.ruler_ghost = None;
+        if !settings.show_rulers {
+            return;
+        }
+        let name = cx.strings().text(Text::CanvasRulerCorner).to_owned();
+        let events = ui.input(|input| input.events.clone());
+        let shift = shift_held(&events, ui.input(|input| input.modifiers.shift));
+        let units = *cx.units();
+        let has_document = cx.session().active().is_some();
+        for event in rulers::interact(ui, rect, &name, self.id) {
+            match event {
+                RulerEvent::SetOrigin(pos) => {
+                    self.ruler_origin = super::select::world_of(&self.view, rect, pos);
+                }
+                RulerEvent::ResetOrigin => self.ruler_origin = DVec2::ZERO,
+                RulerEvent::Guide {
+                    vertical,
+                    at,
+                    released,
+                } => {
+                    let placing = Placing {
+                        rect,
+                        inner: self.canvas_area,
+                        view: &self.view,
+                        origin: self.ruler_origin,
+                        units: &units,
+                        shift,
+                    };
+                    let Some(coordinate) = placing.coordinate(vertical, at) else {
+                        continue;
+                    };
+                    if released && has_document {
+                        let params = guides::add_params(vertical, coordinate);
+                        cx.run_command(command_id(CMD_ADD_GUIDE), params, None);
+                    } else if !released {
+                        self.ruler_ghost = Some(guides::ghost(&self.view, vertical, coordinate));
+                    }
+                }
+            }
+        }
+    }
+
+    /// The pointer position when the pointer is over the canvas and over neither the rulers nor
+    /// the tool strip.
     fn pointer_over_canvas(&self, ui: &Ui, response: &egui::Response) -> Option<Pos2> {
         let pointer = response
             .contains_pointer()
             .then(|| ui.input(|input| input.pointer.hover_pos()))
             .flatten()?;
         let on_strip = self.strip.is_some_and(|strip| strip.contains(pointer));
-        (!on_strip).then_some(pointer)
+        (!on_strip && self.canvas_area.contains(pointer)).then_some(pointer)
     }
 
     /// Reads this frame's pointer events for the running tool and queues the inputs they
@@ -696,6 +763,9 @@ impl CanvasView {
         }
         if let Some(line) = self.tool.drag_line(rect, &self.view) {
             input.preview_lines.push((line, false));
+        }
+        if let Some(line) = &self.ruler_ghost {
+            input.preview_lines.push((line.clone(), false));
         }
         if let Some(feedback) = feedback {
             feedback.add_to(&mut input);
@@ -824,6 +894,7 @@ impl CanvasView {
             show_vertices: self.mode == CanvasMode::Points,
             show_names: settings.show_names,
             show_lengths: settings.show_lengths,
+            show_guides: settings.show_guides,
         };
         let wanted =
             self.geometry
@@ -858,6 +929,7 @@ impl CanvasView {
             input,
             view: self.view,
             show: settings.show_grid,
+            guides: settings.show_guides,
             spacing: settings.grid_spacing,
             auto: settings.grid_auto,
             dark,
@@ -872,6 +944,11 @@ impl CanvasView {
                         ..CanvasScene::default()
                     },
                 };
+                if let Some(geometry) = self.geometry() {
+                    let lines =
+                        guide_lines(&geometry, &self.view, &options, scene.origin, &palette);
+                    scene.lines.splice(0..0, lines);
+                }
                 if key.show {
                     let grid =
                         grid_lines(&self.view, key.spacing, key.auto, scene.origin, &palette);
@@ -951,9 +1028,9 @@ impl CanvasView {
     /// creation command through `invoke`, or starts the tool.
     fn tool_strip(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, rect: Rect) {
         let buttons = self.strip_buttons(cx);
-        let height = (rect.height() - 2.0 * TOOL_STRIP_INSET).max(0.0);
+        let height = (self.canvas_area.height() - 2.0 * TOOL_STRIP_INSET).max(0.0);
         let area = Rect::from_min_size(
-            rect.min + vec2(TOOL_STRIP_INSET, TOOL_STRIP_INSET),
+            self.canvas_area.min + vec2(TOOL_STRIP_INSET, TOOL_STRIP_INSET),
             vec2(TOOL_BUTTON_POINTS, height),
         );
         let mut strip = ui.new_child(
@@ -1043,8 +1120,14 @@ impl PanelView for CanvasView {
         let palette = palette_of(dark);
         let settings = self.shared.settings();
 
+        self.canvas_area = if settings.show_rulers {
+            rulers::strips(rect).inner
+        } else {
+            rect
+        };
         self.follow_document(cx, size);
         self.apply_requests(cx);
+        self.ruler_gestures(ui, cx, rect, &settings);
         self.navigate(ui, cx, rect, &response, &settings);
         self.select(ui, cx, rect, &response);
         self.run_point_edits(cx);
@@ -1094,6 +1177,16 @@ impl PanelView for CanvasView {
             &palette,
             &text,
         );
+        if settings.show_rulers {
+            let rulers = RulerView {
+                rect,
+                view: &self.view,
+                origin: self.ruler_origin,
+                units: cx.units(),
+                palette: &palette,
+            };
+            rulers.paint(&painter);
+        }
 
         if let Some((at, words)) = feedback.as_ref().and_then(|f| f.label(cx.strings())) {
             let screen = self.view.to_screen(at);
