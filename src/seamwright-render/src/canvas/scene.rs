@@ -482,13 +482,45 @@ pub fn guide_lines(
         .collect()
 }
 
+/// The distance in millimetres between the grid lines drawn for `spacing` at the zoom of `view`,
+/// or [`None`] when no lines are drawn.
+///
+/// With `auto_adjust` the step is `spacing` times the smallest power of ten that puts the lines
+/// at least 8 points apart; without it the step is `spacing` and no lines are drawn when they
+/// would be under 4 points apart. A spacing that is not finite and positive draws no lines.
+/// `grid_lines` and grid snapping both take their step from here, so a snap lands on a drawn
+/// line's node.
+///
+/// # Examples
+///
+/// ```
+/// use glam::dvec2;
+/// use seamwright_render::canvas::{Viewport, grid_step};
+///
+/// let mut view = Viewport::new(dvec2(100.0, 100.0));
+/// view.zoom = 0.1;
+/// assert_eq!(grid_step(&view, 10.0, true), Some(100.0));
+/// assert_eq!(grid_step(&view, 10.0, false), None);
+/// ```
+pub fn grid_step(view: &Viewport, spacing: f64, auto_adjust: bool) -> Option<f64> {
+    if !spacing.is_finite() || spacing <= 0.0 {
+        return None;
+    }
+    if auto_adjust {
+        let mut step = spacing;
+        while step * view.zoom < GRID_MIN_AUTO_POINTS && step.is_finite() {
+            step *= 10.0;
+        }
+        Some(step)
+    } else {
+        (spacing * view.zoom >= GRID_MIN_FIXED_POINTS).then_some(spacing)
+    }
+}
+
 /// The grid lines that cross the visible box of `view`, positions relative to `origin`.
 ///
-/// There is one line at every multiple of the spacing along each axis. With `auto_adjust` the
-/// spacing is `spacing` times the smallest power of ten that puts the lines at least 8 points
-/// apart; without it the spacing is fixed and no lines are returned when they would be under 4
-/// points apart. Every tenth line counted from 0 mm uses the major colour. A spacing that is not
-/// finite and positive gives no lines.
+/// There is one line at every multiple of the step `grid_step` gives along each axis, and none
+/// when it gives none. Every tenth line counted from 0 mm uses the major colour.
 ///
 /// # Examples
 ///
@@ -507,19 +539,8 @@ pub fn grid_lines(
     origin: DVec2,
     palette: &CanvasPalette,
 ) -> Vec<LineInstance> {
-    if !spacing.is_finite() || spacing <= 0.0 {
+    let Some(step) = grid_step(view, spacing, auto_adjust) else {
         return Vec::new();
-    }
-    let step = if auto_adjust {
-        let mut step = spacing;
-        while step * view.zoom < GRID_MIN_AUTO_POINTS && step.is_finite() {
-            step *= 10.0;
-        }
-        step
-    } else if spacing * view.zoom < GRID_MIN_FIXED_POINTS {
-        return Vec::new();
-    } else {
-        spacing
     };
     let visible = view.visible();
     let colour = |index: i64| {

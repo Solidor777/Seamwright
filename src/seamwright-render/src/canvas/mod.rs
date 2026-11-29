@@ -16,11 +16,12 @@ mod viewport;
 
 pub use overlay::{Marker, OverlayInput, RubberBand, build_overlay};
 pub use pick::{
-    HandleEnd, PickFilter, PickTarget, box_select, lasso_select, pick, pick_all, pick_any,
-    target_id,
+    HandleEnd, PickFilter, PickTarget, box_select, handle_point, lasso_select, pick, pick_all,
+    pick_any, target_id,
 };
 pub use scene::{
-    CanvasScene, LabelKind, SceneKey, SceneLabel, build_scene, grid_lines, guide_lines, scene_key,
+    CanvasScene, LabelKind, SceneKey, SceneLabel, build_scene, grid_lines, grid_step, guide_lines,
+    scene_key,
 };
 pub use style::{
     CanvasPalette, DisplayOptions, FillVertex, LineInstance, PieceStyle, PointInstance, PointShape,

@@ -18,6 +18,7 @@ fn settings() -> SnapSettings {
         geometry: true,
         grid: true,
         grid_spacing: 10.0,
+        grid_auto: true,
         smart_guides: true,
         guides: true,
         tolerance_px: 8.0,
@@ -172,4 +173,64 @@ fn guides_and_their_crossings_snap() {
         snap(&g, dvec2(60.0, 11.0), &view(), &off, &BTreeSet::new()).hit,
         None
     );
+}
+
+/// A view at 0.2 points per millimetre, where the drawn grid steps by 100 mm for a 10 mm spacing.
+fn zoomed_out() -> Viewport {
+    Viewport {
+        centre: DVec2::ZERO,
+        zoom: 0.2,
+        size: dvec2(800.0, 800.0),
+    }
+}
+
+/// Zoomed out with auto-adjust on, a grid snap lands on a node of the drawn 100 mm grid, not on
+/// the finer 10 mm node that is also within the tolerance.
+#[test]
+fn grid_snap_uses_the_drawn_step_when_zoomed_out() {
+    let geometry = seamwright_doc::pattern::PatternGeometry::default();
+    let outcome = snap(
+        &geometry,
+        dvec2(80.0, 0.0),
+        &zoomed_out(),
+        &settings(),
+        &BTreeSet::new(),
+    );
+    assert_eq!(outcome.hit.map(|h| h.kind), Some(SnapKind::Grid));
+    assert_point_close(outcome.point, dvec2(100.0, 0.0), 0.0);
+}
+
+/// Where the drawn step equals the spacing, the grid snap is the spacing's nearest node.
+#[test]
+fn grid_snap_is_unchanged_where_the_drawn_step_is_the_spacing() {
+    let geometry = seamwright_doc::pattern::PatternGeometry::default();
+    let outcome = snap(
+        &geometry,
+        dvec2(11.0, 19.0),
+        &view(),
+        &settings(),
+        &BTreeSet::new(),
+    );
+    assert_point_close(outcome.point, dvec2(10.0, 20.0), 0.0);
+}
+
+/// With auto-adjust off the grid is fixed; when its lines are too dense to draw, no node is
+/// offered.
+#[test]
+fn grid_snap_offers_nothing_where_the_fixed_grid_is_not_drawn() {
+    let geometry = seamwright_doc::pattern::PatternGeometry::default();
+    let fixed = SnapSettings {
+        grid_auto: false,
+        smart_guides: false,
+        ..settings()
+    };
+    let outcome = snap(
+        &geometry,
+        dvec2(11.0, 19.0),
+        &zoomed_out(),
+        &fixed,
+        &BTreeSet::new(),
+    );
+    assert_eq!(outcome.hit, None);
+    assert_point_close(outcome.point, dvec2(11.0, 19.0), 0.0);
 }

@@ -157,11 +157,18 @@ pub(super) fn flatten_curves(curves: &[Curve], tolerance: f64) -> Vec<DVec2> {
 
 /// The position in millimetres of the handle `end` of the Bezier or conic segment `segment`, or
 /// [`None`] when the segment has no such handle.
-pub(super) fn handle_point(
-    geom: &PatternGeometry,
-    segment: ObjectId,
-    end: HandleEnd,
-) -> Option<DVec2> {
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_doc::{Document, ObjectId};
+/// use seamwright_doc::pattern::PatternGeometry;
+/// use seamwright_render::canvas::{HandleEnd, handle_point};
+///
+/// let geometry = PatternGeometry::build(&Document::new());
+/// assert_eq!(handle_point(&geometry, ObjectId::from_raw(1).unwrap(), HandleEnd::Start), None);
+/// ```
+pub fn handle_point(geom: &PatternGeometry, segment: ObjectId, end: HandleEnd) -> Option<DVec2> {
     let contour = geom.contour(geom.owner(segment)?.contour?)?;
     let edge = geom.edge(segment)?;
     let curve = edge_curves(contour, edge).first()?;
