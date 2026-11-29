@@ -30,7 +30,7 @@ const PARALLEL_EPSILON: f64 = 1e-12;
 /// let settings = SnapSettings {
 ///     geometry: true,
 ///     grid: false,
-///     grid_spacing: 10.0,
+///     grid_spacing: 25.0,
 ///     grid_auto: true,
 ///     smart_guides: true,
 ///     guides: true,
@@ -43,10 +43,11 @@ pub struct SnapSettings {
     /// Whether vertices, curve points, midpoints, intersections and points on lines are
     /// candidates.
     pub geometry: bool,
-    /// Whether the nearest node of the grid as drawn at the current zoom (`grid_step`) is a
-    /// candidate; no node is offered while the drawn grid hides its lines.
+    /// Whether the nearest grid node is a candidate. The nodes are those of the grid as drawn at
+    /// the current zoom (`grid_step`); where the drawn grid hides its lines they are the nodes of
+    /// `grid_spacing`. It does not depend on whether the grid is shown.
     pub grid: bool,
-    /// The distance between grid nodes at the grid's finest, in millimetres.
+    /// The distance between grid nodes at the grid's finest, in millimetres; positive and finite.
     pub grid_spacing: f64,
     /// Whether the grid steps by powers of ten when zoomed out, as the drawn grid does.
     pub grid_auto: bool,
@@ -394,9 +395,9 @@ pub fn snap(
     if settings.guides {
         offer_guides(geom, exclude, &mut arbiter);
     }
-    if settings.grid
-        && let Some(step) = grid_step(view, settings.grid_spacing, settings.grid_auto)
-    {
+    if settings.grid {
+        let step = grid_step(view, settings.grid_spacing, settings.grid_auto)
+            .unwrap_or(settings.grid_spacing);
         arbiter.offer(Candidate {
             at: (cursor / step).round() * step,
             kind: SnapKind::Grid,

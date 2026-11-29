@@ -116,12 +116,12 @@ fn canvas_settings_persist_across_restarts() {
     let root = scratch_dir();
     let mut shell = Shell::start_at(&root, |config| config);
     shell.run_command("canvas.toggle_grid");
-    shell.answer_command("canvas.set_grid_spacing", &[("Spacing", "25")]);
+    shell.answer_command("canvas.set_grid_spacing", &[("Spacing", "40")]);
     drop(shell);
     let shell = Shell::start_at(&root, |config| config);
     let settings = shell.app().canvas_settings();
     assert!(!settings.show_grid);
-    assert_close(settings.grid_spacing, 25.0, 1e-12);
+    assert_close(settings.grid_spacing, 40.0, 1e-12);
 }
 
 /// Returning to a document shows it with the zoom and centre it had when the user left it.

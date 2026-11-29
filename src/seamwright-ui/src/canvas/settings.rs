@@ -114,7 +114,7 @@ pub(crate) struct CanvasSettings {
 impl Default for CanvasSettings {
     fn default() -> CanvasSettings {
         CanvasSettings {
-            grid_spacing: 10.0,
+            grid_spacing: 25.0,
             grid_auto: true,
             show_grid: true,
             show_rulers: true,

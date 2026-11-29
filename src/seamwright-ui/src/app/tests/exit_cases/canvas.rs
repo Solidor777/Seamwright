@@ -358,10 +358,10 @@ pub(super) fn cases() -> Vec<Case> {
                 settings_are(shell, before, expected)
             }),
         Case::new("canvas.set_grid_spacing")
-            .values(&[("Spacing", "25")])
+            .values(&[("Spacing", "40")])
             .check(|shell, before| {
                 let expected = CanvasSettings {
-                    grid_spacing: 25.0,
+                    grid_spacing: 40.0,
                     ..before.settings.clone()
                 };
                 settings_are(shell, before, expected)

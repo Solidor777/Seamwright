@@ -58,11 +58,12 @@ fn vertex_at(shell: &Shell, piece: ObjectId, at: glam::DVec2) -> ObjectId {
         .unwrap()
 }
 
-/// With grid snapping on, a dragged vertex released 2 mm from a grid node lands on the node,
-/// not on the edges that meet at the vertex.
+/// With grid snapping on and a 10 mm spacing, a dragged vertex released 2 mm from a grid node
+/// lands on the node, not on the edges that meet at the vertex.
 #[test]
 fn a_dragged_point_snaps_to_the_grid() {
     let mut shell = Shell::start();
+    shell.answer_command("canvas.set_grid_spacing", &[("Spacing", "10")]);
     let piece = shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(100.0, 50.0));
     let corner = vertex_at(&shell, piece, dvec2(100.0, 50.0));
     shell.run_pattern("canvas.toggle_grid_snap", &[] as &[(&str, Value)]);
@@ -70,6 +71,22 @@ fn a_dragged_point_snaps_to_the_grid() {
     shell.canvas_drag(dvec2(100.0, 50.0), dvec2(122.0, 68.0), Modifiers::default());
     let at = pattern_geometry(&shell).point(corner).unwrap();
     assert!((at - dvec2(120.0, 70.0)).length() < 1e-6, "{at}");
+}
+
+/// With the grid hidden, grid snapping still lands a dragged vertex on a node of the default
+/// 25 mm spacing.
+#[test]
+fn grid_snap_works_with_the_grid_hidden() {
+    let mut shell = Shell::start();
+    let piece = shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(100.0, 50.0));
+    let corner = vertex_at(&shell, piece, dvec2(100.0, 50.0));
+    shell.run_command("canvas.toggle_grid");
+    shell.run_pattern("canvas.toggle_grid_snap", &[] as &[(&str, Value)]);
+    shell.press("D");
+    shell.canvas_drag(dvec2(100.0, 50.0), dvec2(126.0, 73.0), Modifiers::default());
+    assert!(!shell.app().canvas_settings().show_grid);
+    let at = pattern_geometry(&shell).point(corner).unwrap();
+    assert!((at - dvec2(125.0, 75.0)).length() < 1e-6, "{at}");
 }
 
 /// A dragged vertex released 3 mm from another piece's edge lands on that edge.
