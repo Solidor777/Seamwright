@@ -17,7 +17,7 @@ use super::offsets;
 /// The largest distance, in millimetres, that a part of a split spline may lie from the original
 /// curve, and the largest difference between the length of a part and of the original curve it
 /// replaces.
-pub(super) const SPLIT_MARGIN_MM: f64 = 0.1;
+pub(super) const SPLIT_MARGIN_MM: f64 = 0.5;
 
 /// The samples taken along each span of a part.
 const SAMPLES_PER_SPAN: usize = 64;
