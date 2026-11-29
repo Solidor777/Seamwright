@@ -52,7 +52,7 @@ description: Use before reading, planning, implementing or reviewing code under 
 - `Curve::intersect`: `snap` (crossings). `Path::intersections`: `pattern::measure::internal_distances`, `pattern.add_point_at_intersection`, `pattern.add_perpendicular_line`. `Path::side_start`: `internal_distances` and the canvas dimension lines.
 - `Curve::closest` and `Curve::t_at_length`: picking, snapping, `pattern::measure`, the canvas measure and walk modes, the point-editing commands.
 - `catmull_rom`: `segment_curves` (spline segments). `fit_cubics`, `offset_curve` and the `archimedean_*` functions: the freehand and spiral creation commands. `reduce_spline_vias` and `reduce_cubic_chain`: `pattern.reduce_points`. `triangulate`: `build_scene` fills.
-- `rotation_about`, `scale_about` and `reflection_across`: the transform commands, paste and the measure walk pose.
+- `rotation_about`, `scale_about` and `reflection_across`: the transform commands, paste and the measure walk pose. `rotation_about` is also called by `ops::extent_along` (`ops.rs`) and `reflection_across` by the polygon creation in `create.rs`.
 - `offset_path` and `simplify_polyline` have no caller outside this crate.
 
 ## Fitting, reduction and triangulation gotchas
