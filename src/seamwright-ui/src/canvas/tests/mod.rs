@@ -5,6 +5,7 @@ use glam::DVec2;
 
 mod clipboard;
 mod curves;
+mod delete;
 mod exit;
 mod navigation;
 mod points;

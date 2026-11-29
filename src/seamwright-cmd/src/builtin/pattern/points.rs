@@ -37,6 +37,8 @@ use crate::builtin::pattern::create::{
 use crate::builtin::pattern::ops::{
     active_geometry, check_pieces, ensure_unlocked, insert_point, object, read_point,
 };
+#[cfg(test)]
+pub(super) use crate::builtin::pattern::points::refine::SPLIT_MARGIN_MM;
 use crate::builtin::pattern::points::refine::{Part, PartVia, refine_part};
 use crate::{CommandContext, CommandDef, CommandError, Registrar, RegistryError};
 
@@ -340,18 +342,11 @@ fn refine_cuts(
     let weight = data.view.weight;
     let mut halves = Vec::with_capacity(parts.len());
     for refined in parts {
-        let mut ids = Vec::with_capacity(refined.vias.len());
-        for via in refined.vias {
-            ids.push(match via.id {
-                Some(id) => id,
-                None => insert_point(tx, &PatternKinds::new(), via.at, false)?,
-            });
-        }
         halves.push(Half {
             handle_start: refined.handle_start,
             handle_end: refined.handle_end,
             weight,
-            via: ids,
+            via: insert_vias(tx, refined.vias)?,
         });
     }
     for (index, cut) in cuts.iter_mut().enumerate() {
@@ -359,6 +354,52 @@ fn refine_cuts(
         cut.second = halves[index + 1].clone();
     }
     Ok(())
+}
+
+/// The ids of `vias` in order, inserting a point object for each one that has none yet.
+fn insert_vias(
+    tx: &mut Transaction<'_>,
+    vias: Vec<PartVia>,
+) -> Result<Vec<ObjectId>, CommandError> {
+    let mut ids = Vec::with_capacity(vias.len());
+    for via in vias {
+        ids.push(match via.id {
+            Some(id) => id,
+            None => insert_point(tx, &PatternKinds::new(), via.at, false)?,
+        });
+    }
+    Ok(ids)
+}
+
+/// The curve points and end handles, in millimetres, of a spline from `ends.0` to `ends.1` that
+/// follows `original` within `SPLIT_MARGIN_MM` in shape and length. The spline starts from
+/// `vias` (existing curve points with their positions in millimetres and their lengths along
+/// `original` in millimetres) and gains the curve points the walk of `refine_part` needs, which are
+/// inserted into the document. `segment` is the spline's view; its id names refusals.
+pub(super) fn keep_curve(
+    tx: &mut Transaction<'_>,
+    original: &Path,
+    segment: &SegmentView,
+    ends: (DVec2, DVec2),
+    vias: Vec<(ObjectId, DVec2, f64)>,
+) -> Result<(Vec<ObjectId>, (DVec2, DVec2)), CommandError> {
+    let part = Part {
+        segment,
+        start: ends.0,
+        end: ends.1,
+        vias: vias
+            .into_iter()
+            .map(|(id, at, arc)| PartVia {
+                id: Some(id),
+                at,
+                arc,
+            })
+            .collect(),
+        range: (0.0, original.length()),
+    };
+    let refined = refine_part(original, &part)?;
+    let ids = insert_vias(tx, refined.vias)?;
+    Ok((ids, (refined.handle_start, refined.handle_end)))
 }
 
 /// Writes the shape values of the segment `id`.

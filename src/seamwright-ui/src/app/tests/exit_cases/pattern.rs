@@ -492,6 +492,11 @@ pub(super) fn cases() -> Vec<Case> {
                 shell.app().session().clipboard_serial() == 1
                     && Before::of(shell).undo_len == before.undo_len
             }),
+        Case::new("pattern.delete")
+            .setup(|shell, _| big_rectangle(shell))
+            .check(|shell, before| {
+                pieces(shell) == 0 && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
+            }),
         Case::new("pattern.paste")
             .setup(|shell, _| copied_rectangle(shell))
             .check(one_piece_pasted),

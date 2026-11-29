@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of command invocation: the pickers, the parameter prompt and what follows a run.
 
-use seamwright_cmd::CommandId;
-use seamwright_doc::{ParamName, ParamValues, Value};
+use std::sync::Mutex;
+
+use seamwright_cmd::{
+    CommandDef, CommandId, Mod, PromptField, PromptLayout, Registrar, RegistryError, Session,
+};
+use seamwright_doc::{
+    ChoiceOption, ParamDef, ParamName, ParamSchema, ParamType, ParamValues, Value,
+};
 
 use crate::SchemaOwner;
 use crate::fixtures::{DialogCall, Shell};
@@ -350,4 +356,97 @@ fn keep_proportions_leaves_the_partner_when_the_old_value_is_zero_or_unset() {
         super::scaled_partner(&single(10.0), &FieldValue::Missing, &Value::mm(20.0)),
         None
     );
+}
+
+/// The style each run of `ask.restyle` received, in order.
+static RESTYLED: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+
+/// The prompt of `ask.restyle`: none while the active document holds no object, otherwise the
+/// style field offering only plain and bold.
+fn restyle_prompt(session: &Session) -> Option<PromptLayout> {
+    let open = session.active_document()?;
+    open.editor().document().objects().next()?;
+    Some(PromptLayout::new(vec![
+        PromptField::new("style").with_choices(&["plain", "bold"]),
+    ]))
+}
+
+/// A mod whose one command decides from the document whether its prompt opens.
+struct AskMod;
+
+impl Mod for AskMod {
+    /// The namespace of the mod.
+    fn namespace(&self) -> &str {
+        "ask"
+    }
+
+    /// Registers `ask.restyle`, which has a bool, a three-option choice and a prompt function.
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        registrar.section(1, None)?;
+        let option = |id: &str, label: &str| ChoiceOption {
+            id: id.into(),
+            label: label.into(),
+        };
+        let params = ParamSchema::new(vec![
+            ParamDef {
+                name: ParamName::new("pinned").unwrap(),
+                label: "Pinned".into(),
+                ty: ParamType::Bool,
+                default: Some(Value::Bool(false)),
+            },
+            ParamDef {
+                name: ParamName::new("style").unwrap(),
+                label: "Style".into(),
+                ty: ParamType::Choice {
+                    options: vec![
+                        option("plain", "Plain"),
+                        option("bold", "Bold"),
+                        option("loud", "Loud"),
+                    ],
+                },
+                default: Some(Value::Choice("plain".into())),
+            },
+        ])
+        .unwrap();
+        let id = CommandId::parse("ask.restyle").unwrap();
+        registrar.command(
+            CommandDef::new(id, "Restyle", |_context, params| {
+                let style = params.get(&ParamName::new("style").unwrap()).cloned();
+                RESTYLED.lock().unwrap().extend(style);
+                Ok(())
+            })
+            .with_params(params)
+            .with_prompt(restyle_prompt),
+        )
+    }
+}
+
+/// A command with a prompt function runs at once with its defaults when the function returns
+/// nothing, and opens a prompt with only the fields and options it returns when it returns a
+/// layout.
+#[test]
+fn a_prompt_function_decides_whether_the_prompt_opens_and_what_it_shows() {
+    let mut shell = Shell::start_owned(|config| config.with_mod(Box::new(AskMod)));
+    let label = shell.palette_label("ask.restyle");
+    shell.press("Mod+Shift+P");
+    shell.type_text(&label);
+    shell.press("Enter");
+    assert!(!shell.prompt_open());
+    assert_eq!(
+        *RESTYLED.lock().unwrap(),
+        vec![Value::Choice("plain".into())]
+    );
+    shell.run("pad.add_pin", ParamValues::new());
+    shell.press("Mod+Shift+P");
+    shell.type_text(&label);
+    shell.press("Enter");
+    assert!(shell.prompt_open());
+    assert!(!shell.has("Pinned"));
+    shell.click("Style");
+    assert!(shell.has("Plain") && shell.has("Bold"));
+    assert!(!shell.has("Loud"));
+    shell.click("Bold");
+    shell.click("Run");
+    assert_eq!(RESTYLED.lock().unwrap().len(), 2);
+    assert_eq!(RESTYLED.lock().unwrap()[1], Value::Choice("bold".into()));
 }

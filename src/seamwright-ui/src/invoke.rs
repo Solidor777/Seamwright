@@ -12,8 +12,12 @@ use std::task::Poll;
 
 use egui::{Context, Response};
 use glam::DVec2;
-use seamwright_cmd::{CommandDef, CommandId, DocumentHandle, Session, SuggestFn};
-use seamwright_doc::{ParamDef, ParamName, ParamSchema, ParamType, ParamValues, Value};
+use seamwright_cmd::{
+    CommandDef, CommandId, DocumentHandle, PromptField, PromptLayout, Session, SuggestFn,
+};
+use seamwright_doc::{
+    ChoiceOption, ParamDef, ParamName, ParamSchema, ParamType, ParamValues, Value,
+};
 
 use crate::editors::show_field;
 use crate::{
@@ -329,6 +333,30 @@ pub(crate) struct ParamPrompt {
     suggest: Option<SuggestFn>,
 }
 
+/// `param` limited to the choice options `field` lists, when it is a choice with at least one of
+/// them. Its default is dropped when no longer offered.
+fn offered(param: &ParamDef, field: &PromptField) -> ParamDef {
+    let (ParamType::Choice { options }, Some(ids)) = (&param.ty, &field.choices) else {
+        return param.clone();
+    };
+    let kept: Vec<ChoiceOption> = options
+        .iter()
+        .filter(|option| ids.contains(&option.id))
+        .cloned()
+        .collect();
+    if kept.is_empty() {
+        return param.clone();
+    }
+    let default = param.default.clone().filter(
+        |value| matches!(value, Value::Choice(id) if kept.iter().any(|option| &option.id == id)),
+    );
+    ParamDef {
+        ty: ParamType::Choice { options: kept },
+        default,
+        ..param.clone()
+    }
+}
+
 /// The value the partner field takes when its pair keeps proportions and the edited field goes
 /// from `old` to `new`: `other × new / old`. `None` leaves the partner as it is, when either
 /// value is not set or `old` is 0.
@@ -410,6 +438,30 @@ impl ParamPrompt {
                 self.values[index] = FieldValue::Single(value);
             }
         }
+    }
+
+    /// A prompt for the fields of `layout`, titled `title`, each starting from its default. The
+    /// command runs with these values only, so every other parameter takes its default. A field
+    /// that lists choices offers those options only, in the schema's order; a field that names no
+    /// parameter is left out, and a list that names none of a parameter's options offers them all.
+    /// A default that is no longer offered leaves the field missing.
+    pub(crate) fn laid_out(def: &CommandDef, title: String, layout: &PromptLayout) -> ParamPrompt {
+        let kept: Vec<ParamDef> = def
+            .params
+            .defs()
+            .iter()
+            .filter_map(|param| {
+                let field = layout
+                    .fields
+                    .iter()
+                    .find(|field| field.name == param.name.as_str())?;
+                Some(offered(param, field))
+            })
+            .collect();
+        let schema = ParamSchema::new(kept).expect("a subset of a valid schema is valid");
+        let mut subset = def.clone();
+        subset.params = schema;
+        ParamPrompt::new(&subset, title)
     }
 
     /// The command the prompt runs.

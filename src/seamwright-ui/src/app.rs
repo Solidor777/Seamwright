@@ -1017,10 +1017,12 @@ impl ShellApp {
     /// Runs `command` the way a menu, a shortcut and a toolbar do, asking for the parameters it
     /// lacks.
     ///
-    /// An unknown or disabled command is reported as not available. The parameters that lack a
-    /// default are the missing ones. With none missing and no suggestion function the command
-    /// runs; a command with a suggestion function always asks, since the suggestion is offered in
-    /// the prompt. When the only one is a
+    /// An unknown or disabled command is reported as not available. A command with a prompt
+    /// function (`CommandDef::prompt`) leaves the decision to it: no layout runs the command with
+    /// its defaults, and a layout opens a prompt with only the fields and choices it lists.
+    /// Otherwise the parameters that lack a default are the missing ones. With none missing and no
+    /// suggestion function the command runs; a command with a suggestion function always asks,
+    /// since the suggestion is offered in the prompt. When the only one is a
     /// file path and the program has file pickers, a picker opens without blocking the window and
     /// its answer, when it comes, is the path; cancelling it runs nothing. Otherwise a prompt asks
     /// for the missing values.
@@ -1035,6 +1037,16 @@ impl ShellApp {
             self.status = Some(self.strings.format(Text::StatusUnavailable, &args));
             return;
         };
+        if let Some(decide) = def.prompt {
+            match decide(&self.session) {
+                Some(layout) => {
+                    let title = self.command_name(command);
+                    self.prompt = Some(ParamPrompt::laid_out(def, title, &layout));
+                }
+                None => self.run_invoked(command, &ParamValues::new()),
+            }
+            return;
+        }
         let missing: Vec<_> = def
             .params
             .defs()

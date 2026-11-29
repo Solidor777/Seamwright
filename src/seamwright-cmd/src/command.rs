@@ -27,6 +27,98 @@ pub type RunFn =
 /// calls it and puts the returned values in their fields.
 pub type SuggestFn = fn(&Document, &Selection, &ParamValues) -> Option<ParamValues>;
 
+/// One parameter a command's parameter prompt shows.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::PromptField;
+///
+/// let field = PromptField::new("mode").with_choices(&["fast"]);
+/// assert_eq!(field.name, "mode");
+/// assert_eq!(field.choices, Some(vec!["fast".to_owned()]));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PromptField {
+    /// The name of the parameter.
+    pub name: String,
+    /// The ids of the choice options the prompt offers, in the schema's order, or `None` to offer
+    /// every option. Ignored for a parameter that is not a choice, and for a list that names no
+    /// option of the parameter.
+    pub choices: Option<Vec<String>>,
+}
+
+impl PromptField {
+    /// A field for the parameter `name` that offers every option it has.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::PromptField;
+    ///
+    /// let field = PromptField::new("mode");
+    /// assert!(field.choices.is_none());
+    /// ```
+    pub fn new(name: &str) -> PromptField {
+        PromptField {
+            name: name.to_owned(),
+            choices: None,
+        }
+    }
+
+    /// Limits the options the prompt offers to the ones with the ids `ids`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::PromptField;
+    ///
+    /// let field = PromptField::new("mode").with_choices(&["fast", "slow"]);
+    /// assert_eq!(field.choices.unwrap().len(), 2);
+    /// ```
+    pub fn with_choices(mut self, ids: &[&str]) -> PromptField {
+        self.choices = Some(ids.iter().map(|id| (*id).to_owned()).collect());
+        self
+    }
+}
+
+/// The parameter prompt a command asks for before a run: the fields it shows. Every parameter
+/// not listed takes its default.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::{PromptField, PromptLayout};
+///
+/// let layout = PromptLayout::new(vec![PromptField::new("mode")]);
+/// assert_eq!(layout.fields.len(), 1);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PromptLayout {
+    /// The parameters the prompt shows, in the order the schema lists them.
+    pub fields: Vec<PromptField>,
+}
+
+impl PromptLayout {
+    /// A prompt that shows `fields`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::PromptLayout;
+    ///
+    /// assert!(PromptLayout::new(Vec::new()).fields.is_empty());
+    /// ```
+    pub fn new(fields: Vec<PromptField>) -> PromptLayout {
+        PromptLayout { fields }
+    }
+}
+
+/// Decides from the session whether a command's parameter prompt opens before a run, and what it
+/// shows: `None` runs the command at once with every parameter at its default, and `Some` opens a
+/// prompt with the returned fields.
+pub type PromptFn = fn(&Session) -> Option<PromptLayout>;
+
 /// The definition of one command.
 ///
 /// # Examples
@@ -60,6 +152,10 @@ pub struct CommandDef {
     pub internal: bool,
     /// Proposes parameter values for the parameter prompt, when the command has a proposal.
     pub suggest: Option<SuggestFn>,
+    /// Decides whether the parameter prompt opens and what it shows, when the command decides that
+    /// itself. Without it the prompt opens when a parameter has no default or the command has a
+    /// `suggest` function.
+    pub prompt: Option<PromptFn>,
 }
 
 impl CommandDef {
@@ -92,6 +188,7 @@ impl CommandDef {
             run: Arc::new(run),
             internal: false,
             suggest: None,
+            prompt: None,
         }
     }
 
@@ -128,6 +225,29 @@ impl CommandDef {
     /// ```
     pub fn with_suggest(mut self, suggest: SuggestFn) -> CommandDef {
         self.suggest = Some(suggest);
+        self
+    }
+
+    /// Sets the function that decides whether the parameter prompt opens before a run and which
+    /// fields and choices it shows.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId, PromptField, PromptLayout};
+    ///
+    /// let id = CommandId::parse("notes.clear").unwrap();
+    /// let clear = CommandDef::new(id, "Clear notes", |_, _| Ok(()));
+    /// assert!(clear.prompt.is_none());
+    /// let clear = clear.with_prompt(|session| {
+    ///     session
+    ///         .active()
+    ///         .map(|_| PromptLayout::new(vec![PromptField::new("all")]))
+    /// });
+    /// assert!(clear.prompt.is_some());
+    /// ```
+    pub fn with_prompt(mut self, prompt: PromptFn) -> CommandDef {
+        self.prompt = Some(prompt);
         self
     }
 

@@ -9,7 +9,7 @@ use seamwright_doc::pattern::{
     ContourGeom, ContourRole, GuideView, PatternGeometry, PatternKinds, SegmentView,
 };
 use seamwright_doc::{Document, Message, ObjectId, ParamName, ParamValues, Value};
-use seamwright_geom::{Aabb, Path};
+use seamwright_geom::{Aabb, Curve, Path};
 
 use super::ops::{ContourDesc, EdgeDesc, NodeDesc, PieceDesc, insert_piece};
 use crate::builtin::{CMD_SET_PARAM, CMD_UNDO, builtin_registry};
@@ -508,4 +508,246 @@ pub(crate) fn spline_piece(session: &mut Session, vias: &[(f64, f64)]) -> Object
 /// Creates a closed piece whose first segment is the medium spline and returns that segment.
 pub(crate) fn spline_piece_segment(session: &mut Session) -> ObjectId {
     spline_piece(session, &MEDIUM)
+}
+
+/// The active document.
+pub(crate) fn document(session: &Session) -> &Document {
+    session.active_document().unwrap().editor().document()
+}
+
+/// Creates a piece whose outline has the nodes `nodes`, each leading into the next with its own
+/// edge, and returns it. The piece is selected.
+pub(crate) fn piece_of(session: &mut Session, nodes: Vec<NodeDesc>) -> ObjectId {
+    let desc = PieceDesc {
+        name: String::new(),
+        outline: ContourDesc {
+            role: ContourRole::Outline,
+            closed: true,
+            nodes,
+        },
+        internals: Vec::new(),
+    };
+    insert_described(session, &desc)
+}
+
+/// Inserts the piece `desc` into the active document and selects it.
+pub(crate) fn insert_described(session: &mut Session, desc: &PieceDesc) -> ObjectId {
+    let label = Message::parse("pattern.create_polygon").unwrap();
+    let piece = session
+        .active_document_mut()
+        .unwrap()
+        .editor_mut()
+        .edit(&label, None, |tx| insert_piece(tx, desc))
+        .unwrap();
+    set_selected(session, &[piece]);
+    piece
+}
+
+/// A node of a straight-edged outline at `(x, y)` millimetres.
+pub(crate) fn corner(x: f64, y: f64) -> NodeDesc {
+    NodeDesc {
+        at: DVec2::new(x, y),
+        smooth: false,
+        edge: EdgeDesc::Line,
+    }
+}
+
+/// Creates a piece with straight edges through `corners` and returns it.
+pub(crate) fn polygon(session: &mut Session, corners: &[(f64, f64)]) -> ObjectId {
+    piece_of(
+        session,
+        corners.iter().map(|(x, y)| corner(*x, *y)).collect(),
+    )
+}
+
+/// The geometry of internal contour `index` of `piece`.
+pub(crate) fn internal(session: &Session, piece: ObjectId, index: usize) -> ContourGeom {
+    geometry(session).piece(piece).unwrap().internals[index].clone()
+}
+
+/// The curves of edge `index` of the outline of `piece`.
+pub(crate) fn edge_curves(session: &Session, piece: ObjectId, index: usize) -> Vec<Curve> {
+    let geometry = geometry(session);
+    let outline = &geometry.piece(piece).unwrap().outline;
+    outline.path.curves()[outline.edges[index].curves.clone()].to_vec()
+}
+
+/// The ids of the objects of the document built by `bodice_like_document`.
+pub(crate) struct FixtureIds {
+    /// The piece.
+    pub(crate) piece: ObjectId,
+    /// The four outline vertices in outline order.
+    pub(crate) vertices: Vec<ObjectId>,
+    /// The four outline segments in outline order: a line, a Bezier, a spline, a line.
+    pub(crate) outline_segments: Vec<ObjectId>,
+    /// The curve point of the spline outline segment.
+    pub(crate) via: ObjectId,
+    /// The open internal line of two segments.
+    pub(crate) line: ObjectId,
+    /// The three points of the internal line in order.
+    pub(crate) line_points: Vec<ObjectId>,
+    /// The two segments of the internal line in order.
+    pub(crate) line_segments: Vec<ObjectId>,
+    /// The closed internal shape of four segments.
+    pub(crate) shape: ObjectId,
+    /// The four points of the internal shape.
+    pub(crate) shape_points: Vec<ObjectId>,
+    /// The four segments of the internal shape.
+    pub(crate) shape_segments: Vec<ObjectId>,
+    /// The hole of four segments.
+    pub(crate) hole: ObjectId,
+    /// The four segments of the hole.
+    pub(crate) hole_segments: Vec<ObjectId>,
+    /// The guide.
+    pub(crate) guide: ObjectId,
+}
+
+/// The ids of the points that start each edge of `contour`, then the end of the last edge when
+/// the contour is open.
+fn contour_points(contour: &ContourGeom) -> Vec<ObjectId> {
+    let mut points: Vec<ObjectId> = contour.edges.iter().map(|edge| edge.start).collect();
+    if !contour.closed {
+        points.extend(contour.edges.last().map(|edge| edge.end));
+    }
+    points
+}
+
+/// The ids of the segments of `contour`.
+fn contour_segments(contour: &ContourGeom) -> Vec<ObjectId> {
+    contour.edges.iter().map(|edge| edge.segment).collect()
+}
+
+/// Creates one piece with a line, a Bezier and a spline with a curve point on its outline, an open
+/// internal line, an internal shape and a hole, and a guide.
+pub(crate) fn bodice_like_document(session: &mut Session) -> FixtureIds {
+    let nodes = vec![
+        corner(0.0, 0.0),
+        NodeDesc {
+            at: DVec2::new(200.0, 0.0),
+            smooth: false,
+            edge: EdgeDesc::Bezier {
+                handle_start: DVec2::new(20.0, 10.0),
+                handle_end: DVec2::new(-20.0, 10.0),
+            },
+        },
+        NodeDesc {
+            at: DVec2::new(200.0, 100.0),
+            smooth: false,
+            edge: EdgeDesc::Spline {
+                via: vec![DVec2::new(100.0, 115.0)],
+                start_handle: DVec2::ZERO,
+                end_handle: DVec2::ZERO,
+            },
+        },
+        corner(0.0, 100.0),
+    ];
+    let internal = |closed: bool, role: ContourRole, pairs: &[(f64, f64)]| ContourDesc {
+        role,
+        closed,
+        nodes: pairs.iter().map(|(x, y)| corner(*x, *y)).collect(),
+    };
+    let desc = PieceDesc {
+        name: "Front".to_owned(),
+        outline: ContourDesc {
+            role: ContourRole::Outline,
+            closed: true,
+            nodes,
+        },
+        internals: vec![
+            internal(
+                false,
+                ContourRole::Internal,
+                &[(20.0, 20.0), (60.0, 40.0), (100.0, 20.0)],
+            ),
+            internal(
+                true,
+                ContourRole::Internal,
+                &[(110.0, 30.0), (140.0, 30.0), (140.0, 60.0), (110.0, 60.0)],
+            ),
+            internal(
+                true,
+                ContourRole::Hole,
+                &[(150.0, 30.0), (180.0, 30.0), (180.0, 60.0), (150.0, 60.0)],
+            ),
+        ],
+    };
+    let piece = insert_described(session, &desc);
+    let guide = add_guide(session, DVec2::new(10.0, 10.0), 0.3);
+    let geometry = geometry(session);
+    let geom = geometry.piece(piece).unwrap();
+    FixtureIds {
+        piece,
+        vertices: contour_points(&geom.outline),
+        outline_segments: contour_segments(&geom.outline),
+        via: geom.outline.edges[2].via[0],
+        line: geom.internals[0].id,
+        line_points: contour_points(&geom.internals[0]),
+        line_segments: contour_segments(&geom.internals[0]),
+        shape: geom.internals[1].id,
+        shape_points: contour_points(&geom.internals[1]),
+        shape_segments: contour_segments(&geom.internals[1]),
+        hole: geom.internals[2].id,
+        hole_segments: contour_segments(&geom.internals[2]),
+        guide,
+    }
+}
+
+/// A function that picks the objects one delete run is given.
+pub(crate) type PickTargets = fn(&Session, &FixtureIds) -> Vec<ObjectId>;
+
+/// Every kind of delete target of `bodice_like_document`: each object kind alone, a piece with its
+/// own points, vertices of every segment mix, a vertex with its segment, and every object at once.
+pub(crate) fn deletable_targets() -> Vec<PickTargets> {
+    vec![
+        |_, f| vec![f.piece],
+        |_, f| {
+            let mut ids = vec![f.piece];
+            ids.extend(&f.vertices);
+            ids.push(f.via);
+            ids
+        },
+        |_, f| vec![f.guide],
+        |_, f| vec![f.line],
+        |_, f| vec![f.shape],
+        |_, f| vec![f.hole],
+        |_, f| vec![f.vertices[0]],
+        |_, f| vec![f.vertices[1]],
+        |_, f| vec![f.vertices[2]],
+        |_, f| vec![f.vertices[3]],
+        |_, f| vec![f.via],
+        |_, f| vec![f.line_points[0]],
+        |_, f| vec![f.line_points[1]],
+        |_, f| vec![f.line_points[2]],
+        |_, f| vec![f.line_segments[0]],
+        |_, f| vec![f.line_segments[1]],
+        |_, f| vec![f.shape_points[0]],
+        |_, f| vec![f.shape_segments[0]],
+        |_, f| vec![f.hole_segments[2]],
+        |_, f| vec![f.outline_segments[0]],
+        |_, f| vec![f.vertices[1], f.outline_segments[1]],
+        |_, f| vec![f.line_points[1], f.line_segments[0]],
+        |_, f| vec![f.shape, f.shape_points[1], f.shape_segments[2]],
+        |s, _| document(s).objects().map(|object| object.id()).collect(),
+    ]
+}
+
+/// Every reference of `doc` to an object it does not hold, as the referring object and the
+/// parameter that holds the reference.
+pub(crate) fn dangling_references(doc: &Document) -> Vec<(ObjectId, ParamName)> {
+    let mut found = Vec::new();
+    for object in doc.objects() {
+        for (name, value) in object.values() {
+            let targets: Vec<ObjectId> = match value {
+                Value::Ref(Some(target)) => vec![*target],
+                Value::RefList(targets) => targets.clone(),
+                _ => Vec::new(),
+            };
+            for target in targets {
+                if doc.object(target).is_none() {
+                    found.push((object.id(), name.clone()));
+                }
+            }
+        }
+    }
+    found
 }

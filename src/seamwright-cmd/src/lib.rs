@@ -22,7 +22,8 @@ mod session;
 mod tool;
 
 pub use command::{
-    CommandContext, CommandDef, CommandError, CommandStatus, EnabledFn, RunFn, SuggestFn,
+    CommandContext, CommandDef, CommandError, CommandStatus, EnabledFn, PromptField, PromptFn,
+    PromptLayout, RunFn, SuggestFn,
 };
 pub use format::{FormatDef, FormatDirection, ReadFn, WriteFn};
 pub use ids::{CommandId, FormatId, PanelId, ToolId};
