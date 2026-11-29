@@ -26,7 +26,7 @@ What other crates call (all re-exported at the crate root unless noted):
 
 What this crate calls: `seamwright-geom` (workspace), `glam` (`DVec2` for points), `serde_json` (JSON trees, built and read by hand), `zip` (the container), `thiserror`, `tracing`.
 
-The module `pattern` holds the sewing-pattern kinds and typed views; `seamwright-codebase-pattern` owns it. Its `PatternGeometry::is_locked` answers whether a kept object, or a piece or contour that owns it, has `locked` set.
+The module `pattern` holds the sewing-pattern kinds, typed views, `PatternGeometry` and `pattern::measure` (headless `contour_position`, `length_along`, `internal_distances` and `walk_pose`, which read a document and never change one); `seamwright-codebase-pattern` owns it. Its `PatternGeometry::is_locked` answers whether a kept object, or a piece or contour that owns it, has `locked` set.
 
 ## Invariants
 
