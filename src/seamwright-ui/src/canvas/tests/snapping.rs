@@ -3,7 +3,7 @@
 
 use egui::Modifiers;
 use glam::dvec2;
-use seamwright_doc::Value;
+use seamwright_doc::{ObjectId, Value};
 
 use crate::fixtures::{Shell, pattern_geometry, piece_bounds, shell_rect, undo_len};
 
@@ -40,6 +40,58 @@ fn a_dragged_piece_snaps_on_release() {
     assert_eq!(bounds.max, dvec2(200.0, 50.0));
     assert_eq!(bounds.min, dvec2(150.0, 0.0));
     assert_eq!(undo_len(&shell), before + 1);
+}
+
+/// The id of the vertex of `piece` that sits at `at`.
+fn vertex_at(shell: &Shell, piece: ObjectId, at: glam::DVec2) -> ObjectId {
+    let geometry = pattern_geometry(shell);
+    geometry
+        .piece(piece)
+        .unwrap()
+        .outline
+        .vertices()
+        .into_iter()
+        .find(|id| (geometry.point(*id).unwrap() - at).length() < 1e-6)
+        .unwrap()
+}
+
+/// With grid snapping on, a dragged vertex released 2 mm from a grid node lands on the node,
+/// not on the edges that meet at the vertex.
+#[test]
+fn a_dragged_point_snaps_to_the_grid() {
+    let mut shell = Shell::start();
+    let piece = shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(100.0, 50.0));
+    let corner = vertex_at(&shell, piece, dvec2(100.0, 50.0));
+    shell.run_pattern("canvas.toggle_grid_snap", &[] as &[(&str, Value)]);
+    shell.press("D");
+    shell.canvas_drag(dvec2(100.0, 50.0), dvec2(122.0, 68.0), Modifiers::default());
+    let at = pattern_geometry(&shell).point(corner).unwrap();
+    assert!((at - dvec2(120.0, 70.0)).length() < 1e-6, "{at}");
+}
+
+/// A dragged vertex released 3 mm from another piece's edge lands on that edge.
+#[test]
+fn a_dragged_point_snaps_to_another_pieces_edge() {
+    let mut shell = Shell::start();
+    let piece = shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(100.0, 50.0));
+    shell_rect(&mut shell, dvec2(200.0, 0.0), dvec2(100.0, 50.0));
+    let corner = vertex_at(&shell, piece, dvec2(100.0, 50.0));
+    shell.press("D");
+    shell.canvas_drag(dvec2(100.0, 50.0), dvec2(203.0, 12.0), Modifiers::default());
+    let at = pattern_geometry(&shell).point(corner).unwrap();
+    assert!((at - dvec2(200.0, 12.0)).length() < 1e-6, "{at}");
+}
+
+/// With no other target near, a dragged vertex ends where the pointer put it.
+#[test]
+fn a_dragged_point_with_no_target_stays_at_the_pointer() {
+    let mut shell = Shell::start();
+    let piece = shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(100.0, 50.0));
+    let corner = vertex_at(&shell, piece, dvec2(100.0, 50.0));
+    shell.press("D");
+    shell.canvas_drag(dvec2(100.0, 50.0), dvec2(130.0, 62.5), Modifiers::default());
+    let at = pattern_geometry(&shell).point(corner).unwrap();
+    assert!((at - dvec2(130.0, 62.5)).length() < 1e-6, "{at}");
 }
 
 /// Holding Mod during a drag leaves the release where the pointer is.

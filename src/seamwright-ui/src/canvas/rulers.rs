@@ -6,10 +6,12 @@
 //! pattern position the user can move by dragging the square where the strips meet. Pressing on a
 //! strip and dragging into the canvas places a guide (see `guides`).
 
+use egui::epaint::TextShape;
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use glam::{DVec2, dvec2};
 use seamwright_doc::Unit;
 use seamwright_render::canvas::{CanvasPalette, Rgba, Viewport};
+use std::f32::consts::FRAC_PI_2;
 
 use crate::DisplayUnits;
 
@@ -84,6 +86,15 @@ pub(super) fn ruler_ticks(view_start: f64, view_end: f64, points_per_unit: f64) 
             major: index.rem_euclid(parts) == 0,
         })
         .collect()
+}
+
+/// The label of a major tick on the left ruler, rotated a quarter turn so that it reads upwards.
+/// Its extent across the strip is one line of text whatever its length; a horizontal label of
+/// four or five characters would be wider than the strip. The label starts at `foot` and runs
+/// up the strip.
+fn left_label(painter: &Painter, label: String, foot: Pos2, colour: Color32) -> TextShape {
+    let galley = painter.layout_no_wrap(label, FontId::proportional(LABEL_POINTS), colour);
+    TextShape::new(foot, galley, colour).with_angle(-FRAC_PI_2)
 }
 
 /// The text of the label of a major tick at `at` display units on a ruler whose major spacing is
@@ -267,23 +278,18 @@ impl RulerView<'_> {
                 painter.line_segment([from, to], line);
                 if tick.major {
                     let label = tick_label(tick.at, spacing);
-                    let anchor = if vertical {
-                        pos2(clip.min.x + 1.0, along - 1.0)
+                    if vertical {
+                        let foot = pos2(clip.min.x + 1.0, along - 1.0);
+                        painter.add(left_label(&painter, label, foot, text));
                     } else {
-                        pos2(along + 2.0, clip.min.y + 1.0)
-                    };
-                    let align = if vertical {
-                        Align2::LEFT_BOTTOM
-                    } else {
-                        Align2::LEFT_TOP
-                    };
-                    painter.text(
-                        anchor,
-                        align,
-                        label,
-                        FontId::proportional(LABEL_POINTS),
-                        text,
-                    );
+                        painter.text(
+                            pos2(along + 2.0, clip.min.y + 1.0),
+                            Align2::LEFT_TOP,
+                            label,
+                            FontId::proportional(LABEL_POINTS),
+                            text,
+                        );
+                    }
                 }
             }
         }

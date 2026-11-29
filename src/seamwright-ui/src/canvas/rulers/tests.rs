@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-use super::{ruler_ticks, snap_to_tick, strips, tick_label};
+use super::{RULER_POINTS, left_label, ruler_ticks, snap_to_tick, strips, tick_label};
 use crate::DisplayUnits;
-use egui::{Rect, pos2};
+use egui::{Color32, Rect, pos2};
 
 /// At 4 points per unit a major spacing of 20 units is the smallest that is 60 points apart, and
 /// it is divided in two.
@@ -75,4 +75,28 @@ fn snapping_to_a_tick_uses_the_ruler_origin() {
     assert_eq!(snap_to_tick(23.0, 0.0, &units, 4.0), 20.0);
     assert_eq!(snap_to_tick(26.0, 0.0, &units, 4.0), 30.0);
     assert_eq!(snap_to_tick(105.0, 100.0, &units, 4.0), 100.0);
+}
+
+/// A left-ruler label of up to five characters, negative or not, fits across the strip: its
+/// laid-out box is no wider than `RULER_POINTS`.
+#[test]
+fn left_ruler_labels_fit_the_strip() {
+    let ctx = egui::Context::default();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        for label in ["0", "-100", "1000", "-1000", "10000", "-10000"] {
+            let shape = left_label(
+                ui.painter(),
+                label.to_owned(),
+                pos2(1.0, 500.0),
+                Color32::WHITE,
+            );
+            let bounds = shape.visual_bounding_rect();
+            assert!(
+                bounds.width() <= RULER_POINTS - 1.0,
+                "{label} is {} points across",
+                bounds.width()
+            );
+        }
+    });
+    output.textures_delta.clear();
 }

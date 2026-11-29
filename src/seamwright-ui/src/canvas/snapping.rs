@@ -116,8 +116,9 @@ impl<'a> Snapper<'a> {
     }
 }
 
-/// The ids that `objects` stand for in a drag: each of them and everything they own, so a
-/// dragged piece does not snap to its own points.
+/// The ids that `objects` stand for in a drag: each of them and everything they own, plus every
+/// segment that has a listed point as an end or via point, because that segment moves with the
+/// point. A dragged object therefore snaps only to targets that stay where they are.
 pub(super) fn excluded(geometry: &PatternGeometry, objects: &[ObjectId]) -> BTreeSet<ObjectId> {
     let mut owned: BTreeSet<ObjectId> = objects.iter().copied().collect();
     for piece in geometry.pieces() {
@@ -132,6 +133,12 @@ pub(super) fn excluded(geometry: &PatternGeometry, objects: &[ObjectId]) -> BTre
                     owned.insert(edge.segment);
                     owned.extend([edge.start, edge.end]);
                     owned.extend(edge.via.iter().copied());
+                } else if [edge.start, edge.end]
+                    .iter()
+                    .chain(edge.via.iter())
+                    .any(|point| objects.contains(point))
+                {
+                    owned.insert(edge.segment);
                 }
             }
         }
