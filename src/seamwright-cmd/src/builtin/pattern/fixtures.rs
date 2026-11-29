@@ -751,3 +751,30 @@ pub(crate) fn dangling_references(doc: &Document) -> Vec<(ObjectId, ParamName)> 
     }
     found
 }
+
+/// The vertex of the outline of `piece` within 1e-9 mm of `at`.
+pub(crate) fn vertex_at(session: &Session, piece: ObjectId, at: DVec2) -> ObjectId {
+    let g = geometry(session);
+    g.piece(piece)
+        .unwrap()
+        .outline
+        .vertices()
+        .into_iter()
+        .find(|v| g.point(*v).unwrap().abs_diff_eq(at, 1e-9))
+        .expect("the outline has a vertex at the position")
+}
+
+/// The segment of the outline of `piece` whose end points sit within 1e-9 mm of `a` and `b`, in
+/// either order.
+pub(crate) fn segment_between(session: &Session, piece: ObjectId, a: DVec2, b: DVec2) -> ObjectId {
+    let g = geometry(session);
+    let near = |id: ObjectId, at: DVec2| g.point(id).unwrap().abs_diff_eq(at, 1e-9);
+    g.piece(piece)
+        .unwrap()
+        .outline
+        .edges
+        .iter()
+        .find(|e| (near(e.start, a) && near(e.end, b)) || (near(e.start, b) && near(e.end, a)))
+        .expect("the outline has a segment between the positions")
+        .segment
+}

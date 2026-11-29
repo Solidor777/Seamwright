@@ -19,6 +19,8 @@ mod create;
 mod curves;
 mod delete;
 #[cfg(test)]
+mod exit;
+#[cfg(test)]
 mod fixtures;
 mod guides;
 mod internals;

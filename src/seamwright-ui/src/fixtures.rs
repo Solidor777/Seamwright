@@ -1774,6 +1774,41 @@ pub(crate) fn shell_rect(shell: &mut Shell, corner: DVec2, size: DVec2) -> Objec
         .unwrap()
 }
 
+/// The position in millimetres of the outline vertex of `piece` nearest to `at`.
+pub(crate) fn shell_vertex_near(shell: &Shell, piece: ObjectId, at: DVec2) -> DVec2 {
+    let geometry = pattern_geometry(shell);
+    geometry
+        .piece(piece)
+        .unwrap()
+        .outline
+        .vertices()
+        .into_iter()
+        .map(|v| geometry.point(v).unwrap())
+        .min_by(|a, b| a.distance(at).total_cmp(&b.distance(at)))
+        .unwrap()
+}
+
+/// The outline segment of `piece` whose chord between its end points passes nearest to `at`, in
+/// millimetres.
+pub(crate) fn shell_segment_near(shell: &Shell, piece: ObjectId, at: DVec2) -> ObjectId {
+    let geometry = pattern_geometry(shell);
+    let distance = |edge: &seamwright_doc::pattern::EdgeGeom| {
+        let a = geometry.point(edge.start).unwrap();
+        let b = geometry.point(edge.end).unwrap();
+        let along = ((at - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+        (a + (b - a) * along).distance(at)
+    };
+    geometry
+        .piece(piece)
+        .unwrap()
+        .outline
+        .edges
+        .iter()
+        .min_by(|x, y| distance(x).total_cmp(&distance(y)))
+        .unwrap()
+        .segment
+}
+
 /// The bounds of the piece `piece` in the active document, in millimetres.
 pub(crate) fn piece_bounds(shell: &Shell, piece: ObjectId) -> Aabb {
     objects_bounds(&pattern_geometry(shell), &[piece]).unwrap()
