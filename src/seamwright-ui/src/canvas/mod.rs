@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use glam::DVec2;
 use seamwright_cmd::{
-    CommandContext, CommandDef, CommandError, CommandId, DockSide, KeyChord, MessageDef, Mod,
-    PanelContent, PanelDef, PanelId, Registrar, RegistryError, Selection,
+    CommandContext, CommandDef, CommandError, CommandId, DockSide, InterfaceSettings, KeyChord,
+    MessageDef, Mod, PanelContent, PanelDef, PanelId, Registrar, RegistryError, Selection, Session,
 };
 use seamwright_doc::pattern::measure::DistanceMode;
 use seamwright_doc::{
@@ -770,19 +770,28 @@ impl CanvasMod {
     }
 }
 
-/// The value a field of the prompt of `command` opens with in place of the parameter's default:
-/// the parameter's name and value, or `None` when every field opens with its default. The snap
-/// step field shows the current step in the display length unit. The command hooks see only the
-/// session, so the shell asks this function, which has the canvas settings.
-pub(crate) fn prompt_start(
-    command: &CommandId,
+/// The name, in the interface settings a prompt reads, of the snap step in millimetres.
+const SETTING_SNAP_STEP: &str = "canvas.snap_step";
+
+/// The canvas settings as the interface settings a command's prompt reads: the snap step in
+/// millimetres under `canvas.snap_step`, with the length of the display length unit.
+pub(crate) fn interface_settings(
     settings: &CanvasSettings,
     units: &DisplayUnits,
-) -> Option<(ParamName, Value)> {
-    (command.to_string() == CMD_SET_SNAP_STEP).then(|| {
-        let text = snap_step_text(settings.snap_step, units);
-        (param_name(PARAM_SNAP_STEP), Value::Text(text))
-    })
+) -> InterfaceSettings {
+    InterfaceSettings::new(units.from_display(Unit::Millimetre, 1.0))
+        .with(SETTING_SNAP_STEP, Value::mm(settings.snap_step))
+}
+
+/// The values the prompt of `canvas.set_snap_step` opens with: the snap step field shows the
+/// current step in the display length unit.
+fn snap_step_start(_session: &Session, interface: &InterfaceSettings) -> ParamValues {
+    let mut values = ParamValues::new();
+    if let Some(Value::Number { value, .. }) = interface.get(SETTING_SNAP_STEP) {
+        let text = snap_step_text(interface.to_display_length(*value));
+        values.insert(param_name(PARAM_SNAP_STEP), Value::Text(text));
+    }
+    values
 }
 
 impl CanvasMod {
@@ -809,6 +818,7 @@ impl CanvasMod {
         };
         CommandDef::new(command_id(CMD_SET_SNAP_STEP), "Snap Step…", run)
             .with_params(single(required(PARAM_SNAP_STEP, "Snap step", ty)))
+            .with_start(snap_step_start)
     }
 }
 

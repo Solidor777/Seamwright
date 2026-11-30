@@ -7,6 +7,7 @@ use seamwright_doc::{ObjectId, Value};
 
 use super::assert_close;
 use crate::canvas::snapping::{parse_snap_step, snap_step_text};
+use crate::canvas::{CanvasSettings, interface_settings};
 use crate::fixtures::{
     Shell, handle_world, pattern_geometry, piece_bounds, shell_bezier_triangle, shell_rect,
     undo_len,
@@ -309,10 +310,25 @@ fn the_snap_step_text_is_in_the_display_unit() {
         length: LengthUnit::Inch,
         ..DisplayUnits::default()
     };
-    assert_eq!(snap_step_text(6.35, &inches), "0.25");
-    assert_eq!(snap_step_text(25.4, &inches), "1");
-    assert_eq!(snap_step_text(100.0, &DisplayUnits::default()), "100");
-    let text = snap_step_text(1.0 / 3.0, &DisplayUnits::default());
+    let shown = |step_mm: f64, units: &DisplayUnits| {
+        let settings = CanvasSettings {
+            snap_step: step_mm,
+            ..CanvasSettings::default()
+        };
+        let interface = interface_settings(&settings, units);
+        let Some(Value::Number { value, .. }) = interface.get("canvas.snap_step") else {
+            panic!("the shell publishes the snap step");
+        };
+        interface.to_display_length(*value)
+    };
+    assert_eq!(snap_step_text(shown(6.35, &inches)), "0.25");
+    assert_eq!(snap_step_text(shown(25.4, &inches)), "1");
+    assert_eq!(snap_step_text(shown(12.7, &inches)), "0.5");
+    assert_eq!(
+        snap_step_text(shown(100.0, &DisplayUnits::default())),
+        "100"
+    );
+    let text = snap_step_text(shown(1.0 / 3.0, &DisplayUnits::default()));
     assert_close(parse_snap_step(&text).unwrap(), 1.0 / 3.0, 1e-6);
 }
 

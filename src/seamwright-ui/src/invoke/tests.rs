@@ -4,7 +4,8 @@
 use std::sync::Mutex;
 
 use seamwright_cmd::{
-    CommandDef, CommandId, Mod, PromptField, PromptLayout, Registrar, RegistryError, Session,
+    CommandDef, CommandId, InterfaceSettings, Mod, PromptField, PromptLayout, Registrar,
+    RegistryError, Session,
 };
 use seamwright_doc::{
     ChoiceOption, ParamDef, ParamName, ParamSchema, ParamType, ParamValues, Value,
@@ -449,4 +450,56 @@ fn a_prompt_function_decides_whether_the_prompt_opens_and_what_it_shows() {
     shell.click("Run");
     assert_eq!(RESTYLED.lock().unwrap().len(), 2);
     assert_eq!(RESTYLED.lock().unwrap()[1], Value::Choice("bold".into()));
+}
+
+/// The prompt of `show.label` opens with the canvas snap step, which its start function reads
+/// from the interface settings.
+fn step_start(_session: &Session, interface: &InterfaceSettings) -> ParamValues {
+    let mut values = ParamValues::new();
+    if let Some(Value::Number { value, .. }) = interface.get("canvas.snap_step") {
+        values.insert(
+            ParamName::new("label").unwrap(),
+            Value::Text(format!("step {value}")),
+        );
+    }
+    values
+}
+
+/// A mod whose one command prefills its text field from the canvas settings.
+struct ShowMod;
+
+impl Mod for ShowMod {
+    /// The namespace of the mod.
+    fn namespace(&self) -> &str {
+        "show"
+    }
+
+    /// Registers `show.label`, which has a required text parameter and a start function.
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        let params = ParamSchema::new(vec![ParamDef {
+            name: ParamName::new("label").unwrap(),
+            label: "Label".into(),
+            ty: ParamType::Text {
+                multiline: false,
+                max_chars: 64,
+            },
+            default: None,
+        }])
+        .unwrap();
+        let id = CommandId::parse("show.label").unwrap();
+        registrar.command(
+            CommandDef::new(id, "Show label", |_context, _params| Ok(()))
+                .with_params(params)
+                .with_start(step_start),
+        )
+    }
+}
+
+/// A command from a mod can prefill a prompt field from the canvas settings through its start
+/// function.
+#[test]
+fn a_start_function_prefills_a_field_from_the_canvas_settings() {
+    let mut shell = Shell::start_owned(|config| config.with_mod(Box::new(ShowMod)));
+    shell.run_from_palette("show.label");
+    assert_eq!(shell.field_text("Label").as_deref(), Some("step 25"));
 }

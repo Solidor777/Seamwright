@@ -273,6 +273,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
             run_paste(cx, params, Reflect::No)
         })
         .with_params(paste)
+        .with_system_clipboard_read()
         .with_shortcut(chord("Mod+V")),
     )?;
     let mut defs = paste_defs();
@@ -288,6 +289,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
             run_paste(cx, params, Reflect::Yes)
         })
         .with_params(mirrored)
+        .with_system_clipboard_read()
         .with_shortcut(chord("Mod+Shift+V")),
     )
 }
