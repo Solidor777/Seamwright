@@ -48,3 +48,22 @@
 - Added the executable's native file pickers, log file, and a console hidden in Windows release builds.
 - Wrote the codebase skills for the document, command and interface crates.
 - Added the exit tests: an empty document opens, saves and reloads, and every shell action runs from menu, palette and shortcut, in the default window and in an 800 by 600 window.
+
+## 2026-11-30 — Milestone 2: 2D pattern core
+
+- Built the geometry crate: lines, Bezier, conic and spline curves, length, intersection, offset, flattening and side extremes.
+- Built the pattern model in the document crate: points, segments, contours, pieces and guides, with their schemas and typed views.
+- Added piece creation: polygon, rectangle, ellipse, spiral and freehand curve, by tool and by typed values.
+- Built the 2D canvas renderer and its host panel: pan, zoom, zoom to fit, zoom to selection, grid, rulers and guide lines.
+- Added internal lines and shapes, holes, and replication with count and interval.
+- Added selection of pieces, points and segments by click, box and lasso, select all, invert, select same, and lock.
+- Added transforms: move, rotate, scale, flip, pivot, typed values, arrow-key nudge, align and distribute.
+- Added point and curve editing: add point, split by length or ratio, intersection points, convert point type, handle and curvature edit, smooth corner, round corner and reduce point count.
+- Added snapping to geometry, grid and guides with smart guides; the grid snap step is its own setting, typed with fractions.
+- Added 2D measurement and the edge-walking length comparison.
+- Added copy, paste, mirror paste and delete with dependents handled; every paste reads the system clipboard first.
+- Engine additions: list values and parameters, gesture cancel, pointer tool input, `ToolDef::values`, `Fragment` with `Transaction::insert_fragment`, the session clipboard, `CommandDef::with_prompt`, `CommandDef::with_system_clipboard_read`, `CommandDef::with_start` with `InterfaceSettings`, and `ToolView`.
+- Shell additions: the canvas panel and its modes, the parameter prompt layout, the system clipboard bridge and the snap step field.
+- Wrote the geometry, render and pattern codebase skills and updated the document, command and interface skills.
+- Added the exit tests: a bodice block is drawn by hand, edited, saved and reloaded with identical geometry.
+- CI installs a software Vulkan driver on Linux so the canvas tests render there.

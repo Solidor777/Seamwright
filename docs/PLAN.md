@@ -8,21 +8,6 @@
 - Feature source: `docs/research/commercial-capabilities/manual-inventory.md`. Each milestone names the inventory areas it covers.
 - Every milestone ends with a runnable program, passing gates on all three operating systems, and an entry appended to the work log.
 
-## Milestone 2: 2D pattern core
-
-- Build the geometry crate: points, lines, arcs, Bezier and spline curves, length, intersection, offset, flattening.
-- Build the 2D canvas renderer and its host panel: pan, zoom, zoom to fit, zoom to selection.
-- Add piece creation: polygon, rectangle, ellipse, spiral, freehand curve.
-- Add internal lines and shapes, holes, and replication with count and interval.
-- Add selection of pieces, points and segments: click, box, lasso, invert, select by same property, lock.
-- Add transforms: move, rotate, scale, flip, pivot, typed values, arrow-key nudge, align and distribute.
-- Add point and curve editing: add point, split by length or ratio, convert point type, curvature edit, smooth corner, reduce point count.
-- Add snapping, smart guides, grid, rulers and guidelines.
-- Add 2D measurement tools and the edge-walking length comparison.
-- Add copy, paste, mirror paste and delete with dependents handled.
-- Exit: a bodice block can be drawn by hand, edited, saved and reloaded with identical geometry.
-- Inventory areas: drafting, pattern-edit (selection, transform and curve entries), display (2D entries).
-
 ## Milestone 3: First drape
 
 - Build the 3D view renderer and its host panel: orbit, pan, zoom, preset views, focus on selection.
