@@ -316,10 +316,14 @@ fn the_snap_step_text_is_in_the_display_unit() {
             ..CanvasSettings::default()
         };
         let interface = interface_settings(&settings, units);
-        interface.to_display_length(step_mm)
+        let Some(Value::Number { value, .. }) = interface.get("canvas.snap_step") else {
+            panic!("the shell publishes the snap step");
+        };
+        interface.to_display_length(*value)
     };
     assert_eq!(snap_step_text(shown(6.35, &inches)), "0.25");
     assert_eq!(snap_step_text(shown(25.4, &inches)), "1");
+    assert_eq!(snap_step_text(shown(12.7, &inches)), "0.5");
     assert_eq!(
         snap_step_text(shown(100.0, &DisplayUnits::default())),
         "100"

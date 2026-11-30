@@ -770,51 +770,17 @@ impl CanvasMod {
     }
 }
 
-/// The name, in the interface settings a prompt reads, of the grid spacing in millimetres.
-const SETTING_GRID_SPACING: &str = "canvas.grid_spacing";
-
 /// The name, in the interface settings a prompt reads, of the snap step in millimetres.
 const SETTING_SNAP_STEP: &str = "canvas.snap_step";
 
-/// The canvas settings as the interface settings a command's prompt reads: every distance in
-/// millimetres and every on-off setting as a bool, each under `canvas.` and the setting's name,
-/// with the length of the display length unit.
+/// The canvas settings as the interface settings a command's prompt reads: the snap step in
+/// millimetres under `canvas.snap_step`, with the length of the display length unit.
 pub(crate) fn interface_settings(
     settings: &CanvasSettings,
     units: &DisplayUnits,
 ) -> InterfaceSettings {
-    let flags = [
-        ("canvas.grid_auto", settings.grid_auto),
-        ("canvas.show_grid", settings.show_grid),
-        ("canvas.show_rulers", settings.show_rulers),
-        ("canvas.show_guides", settings.show_guides),
-        ("canvas.show_names", settings.show_names),
-        ("canvas.show_lengths", settings.show_lengths),
-        (
-            "canvas.show_reference_outline",
-            settings.show_reference_outline,
-        ),
-        ("canvas.autopan", settings.autopan),
-        ("canvas.lasso", settings.lasso),
-        ("canvas.snap_geometry", settings.snap_geometry),
-        ("canvas.snap_grid", settings.snap_grid),
-        ("canvas.smart_guides", settings.smart_guides),
-        ("canvas.snap_guides", settings.snap_guides),
-    ];
-    let distances = [
-        (SETTING_GRID_SPACING, settings.grid_spacing),
-        (SETTING_SNAP_STEP, settings.snap_step),
-        ("canvas.nudge_step", settings.nudge_step),
-        ("canvas.nudge_large_step", settings.nudge_large_step),
-    ];
-    let mut interface = InterfaceSettings::new(units.from_display(Unit::Millimetre, 1.0));
-    for (name, value) in flags {
-        interface = interface.with(name, Value::Bool(value));
-    }
-    for (name, millimetres) in distances {
-        interface = interface.with(name, Value::mm(millimetres));
-    }
-    interface
+    InterfaceSettings::new(units.from_display(Unit::Millimetre, 1.0))
+        .with(SETTING_SNAP_STEP, Value::mm(settings.snap_step))
 }
 
 /// The values the prompt of `canvas.set_snap_step` opens with: the snap step field shows the

@@ -1009,7 +1009,7 @@ impl ShellApp {
     }
 
     /// Starts `action` as `start` does, for a paste event whose text was just read from the
-    /// system clipboard, so a paste command runs at once.
+    /// system clipboard, so a command that reads the system clipboard runs at once.
     fn start_after_paste(&mut self, action: &Action) {
         self.clipboard.set_checked(true);
         self.start(action);
@@ -1224,9 +1224,9 @@ impl ShellApp {
     /// other press is looked up in the keymap. A press that starts something is removed from
     /// the frame's events. A held key's repeat starts nothing and stays in the events.
     /// A paste event whose text is a pattern fragment becomes the session clipboard before the
-    /// keymap runs its chord, or before the paste command that waits for the text runs (a paste
-    /// command started any other way asks the toolkit for the text first, see `invoke`). Any
-    /// other paste text is refused with a status message and starts nothing.
+    /// keymap runs its chord, or before the command that waits for the text runs (a command that
+    /// reads the system clipboard, started any other way, asks the toolkit for the text first, see
+    /// `invoke`). Any other paste text is refused with a status message and starts nothing.
     fn dispatch_shortcuts(&mut self, ctx: &egui::Context) {
         let capturing = self
             .preferences_window

@@ -29,8 +29,7 @@ pub type RunFn =
 pub type SuggestFn = fn(&Document, &Selection, &ParamValues) -> Option<ParamValues>;
 
 /// Interface settings a command's prompt can read before it opens: named values in stored units
-/// (lengths in millimetres, angles in radians) and the length of the unit the interface shows
-/// lengths in.
+/// (lengths in millimetres) and the length of the unit the interface shows lengths in.
 ///
 /// # Examples
 ///
@@ -59,7 +58,7 @@ impl InterfaceSettings {
     /// ```
     /// use seamwright_cmd::InterfaceSettings;
     ///
-    /// assert_eq!(InterfaceSettings::new(10.0).length_unit_mm(), 10.0);
+    /// assert_eq!(InterfaceSettings::new(10.0).to_display_length(25.0), 2.5);
     /// ```
     pub fn new(length_unit_mm: f64) -> InterfaceSettings {
         InterfaceSettings {
@@ -95,19 +94,6 @@ impl InterfaceSettings {
     /// ```
     pub fn get(&self, name: &str) -> Option<&Value> {
         self.values.get(name)
-    }
-
-    /// The length of one display length unit, in millimetres.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use seamwright_cmd::InterfaceSettings;
-    ///
-    /// assert_eq!(InterfaceSettings::new(25.4).length_unit_mm(), 25.4);
-    /// ```
-    pub fn length_unit_mm(&self) -> f64 {
-        self.length_unit_mm
     }
 
     /// `millimetres` as a number of display length units.
@@ -258,11 +244,13 @@ pub struct CommandDef {
     /// itself. Without it the prompt opens when a parameter has no default or the command has a
     /// `suggest` function.
     pub prompt: Option<PromptFn>,
-    /// Proposes the values the parameter prompt opens with, from the interface settings.
+    /// Proposes the values the parameter prompt opens with, from the interface settings. It runs
+    /// only when the parameter prompt opens; a command that runs without a prompt never calls it.
     pub start: Option<StartFn>,
     /// Whether the interface reads the system clipboard before it runs the command: text there
-    /// that is a pattern fragment becomes the session clipboard and the command then runs; other
-    /// text runs nothing and shows a status message.
+    /// that is a pattern fragment becomes the session clipboard and the command then runs. Empty
+    /// or non-text clipboard content runs nothing and shows nothing; text that is not a pattern
+    /// fragment runs nothing and shows a status message.
     pub reads_system_clipboard: bool,
 }
 
@@ -361,7 +349,8 @@ impl CommandDef {
         self
     }
 
-    /// Sets the function that proposes the values the parameter prompt opens with.
+    /// Sets the function that proposes the values the parameter prompt opens with. It runs only
+    /// when the parameter prompt opens.
     ///
     /// # Examples
     ///

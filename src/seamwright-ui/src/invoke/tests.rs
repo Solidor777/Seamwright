@@ -452,14 +452,14 @@ fn a_prompt_function_decides_whether_the_prompt_opens_and_what_it_shows() {
     assert_eq!(RESTYLED.lock().unwrap()[1], Value::Choice("bold".into()));
 }
 
-/// The prompt of `show.label` opens with the canvas grid spacing, which its start function reads
+/// The prompt of `show.label` opens with the canvas snap step, which its start function reads
 /// from the interface settings.
-fn spacing_start(_session: &Session, interface: &InterfaceSettings) -> ParamValues {
+fn step_start(_session: &Session, interface: &InterfaceSettings) -> ParamValues {
     let mut values = ParamValues::new();
-    if let Some(Value::Number { value, .. }) = interface.get("canvas.grid_spacing") {
+    if let Some(Value::Number { value, .. }) = interface.get("canvas.snap_step") {
         values.insert(
             ParamName::new("label").unwrap(),
-            Value::Text(format!("spacing {value}")),
+            Value::Text(format!("step {value}")),
         );
     }
     values
@@ -490,7 +490,7 @@ impl Mod for ShowMod {
         registrar.command(
             CommandDef::new(id, "Show label", |_context, _params| Ok(()))
                 .with_params(params)
-                .with_start(spacing_start),
+                .with_start(step_start),
         )
     }
 }
@@ -501,5 +501,5 @@ impl Mod for ShowMod {
 fn a_start_function_prefills_a_field_from_the_canvas_settings() {
     let mut shell = Shell::start_owned(|config| config.with_mod(Box::new(ShowMod)));
     shell.run_from_palette("show.label");
-    assert_eq!(shell.field_text("Label").as_deref(), Some("spacing 10"));
+    assert_eq!(shell.field_text("Label").as_deref(), Some("step 25"));
 }

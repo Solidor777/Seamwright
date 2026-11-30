@@ -12,7 +12,7 @@ mod tests;
 /// (the system clipboard held no text) is dropped, so a later paste is not taken for it.
 const REQUEST_FRAMES: u8 = 2;
 
-/// A paste command waiting for the text of the system clipboard.
+/// A command that reads the system clipboard, waiting for the text of the system clipboard.
 #[derive(Debug)]
 struct WaitingPaste {
     /// The command to run when the text is a pattern fragment.
@@ -23,16 +23,16 @@ struct WaitingPaste {
     frames_left: u8,
 }
 
-/// Tracks which session clipboard change the system clipboard already holds, and the paste command
-/// that waits for the system clipboard's text.
+/// Tracks which session clipboard change the system clipboard already holds, and the command that
+/// reads the system clipboard and waits for the system clipboard's text.
 #[derive(Debug, Default)]
 pub(crate) struct SystemClipboard {
     /// The `Session::clipboard_serial` value whose fragment was last written to, or read from,
     /// the system clipboard.
     synced: u64,
-    /// The paste command that waits for the text of the system clipboard, if any.
+    /// The command that waits for the text of the system clipboard, if any.
     waiting: Option<WaitingPaste>,
-    /// Whether the system clipboard was read for the paste command now being started.
+    /// Whether the system clipboard was read for the command now being started.
     checked: bool,
 }
 
@@ -66,7 +66,7 @@ impl SystemClipboard {
         });
     }
 
-    /// Takes the held paste command, if any.
+    /// Takes the held command, if any.
     pub(crate) fn take_waiting(&mut self) -> Option<CommandId> {
         self.waiting.take().map(|waiting| waiting.command)
     }
@@ -76,7 +76,7 @@ impl SystemClipboard {
         self.checked = checked;
     }
 
-    /// Asks the toolkit for the system clipboard's text when a paste command waits for it and has
+    /// Asks the toolkit for the system clipboard's text when a command waits for it and has
     /// not asked yet, and drops the command when no text arrived within `REQUEST_FRAMES`. Run once
     /// at the end of each frame.
     pub(crate) fn request(&mut self, ctx: &egui::Context) {
