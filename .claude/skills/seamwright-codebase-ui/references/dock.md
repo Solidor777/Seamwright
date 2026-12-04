@@ -7,7 +7,7 @@ File: `dock` (the docking tree, the named layouts and `layouts.json`).
 - `ShellApp` holds one `Dock`. It changes the dock through `ShellRequest` (`ResetLayout`, `SaveLayout`, `UseLayout`, `TogglePanel`, `FocusNextPanel`) drained after the frame, and calls `Dock::ui` and `Dock::names` directly while drawing.
 - `Dock::load` takes `&Strings`, so its status messages follow the active language; the caller sets the language before loading.
 - `Dock::unusable_message` holds the message for a layouts file found unusable, which `ShellApp` shows again when a save writes nothing.
-- A layout name in the View menu is `MenuEntry::Layout`; a click queues a `PanelEffect::Run` of `shell.use_layout`, so `MenuBar::show` takes the effect queue.
+- A layout name in the Window menu's Layouts submenu is `MenuEntry::Layout`; a click queues a `PanelEffect::Run` of `shell.use_layout`, so `MenuBar::show` takes the effect queue.
 
 ## Invariants and gotchas
 
