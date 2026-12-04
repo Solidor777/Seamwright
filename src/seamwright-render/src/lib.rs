@@ -7,3 +7,4 @@
 pub mod canvas;
 #[cfg(test)]
 mod fixtures;
+pub mod view3d;

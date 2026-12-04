@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The fixed perspective camera: matrices, pointer rays and projection to the screen.
+
+use glam::dcamera::rh::{proj::directx, view};
+use glam::{DMat4, DVec2, DVec3};
+use seamwright_geom::Ray3;
+
+/// A perspective camera looking at a target point.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_render::view3d::Camera;
+///
+/// let camera = Camera::fixed();
+/// assert_eq!(camera.near, 10.0);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    /// Eye position, in millimetres.
+    pub eye: DVec3,
+    /// Point looked at, in millimetres.
+    pub target: DVec3,
+    /// Up direction; need not be a unit vector.
+    pub up: DVec3,
+    /// Vertical field of view, in radians.
+    pub fov_y: f64,
+    /// Near plane distance, in millimetres.
+    pub near: f64,
+    /// Far plane distance, in millimetres.
+    pub far: f64,
+}
+
+impl Camera {
+    /// The camera of the 3D view: eye (0, 1000, 2000) mm, looking at the origin, Y up, a 45
+    /// degree vertical field of view, near plane 10 mm and far plane 100 000 mm.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glam::DVec3;
+    /// use seamwright_render::view3d::Camera;
+    ///
+    /// assert_eq!(Camera::fixed().eye, DVec3::new(0.0, 1000.0, 2000.0));
+    /// ```
+    pub fn fixed() -> Camera {
+        Camera {
+            eye: DVec3::new(0.0, 1000.0, 2000.0),
+            target: DVec3::ZERO,
+            up: DVec3::Y,
+            fov_y: std::f64::consts::FRAC_PI_4,
+            near: 10.0,
+            far: 100_000.0,
+        }
+    }
+
+    /// The world-to-camera matrix of a right-handed look-at.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glam::DVec3;
+    /// use seamwright_render::view3d::Camera;
+    ///
+    /// let camera = Camera::fixed();
+    /// let at_eye = camera.view().transform_point3(camera.eye);
+    /// assert!(at_eye.length() < 1e-9);
+    /// ```
+    pub fn view(&self) -> DMat4 {
+        view::look_at_mat4(self.eye, self.target, self.up.normalize())
+    }
+
+    /// The camera-to-clip matrix for a viewport of width over height `aspect`. Clip depth runs
+    /// from 0 at the near plane to 1 at the far plane, as wgpu expects.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_render::view3d::Camera;
+    ///
+    /// let camera = Camera::fixed();
+    /// let m = camera.projection(4.0 / 3.0);
+    /// assert!(m.x_axis.x < m.y_axis.y);
+    /// ```
+    pub fn projection(&self, aspect: f64) -> DMat4 {
+        directx::perspective(self.fov_y, aspect, self.near, self.far)
+    }
+
+    /// The world ray through `pixel`, in points from the top-left corner of a viewport of
+    /// `viewport` points. The ray starts at the eye.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glam::DVec2;
+    /// use seamwright_render::view3d::Camera;
+    ///
+    /// let camera = Camera::fixed();
+    /// let ray = camera.ray(DVec2::new(400.0, 300.0), DVec2::new(800.0, 600.0));
+    /// assert!(ray.dir.dot(-camera.eye.normalize()) > 0.999_999);
+    /// ```
+    pub fn ray(&self, pixel: DVec2, viewport: DVec2) -> Ray3 {
+        let half_tan = (self.fov_y / 2.0).tan();
+        let x = (2.0 * pixel.x / viewport.x - 1.0) * half_tan * viewport.x / viewport.y;
+        let y = (1.0 - 2.0 * pixel.y / viewport.y) * half_tan;
+        let dir = self
+            .view()
+            .inverse()
+            .transform_vector3(DVec3::new(x, y, -1.0))
+            .normalize();
+        Ray3 {
+            origin: self.eye,
+            dir,
+        }
+    }
+
+    /// The position of `point` on the screen, in points from the top-left corner of a viewport
+    /// of `viewport` points, or `None` for a point at or behind the eye plane.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glam::{DVec2, DVec3};
+    /// use seamwright_render::view3d::Camera;
+    ///
+    /// let camera = Camera::fixed();
+    /// let at = camera.project(DVec3::ZERO, DVec2::new(800.0, 600.0)).unwrap();
+    /// assert!((at - DVec2::new(400.0, 300.0)).length() < 1e-9);
+    /// ```
+    pub fn project(&self, point: DVec3, viewport: DVec2) -> Option<DVec2> {
+        let in_view = self.view().transform_point3(point);
+        if in_view.z >= 0.0 {
+            return None;
+        }
+        let ndc = self
+            .projection(viewport.x / viewport.y)
+            .project_point3(in_view);
+        Some(DVec2::new(
+            (ndc.x + 1.0) / 2.0 * viewport.x,
+            (1.0 - ndc.y) / 2.0 * viewport.y,
+        ))
+    }
+
+    /// The millimetres one point of the screen spans at the depth of `point` (its distance along
+    /// the view direction).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glam::{DVec2, DVec3};
+    /// use seamwright_render::view3d::Camera;
+    ///
+    /// let camera = Camera::fixed();
+    /// let viewport = DVec2::new(800.0, 600.0);
+    /// let near = camera.pixel_size_at(DVec3::ZERO, viewport);
+    /// let far = camera.pixel_size_at(DVec3::new(0.0, 0.0, -1000.0), viewport);
+    /// assert!(far > near);
+    /// ```
+    pub fn pixel_size_at(&self, point: DVec3, viewport: DVec2) -> f64 {
+        let depth = -self.view().transform_point3(point).z;
+        2.0 * depth * (self.fov_y / 2.0).tan() / viewport.y
+    }
+}
+
+#[cfg(test)]
+mod tests;
