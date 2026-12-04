@@ -10,21 +10,69 @@
 
 ## Milestone 3: First drape
 
-- Build the 3D view renderer and its host panel: orbit, pan, zoom, preset views, focus on selection.
-- Import an avatar mesh from OBJ and glTF with scale and unit handling.
+- Build in parts; design and plan each part when the part before it ends.
+
+### 3.1 Primitives and the 3D view
+
+- Build the 3D view renderer and its host panel with a fixed camera, lit shapes and a ground grid.
+- Add cone, cube, capsule and sphere primitives as document objects, from a menu and the toolbar.
+- Add the transform gizmo: move, rotate and scale handles in world axes.
+- Add typed position, rotation, scale and shape sizes of primitives in the property panel.
+- Add arithmetic in every number field.
+- Add property groups to parameter schemas, with a unit choice per property kept in the layout.
+- Add the object list panel, sharing one selection with the 2D canvas and the 3D view.
+- Add the shared delete command with a delete rule registered per kind.
+- Exit: a document with one of each primitive, placed with the gizmo and typed fields, saves and reopens unchanged.
+
+### 3.2 Camera controls
+
+- Add orbit, pan, zoom, preset views and focus on selection to the 3D view.
+
+### 3.3 One piece on a cube
+
 - Build piece meshing: constrained triangulation of outlines, internal lines and holes at a set particle distance.
-- Add piece placement around the body: gizmo, bounding volumes and placement points on the avatar, reset placement.
+- Build the CPU reference solver: membrane, bending, gravity, pins, collision with primitives.
+- Add the Simulate switch: the 3D drag grabs cloth while it is on and moves pieces while it is off; a 2D edit turns it off; a preference turns it back on after the edit, off by default.
+- Add reset of pieces to their placed positions.
 - Add typed 3D position and 3D rotation of a piece, beside its typed 2D position.
-- Add sewing relations: segment to segment and free spans, direction reversal, length mismatch check.
-- Build the CPU reference solver: membrane, bending, gravity, seam springs, pins, body collision from a signed-distance field.
-- Add simulation control: run, pause, reset, drag cloth while running.
-- Keep the 3D mesh in step with 2D edits.
-- Share one selection between the 2D canvas, the 3D view and the object list.
 - Add solver checks: energy derivative tests and the standard scenes named in the architecture document.
-- Exit: two rectangles sewn at the sides drape as a tube skirt on an imported avatar and follow a 2D edit.
+- Exit: a square piece drapes over a cube and settles.
+
+### 3.4 Two pieces sewn
+
+- Add sewing relations: segment to segment and free spans, direction reversal, length mismatch check, seam springs.
+- Exit: two squares sewn at one edge hang over a cube.
+
+### 3.5 Skirt on a cone
+
+- Keep the 3D mesh in step with 2D edits, carrying the draped shape onto the rebuilt mesh.
+- Exit: two rectangles sewn at the sides drape as a tube skirt on a cone and follow a 2D edit.
+
+### 3.6 Mesh import
+
+- Import a body mesh from OBJ and glTF with scale and unit handling, colliding like a primitive.
+
+### 3.7 Arrangement points
+
+- Add bounding volumes and arrangement points on primitives and imported meshes, and placement of pieces from them.
+
 - Inventory areas: simulation (core entries), sewing (core entries), arrangement (core entries), display (3D entries).
 
-## Milestone 4: Pattern editing depth
+## Milestone 4: Avatar and animation
+
+- Add avatar posing with forward and inverse kinematics, pose files and motion files.
+- Add pose and motion import from FBX, and joint mapping for imported skeletons.
+- Open choice: select the openly licensed body model for the parametric avatar.
+- Build the parametric avatar with a size editor driven by body measurements.
+- Add conversion of a body scan or dress form into a posable avatar.
+- Add accessories, skin offset, friction and soft-body settings.
+- Add garment animation: record, play back, clean up, keyframes, markers, camera motion.
+- Add vertex-cache import and export.
+- Add arrangement points and bounding volumes sized to the parametric avatar.
+- Exit: a dressed parametric avatar plays a walk cycle and exports the garment animation.
+- Inventory areas: avatar, animation.
+
+## Milestone 5: Pattern editing depth
 
 - Add cut, cut and sew, and joining two pieces into one.
 - Add outline offset, internal line offset, extend and trim to a target.
@@ -41,7 +89,7 @@
 - Exit: a lined jacket pattern can be developed from a block with seam allowances and markings.
 - Inventory areas: pattern-edit, pattern-annotation, darts-pleats-fullness.
 
-## Milestone 5: Parametric drafting
+## Milestone 6: Parametric drafting
 
 - Build the construction graph with incremental recomputation.
 - Add measurement tables, variables and a formula language with units.
@@ -53,7 +101,7 @@
 - Exit: an imported parametric pattern redraws correctly when a body measurement changes.
 - Inventory areas: drafting (parametric entry). Source: `docs/research/open-source/drafting-valentina-seamly2d.md`.
 
-## Milestone 6: Pattern exchange and print
+## Milestone 7: Pattern exchange and print
 
 - Import and export pattern DXF in the AAMA and ASTM dialects, with grading data where present.
 - Export and import vector patterns as PDF and SVG at true scale.
@@ -63,7 +111,7 @@
 - Exit: a pattern prints at true scale on tiled pages and round-trips through DXF with matching lengths.
 - Inventory areas: file-io (2D entries), layout-print.
 
-## Milestone 7: Simulation depth
+## Milestone 8: Simulation depth
 
 - Add fabric physical values with units, a preset library, and entry of values from standard fabric tests.
 - Add anisotropic stretch, shear, bending, damping, density, thickness and friction per fabric.
@@ -82,7 +130,7 @@
 - Exit: a multi-layer garment with pleats and elastic drapes without pass-through and reports a strain map.
 - Inventory areas: simulation, sewing, arrangement, measurement-fit (fit map entries).
 
-## Milestone 8: GPU solver
+## Milestone 9: GPU solver
 
 - Open choice: select the GPU solver method, with a written comparison against the reference solver.
 - Build the wgpu compute solver with GPU collision.
@@ -92,7 +140,7 @@
 - Exit: a shirt at fine particle distance simulates at interactive rate and matches the reference solver within a stated tolerance.
 - Inventory areas: simulation (solver choice and preset entries).
 
-## Milestone 9: Grading and fit
+## Milestone 10: Grading and fit
 
 - Add size groups, size tables and grading rules per point and per edge.
 - Add grading of notches, internal lines, graphics and trims.
@@ -104,7 +152,7 @@
 - Exit: a graded size set drapes on paired avatars and reports its points of measure per size.
 - Inventory areas: grading, measurement-fit.
 
-## Milestone 10: Trims and construction details
+## Milestone 11: Trims and construction details
 
 - Add buttons and buttonholes: placement, styles, fastening, custom shapes from mesh and image.
 - Add zippers with tape, slider, puller and stopper, and custom parts from mesh.
@@ -116,7 +164,7 @@
 - Exit: a shirt carries a working button placket, topstitching and a bound neckline in 2D and 3D.
 - Inventory areas: trims.
 
-## Milestone 11: Materials, textures and graphics
+## Milestone 12: Materials, textures and graphics
 
 - Build the material model: base colour, normal, roughness, metalness, opacity, displacement, front, back and side.
 - Add texture placement on pieces in 2D and 3D with grain alignment.
@@ -132,7 +180,7 @@
 - Exit: a garment shows correct fabric appearance per colourway and exports baked textures.
 - Inventory areas: fabric, graphics, colorway, uv-texture, rendering (material entries).
 
-## Milestone 12: Rendering and output
+## Milestone 13: Rendering and output
 
 - Add lights, image-based lighting, shadows and backgrounds.
 - Add scene cameras, saved views and a physical camera model.
@@ -143,19 +191,6 @@
 - Add display styles for garment and avatar.
 - Exit: a garment renders to a still image and a turntable video at a user-set resolution.
 - Inventory areas: rendering, display, tech-pack (schematic entry).
-
-## Milestone 13: Avatar and animation
-
-- Add avatar posing with forward and inverse kinematics, pose files and motion files.
-- Add pose and motion import from FBX, and joint mapping for imported skeletons.
-- Open choice: select the openly licensed body model for the parametric avatar.
-- Build the parametric avatar with a size editor driven by body measurements.
-- Add conversion of a body scan or dress form into a posable avatar.
-- Add accessories, skin offset, friction and soft-body settings.
-- Add garment animation: record, play back, clean up, keyframes, markers, camera motion.
-- Add vertex-cache import and export.
-- Exit: a dressed parametric avatar plays a walk cycle and exports the garment animation.
-- Inventory areas: avatar, animation.
 
 ## Milestone 14: Interoperability
 

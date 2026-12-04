@@ -86,8 +86,8 @@
 
 ## Geometry
 
-- Make `Curve::intersect` fast for curves that lie on each other along part of their length, or run within 1e-6 mm of each other: both subdivide along the whole stretch (tens of milliseconds at 100 mm, about a second at 1000 mm in a release build), and snapping calls it on every pointer frame. Deferred to Milestone 4 (in `docs/PLAN.md`), which adds outline offset and seam allowance.
+- Make `Curve::intersect` fast for curves that lie on each other along part of their length, or run within 1e-6 mm of each other: both subdivide along the whole stretch (tens of milliseconds at 100 mm, about a second at 1000 mm in a release build), and snapping calls it on every pointer frame. Deferred to Milestone 5 (in `docs/PLAN.md`), which adds outline offset and seam allowance.
 
 ## Pattern annotation
 
-- Add notches placed while walking two edges, in Milestone 4 with the other notch work.
+- Add notches placed while walking two edges, in Milestone 5 with the other notch work.
