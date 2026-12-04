@@ -132,6 +132,8 @@ struct FieldState {
     value: FieldValue,
     /// Every change the field reported, in order.
     changes: Vec<ParamChange>,
+    /// Whether a reported change replaces the shown value, as a caller that applies it does.
+    follow: bool,
 }
 
 /// A harness that draws `def` with `value` in `units` through `param_field`.
@@ -140,7 +142,18 @@ fn field_harness(
     value: FieldValue,
     units: DisplayUnits,
 ) -> egui_kittest::Harness<'static, FieldState> {
+    harness_following(def, value, units, false)
+}
+
+/// Like `field_harness`; with `follow` set, a reported whole-value change becomes the shown value.
+fn harness_following(
+    def: ParamDef,
+    value: FieldValue,
+    units: DisplayUnits,
+    follow: bool,
+) -> egui_kittest::Harness<'static, FieldState> {
     let state = FieldState {
+        follow,
         strings: Strings::new(builtin_tables().unwrap(), "en").unwrap(),
         units,
         def,
@@ -157,6 +170,9 @@ fn field_harness(
                 enabled: true,
             };
             if let Some(change) = param_field(ui, &state.def, &state.value, &env) {
+                if let (true, ParamEdit::Set(value)) = (state.follow, &change.edit) {
+                    state.value = FieldValue::Single(value.clone());
+                }
                 state.changes.push(change);
             }
         },
@@ -505,5 +521,250 @@ fn a_list_field_with_no_value_yet_is_editable() {
             Value::Point(DVec2::new(1.0, 2.0)),
             Value::Point(DVec2::new(3.0, 4.0)),
         ])))
+    );
+}
+
+/// A length parameter of 0 to 1000 mm, labelled "Width".
+fn width_def() -> ParamDef {
+    ParamDef {
+        name: ParamName::new("width").unwrap(),
+        label: "Width".into(),
+        ty: ParamType::Number {
+            unit: Unit::Millimetre,
+            min: 0.0,
+            max: 1000.0,
+        },
+        default: Some(Value::mm(1.0)),
+    }
+}
+
+/// Units that show lengths in `length` and angles in degrees.
+fn shown_in(length: LengthUnit) -> DisplayUnits {
+    DisplayUnits {
+        length,
+        angle: AngleUnit::Degree,
+    }
+}
+
+/// Focuses the field labelled `label`, replaces its text with `text` and presses Enter.
+fn enter_text(harness: &mut egui_kittest::Harness<'static, FieldState>, label: &str, text: &str) {
+    harness.get_by_label(label).click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.event(egui::Event::Text(text.to_owned()));
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+}
+
+/// The role and the value text of the field labelled `label`.
+fn role_and_text(
+    harness: &egui_kittest::Harness<'static, FieldState>,
+    label: &str,
+) -> (egui::accesskit::Role, String) {
+    let node = harness.get_by_label(label);
+    (
+        node.accesskit_node().role(),
+        node.accesskit_node().value().unwrap_or_default(),
+    )
+}
+
+/// The colour that the painted text `text` has, if some text shape shows exactly it.
+fn painted_colour(
+    harness: &egui_kittest::Harness<'static, FieldState>,
+    text: &str,
+) -> Option<egui::Color32> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.text() == text => shape
+                .galley
+                .job
+                .sections
+                .first()
+                .map(|section| section.format.color),
+            _ => None,
+        })
+}
+
+#[test]
+fn typed_arithmetic_writes_the_result_read_in_the_display_unit() {
+    let angle = ParamDef {
+        name: ParamName::new("angle").unwrap(),
+        label: "Angle".into(),
+        ty: ParamType::Number {
+            unit: Unit::Radian,
+            min: 0.0,
+            max: 7.0,
+        },
+        default: Some(Value::Number {
+            value: 0.0,
+            unit: Unit::Radian,
+        }),
+    };
+    let start = FieldValue::Single(Value::mm(5.0));
+    let cases = [
+        (LengthUnit::Millimetre, "35+35", 70.0),
+        (LengthUnit::Centimetre, "1+1", 20.0),
+        (LengthUnit::Inch, "2 1/2", 63.5),
+    ];
+    for (length, text, millimetres) in cases {
+        let change = type_into_field(&width_def(), &start, &shown_in(length), text);
+        let Some(ParamChange {
+            edit: ParamEdit::Set(Value::Number { value, .. }),
+            ..
+        }) = change
+        else {
+            panic!("{text} must write a number");
+        };
+        assert!((value - millimetres).abs() < 1e-9, "{text}: {value}");
+    }
+    let change = type_into_field(
+        &angle,
+        &FieldValue::Single(Value::Number {
+            value: 0.5,
+            unit: Unit::Radian,
+        }),
+        &DisplayUnits::default(),
+        "45*2",
+    );
+    let Some(ParamChange {
+        edit: ParamEdit::Set(Value::Number { value, .. }),
+        ..
+    }) = change
+    else {
+        panic!("45*2 must write a number");
+    };
+    assert!((value - FRAC_PI_2).abs() < 1e-12, "{value}");
+}
+
+#[test]
+fn a_typed_result_is_shown_formatted_like_any_value() {
+    let mut harness = harness_following(
+        width_def(),
+        FieldValue::Single(Value::mm(5.0)),
+        DisplayUnits::default(),
+        true,
+    );
+    harness.run();
+    enter_text(&mut harness, "Width", "35+35");
+    let (role, text) = role_and_text(&harness, "Width");
+    assert_eq!(role, egui::accesskit::Role::SpinButton);
+    assert!(text.starts_with("70") && !text.contains('+'), "{text}");
+}
+
+#[test]
+fn invalid_arithmetic_stays_in_the_error_colour_and_writes_nothing() {
+    let mut harness = harness_following(
+        width_def(),
+        FieldValue::Single(Value::mm(5.0)),
+        DisplayUnits::default(),
+        true,
+    );
+    harness.run();
+    enter_text(&mut harness, "Width", "12+");
+    assert!(harness.state().changes.is_empty());
+    assert_eq!(
+        role_and_text(&harness, "Width"),
+        (egui::accesskit::Role::TextInput, "12+".to_owned())
+    );
+    assert_eq!(
+        painted_colour(&harness, "12+"),
+        Some(harness.ctx.global_style().visuals.error_fg_color)
+    );
+    enter_text(&mut harness, "Width", "12+3");
+    let changes = &harness.state().changes;
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].edit, ParamEdit::Set(Value::mm(15.0)));
+    let (role, text) = role_and_text(&harness, "Width");
+    assert_eq!(role, egui::accesskit::Role::SpinButton);
+    assert!(text.starts_with("15"), "{text}");
+}
+
+#[test]
+fn escape_drops_refused_text() {
+    let mut harness = harness_following(
+        width_def(),
+        FieldValue::Single(Value::mm(5.0)),
+        DisplayUnits::default(),
+        true,
+    );
+    harness.run();
+    enter_text(&mut harness, "Width", "12+");
+    harness.get_by_label("Width").click();
+    harness.run();
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    let (role, text) = role_and_text(&harness, "Width");
+    assert_eq!(role, egui::accesskit::Role::SpinButton);
+    assert!(text.starts_with('5'), "{text}");
+    assert!(harness.state().changes.is_empty());
+}
+
+#[test]
+fn leaving_a_mixed_field_untouched_keeps_the_dash() {
+    let mut harness = harness_following(
+        width_def(),
+        FieldValue::Mixed(Value::mm(5.0)),
+        DisplayUnits::default(),
+        true,
+    );
+    harness.run();
+    harness.get_by_label("Width").click();
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    let (role, text) = role_and_text(&harness, "Width");
+    assert_eq!(role, egui::accesskit::Role::SpinButton);
+    assert_eq!(text, "—");
+    assert!(harness.state().changes.is_empty());
+}
+
+#[test]
+fn an_int_field_refuses_a_result_that_is_not_whole() {
+    let def = ParamDef {
+        name: ParamName::new("count").unwrap(),
+        label: "Count".into(),
+        ty: ParamType::Int { min: 0, max: 100 },
+        default: Some(Value::Int(1)),
+    };
+    let start = FieldValue::Single(Value::Int(5));
+    let units = DisplayUnits::default();
+    let mut harness = field_harness(def.clone(), start.clone(), units);
+    harness.run();
+    enter_text(&mut harness, "Count", "7/2");
+    assert!(harness.state().changes.is_empty());
+    assert_eq!(
+        role_and_text(&harness, "Count"),
+        (egui::accesskit::Role::TextInput, "7/2".to_owned())
+    );
+    let change = type_into_field(&def, &start, &units, "6/3");
+    assert_eq!(change.map(|c| c.edit), Some(ParamEdit::Set(Value::Int(2))));
+}
+
+#[test]
+fn each_point_coordinate_is_its_own_expression() {
+    let def = ParamDef {
+        name: ParamName::new("anchor").unwrap(),
+        label: "Anchor".into(),
+        ty: ParamType::Point,
+        default: Some(Value::Point(DVec2::ZERO)),
+    };
+    let start = FieldValue::Single(Value::Point(DVec2::new(1.0, 2.0)));
+    let units = DisplayUnits::default();
+    let mut harness = field_harness(def.clone(), start.clone(), units);
+    harness.run();
+    enter_text(&mut harness, "Anchor X", "10+5");
+    assert_eq!(
+        harness.state().changes.last().map(|c| c.edit.clone()),
+        Some(ParamEdit::PointX(15.0))
+    );
+    let mut harness = field_harness(def, start, units);
+    harness.run();
+    enter_text(&mut harness, "Anchor Y", "2*4");
+    assert_eq!(
+        harness.state().changes.last().map(|c| c.edit.clone()),
+        Some(ParamEdit::PointY(8.0))
     );
 }

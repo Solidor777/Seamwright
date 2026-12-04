@@ -150,7 +150,6 @@
     "command.canvas.set_grid_spacing": "Grid Spacing…",
     "command.canvas.set_snap_step": "Snap Step…",
     "param.command.canvas.set_snap_step.step": "Snap step",
-    "message.canvas.snap_step_text": "The snap step is a positive number or a fraction such as 1/4 or 2 1/2",
     "param.command.canvas.zoom_to.percent": "Percent",
     "param.command.canvas.set_piece_style.style": "Style",
     "param.command.canvas.set_grid_spacing.spacing": "Spacing",

@@ -6,8 +6,6 @@ use glam::dvec2;
 use seamwright_doc::{ObjectId, Value};
 
 use super::assert_close;
-use crate::canvas::snapping::{parse_snap_step, snap_step_text};
-use crate::canvas::{CanvasSettings, interface_settings};
 use crate::fixtures::{
     Shell, handle_world, pattern_geometry, piece_bounds, shell_bezier_triangle, shell_rect,
     undo_len,
@@ -275,61 +273,27 @@ fn text_that_is_no_length_leaves_the_snap_step_alone() {
     assert_close(shell.app().canvas_settings().snap_step, 25.0, 0.0);
 }
 
-/// The step text reads plain numbers, fractions and a whole number with a fraction, and nothing
-/// that is not a positive finite length.
+/// The prompt reads arithmetic in the display unit, and a division by zero sets nothing.
 #[test]
-fn the_step_text_reads_numbers_and_fractions() {
-    assert_eq!(parse_snap_step("25"), Some(25.0));
-    assert_eq!(parse_snap_step(" 0.5 "), Some(0.5));
-    assert_eq!(parse_snap_step("1/4"), Some(0.25));
-    assert_eq!(parse_snap_step("3/8"), Some(0.375));
-    assert_eq!(parse_snap_step("2 1/2"), Some(2.5));
-    for refused in [
-        "", "0", "-1", "1/0", "0/5", "1/", "/2", "1 2", "1/2/3", "2 -1/2", "inf", "1 1/2 in",
-    ] {
-        assert_eq!(parse_snap_step(refused), None, "{refused}");
-    }
+fn the_snap_step_prompt_takes_arithmetic_in_the_display_unit() {
+    let mut shell = Shell::start();
+    shell.app_mut().preferences_mut().units.length = LengthUnit::Inch;
+    shell.answer_command("canvas.set_snap_step", &[("Snap step", "1/0")]);
+    assert_close(shell.app().canvas_settings().snap_step, 25.0, 0.0);
+    shell.answer_command("canvas.set_snap_step", &[("Snap step", "2 1/2")]);
+    assert_close(shell.app().canvas_settings().snap_step, 63.5, 1e-9);
 }
 
-/// The snap step field opens with the current step, and shows the step just set the next time.
+/// The snap step field opens with the current step in the display unit, and shows the step just
+/// set the next time.
 #[test]
 fn the_snap_step_field_opens_with_the_current_step() {
     let mut shell = Shell::start();
     shell.run_from_palette("canvas.set_snap_step");
-    assert_eq!(shell.field_text("Snap step").as_deref(), Some("25"));
+    assert_eq!(shell.field_number("Snap step"), Some(25.0));
     shell.answer_prompt(&[("Snap step", "2 1/2")]);
     shell.run_from_palette("canvas.set_snap_step");
-    assert_eq!(shell.field_text("Snap step").as_deref(), Some("2.5"));
-}
-
-/// The field text is the step in the display unit, trimmed of trailing zeros, and reads back as
-/// the same step.
-#[test]
-fn the_snap_step_text_is_in_the_display_unit() {
-    let inches = DisplayUnits {
-        length: LengthUnit::Inch,
-        ..DisplayUnits::default()
-    };
-    let shown = |step_mm: f64, units: &DisplayUnits| {
-        let settings = CanvasSettings {
-            snap_step: step_mm,
-            ..CanvasSettings::default()
-        };
-        let interface = interface_settings(&settings, units);
-        let Some(Value::Number { value, .. }) = interface.get("canvas.snap_step") else {
-            panic!("the shell publishes the snap step");
-        };
-        interface.to_display_length(*value)
-    };
-    assert_eq!(snap_step_text(shown(6.35, &inches)), "0.25");
-    assert_eq!(snap_step_text(shown(25.4, &inches)), "1");
-    assert_eq!(snap_step_text(shown(12.7, &inches)), "0.5");
-    assert_eq!(
-        snap_step_text(shown(100.0, &DisplayUnits::default())),
-        "100"
-    );
-    let text = snap_step_text(shown(1.0 / 3.0, &DisplayUnits::default()));
-    assert_close(parse_snap_step(&text).unwrap(), 1.0 / 3.0, 1e-6);
+    assert_eq!(shell.field_number("Snap step"), Some(2.5));
 }
 
 /// The inch is 25.4 millimetres, so a quarter inch is 6.35 millimetres.
@@ -339,9 +303,8 @@ fn the_display_unit_converts_a_step_to_millimetres() {
         length: LengthUnit::Inch,
         ..DisplayUnits::default()
     };
-    let quarter = parse_snap_step("1/4").unwrap();
     assert_close(
-        units.from_display(seamwright_doc::Unit::Millimetre, quarter),
+        units.from_display(seamwright_doc::Unit::Millimetre, 0.25),
         6.35,
         1e-12,
     );
