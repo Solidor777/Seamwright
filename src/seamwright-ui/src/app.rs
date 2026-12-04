@@ -579,6 +579,9 @@ impl ShellApp {
         self.answer_recovery(drawn.recovery);
         self.answer_quit(drawn.quit);
         self.answer_close(drawn.close);
+        if !drawn.chosen.is_empty() {
+            ui.ctx().request_repaint();
+        }
         for action in drawn.chosen {
             self.start(&action);
         }
@@ -749,11 +752,13 @@ impl ShellApp {
             &self.gpu,
         );
         let layouts = self.dock.names();
+        let visible = self.dock.visible_panels();
         let bar = MenuBar {
             env,
             placements: &self.ui_registry,
             layouts: &layouts,
             recent: self.recent.paths(),
+            visible: &visible,
         };
         let top = egui::Panel::top("menu_bar");
         let mut chosen = top.show(ui, |ui| bar.show(ui, effects)).inner;
@@ -1043,8 +1048,7 @@ impl ShellApp {
             .filter(|_| self.session.is_enabled(command))
         else {
             let name = self.command_name(command);
-            let args = [("command", name.as_str())];
-            self.status = Some(self.strings.format(Text::StatusUnavailable, &args));
+            self.status = Some(self.unavailable_text(command, &name));
             return;
         };
         if self.clipboard.must_read(def) {
@@ -1197,11 +1201,31 @@ impl ShellApp {
         self.choose(entry);
     }
 
+    /// The status text for a disabled command named `name`: it carries the command's reason
+    /// when the command declares one.
+    fn unavailable_text(&self, command: &CommandId, name: &str) -> String {
+        let Some(reason) = self.session.disabled_reason(command) else {
+            let args = [("command", name)];
+            return self.strings.format(Text::StatusUnavailable, &args);
+        };
+        let registry = self.session.registry();
+        let reason = self
+            .strings
+            .message(registry, &reason, &self.preferences.units);
+        let args = [("command", name), ("reason", reason.as_str())];
+        self.strings.format(Text::StatusUnavailableBecause, &args)
+    }
+
     /// Does what the palette entry `entry` stands for.
     fn choose(&mut self, entry: PaletteEntry) {
         if !entry.enabled {
-            let args = [("command", entry.label.as_str())];
-            self.status = Some(self.strings.format(Text::StatusUnavailable, &args));
+            self.status = Some(match &entry.action {
+                PaletteAction::Command(command) => self.unavailable_text(command, &entry.label),
+                _ => {
+                    let args = [("command", entry.label.as_str())];
+                    self.strings.format(Text::StatusUnavailable, &args)
+                }
+            });
             return;
         }
         match entry.action {
@@ -1784,11 +1808,13 @@ impl ShellApp {
             &self.gpu,
         );
         let layouts = self.dock.names();
+        let visible = self.dock.visible_panels();
         let bar = MenuBar {
             env,
             placements: &self.ui_registry,
             layouts: &layouts,
             recent: self.recent.paths(),
+            visible: &visible,
         };
         let action = Action::Command(command.clone());
         bar.path_to(&action)
@@ -1806,11 +1832,13 @@ impl ShellApp {
             &self.gpu,
         );
         let layouts = self.dock.names();
+        let visible = self.dock.visible_panels();
         let bar = MenuBar {
             env,
             placements: &self.ui_registry,
             layouts: &layouts,
             recent: self.recent.paths(),
+            visible: &visible,
         };
         bar.entries(menu)
     }

@@ -103,7 +103,7 @@ fn surfaces() -> Vec<Surface> {
         (
             "View, Panels",
             |s| submenu(s, "View", &["Panels"]),
-            |s| s.has_in_menu("Show or Hide Properties"),
+            |s| s.has_in_menu("Properties"),
         ),
         (
             "View, Show",

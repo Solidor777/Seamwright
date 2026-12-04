@@ -121,9 +121,9 @@ fn the_view_menu_is_laid_out_as_designed() {
         "  Snap Step… [command canvas.set_snap_step]",
         "---",
         "Panels >",
-        "  Show or Hide Properties [command shell.toggle_panel_48652a6b99658674]",
-        "  Show or Hide Transform [command shell.toggle_panel_0aadb43ab331b403]",
-        "  Show or Hide Notes [command shell.toggle_panel_069605bf42c39251]",
+        "  Properties [command shell.toggle_panel_48652a6b99658674]",
+        "  Transform [command shell.toggle_panel_0aadb43ab331b403]",
+        "  Notes [command shell.toggle_panel_069605bf42c39251]",
     ];
     assert_eq!(menu_outline(Menu::View), expected);
 }

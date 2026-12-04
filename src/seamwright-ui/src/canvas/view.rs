@@ -48,6 +48,7 @@ use super::{
 };
 use crate::document_area::show_context_menu_with;
 use crate::icons::ICON_FAMILY;
+use crate::menu::plain_entry;
 use crate::navigation::{PointerButton, WheelAction};
 use crate::shortcuts::{key_of, modifiers_of};
 use crate::units::display_number;
@@ -956,10 +957,9 @@ impl CanvasView {
             let Some((holder, kind)) = held else {
                 let lock = command_id(CMD_LOCK);
                 if let Some(label) = cx.command_name(&lock)
-                    && ui.button(label).clicked()
+                    && plain_entry(ui, &label, true, false)
                 {
                     cx.run_command(lock, objects_params(target_id(target)), None);
-                    ui.close();
                 }
                 return;
             };
@@ -971,10 +971,9 @@ impl CanvasView {
                 }
             };
             if let Some(label) = label
-                && ui.button(label).clicked()
+                && plain_entry(ui, &label, true, false)
             {
                 cx.run_command(unlock, objects_params(holder), None);
-                ui.close();
             }
         });
     }

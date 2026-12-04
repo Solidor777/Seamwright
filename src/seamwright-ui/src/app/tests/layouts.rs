@@ -42,8 +42,8 @@ fn the_menus_list_panels_layouts_and_layout_commands() {
     let mut shell = Shell::start();
     shell.click("View");
     shell.click("Panels");
-    assert!(shell.has("Show or Hide Notes"));
-    assert!(shell.has("Show or Hide Properties"));
+    assert!(shell.has_in_menu("Notes"));
+    assert!(shell.has_in_menu("Properties"));
 }
 
 /// With no saved layout the layouts submenu says so, in an entry that cannot be chosen.

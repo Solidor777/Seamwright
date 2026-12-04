@@ -387,7 +387,19 @@ impl<'a> PanelContext<'a> {
         let action = Action::Command(command.clone());
         let shortcut = labels::shortcut_text(self.session, &action, self.platform);
         let enabled = self.session.is_enabled(command);
-        if menu::entry(ui, &text, shortcut.as_deref(), enabled) {
+        let reason = self.session.disabled_reason(command).map(|message| {
+            let registry = self.session.registry();
+            self.strings.message(registry, &message, self.units)
+        });
+        let look = menu::EntryLook {
+            text: &text,
+            shortcut: shortcut.as_deref(),
+            enabled,
+            check: self.session.check_state(command),
+            reason: reason.as_deref(),
+            gutter: false,
+        };
+        if menu::entry(ui, &look) {
             self.invoke(command.clone());
         }
     }

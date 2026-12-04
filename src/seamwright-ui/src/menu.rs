@@ -6,8 +6,9 @@
 
 use std::path::{Path, PathBuf};
 
+use egui::containers::menu::{MenuButton, MenuConfig};
 use seamwright_cmd::builtin::{CMD_OPEN, CMD_REDO, CMD_UNDO};
-use seamwright_cmd::{Action, CommandDef, CommandId, ToolDef};
+use seamwright_cmd::{Action, CheckKind, CommandDef, CommandId, PanelId, ToolDef};
 use seamwright_doc::{ParamName, ParamValues, Value};
 
 use crate::menu_skeleton::{DynamicList, MENUS, SectionSpec, Slot};
@@ -15,18 +16,61 @@ use crate::panel_context::{PanelEffect, PanelEnv};
 use crate::shell_mod::{CMD_USE_LAYOUT, PARAM_LAYOUT_NAME};
 use crate::{Menu, Text, UiRegistry, labels};
 
+/// What one menu entry shows.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct EntryLook<'a> {
+    /// The entry's text.
+    pub(crate) text: &'a str,
+    /// The first chord that starts the entry's action, as the platform shows it.
+    pub(crate) shortcut: Option<&'a str>,
+    /// Whether the entry can be chosen now.
+    pub(crate) enabled: bool,
+    /// The mark the entry carries and whether it is on; `None` for a plain entry.
+    pub(crate) check: Option<(CheckKind, bool)>,
+    /// Why the entry is off; shown as the hover text while the entry is disabled.
+    pub(crate) reason: Option<&'a str>,
+    /// Whether a plain entry keeps the width of a mark free, so it lines up with the marked
+    /// entries of its list. A marked entry ignores it.
+    pub(crate) gutter: bool,
+}
+
 /// Draws one menu entry and returns whether it was clicked.
 ///
-/// The entry shows `text`, with `shortcut` weak at the right edge. Its accessible name is
-/// `text` alone, and the shortcut is reported as the node's keyboard shortcut, so a screen
-/// reader and a test find the entry by its name.
-pub(crate) fn entry(ui: &mut egui::Ui, text: &str, shortcut: Option<&str>, enabled: bool) -> bool {
-    let mut button = egui::Button::new(text);
-    if let Some(shortcut) = shortcut {
-        button = button.shortcut_text(shortcut);
+/// The entry shows `look.text`, with `look.shortcut` weak at the right edge, as
+/// `egui::Button::shortcut_text` places it. A `CheckKind::Toggle` check is drawn as a check
+/// box and a `CheckKind::Choice` check as a radio button. The accessible name is the text
+/// alone, and the shortcut is reported as the node's keyboard shortcut, so a screen reader and a
+/// test find the entry by its name.
+pub(crate) fn entry(ui: &mut egui::Ui, look: &EntryLook<'_>) -> bool {
+    let mut atoms = egui::Atoms::new(());
+    if look.gutter && look.check.is_none() {
+        let width = ui.spacing().icon_width;
+        atoms.push_right(egui::Atom::custom(
+            egui::IdSalt::new("menu_mark_gutter"),
+            egui::vec2(width, 0.0),
+        ));
     }
-    let response = ui.add_enabled(enabled, button).accessible_name(text);
-    if let Some(shortcut) = shortcut {
+    atoms.push_right(look.text);
+    if let Some(shortcut) = look.shortcut {
+        atoms.push_right(egui::Atom::grow());
+        atoms.push_right(egui::RichText::new(shortcut).weak());
+    }
+    let response = match look.check {
+        Some((CheckKind::Toggle, on)) => {
+            let mut checked = on;
+            ui.add_enabled(look.enabled, egui::Checkbox::new(&mut checked, atoms))
+        }
+        Some((CheckKind::Choice, on)) => {
+            ui.add_enabled(look.enabled, egui::RadioButton::new(on, atoms))
+        }
+        None => ui.add_enabled(look.enabled, egui::Button::new(atoms)),
+    };
+    let response = match look.reason {
+        Some(reason) if !look.enabled => response.on_disabled_hover_text(reason),
+        _ => response,
+    };
+    let response = response.accessible_name(look.text);
+    if let Some(shortcut) = look.shortcut {
         ui.ctx()
             .accesskit_node_builder(response.id, |node| node.set_keyboard_shortcut(shortcut));
     }
@@ -46,6 +90,10 @@ pub(crate) enum MenuEntry {
         shortcut: Option<String>,
         /// Whether the entry can be chosen now.
         enabled: bool,
+        /// The mark the entry carries and whether it is on.
+        check: Option<(CheckKind, bool)>,
+        /// Why the entry is off, when it is off and the command says so.
+        reason: Option<String>,
     },
     /// The name of a saved layout; a click makes the layout the current one.
     Layout {
@@ -86,6 +134,8 @@ pub(crate) struct MenuBar<'a> {
     pub(crate) layouts: &'a [String],
     /// The recent files, newest first.
     pub(crate) recent: &'a [PathBuf],
+    /// The panels not hidden.
+    pub(crate) visible: &'a [PanelId],
 }
 
 impl MenuBar<'_> {
@@ -100,7 +150,15 @@ impl MenuBar<'_> {
                 let entries = self.entries(spec.menu);
                 if !entries.is_empty() {
                     let title = self.env.strings.text(spec.title);
-                    ui.menu_button(title, |ui| draw(ui, &entries, &mut chosen, effects));
+                    if spec.keep_open {
+                        let behavior = egui::PopupCloseBehavior::CloseOnClickOutside;
+                        let config = MenuConfig::new().close_behavior(behavior);
+                        MenuButton::new(title)
+                            .config(config)
+                            .ui(ui, |ui| draw(ui, &entries, &mut chosen, effects));
+                    } else {
+                        ui.menu_button(title, |ui| draw(ui, &entries, &mut chosen, effects));
+                    }
                 }
             }
         });
@@ -207,11 +265,40 @@ impl MenuBar<'_> {
     }
 
     /// The show-or-hide command of every panel that can be hidden, in the order the commands
-    /// registered.
+    /// registered. Each entry reads as the panel's name and carries a check that is on while the
+    /// panel is shown.
     fn panel_entries(&self) -> Vec<MenuEntry> {
-        let commands = self.env.session.registry().commands();
-        let toggles = commands.filter(|def| self.env.toggles.contains_key(&def.id));
-        toggles.filter_map(|def| self.command(&def.id)).collect()
+        let registry = self.env.session.registry();
+        let mut entries = Vec::new();
+        for def in registry.commands() {
+            let Some(panel_id) = self.env.toggles.get(&def.id) else {
+                continue;
+            };
+            let Some(MenuEntry::Item {
+                action,
+                shortcut,
+                enabled,
+                reason,
+                ..
+            }) = self.command(&def.id)
+            else {
+                continue;
+            };
+            let text = match registry.panel(panel_id) {
+                Some(panel) => self.env.strings.panel_label(panel),
+                None => panel_id.to_string(),
+            };
+            let check = Some((CheckKind::Toggle, self.visible.contains(panel_id)));
+            entries.push(MenuEntry::Item {
+                action,
+                text,
+                shortcut,
+                enabled,
+                check,
+                reason,
+            });
+        }
+        entries
     }
 
     /// One entry for each saved layout, or a greyed-out note when there are none.
@@ -255,10 +342,13 @@ impl MenuBar<'_> {
     /// The entry that starts `tool`.
     fn tool_entry(&self, tool: &ToolDef) -> MenuEntry {
         let action = Action::Tool(tool.id.clone());
+        let running = self.env.session.active_tool() == Some(&tool.id);
         MenuEntry::Item {
             text: self.env.strings.tool_label(tool),
             shortcut: self.shortcut(&action),
             enabled: true,
+            check: Some((CheckKind::Choice, running)),
+            reason: None,
             action,
         }
     }
@@ -271,10 +361,17 @@ impl MenuBar<'_> {
             return None;
         }
         let action = Action::Command(id.clone());
+        let session = self.env.session;
+        let reason = session.disabled_reason(id).map(|message| {
+            let registry = session.registry();
+            self.env.strings.message(registry, &message, self.env.units)
+        });
         Some(MenuEntry::Item {
             text: self.command_text(def),
             shortcut: self.shortcut(&action),
-            enabled: self.env.session.is_enabled(id),
+            enabled: session.is_enabled(id),
+            check: session.check_state(id),
+            reason,
             action,
         })
     }
@@ -401,29 +498,56 @@ fn entries_per_column(ui: &egui::Ui) -> usize {
 /// clicked recent file the run of the open command.
 ///
 /// Entries that would not fit the window's height in one column are split over side-by-side
-/// columns of `entries_per_column` entries each, so every entry stays on screen.
+/// columns of `entries_per_column` entries each, so every entry stays on screen. When any entry
+/// carries a mark, the plain entries keep the width of a mark free.
 fn draw(
     ui: &mut egui::Ui,
     entries: &[MenuEntry],
     chosen: &mut Vec<Action>,
     effects: &mut Vec<PanelEffect>,
 ) {
+    let gutter = entries
+        .iter()
+        .any(|entry| matches!(entry, MenuEntry::Item { check: Some(_), .. }));
     let per_column = entries_per_column(ui);
     if entries.len() <= per_column {
-        draw_column(ui, entries, chosen, effects);
+        draw_column(ui, entries, gutter, chosen, effects);
         return;
     }
     ui.horizontal_top(|ui| {
         for column in entries.chunks(per_column) {
-            ui.vertical(|ui| draw_column(ui, column, chosen, effects));
+            ui.vertical(|ui| draw_column(ui, column, gutter, chosen, effects));
         }
     });
 }
 
-/// Draws `entries` top to bottom in `ui`, as `draw` does for one column.
+/// Draws a plain entry of the open menu `ui` and returns whether it was clicked. A click closes
+/// the menu.
+pub(crate) fn plain_entry(ui: &mut egui::Ui, text: &str, enabled: bool, gutter: bool) -> bool {
+    let look = EntryLook {
+        text,
+        shortcut: None,
+        enabled,
+        check: None,
+        reason: None,
+        gutter,
+    };
+    let clicked = entry(ui, &look);
+    if clicked {
+        ui.close();
+    }
+    clicked
+}
+
+/// Draws `entries` top to bottom in `ui`, as `draw` does for one column. `gutter` is whether
+/// the plain entries keep the width of a mark free.
+///
+/// A click on an entry that carries no mark closes the menu; a click on a marked entry leaves it
+/// open, so a held-open menu can change several settings in turn.
 fn draw_column(
     ui: &mut egui::Ui,
     entries: &[MenuEntry],
+    gutter: bool,
     chosen: &mut Vec<Action>,
     effects: &mut Vec<PanelEffect>,
 ) {
@@ -434,23 +558,36 @@ fn draw_column(
                 text,
                 shortcut,
                 enabled,
+                check,
+                reason,
             } => {
-                if entry(ui, text, shortcut.as_deref(), *enabled) {
+                let look = EntryLook {
+                    text,
+                    shortcut: shortcut.as_deref(),
+                    enabled: *enabled,
+                    check: *check,
+                    reason: reason.as_deref(),
+                    gutter,
+                };
+                if entry(ui, &look) {
                     chosen.push(action.clone());
+                    if check.is_none() {
+                        ui.close();
+                    }
                 }
             }
             MenuEntry::Layout { name } => {
-                if entry(ui, name, None, true) {
+                if plain_entry(ui, name, true, gutter) {
                     effects.push(use_layout_effect(name));
                 }
             }
             MenuEntry::Recent { path, text } => {
-                if entry(ui, text, None, true) {
+                if plain_entry(ui, text, true, gutter) {
                     effects.push(open_recent_effect(path));
                 }
             }
             MenuEntry::Note { text } => {
-                entry(ui, text, None, false);
+                plain_entry(ui, text, false, gutter);
             }
             MenuEntry::Separator => {
                 ui.separator();

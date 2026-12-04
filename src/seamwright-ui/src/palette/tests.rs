@@ -103,7 +103,10 @@ fn a_disabled_entry_is_shown_and_does_not_run() {
     shell.type_text("undo");
     assert_eq!(shell.app().palette_labels().unwrap()[0], "Undo");
     shell.press("Enter");
-    assert_eq!(shell.status(), "Undo is not available now");
+    assert_eq!(
+        shell.status(),
+        "Undo is not available now: Nothing to undo."
+    );
     assert_eq!(shell.app().palette_labels(), None);
 }
 
