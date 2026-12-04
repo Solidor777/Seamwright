@@ -10,6 +10,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use glam::DVec3;
 use seamwright_doc::native::{self, FILE_EXTENSION};
 use seamwright_doc::{
     ChoiceOption, EditError, Editor, Message, ParamDef, ParamName, ParamSchema, ParamType,
@@ -61,10 +62,12 @@ const VALUE: &str = "value";
 const COMPONENT: &str = "component";
 /// The component choice that replaces the whole value.
 const WHOLE: &str = "whole";
-/// The component choice that replaces the x coordinate of a point.
+/// The component choice that replaces the x coordinate of a point or the x angle of a rotation.
 const X: &str = "x";
-/// The component choice that replaces the y coordinate of a point.
+/// The component choice that replaces the y coordinate of a point or the y angle of a rotation.
 const Y: &str = "y";
+/// The component choice that replaces the z coordinate of a 3D point or the z angle of a rotation.
+const Z: &str = "z";
 /// The name of the open-recovered command's parameter that holds the path the document gets.
 const ORIGINAL: &str = "original";
 /// The key of the reason given while no document is open.
@@ -79,8 +82,12 @@ const MSG_NOTHING_TO_REDO: &str = "seamwright.nothing_to_redo";
 const MSG_BAD_NAME: &str = "seamwright.set_param_bad_name";
 /// The key of the message for a coordinate edit whose value is not a length.
 const MSG_NEEDS_LENGTH: &str = "seamwright.set_param_needs_length";
-/// The key of the message for a coordinate edit of a parameter that holds no point.
+/// The key of the message for a component edit of a parameter that holds no point or rotation.
 const MSG_NEEDS_POINT: &str = "seamwright.set_param_needs_point";
+/// The key of the message for a z component edit of a 2D point.
+const MSG_NO_Z: &str = "seamwright.set_param_no_z";
+/// The key of the message for a component edit of a rotation whose value is not an angle.
+const MSG_NEEDS_ANGLE: &str = "seamwright.set_param_needs_angle";
 
 /// The built-in mod of the document commands and the native file format.
 ///
@@ -178,7 +185,12 @@ fn set_param_params() -> ParamSchema {
         max_chars: 64,
     };
     let components = ParamType::Choice {
-        options: vec![option(WHOLE, "Whole value"), option(X, "X"), option(Y, "Y")],
+        options: vec![
+            option(WHOLE, "Whole value"),
+            option(X, "X"),
+            option(Y, "Y"),
+            option(Z, "Z"),
+        ],
     };
     ParamSchema::new(vec![
         def(
@@ -224,8 +236,27 @@ fn open_recovered_params() -> ParamSchema {
     .grouped_as_options()
 }
 
-/// Sets one parameter, or one coordinate of a point parameter, on every listed object as one
-/// recorded edit. A coordinate edit keeps each object's other coordinate.
+/// A number given to a component edit.
+#[derive(Clone, Copy)]
+enum Component {
+    /// A length in millimetres.
+    Length(f64),
+    /// An angle in radians.
+    Angle(f64),
+}
+
+/// Sets component `axis` (0 for x, 1 for y, 2 for z) of `vector` to `number`.
+fn set_axis(vector: &mut DVec3, axis: usize, number: f64) {
+    match axis {
+        0 => vector.x = number,
+        1 => vector.y = number,
+        _ => vector.z = number,
+    }
+}
+
+/// Sets one parameter, or one component of a point or rotation parameter, on every listed object
+/// as one recorded edit. A component edit keeps each object's other components: the other
+/// coordinate of a 2D point, the other two of a 3D point, the other two angles of a rotation.
 fn set_param(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<(), CommandError> {
     let Some(Value::RefList(objects)) = params.get(&name(OBJECTS)) else {
         return Err(missing(OBJECTS));
@@ -246,38 +277,70 @@ fn set_param(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<(
     if objects.is_empty() {
         return Ok(());
     }
-    // Whether the edit replaces the x coordinate, with the new coordinate in millimetres. `None`
-    // for an edit of the whole value.
-    let coordinate = match (component.as_str(), value) {
+    // The axis index and the number of a component edit. `None` for an edit of the whole value.
+    let edit = match (component.as_str(), value) {
         (WHOLE, _) => None,
         (
             axis,
             Value::Number {
-                value: mm,
+                value: number,
                 unit: Unit::Millimetre,
             },
-        ) => Some((axis == X, *mm)),
+        ) => Some((axis, Component::Length(*number))),
+        (
+            axis,
+            Value::Number {
+                value: number,
+                unit: Unit::Radian,
+            },
+        ) => Some((axis, Component::Angle(*number))),
         _ => return Err(CommandError::Failed(message(MSG_NEEDS_LENGTH))),
     };
     context.edit_active(|tx| {
         for &object in objects {
-            let Some((is_x, mm)) = coordinate else {
+            let Some((axis, number)) = edit else {
                 tx.set(object, &param, value.clone())?;
                 continue;
+            };
+            let index = match axis {
+                X => 0,
+                Y => 1,
+                _ => 2,
             };
             let current = tx
                 .document()
                 .object(object)
                 .ok_or(EditError::UnknownObject(object))?;
-            let Some(&Value::Point(mut point)) = current.value(&param) else {
-                return Err(CommandError::Failed(message(MSG_NEEDS_POINT)));
+            let refused = |key| Err(CommandError::Failed(message(key)));
+            let next = match (current.value(&param), number) {
+                (Some(&Value::Point(_)), Component::Length(_)) if index == 2 => {
+                    return refused(MSG_NO_Z);
+                }
+                (Some(&Value::Point(mut point)), Component::Length(mm)) => {
+                    if index == 0 {
+                        point.x = mm;
+                    } else {
+                        point.y = mm;
+                    }
+                    Value::Point(point)
+                }
+                (Some(&Value::Point3(mut point)), Component::Length(mm)) => {
+                    set_axis(&mut point, index, mm);
+                    Value::Point3(point)
+                }
+                (Some(&Value::Rotation(mut angles)), Component::Angle(rad)) => {
+                    set_axis(&mut angles, index, rad);
+                    Value::Rotation(angles)
+                }
+                (Some(Value::Rotation(_)), Component::Length(_)) => {
+                    return refused(MSG_NEEDS_ANGLE);
+                }
+                (Some(Value::Point(_) | Value::Point3(_)), Component::Angle(_)) => {
+                    return refused(MSG_NEEDS_LENGTH);
+                }
+                _ => return refused(MSG_NEEDS_POINT),
             };
-            if is_x {
-                point.x = mm;
-            } else {
-                point.y = mm;
-            }
-            tx.set(object, &param, Value::Point(point))?;
+            tx.set(object, &param, next)?;
         }
         Ok(())
     })
@@ -499,7 +562,15 @@ impl Mod for DocumentMod {
         ))?;
         registrar.message(MessageDef::new(
             message_key(MSG_NEEDS_POINT),
-            "A coordinate edit needs a point parameter",
+            "A component edit needs a point or rotation parameter",
+        ))?;
+        registrar.message(MessageDef::new(
+            message_key(MSG_NO_Z),
+            "A 2D point has no z coordinate",
+        ))?;
+        registrar.message(MessageDef::new(
+            message_key(MSG_NEEDS_ANGLE),
+            "A rotation component edit needs an angle in radians",
         ))?;
         registrar.format(FormatDef {
             id: FormatId::parse(FORMAT_NATIVE)
