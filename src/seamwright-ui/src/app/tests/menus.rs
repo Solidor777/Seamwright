@@ -457,6 +457,26 @@ fn open(shell: &mut Shell, path: &[&str]) {
     }
 }
 
+/// In a menu with marks, a submenu entry's label starts where the plain entries' labels start.
+#[test]
+fn a_submenu_entry_lines_up_with_the_plain_entries_of_a_menu_with_marks() {
+    let mut shell = Shell::start();
+    open(&mut shell, &["Window"]);
+    assert_eq!(
+        shell.text_left_of("Layouts"),
+        shell.text_left_of("Next Document")
+    );
+}
+
+/// In a menu with no marks, a submenu entry starts where the plain entries start.
+#[test]
+fn a_submenu_entry_stays_put_in_a_menu_without_marks() {
+    let mut shell = Shell::start();
+    open(&mut shell, &["File"]);
+    let plain = shell.text_left_of("New");
+    assert_eq!(shell.text_left_of("Open Recent"), plain);
+}
+
 /// The reason of the item with the text `text` among `entries`, submenus included. The outer
 /// `Option` says whether the item exists.
 fn find_reason(entries: &[MenuEntry], text: &str) -> Option<Option<String>> {
