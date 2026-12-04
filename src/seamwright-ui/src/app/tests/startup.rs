@@ -5,7 +5,7 @@ use seamwright_cmd::KeyChord;
 
 use crate::fixtures::{Shell, scratch_dir};
 use crate::prefs::{self, PREFERENCES_FILE, PREFERENCES_TAG};
-use crate::settings_file::SettingsFile;
+use crate::settings_file::{SETTINGS_VERSION, SettingsFile};
 use crate::{AppDirs, KeymapOverrides, Preferences, StringTable};
 
 /// The chord `text`.
@@ -16,7 +16,7 @@ fn chord(text: &str) -> KeyChord {
 /// Writes `preferences` as the preferences file of the per-user folders under `root`.
 fn save_preferences(root: &std::path::Path, preferences: &Preferences) {
     let path = AppDirs::at(root).config.join(PREFERENCES_FILE);
-    let file = SettingsFile::new(path, PREFERENCES_TAG);
+    let file = SettingsFile::new(path, PREFERENCES_TAG, SETTINGS_VERSION);
     file.save(prefs::to_json(preferences)).unwrap();
 }
 

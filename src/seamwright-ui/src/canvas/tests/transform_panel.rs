@@ -31,3 +31,19 @@ fn typed_values_in_the_transform_panel_move_and_scale() {
     shell.enter_value("W", "200");
     assert_point_close(piece_bounds(&shell, piece).max, dvec2(220.0, 100.0), 1e-9);
 }
+
+/// The unit chosen in the transform panel's heading is the unit its fields show and read.
+#[test]
+fn the_transform_panel_reads_its_own_unit_choice() {
+    let mut shell = Shell::start();
+    let piece = shell_rect(&mut shell, DVec2::ZERO, dvec2(100.0, 50.0));
+    shell.show_panel("canvas.transform");
+    assert_eq!(shell.field_number("X"), Some(50.0));
+    shell.choose("Transform units", "in");
+    shell.step();
+    let shown = shell.field_number("X").unwrap();
+    assert!((shown - 50.0 / 25.4).abs() < 1e-3, "{shown}");
+    shell.enter_value("X", "1");
+    let bounds = piece_bounds(&shell, piece);
+    assert_point_close((bounds.min + bounds.max) / 2.0, dvec2(25.4, 25.0), 1e-9);
+}

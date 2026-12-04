@@ -1,5 +1,7 @@
 # Schema editors and the property panel
 
+**Unit lists.** `property_heading` draws the heading and, for a property with a length field (`holds_length`), a combo box of Default, mm, cm, in named "<property> units"; it does not wrap itself in a row, so a grid gets the list in the next cell and a vertical layout wraps the call in `Ui::horizontal`. Scopes: a panel id (the property panel is `shell.properties`), `prompt_scope` for a command prompt, `tool_scope` for tool options and tool prompt values; the transform panel is one property `canvas.transform`. Every length field of a property reads `UnitOverrides::units`; the angle unit is always the preference.
+
 Detail for `editors` and `properties` in `seamwright-ui`.
 
 - **Seam.** `param_field` draws one editor per `ParamType` and returns a `ParamChange` only on a real change; the panel turns it into `seamwright.set_param` through `PanelContext::run_command`, so every edit is undoable and the steps of one drag share a `GestureId`. `generic_panel` draws a `PanelItem::Properties` item with the same `object_fields`. `show_field` is the crate-private form that also returns the response.

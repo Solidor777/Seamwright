@@ -6,7 +6,7 @@ use seamwright_doc::{ObjectId, ParamName, ParamValues, Value};
 
 use crate::LengthUnit;
 use crate::editors::{ParamEdit, set_param_args};
-use crate::fixtures::{Shell, undo_len, value_of};
+use crate::fixtures::{Shell, pattern_geometry, undo_len, value_of};
 use crate::property_heading::rows_by_property;
 
 /// A shell with `n` notes whose anchors are `(10 * i, 100 + i)` millimetres, all selected.
@@ -238,4 +238,79 @@ fn typing_a_rotation_angle_in_degrees_rotates_about_that_axis() {
     };
     assert!((angles.y - std::f64::consts::FRAC_PI_2).abs() < 1e-9);
     assert_eq!((angles.x, angles.z), (0.0, 0.0));
+}
+
+/// Picking a unit in one property's heading changes how that property's lengths are shown and
+/// read, and no other property's.
+#[test]
+fn an_override_changes_only_its_own_property() {
+    let (mut shell, ids) = primitives_shell(&["cone"]);
+    let height_mm = shell.field_number("Height").unwrap();
+    let y_mm = shell.field_number("Position Y").unwrap();
+    shell.choose("Shape units", "cm");
+    shell.step();
+    let height_cm = shell.field_number("Height").unwrap();
+    assert!((height_cm - height_mm / 10.0).abs() < 1e-9, "{height_cm}");
+    assert_eq!(shell.field_number("Position Y"), Some(y_mm));
+    shell.enter_value("Height", "40");
+    assert_eq!(value_of(&shell, ids[0], "height"), Value::mm(400.0));
+    let overrides = shell.app().unit_overrides();
+    assert_eq!(
+        overrides.get("shell.properties", "scene.shape"),
+        Some(LengthUnit::Centimetre)
+    );
+    shell.choose("Shape units", "Default");
+    shell.step();
+    assert_eq!(shell.field_number("Height"), Some(400.0));
+    assert_eq!(
+        shell
+            .app()
+            .unit_overrides()
+            .get("shell.properties", "scene.shape"),
+        None
+    );
+}
+
+/// A property that holds no length has no unit list.
+#[test]
+fn a_property_without_a_length_has_no_unit_list() {
+    let (shell, _) = notes_shell(1);
+    assert!(!shell.has("Options units"));
+    let (shell, _) = primitives_shell(&["cone"]);
+    assert!(shell.has("Transform units"));
+}
+
+/// The same property id in a prompt has a choice of its own: the panel's choice does not reach
+/// the prompt and the prompt's does not reach the panel.
+#[test]
+fn the_same_property_in_a_prompt_keeps_its_own_choice() {
+    let (mut shell, _) = primitives_shell(&["cone"]);
+    shell.choose("Shape units", "in");
+    shell.step();
+    shell.answer_command("pattern.create_circle", &[("Size", "100")]);
+    let size = pattern_geometry(&shell).bounds().unwrap().size();
+    assert!(
+        (size.x - 100.0).abs() < 1e-6 && (size.y - 100.0).abs() < 1e-6,
+        "{size}"
+    );
+    shell.run_from_palette("pattern.create_circle");
+    assert!(shell.prompt_open());
+    shell.type_into("Size", "100");
+    shell.choose("Options units", "cm");
+    shell.step();
+    assert_eq!(shell.field_number("Size"), Some(10.0));
+    let overrides = shell.app().unit_overrides();
+    let scope = "prompt.pattern.create_circle";
+    assert_eq!(
+        overrides.get(scope, "seamwright.options"),
+        Some(LengthUnit::Centimetre)
+    );
+    assert_eq!(
+        overrides.get("shell.properties", "scene.shape"),
+        Some(LengthUnit::Inch)
+    );
+    assert_eq!(
+        overrides.get("shell.properties", "seamwright.options"),
+        None
+    );
 }

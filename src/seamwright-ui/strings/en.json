@@ -53,6 +53,8 @@
     "properties.nothing_selected": "Nothing selected",
     "properties.objects": "{count} objects",
     "properties.reset_to_default": "Reset to Default",
+    "unit.default": "Default",
+    "field.property_units": "{property} units",
     "prompt.run": "Run",
     "prompt.cancel": "Cancel",
     "prompt.browse": "Browse…",

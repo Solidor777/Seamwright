@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 use seamwright_cmd::{Action, CommandId, PanelId, Platform, Selection, Session, ToolId, ToolInput};
 use seamwright_doc::{GestureId, ParamValues};
 
-use crate::{DisplayUnits, NavigationMap, Strings, labels, menu};
+use crate::unit_overrides::UnitOverrides;
+use crate::{DisplayUnits, LengthUnit, NavigationMap, Strings, labels, menu};
 
 #[cfg(test)]
 mod tests;
@@ -40,6 +41,15 @@ pub(crate) enum PanelEffect {
     CancelTool,
     /// Cancel a gesture: restore the document as it was before the gesture's first run.
     CancelGesture(GestureId),
+    /// Keep `unit` as the length unit of `property` in `scope`, or remove the choice for `None`.
+    SetUnitOverride {
+        /// The panel, command prompt or tool that shows the property.
+        scope: String,
+        /// The id text of the property.
+        property: String,
+        /// The unit the user picked, or `None` for the Units preference.
+        unit: Option<LengthUnit>,
+    },
 }
 
 /// What every pane of one frame reads: the session and the user's settings.
@@ -51,6 +61,8 @@ pub(crate) struct PanelEnv<'a> {
     pub(crate) strings: &'a Strings,
     /// The units values are shown in.
     pub(crate) units: &'a DisplayUnits,
+    /// The length unit the user picked for each property.
+    pub(crate) overrides: &'a UnitOverrides,
     /// The gestures that move a view.
     pub(crate) navigation: &'a NavigationMap,
     /// The panel each show-or-hide command belongs to.
@@ -98,6 +110,8 @@ pub struct PanelContext<'a> {
     strings: &'a Strings,
     /// The units values are shown in.
     units: &'a DisplayUnits,
+    /// The length unit the user picked for each property.
+    overrides: &'a UnitOverrides,
     /// The gestures that move a view.
     navigation: &'a NavigationMap,
     /// The panel each show-or-hide command belongs to.
@@ -127,6 +141,7 @@ impl<'a> PanelContext<'a> {
             session: env.session,
             strings: env.strings,
             units: env.units,
+            overrides: env.overrides,
             navigation: env.navigation,
             toggles: env.toggles,
             platform: env.platform,
@@ -196,6 +211,61 @@ impl<'a> PanelContext<'a> {
     /// ```
     pub fn units(&self) -> &DisplayUnits {
         self.units
+    }
+
+    /// The units this panel shows the property `property` in: the Units preference with the
+    /// length unit the user picked for the property in this panel, if any.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_doc::Unit;
+    /// use seamwright_ui::PanelContext;
+    ///
+    /// fn shown(cx: &PanelContext<'_>, length_mm: f64) -> f64 {
+    ///     cx.property_units("canvas.transform").to_display(Unit::Millimetre, length_mm)
+    /// }
+    /// ```
+    pub fn property_units(&self, property: &str) -> DisplayUnits {
+        let scope = self.panel.to_string();
+        self.overrides.units(&scope, property, self.units)
+    }
+
+    /// The length unit the user picked for the property `property` in this panel, or `None`
+    /// when it follows the Units preference.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::{LengthUnit, PanelContext};
+    ///
+    /// fn picked_inches(cx: &PanelContext<'_>) -> bool {
+    ///     cx.unit_override("canvas.transform") == Some(LengthUnit::Inch)
+    /// }
+    /// ```
+    pub fn unit_override(&self, property: &str) -> Option<LengthUnit> {
+        self.overrides.get(&self.panel.to_string(), property)
+    }
+
+    /// Asks the shell to keep `unit` as the length unit of the property `property` in this
+    /// panel, after the frame. `None` removes the choice, so the property follows the Units
+    /// preference again. The layout keeps the choice.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::{LengthUnit, PanelContext};
+    ///
+    /// fn use_inches(cx: &mut PanelContext<'_>) {
+    ///     cx.set_unit_override("canvas.transform", Some(LengthUnit::Inch));
+    /// }
+    /// ```
+    pub fn set_unit_override(&mut self, property: &str, unit: Option<LengthUnit>) {
+        self.effects.push(PanelEffect::SetUnitOverride {
+            scope: self.panel.to_string(),
+            property: property.to_owned(),
+            unit,
+        });
     }
 
     /// The gestures that pan, zoom and orbit a view.

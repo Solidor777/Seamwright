@@ -40,6 +40,7 @@ mod strings;
 mod theme;
 mod tool_bar;
 mod ui_registry;
+mod unit_overrides;
 mod units;
 
 pub use app::{ShellApp, ShellConfig, ShellError, run};

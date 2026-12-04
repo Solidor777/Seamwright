@@ -9,7 +9,7 @@ use crate::fixtures::scratch_dir;
 fn saved_settings_load_back_and_a_missing_file_is_writable() {
     let scratch = scratch_dir();
     let path = scratch.join("nested").join("settings.json");
-    let mut file = SettingsFile::new(path.clone(), "seamwright-test");
+    let mut file = SettingsFile::new(path.clone(), "seamwright-test", SETTINGS_VERSION);
     assert!(matches!(file.load(|_| Ok(())), SettingsLoad::Missing));
     assert!(file.is_writable());
     let body = serde_json::json!({ "colour": "red" })
@@ -46,7 +46,7 @@ fn unreadable_file_is_kept_and_never_overwritten() {
         let scratch = scratch_dir();
         let path = scratch.join("settings.json");
         std::fs::write(&path, &bytes).unwrap();
-        let mut file = SettingsFile::new(path.clone(), "seamwright-test");
+        let mut file = SettingsFile::new(path.clone(), "seamwright-test", SETTINGS_VERSION);
         assert!(matches!(
             file.load(|_| Ok(())),
             SettingsLoad::Unusable { .. }
@@ -55,6 +55,34 @@ fn unreadable_file_is_kept_and_never_overwritten() {
         assert!(!file.save(serde_json::Map::new()).unwrap());
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
     }
+}
+
+/// A file reads every version from 1 to its own, refuses a later one, and writes its own.
+#[test]
+fn a_settings_file_reads_versions_up_to_its_own() {
+    let scratch = scratch_dir();
+    let path = scratch.join("settings.json");
+    let write = |version: u32| {
+        let text = format!(r#"{{"format":"seamwright-test","version":{version}}}"#);
+        std::fs::write(&path, text).unwrap();
+    };
+    for version in [1, 2] {
+        write(version);
+        let mut file = SettingsFile::new(path.clone(), "seamwright-test", 2);
+        assert!(matches!(file.load(|_| Ok(())), SettingsLoad::Loaded(())));
+    }
+    write(3);
+    let mut file = SettingsFile::new(path.clone(), "seamwright-test", 2);
+    assert!(matches!(
+        file.load(|_| Ok(())),
+        SettingsLoad::Unusable { .. }
+    ));
+    write(1);
+    let mut file = SettingsFile::new(path.clone(), "seamwright-test", 2);
+    assert!(matches!(file.load(|_| Ok(())), SettingsLoad::Loaded(())));
+    assert!(file.save(serde_json::Map::new()).unwrap());
+    let saved: Json = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["version"], 2);
 }
 
 /// A body the caller's parser refuses makes the file unusable, with the parser's message.
@@ -67,7 +95,7 @@ fn a_body_the_parser_refuses_makes_the_file_unusable() {
         br#"{"format":"seamwright-test","version":1,"colour":5}"#,
     )
     .unwrap();
-    let mut file = SettingsFile::new(path, "seamwright-test");
+    let mut file = SettingsFile::new(path, "seamwright-test", SETTINGS_VERSION);
     assert!(matches!(
         file.load(|_| Err::<(), _>("colour".to_string())),
         SettingsLoad::Unusable { ref message } if message.contains("colour")

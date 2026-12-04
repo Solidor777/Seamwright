@@ -17,7 +17,8 @@ mod tests;
 /// The largest settings file that is read, in bytes: 1 MiB.
 pub(crate) const MAX_SETTINGS_BYTES: u64 = 1 << 20;
 
-/// The newest layout of a settings file this program reads, and the one it writes.
+/// The version of every settings file whose layout has not changed: the newest this program reads
+/// of it, and the one it writes.
 pub(crate) const SETTINGS_VERSION: u32 = 1;
 
 /// What reading a settings file gave.
@@ -47,23 +48,27 @@ pub(crate) enum SettingsError {
     },
 }
 
-/// One settings file: its path, its format tag and whether it may be written.
+/// One settings file: its path, its format tag, its newest version and whether it may be written.
 #[derive(Debug)]
 pub(crate) struct SettingsFile {
     /// Where the file is.
     path: PathBuf,
     /// The value of the file's `format` field.
     tag: &'static str,
+    /// The newest version this program reads of the file, and the one it writes.
+    version: u32,
     /// False once a load found a file it cannot use. Nothing sets it back to true.
     writable: bool,
 }
 
 impl SettingsFile {
-    /// The settings file at `path` whose `format` field is `tag`.
-    pub(crate) fn new(path: PathBuf, tag: &'static str) -> SettingsFile {
+    /// The settings file at `path` whose `format` field is `tag`. It reads the versions 1 to
+    /// `version` and writes `version`.
+    pub(crate) fn new(path: PathBuf, tag: &'static str, version: u32) -> SettingsFile {
         SettingsFile {
             path,
             tag,
+            version,
             writable: true,
         }
     }
@@ -83,7 +88,7 @@ impl SettingsFile {
     ///
     /// The file is unusable when it is larger than `MAX_SETTINGS_BYTES`, cannot be read, is not
     /// a JSON object, has a `format` other than the tag, has a `version` that is not a number
-    /// from 1 to `SETTINGS_VERSION`, or is refused by `parse`. An unusable file makes this
+    /// from 1 to the file's own version, or is refused by `parse`. An unusable file makes this
     /// settings file not writable.
     pub(crate) fn load<T>(
         &mut self,
@@ -130,9 +135,10 @@ impl SettingsFile {
             return Err(format!("the `format` field is not `{}`", self.tag));
         }
         let version = object.get("version").and_then(Json::as_u64);
-        if !version.is_some_and(|version| (1..=u64::from(SETTINGS_VERSION)).contains(&version)) {
+        if !version.is_some_and(|version| (1..=u64::from(self.version)).contains(&version)) {
             return Err(format!(
-                "the `version` field is not a number from 1 to {SETTINGS_VERSION}"
+                "the `version` field is not a number from 1 to {}",
+                self.version
             ));
         }
         parse(object).map(Some)
@@ -153,7 +159,7 @@ impl SettingsFile {
         };
         let mut object = body;
         object.insert("format".to_owned(), Json::from(self.tag));
-        object.insert("version".to_owned(), Json::from(SETTINGS_VERSION));
+        object.insert("version".to_owned(), Json::from(self.version));
         let bytes = serde_json::to_vec_pretty(&Json::Object(object));
         let bytes = bytes.map_err(|error| io_error(error.to_string()))?;
         let name = self.path.file_name();

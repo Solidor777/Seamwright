@@ -168,6 +168,10 @@ define_texts! {
     PropertiesObjects => "properties.objects",
     /// The entry that sets a property back to its default value.
     PropertiesResetToDefault => "properties.reset_to_default",
+    /// The entry of a property's unit list that follows the Units preference.
+    UnitDefault => "unit.default",
+    /// The accessible name of the unit list in a property heading. Placeholder: `property`.
+    PropertyUnits => "field.property_units",
     /// The button of a parameter prompt that runs the command.
     PromptRun => "prompt.run",
     /// The button of a parameter prompt that closes it without running the command.

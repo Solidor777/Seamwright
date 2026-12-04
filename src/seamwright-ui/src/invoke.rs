@@ -20,7 +20,9 @@ use seamwright_doc::{
 };
 
 use crate::editors::{names_its_axes, show_field};
+use crate::panel_context::PanelEffect;
 use crate::property_heading::{property_heading, rows_by_property};
+use crate::unit_overrides::{UnitOverrides, holds_length, prompt_scope};
 use crate::{
     DisplayUnits, EditorEnv, FieldValue, ParamChange, ParamEdit, SchemaOwner, Strings, Text,
 };
@@ -311,6 +313,8 @@ pub(crate) struct PromptEnv<'a> {
     pub(crate) strings: &'a Strings,
     /// The units numbers are shown in.
     pub(crate) units: &'a DisplayUnits,
+    /// The length unit the user picked for each property.
+    pub(crate) overrides: &'a UnitOverrides,
     /// The system file pickers, when the program has them.
     pub(crate) dialogs: Option<&'a dyn FileDialogs>,
     /// The session, which names the document a save picker suggests a file name from.
@@ -559,7 +563,15 @@ impl ParamPrompt {
     /// outside the window does nothing. Run first takes in the edit in progress, which an editor
     /// commits when it loses the focus, then names a required value still missing or the
     /// schema's refusal inside the prompt, which then stays open.
-    pub(crate) fn show(&mut self, ctx: &Context, env: &PromptEnv<'_>) -> PromptAnswer {
+    ///
+    /// A length unit the user picks in a property heading is added to `effects`, keyed by the
+    /// prompt's scope.
+    pub(crate) fn show(
+        &mut self,
+        ctx: &Context,
+        env: &PromptEnv<'_>,
+        effects: &mut Vec<PanelEffect>,
+    ) -> PromptAnswer {
         let editor = EditorEnv {
             strings: env.strings,
             units: env.units,
@@ -572,10 +584,29 @@ impl ParamPrompt {
         let mut focus_wanted = self.focus_first;
         let all: Vec<&ParamDef> = self.schema.defs().iter().collect();
         let properties = rows_by_property(&self.schema, &all);
+        let scope = prompt_scope(&self.command);
         let modal = egui::Modal::new(egui::Id::unique(PROMPT_ID)).show(ctx, |ui| {
             ui.heading(&self.title);
             for (group, params) in properties {
-                property_heading(ui, &env.strings.property_label(group));
+                let property = group.id.to_string();
+                let lengths = params.iter().any(|param| holds_length(param));
+                let choice = env.overrides.get(&scope, &property);
+                let label = env.strings.property_label(group);
+                let picked = ui
+                    .horizontal(|ui| property_heading(ui, &label, lengths, choice, env.strings))
+                    .inner;
+                if let Some(unit) = picked {
+                    effects.push(PanelEffect::SetUnitOverride {
+                        scope: scope.clone(),
+                        property: property.clone(),
+                        unit,
+                    });
+                }
+                let units = env.overrides.units(&scope, &property, env.units);
+                let editor = EditorEnv {
+                    units: &units,
+                    ..editor
+                };
                 for param in params {
                     let index = self
                         .schema

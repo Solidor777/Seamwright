@@ -20,13 +20,18 @@ use crate::generic_panel::draw_content;
 use crate::panel_context::{PaneFocus, PanelEffect, PanelEnv};
 use crate::settings_file::{SettingsError, SettingsFile, SettingsLoad};
 use crate::shell_mod::{CMD_RESET_LAYOUT, PANEL_DOCUMENT, toggle_panel_command};
-use crate::{PanelContext, PanelView, Strings, Text, UiRegistry};
+use crate::unit_overrides::UnitOverrides;
+use crate::{LengthUnit, PanelContext, PanelView, Strings, Text, UiRegistry};
 
 #[cfg(test)]
 mod tests;
 
 /// The name of the layouts file in the config folder.
 pub(crate) const LAYOUTS_FILE: &str = "layouts.json";
+
+/// The newest version of the layouts file this program reads, and the one it writes. Version 1
+/// layouts hold no unit overrides.
+pub(crate) const LAYOUTS_VERSION: u32 = 2;
 
 /// The value of the `format` field of the layouts file.
 pub(crate) const LAYOUTS_TAG: &str = "seamwright-layouts";
@@ -73,6 +78,17 @@ struct SavedLayout {
     tree: Tree<Pane>,
     /// The id text of each hidden panel.
     hidden: Vec<String>,
+    /// The length units the user picked in this layout. A layout without the field has none.
+    #[serde(default, deserialize_with = "units_from_json")]
+    units: UnitOverrides,
+}
+
+/// Reads the `units` field of a layout.
+fn units_from_json<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<UnitOverrides, D::Error> {
+    let json = Json::deserialize(deserializer)?;
+    UnitOverrides::from_json(&json).map_err(serde::de::Error::custom)
 }
 
 /// One layout as it is written to the layouts file.
@@ -82,6 +98,8 @@ struct LayoutToSave<'a> {
     tree: &'a Tree<Pane>,
     /// The id text of each hidden panel, in layout order.
     hidden: Vec<&'a str>,
+    /// The length units the user picked in this layout.
+    units: Json,
 }
 
 /// The body of the layouts file.
@@ -246,13 +264,18 @@ fn panes_in_order(tree: &Tree<Pane>) -> Option<Vec<(TileId, &Pane)>> {
     Some(panes)
 }
 
-/// The tree of `layout`, with the panels of its hidden list hidden, when the tree is usable:
+/// The tree of `layout` and its unit overrides, with the panels of its hidden list hidden, when
+/// the tree is usable:
 /// its panes name each expected panel of `slots` exactly once and nothing else.
 ///
 /// Visibility comes from the hidden list alone, whatever the tree's own record of it says, and
 /// only a panel outside the centre is hidden.
-fn usable_tree(layout: SavedLayout, slots: &Slots) -> Option<Tree<Pane>> {
-    let SavedLayout { mut tree, hidden } = layout;
+fn usable_tree(layout: SavedLayout, slots: &Slots) -> Option<(Tree<Pane>, UnitOverrides)> {
+    let SavedLayout {
+        mut tree,
+        hidden,
+        units,
+    } = layout;
     let panes = panes_in_order(&tree)?;
     let mut named: Vec<String> = panes.iter().map(|(_, pane)| pane.panel.clone()).collect();
     named.sort();
@@ -276,7 +299,7 @@ fn usable_tree(layout: SavedLayout, slots: &Slots) -> Option<Tree<Pane>> {
     for tile in to_hide {
         tree.tiles.set_visible(tile, false);
     }
-    Some(tree)
+    Some((tree, units))
 }
 
 /// The dock of one window.
@@ -288,6 +311,8 @@ pub(crate) struct Dock {
     unusable: Option<String>,
     /// The current layout.
     tree: Tree<Pane>,
+    /// The length units the user picked in the current layout.
+    units: UnitOverrides,
     /// Each named layout as raw JSON. A layout is checked when it is used, so one saved for
     /// other panels stays in the file for the day those panels are back.
     named: BTreeMap<String, Json>,
@@ -319,9 +344,10 @@ impl Dock {
     ) -> (Dock, Vec<String>) {
         let slots = Slots::of(registry);
         let mut dock = Dock {
-            file: SettingsFile::new(path, LAYOUTS_TAG),
+            file: SettingsFile::new(path, LAYOUTS_TAG, LAYOUTS_VERSION),
             unusable: None,
             tree: default_tree(&slots),
+            units: UnitOverrides::default(),
             named: BTreeMap::new(),
             side: slots.side(),
             focused: None,
@@ -334,7 +360,10 @@ impl Dock {
             SettingsLoad::Loaded(saved) => {
                 dock.named = saved.named;
                 match usable_tree(saved.current, &slots) {
-                    Some(tree) => dock.tree = tree,
+                    Some((tree, units)) => {
+                        dock.tree = tree;
+                        dock.units = units;
+                    }
                     None => messages.push(strings.text(Text::StatusLayoutDefault).to_owned()),
                 }
             }
@@ -354,10 +383,12 @@ impl Dock {
         self.unusable.as_deref()
     }
 
-    /// Makes the default layout for the panels of `registry` the current one.
+    /// Makes the default layout for the panels of `registry` the current one, with no unit
+    /// overrides.
     pub(crate) fn reset(&mut self, registry: &Registry) {
         let slots = Slots::of(registry);
         self.tree = default_tree(&slots);
+        self.units = UnitOverrides::default();
         self.side = slots.side();
     }
 
@@ -427,10 +458,12 @@ impl Dock {
         serde_json::to_value(LayoutToSave {
             tree: &self.tree,
             hidden: hidden.map(|(_, pane)| pane.panel.as_str()).collect(),
+            units: self.units.to_json(),
         })
     }
 
-    /// Keeps the current layout under `name`, in place of a layout that had the name.
+    /// Keeps the current layout and its unit overrides under `name`, in place of a layout that
+    /// had the name.
     pub(crate) fn save_named(&mut self, name: &str) {
         match self.layout_json() {
             Ok(layout) => {
@@ -440,7 +473,7 @@ impl Dock {
         }
     }
 
-    /// Makes the layout named `name` the current one, if it is usable with the panels of
+    /// Makes the layout named `name`, with its unit overrides, the current one, if it is usable with the panels of
     /// `registry`. On a failure the current layout stays as it is.
     pub(crate) fn use_named(
         &mut self,
@@ -451,7 +484,9 @@ impl Dock {
         let layout = serde_json::from_value(layout.clone());
         let layout: SavedLayout = layout.map_err(|_| LayoutProblem::Mismatch)?;
         let slots = Slots::of(registry);
-        self.tree = usable_tree(layout, &slots).ok_or(LayoutProblem::Mismatch)?;
+        let (tree, units) = usable_tree(layout, &slots).ok_or(LayoutProblem::Mismatch)?;
+        self.tree = tree;
+        self.units = units;
         self.side = slots.side();
         let focus_shown = self
             .focused
@@ -462,6 +497,22 @@ impl Dock {
             self.focus_requested = false;
         }
         Ok(())
+    }
+
+    /// The length units the user picked in the current layout.
+    pub(crate) fn unit_overrides(&self) -> &UnitOverrides {
+        &self.units
+    }
+
+    /// Keeps `unit` as the length unit of `property` in `scope` for the current layout. `None`
+    /// removes the choice.
+    pub(crate) fn set_unit_override(
+        &mut self,
+        scope: &str,
+        property: &str,
+        unit: Option<LengthUnit>,
+    ) {
+        self.units.set(scope, property, unit);
     }
 
     /// The names of the named layouts, sorted.
