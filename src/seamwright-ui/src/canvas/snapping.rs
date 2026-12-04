@@ -33,48 +33,6 @@ fn snap_settings(settings: &CanvasSettings) -> SnapSettings {
     }
 }
 
-/// A non-negative decimal number written with digits and at most one point, or `None`. Signs,
-/// exponents and words such as `inf` are not numbers here.
-fn plain_number(text: &str) -> Option<f64> {
-    let digits = text.chars().all(|c| c.is_ascii_digit() || c == '.');
-    if text.is_empty() || !digits {
-        return None;
-    }
-    text.parse().ok()
-}
-
-/// The value of `numerator/denominator` written as two plain numbers, or `None` when the text
-/// is no fraction or its denominator is 0.
-fn fraction(text: &str) -> Option<f64> {
-    let (numerator, denominator) = text.split_once('/')?;
-    let (numerator, denominator) = (plain_number(numerator)?, plain_number(denominator)?);
-    (denominator != 0.0).then(|| numerator / denominator)
-}
-
-/// The snap step that the text `text` of the snap step field means, in the display length unit,
-/// or `None` when it is not a positive finite length.
-///
-/// The text is a plain number (`25`, `0.5`), a fraction (`1/4`) or a whole number followed by
-/// a fraction (`2 1/2`). It carries no unit; the display unit applies.
-pub(super) fn parse_snap_step(text: &str) -> Option<f64> {
-    let parts: Vec<&str> = text.split_whitespace().collect();
-    let value = match parts.as_slice() {
-        [single] if single.contains('/') => fraction(single)?,
-        [single] => plain_number(single)?,
-        [whole, part] => plain_number(whole)? + fraction(part)?,
-        _ => return None,
-    };
-    (value.is_finite() && value > 0.0).then_some(value)
-}
-
-/// The text the snap step field opens with: the step `shown`, in display length units, with at
-/// most six decimals and no trailing zeros, so that `parse_snap_step` reads it back as the same
-/// step to within the display rounding.
-pub(super) fn snap_step_text(shown: f64) -> String {
-    let text = format!("{shown:.6}");
-    text.trim_end_matches('0').trim_end_matches('.').to_owned()
-}
-
 /// Whether Mod is held: the modifiers of the last button or key event of `events`, else
 /// `held`, the state the toolkit reports for the frame.
 pub(super) fn mod_held(events: &[Event], held: bool) -> bool {

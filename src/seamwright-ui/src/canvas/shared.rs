@@ -121,10 +121,6 @@ pub(crate) enum CanvasRequest {
     SetGridSpacing(f64),
     /// Make grid snapping land on multiples of this many millimetres.
     SetSnapStep(f64),
-    /// Make grid snapping land on multiples of this many display length units. The canvas view
-    /// converts it to millimetres, because only it knows the display unit, and then posts
-    /// `SetSnapStep`.
-    SetSnapStepDisplay(f64),
     /// Move the selection one step along `direction`, a unit vector on the pattern plane; the
     /// large step when `large` is set.
     Nudge {

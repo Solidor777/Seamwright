@@ -5,17 +5,19 @@
 //! An editor reads a [`FieldValue`] and returns a [`ParamChange`] only when the user changed the
 //! value. It never writes to a document: the caller turns a change into a command.
 
+use std::cell::RefCell;
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
 use egui::emath::round_to_decimals;
-use egui::{Checkbox, ComboBox, DragValue, Response, TextEdit, Ui};
+use egui::{Checkbox, ComboBox, DragValue, Id, Key, Response, TextEdit, Ui};
 use glam::{DVec2, DVec3};
 use seamwright_doc::{
     Catalog, ChoiceOption, GestureId, Object, ObjectId, ParamDef, ParamName, ParamType,
     ParamValues, Unit, Value,
 };
 
+use crate::arithmetic::{evaluate, evaluate_whole};
 use crate::units::display_number;
 use crate::{DisplayUnits, SchemaOwner, Strings, Text};
 
@@ -527,14 +529,79 @@ fn track_gesture(ui: &Ui, response: &Response) -> Option<GestureId> {
     gesture
 }
 
-/// The number a typed text means: the text without the unit suffix, read as a decimal number.
+/// The number a typed text means: the text without the unit suffix, evaluated as arithmetic in the
+/// display unit.
 fn parse_display(text: &str, suffix: &str) -> Option<f64> {
     let text = text.trim();
-    text.strip_suffix(suffix)
-        .unwrap_or(text)
-        .trim()
-        .parse()
-        .ok()
+    evaluate(text.strip_suffix(suffix).unwrap_or(text)).ok()
+}
+
+/// The number a typed text means in a whole-number field, or `None` when the arithmetic does not
+/// give a whole number.
+fn parse_whole(text: &str) -> Option<f64> {
+    evaluate_whole(text).ok().map(|whole| whole as f64)
+}
+
+/// Runs `parse` on `text` and records `text` in `refused` when it gives `None`, except for
+/// the mixed-value dash, which the field shows in place of a number and which is not typed text.
+fn parse_recording(
+    text: &str,
+    parse: &dyn Fn(&str) -> Option<f64>,
+    refused: &RefCell<Option<String>>,
+    mixed_text: Option<&str>,
+) -> Option<f64> {
+    let parsed = parse(text);
+    if parsed.is_none() && mixed_text != Some(text.trim()) {
+        *refused.borrow_mut() = Some(text.to_owned());
+    }
+    parsed
+}
+
+/// Keeps the text a drag field's parser refused under the field's `id`, so that
+/// `refused_field` shows it from the next frame on.
+fn remember_refusal(ui: &Ui, id: Id, refused: &RefCell<Option<String>>) {
+    if let Some(text) = refused.take() {
+        ui.data_mut(|data| data.insert_temp(id, text));
+    }
+}
+
+/// The refused text of the drag field `id`, if it has any.
+fn refused_text(ui: &Ui, id: Id) -> Option<String> {
+    ui.data(|data| data.get_temp::<String>(id))
+}
+
+/// A single-line text field holding `text`, which the parser of the drag field `id` refused, in
+/// the error colour. It stands in for the drag field while the text stays refused.
+///
+/// Enter or a loss of focus reads the text with `parse`: a number ends the refusal and is
+/// returned, and text that is refused again stays. Escape drops the text, so that the drag field
+/// shows its value again. The text lives in temporary memory under `id`. The field has an id of its
+/// own, so that the drag field never sees the focus that this field gives up.
+fn refused_field(
+    ui: &mut Ui,
+    id: Id,
+    mut text: String,
+    parse: &dyn Fn(&str) -> Option<f64>,
+) -> (Option<f64>, Response) {
+    let edit = TextEdit::singleline(&mut text)
+        .id(id.with("refused"))
+        .text_color(ui.visuals().error_fg_color)
+        .desired_width(0.0)
+        .min_size(ui.spacing().interact_size);
+    let response = ui.add(edit);
+    let escaped = ui.input(|input| input.key_pressed(Key::Escape));
+    if escaped && (response.has_focus() || response.lost_focus()) {
+        ui.data_mut(|data| data.remove_temp::<String>(id));
+        return (None, response);
+    }
+    if response.lost_focus()
+        && let Some(number) = parse(&text)
+    {
+        ui.data_mut(|data| data.remove_temp::<String>(id));
+        return (Some(number), response);
+    }
+    ui.data_mut(|data| data.insert_temp(id, text));
+    (None, response)
 }
 
 /// A drag field over a number of the stored unit `unit`.
@@ -542,7 +609,9 @@ fn parse_display(text: &str, suffix: &str) -> Option<f64> {
 /// `shown` is the stored value the field starts a drag or a typed edit from. A `mixed` field shows
 /// the mixed-value dash instead and reports every change. `bounds` and `speed` are in the stored
 /// unit; the field converts them to the display unit. The field never rewrites a value outside
-/// its bounds, and commits typed text only on Enter or when it loses focus.
+/// its bounds, and commits typed text only on Enter or when it loses focus. The text is
+/// arithmetic in the display unit; text that does not evaluate writes nothing and stays in the
+/// field in the error colour until it evaluates or Escape drops it.
 fn drag_number(
     ui: &mut Ui,
     unit: Unit,
@@ -563,6 +632,23 @@ fn drag_number(
     let old = units.to_display(unit, start);
     let mut display = old;
     let suffix = units.suffix(unit);
+    let parse = |text: &str| parse_display(text, suffix);
+    let id = ui.next_auto_id();
+    if let Some(text) = refused_text(ui, id) {
+        let (typed, response) = refused_field(ui, id, text, &parse);
+        let change = typed.and_then(|typed| {
+            let typed = typed.clamp(*range.start(), *range.end());
+            (mixed || typed != round_to_decimals(old, units.decimals(unit))).then(|| NumberChange {
+                value: units
+                    .from_display(unit, typed)
+                    .clamp(*bounds.start(), *bounds.end()),
+                gesture: None,
+            })
+        });
+        return (change, response);
+    }
+    let refused = RefCell::new(None);
+    let mixed_text = mixed.then(|| env.strings.text(Text::FieldMixed));
     let field = DragValue::new(&mut display)
         .range(range)
         .speed(units.to_display(unit, speed))
@@ -572,8 +658,9 @@ fn drag_number(
             let stored = (!mixed).then(|| units.from_display(unit, number));
             number_text(stored, unit, units, env.strings)
         })
-        .custom_parser(|text| parse_display(text, suffix));
+        .custom_parser(|text| parse_recording(text, &parse, &refused, mixed_text));
     let response = ui.add(field);
+    remember_refusal(ui, id, &refused);
     let differs = display != round_to_decimals(old, units.decimals(unit));
     let gesture = track_gesture(ui, &response);
     let change = (response.changed() && (mixed || differs)).then(|| NumberChange {
@@ -641,19 +728,31 @@ fn int_editor(
     } else {
         shown
     };
+    let id = ui.next_auto_id();
+    if let Some(text) = refused_text(ui, id) {
+        let (typed, response) = refused_field(ui, id, text, &parse_whole);
+        let change = typed.and_then(|typed| {
+            let typed = (typed as i64).clamp(*bounds.start(), *bounds.end());
+            (mixed || typed != old).then(|| set(Value::Int(typed)))
+        });
+        return (change, response.accessible_name(name));
+    }
+    let refused = RefCell::new(None);
     let mut number = old;
     let mixed_text = env.strings.text(Text::FieldMixed);
     let mut field = DragValue::new(&mut number)
-        .range(bounds)
+        .range(bounds.clone())
         .speed(0.25)
         .clamp_existing_to_range(false)
-        .update_while_editing(false);
+        .update_while_editing(false)
+        .custom_parser(|text| {
+            parse_recording(text, &parse_whole, &refused, mixed.then_some(mixed_text))
+        });
     if mixed {
-        field = field
-            .custom_formatter(|_, _| mixed_text.to_owned())
-            .custom_parser(|text| text.trim().parse().ok());
+        field = field.custom_formatter(|_, _| mixed_text.to_owned());
     }
     let response = ui.add(field);
+    remember_refusal(ui, id, &refused);
     let gesture = track_gesture(ui, &response);
     let change = (response.changed() && (mixed || number != old)).then_some(ParamChange {
         edit: ParamEdit::Set(Value::Int(number)),
