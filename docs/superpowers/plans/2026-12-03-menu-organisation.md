@@ -15,6 +15,7 @@
 ## Model/Effort directives
 
 Plan written by sdd-plan-writer-opus. Execution method: parallel (parallel-subagent-development). Builders: seamwright-coder (escalation seamwright-coder-opus). Reviews: seamwright-spec-reviewer and seamwright-code-reviewer as a pair, per review group. Final whole-branch review: sdd-final-reviewer.
+Loop owner: the main session runs the dispatch loop, as in the earlier parallel runs of this project.
 
 ## Global Constraints
 
