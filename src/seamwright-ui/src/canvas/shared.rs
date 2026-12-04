@@ -62,6 +62,10 @@ pub(crate) struct CanvasStatus {
     pub(crate) measurement: Option<(f64, Option<AlongLengths>)>,
     /// The pose of the walking piece, or `None` until a walk is set up.
     pub(crate) walk: Option<WalkPose>,
+    /// Whether the walk runs against the moving outline's path direction.
+    pub(crate) walk_reverse: bool,
+    /// Whether the walking piece is reflected.
+    pub(crate) walk_mirror: bool,
 }
 
 /// One thing a canvas command asks of the canvas.

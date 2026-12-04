@@ -61,6 +61,16 @@ impl WalkState {
         })
     }
 
+    /// Whether the moving contour is walked against its path direction.
+    pub(super) fn reverse(&self) -> bool {
+        self.reverse
+    }
+
+    /// Whether the moving contour is reflected.
+    pub(super) fn mirror(&self) -> bool {
+        self.mirror
+    }
+
     /// The distance walked, in millimetres.
     pub(super) fn walked(&self) -> f64 {
         self.walked

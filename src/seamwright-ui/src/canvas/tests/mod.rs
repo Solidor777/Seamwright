@@ -4,6 +4,7 @@
 use glam::DVec2;
 
 mod bodice;
+mod checks;
 mod clipboard;
 mod curves;
 mod delete;
