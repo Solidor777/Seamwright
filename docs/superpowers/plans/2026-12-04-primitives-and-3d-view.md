@@ -18,8 +18,6 @@ Plan written by sdd-plan-writer-opus. Execution method: parallel (parallel-subag
 Loop owner: the main session runs the dispatch loop, as in the earlier parallel runs of this project.
 
 
-Loop owner: sdd-dispatcher, handed the loop by the main session under the owner's delegation of plan approval and execution. The main session runs any drift check and answers stops.
-
 ## Buddy-check directives
 
 High-risk signals present: file-format changes (Tasks 2 and 12) and public interface changes (Tasks 2, 3, 5, 7, 9, 11, 12). The owner delegated plan approval and execution to the main session, so no two-reviewer check is run; each review group keeps the paired spec and code reviewers, and the final whole-branch review covers the format and interface changes. The offer is recorded in the run report for the owner.
