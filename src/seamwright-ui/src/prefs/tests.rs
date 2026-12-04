@@ -7,7 +7,7 @@ use seamwright_cmd::{CommandId, Key, Modifiers, Platform};
 use super::json::{PREFERENCES_FILE, PREFERENCES_TAG, from_json, to_json};
 use super::*;
 use crate::fixtures::scratch_dir;
-use crate::settings_file::{SettingsFile, SettingsLoad};
+use crate::settings_file::{SETTINGS_VERSION, SettingsFile, SettingsLoad};
 use crate::{AngleUnit, DragGesture, LengthUnit, PointerButton, WheelAction};
 
 /// The chord `text`.
@@ -59,7 +59,11 @@ fn preferences_save_to_their_file_and_load_back() {
         ..Preferences::default()
     };
     let scratch = scratch_dir();
-    let mut file = SettingsFile::new(scratch.join(PREFERENCES_FILE), PREFERENCES_TAG);
+    let mut file = SettingsFile::new(
+        scratch.join(PREFERENCES_FILE),
+        PREFERENCES_TAG,
+        SETTINGS_VERSION,
+    );
     assert!(file.save(to_json(&p)).unwrap());
     assert!(matches!(file.load(from_json), SettingsLoad::Loaded(ref loaded) if *loaded == p));
 }

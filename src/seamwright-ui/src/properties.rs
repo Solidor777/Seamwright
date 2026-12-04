@@ -14,7 +14,8 @@ use crate::editors::{
     show_field,
 };
 use crate::property_heading::{property_heading, rows_by_property};
-use crate::{PanelContext, PanelView, SchemaOwner, Text};
+use crate::unit_overrides::holds_length;
+use crate::{LengthUnit, PanelContext, PanelView, SchemaOwner, Text};
 
 #[cfg(test)]
 mod tests;
@@ -55,7 +56,7 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
     let mut focus_wanted = cx.take_focus_request();
     let set_param = CommandId::parse(CMD_SET_PARAM).expect("the built-in command id is valid");
     let enabled = cx.session().is_enabled(&set_param);
-    let (pending, existing) = {
+    let (pending, existing, picks) = {
         let session = cx.session();
         let strings = cx.strings();
         let document = session
@@ -67,6 +68,7 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
             .collect();
         let existing: Vec<ObjectId> = objects.iter().map(|object| object.id()).collect();
         let mut pending = Vec::new();
+        let mut picks: Vec<(String, Option<LengthUnit>)> = Vec::new();
         let Some(first) = objects.first() else {
             ui.label(strings.text(Text::PropertiesNothingSelected));
             return;
@@ -98,8 +100,23 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
             .num_columns(2)
             .show(ui, |ui| {
                 for (group, defs) in properties {
-                    property_heading(ui, &strings.property_label(group));
+                    let property = group.id.to_string();
+                    let lengths = defs.iter().any(|def| holds_length(def));
+                    let choice = cx.unit_override(&property);
+                    let heading = property_heading(
+                        ui,
+                        &strings.property_label(group),
+                        lengths,
+                        choice,
+                        strings,
+                    );
+                    picks.extend(heading.map(|unit| (property.clone(), unit)));
                     ui.end_row();
+                    let units = cx.property_units(&property);
+                    let env = EditorEnv {
+                        units: &units,
+                        ..env
+                    };
                     for def in defs {
                         let values: Vec<&Value> = objects
                             .iter()
@@ -155,8 +172,11 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
                     }
                 }
             });
-        (pending, existing)
+        (pending, existing, picks)
     };
+    for (property, unit) in picks {
+        cx.set_unit_override(&property, unit);
+    }
     for edit in pending {
         let args = set_param_args(&existing, &edit.param, &edit.edit);
         cx.run_command(set_param.clone(), args, edit.gesture);

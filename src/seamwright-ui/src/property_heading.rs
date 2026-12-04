@@ -1,12 +1,63 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Property headings: the heading row of one property and the split of a form's fields by
-//! property.
+//! Property headings: the heading row of one property, with the list that picks the property's
+//! length unit, and the split of a form's fields by property.
 
 use seamwright_doc::{ParamDef, ParamGroup, ParamSchema};
 
-/// Draws the heading row of one property, a plain strong label named `label`.
-pub(crate) fn property_heading(ui: &mut egui::Ui, label: &str) {
+use crate::{LengthUnit, Strings, Text};
+
+/// Draws the heading row of one property: a strong label named `label` and, when the property
+/// holds a length (`lengths`), the list of its length unit at the end of the row.
+///
+/// The list follows the label in the layout of `ui`, so in a grid it sits in the next cell.
+/// A caller whose layout runs top to bottom wraps the call in `Ui::horizontal`.
+///
+/// `choice` is the unit the user picked, or `None` for the Units preference. Returns the new
+/// choice when the user picks a different entry: `Some(None)` for the default entry.
+pub(crate) fn property_heading(
+    ui: &mut egui::Ui,
+    label: &str,
+    lengths: bool,
+    choice: Option<LengthUnit>,
+    strings: &Strings,
+) -> Option<Option<LengthUnit>> {
+    if !lengths {
+        ui.strong(label);
+        return None;
+    }
     ui.strong(label);
+    unit_list(ui, label, choice, strings)
+}
+
+/// The list of the default entry and the length units, named after the property `label`.
+fn unit_list(
+    ui: &mut egui::Ui,
+    label: &str,
+    choice: Option<LengthUnit>,
+    strings: &Strings,
+) -> Option<Option<LengthUnit>> {
+    let default = strings.text(Text::UnitDefault);
+    let name = strings.format(Text::PropertyUnits, &[("property", label)]);
+    let mut picked = None;
+    let combo = egui::ComboBox::from_id_salt(("property_units", label))
+        .selected_text(choice.map_or(default, |unit| unit.id()).to_owned())
+        .show_ui(ui, |ui| {
+            if ui.selectable_label(choice.is_none(), default).clicked() {
+                picked = Some(None);
+            }
+            for unit in LengthUnit::ALL {
+                let selected = choice == Some(unit);
+                if ui.selectable_label(selected, unit.id()).clicked() {
+                    picked = Some(Some(unit));
+                }
+            }
+        });
+    // A scroll area does not follow the keyboard focus by itself.
+    if combo.response.gained_focus() {
+        combo.response.scroll_to_me(None);
+    }
+    combo.response.accessible_name(name);
+    picked.filter(|new| *new != choice)
 }
 
 /// The parameters `shown` split by their group in `schema`.

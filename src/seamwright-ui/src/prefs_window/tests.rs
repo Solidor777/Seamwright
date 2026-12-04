@@ -7,7 +7,7 @@ use seamwright_doc::{ParamValues, Value};
 
 use crate::fixtures::{ClashMod, Shell, scratch_dir, value_of};
 use crate::prefs::{PREFERENCES_FILE, PREFERENCES_TAG, from_json};
-use crate::settings_file::{SettingsFile, SettingsLoad};
+use crate::settings_file::{SETTINGS_VERSION, SettingsFile, SettingsLoad};
 use crate::{AppDirs, LengthUnit, PointerButton, Preferences, StringTable, ThemeChoice};
 
 /// Opens the preferences window from the Edit menu and shows its page `page`, by clicking.
@@ -20,7 +20,7 @@ fn open_page(shell: &mut Shell, page: &str) {
 /// The preferences as the file `preferences.json` of the shell's config folder holds them.
 fn stored_prefs(shell: &Shell) -> Preferences {
     let path = AppDirs::at(shell.root()).config.join(PREFERENCES_FILE);
-    match SettingsFile::new(path, PREFERENCES_TAG).load(from_json) {
+    match SettingsFile::new(path, PREFERENCES_TAG, SETTINGS_VERSION).load(from_json) {
         SettingsLoad::Loaded(preferences) => preferences,
         other => panic!("the preferences file was not saved: {other:?}"),
     }

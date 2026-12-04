@@ -342,3 +342,98 @@ fn hiding_the_focused_panel_clears_the_focus() {
     dock.toggle(&p("scene.objects"));
     assert_eq!(dock.focused(), None);
 }
+
+/// A version 1 layouts file, which has no unit overrides, loads its layout with none and no
+/// message, and a save writes it as version 2.
+#[test]
+fn a_version_one_layouts_file_loads_with_no_unit_overrides() {
+    let registry = registry_with(&[]);
+    let (_scratch, path, mut layout) = saved_default(&registry);
+    layout.as_object_mut().unwrap().remove("units");
+    layout["hidden"] = serde_json::json!(["pad.notes"]);
+    write_layouts(&path, &layout);
+    let (dock, messages) = Dock::load(path.clone(), &registry, &english());
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(!dock.is_visible(&p("pad.notes")));
+    assert_eq!(dock.unit_overrides(), &UnitOverrides::default());
+    assert_eq!(dock.save(), Ok(true));
+    let file: Json = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(file["version"], LAYOUTS_VERSION);
+    assert_eq!(file["current"]["units"], serde_json::json!({}));
+}
+
+/// A named layout keeps the unit overrides it was saved with, using it makes them the current
+/// ones, and a reset clears them.
+#[test]
+fn a_named_layout_restores_its_unit_overrides() {
+    let registry = registry_with(&[]);
+    let mut dock = fresh_dock(&registry);
+    let (scope, property) = ("shell.properties", "scene.shape");
+    dock.set_unit_override(scope, property, Some(LengthUnit::Centimetre));
+    dock.save_named("a");
+    dock.set_unit_override(scope, property, Some(LengthUnit::Inch));
+    assert_eq!(dock.use_named("a", &registry), Ok(()));
+    assert_eq!(
+        dock.unit_overrides().get(scope, property),
+        Some(LengthUnit::Centimetre)
+    );
+    dock.reset(&registry);
+    assert_eq!(dock.unit_overrides(), &UnitOverrides::default());
+}
+
+/// The current layout's unit overrides come back from the file, and so do a named layout's.
+#[test]
+fn unit_overrides_round_trip_through_the_layouts_file() {
+    let registry = registry_with(&[]);
+    let scratch = scratch_dir();
+    let path = scratch.join(LAYOUTS_FILE);
+    let (mut dock, _) = Dock::load(path.clone(), &registry, &english());
+    dock.set_unit_override(
+        "tool.pad.stamp",
+        "seamwright.options",
+        Some(LengthUnit::Inch),
+    );
+    dock.save_named("a");
+    dock.set_unit_override("tool.pad.stamp", "seamwright.options", None);
+    dock.set_unit_override(
+        "shell.properties",
+        "scene.shape",
+        Some(LengthUnit::Centimetre),
+    );
+    assert_eq!(dock.save(), Ok(true));
+    let (mut again, messages) = Dock::load(path, &registry, &english());
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(again.unit_overrides(), dock.unit_overrides());
+    assert_eq!(again.use_named("a", &registry), Ok(()));
+    let stamp = again
+        .unit_overrides()
+        .get("tool.pad.stamp", "seamwright.options");
+    assert_eq!(stamp, Some(LengthUnit::Inch));
+}
+
+/// A layouts file of a later version is not used: the load message names the file, the layout
+/// is the default and the file is never written.
+#[test]
+fn a_layouts_file_of_a_later_version_is_refused() {
+    let registry = registry_with(&[]);
+    let (_scratch, path, layout) = saved_default(&registry);
+    let file = serde_json::json!({
+        "format": LAYOUTS_TAG,
+        "version": LAYOUTS_VERSION + 1,
+        "current": layout,
+        "named": {},
+    });
+    let bytes = serde_json::to_vec(&file).unwrap();
+    std::fs::write(&path, &bytes).unwrap();
+    let (dock, messages) = Dock::load(path.clone(), &registry, &english());
+    assert!(
+        messages.iter().any(|m| m.contains(LAYOUTS_FILE)),
+        "{messages:?}"
+    );
+    assert_eq!(
+        dock.visible_panels(),
+        fresh_dock(&registry).visible_panels()
+    );
+    assert_eq!(dock.save(), Ok(false));
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+}

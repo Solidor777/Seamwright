@@ -15,7 +15,11 @@ use seamwright_geom::Aabb;
 
 use super::{command_id, param_name, required};
 use crate::editors::{EditorEnv, FieldValue, ParamChange, ParamEdit, param_field};
+use crate::property_heading::property_heading;
 use crate::{PanelContext, PanelView, SchemaOwner, Text};
+
+/// The property id and the scope of the one property the panel shows.
+const PROPERTY: &str = "canvas.transform";
 
 /// The smallest width or height the fields take, in millimetres.
 const MIN_SIZE_MM: f64 = 0.001;
@@ -203,11 +207,22 @@ impl PanelView for TransformPanelView {
         let size = bounds.size();
         let anchor_at = self.anchor.point(&bounds);
         let mut requests = Vec::new();
+        let units = cx.property_units(PROPERTY);
+        let picked = {
+            let heading = cx.session().registry().panel(cx.panel());
+            let heading = heading.map_or_else(
+                || cx.panel().to_string(),
+                |def| cx.strings().panel_label(def).to_string(),
+            );
+            let choice = cx.unit_override(PROPERTY);
+            ui.horizontal(|ui| property_heading(ui, &heading, true, choice, cx.strings()))
+                .inner
+        };
         {
             let strings = cx.strings();
             let env = EditorEnv {
                 strings,
-                units: cx.units(),
+                units: &units,
                 owner: SchemaOwner::Command(&owner_command),
                 enabled,
             };
@@ -334,6 +349,9 @@ impl PanelView for TransformPanelView {
                 });
             self.anchor = anchor;
             self.keep_ratio = keep;
+        }
+        if let Some(unit) = picked {
+            cx.set_unit_override(PROPERTY, unit);
         }
         for request in requests {
             cx.run_command(command_id(request.command), request.params, request.gesture);

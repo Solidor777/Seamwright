@@ -42,12 +42,13 @@ use crate::recovery_ui::{
     RecoveryDialog, SESSION_FILE, SESSION_TAG, SessionList, recent_from_json, recent_to_json,
     resolve_all, session_from_json, session_to_json, show_dialog,
 };
-use crate::settings_file::{SettingsFile, SettingsLoad};
+use crate::settings_file::{SETTINGS_VERSION, SettingsFile, SettingsLoad};
 use crate::shell_mod::{CMD_SAVE_LAYOUT, ShellBus, ShellRequest, assemble_registry};
 use crate::shell_ui_mod::ShellUiMod;
 use crate::shortcuts::{plain, press_of};
 use crate::status::file_title;
 use crate::tool_bar::ToolBar;
+use crate::unit_overrides::UnitOverrides;
 use crate::{
     AppDirs, DirsError, FileDialogs, KeymapOverrides, Preferences, StringTable, Strings,
     StringsError, Text, ThemeChoice, UiMod, UiRegistry, UiRegistryError, builtin_tables, labels,
@@ -452,7 +453,7 @@ impl ShellApp {
         let mut session = Session::new(Arc::clone(&registry));
 
         let path = config.dirs.config.join(PREFERENCES_FILE);
-        let mut file = SettingsFile::new(path, PREFERENCES_TAG);
+        let mut file = SettingsFile::new(path, PREFERENCES_TAG, SETTINGS_VERSION);
         let (preferences, unusable) = match file.load(prefs::from_json) {
             SettingsLoad::Missing => (Preferences::default(), None),
             SettingsLoad::Loaded(preferences) => (preferences, None),
@@ -462,7 +463,11 @@ impl ShellApp {
         preferences.keymap.apply(session.keymap_mut(), &registry);
         let status = unusable.map(|detail| Self::unusable_text(&strings, file.path(), &detail));
 
-        let mut canvas_file = SettingsFile::new(config.dirs.config.join(CANVAS_FILE), CANVAS_TAG);
+        let mut canvas_file = SettingsFile::new(
+            config.dirs.config.join(CANVAS_FILE),
+            CANVAS_TAG,
+            SETTINGS_VERSION,
+        );
         let canvas_unusable = match canvas_file.load(CanvasSettings::from_json) {
             SettingsLoad::Loaded(settings) => {
                 canvas.load_settings(settings);
@@ -478,7 +483,8 @@ impl ShellApp {
         let (dock, layout_messages) = Dock::load(layouts_path, &registry, &strings);
 
         let data = &config.dirs.data;
-        let mut recent_file = SettingsFile::new(data.join(RECENT_FILE), RECENT_TAG);
+        let mut recent_file =
+            SettingsFile::new(data.join(RECENT_FILE), RECENT_TAG, SETTINGS_VERSION);
         let (recent, recent_unusable) = match recent_file.load(recent_from_json) {
             SettingsLoad::Loaded(recent) => (recent, None),
             SettingsLoad::Missing => (RecentFiles::default(), None),
@@ -486,7 +492,8 @@ impl ShellApp {
         };
         let recent_unusable = recent_unusable
             .map(|detail| Self::unusable_text(&strings, recent_file.path(), &detail));
-        let session_file = SettingsFile::new(data.join(SESSION_FILE), SESSION_TAG);
+        let session_file =
+            SettingsFile::new(data.join(SESSION_FILE), SESSION_TAG, SETTINGS_VERSION);
         let (recovery, crashed, recovery_off) =
             match RecoveryStore::open(&data.join(RECOVERY_FOLDER)) {
                 Ok((store, crashed)) => (Some(store), crashed, None),
@@ -728,11 +735,13 @@ impl ShellApp {
         preferences: &'a Preferences,
         toggles: &'a BTreeMap<CommandId, PanelId>,
         gpu: &GpuHealth,
+        overrides: &'a UnitOverrides,
     ) -> PanelEnv<'a> {
         PanelEnv {
             session,
             strings,
             units: &preferences.units,
+            overrides,
             navigation: &preferences.navigation,
             toggles,
             platform: session.keymap().platform(),
@@ -744,12 +753,15 @@ impl ShellApp {
     /// user decided in the parameter prompt and the command palette, and adds what the document
     /// view asked for to `effects`.
     fn draw(&mut self, ui: &mut egui::Ui, effects: &mut Vec<PanelEffect>) -> Drawn {
+        // The dock is borrowed mutably to draw, so the panes read a copy of its overrides.
+        let overrides = self.dock.unit_overrides().clone();
         let env = Self::env_of(
             &self.session,
             &self.strings,
             &self.preferences,
             &self.toggles,
             &self.gpu,
+            &overrides,
         );
         let layouts = self.dock.names();
         let visible = self.dock.visible_panels();
@@ -784,10 +796,11 @@ impl ShellApp {
                 let prompt_env = PromptEnv {
                     strings: env.strings,
                     units: env.units,
+                    overrides: env.overrides,
                     dialogs: self.file_dialogs.as_deref(),
                     session: env.session,
                 };
-                prompt.show(ui.ctx(), &prompt_env)
+                prompt.show(ui.ctx(), &prompt_env, effects)
             }
             None => PromptAnswer::Open,
         };
@@ -1377,6 +1390,11 @@ impl ShellApp {
             PanelEffect::CancelGesture(gesture) => {
                 self.session.cancel_gesture(gesture);
             }
+            PanelEffect::SetUnitOverride {
+                scope,
+                property,
+                unit,
+            } => self.dock.set_unit_override(&scope, &property, unit),
         }
     }
 
@@ -1782,6 +1800,7 @@ impl ShellApp {
             &self.preferences,
             &self.toggles,
             &self.gpu,
+            self.dock.unit_overrides(),
         );
         let entries = palette::entries(env, &self.dock.names(), self.recent.paths());
         let shown = palette.shown(&entries);
@@ -1800,6 +1819,12 @@ impl ShellApp {
         self.prompt.is_some()
     }
 
+    /// The length units the user picked in the current layout.
+    #[cfg(test)]
+    pub(crate) fn unit_overrides(&self) -> &UnitOverrides {
+        self.dock.unit_overrides()
+    }
+
     /// The names of the saved layouts, sorted.
     #[cfg(test)]
     pub(crate) fn layout_names(&self) -> Vec<String> {
@@ -1816,6 +1841,7 @@ impl ShellApp {
             &self.preferences,
             &self.toggles,
             &self.gpu,
+            self.dock.unit_overrides(),
         );
         let layouts = self.dock.names();
         let visible = self.dock.visible_panels();
@@ -1840,6 +1866,7 @@ impl ShellApp {
             &self.preferences,
             &self.toggles,
             &self.gpu,
+            self.dock.unit_overrides(),
         );
         let layouts = self.dock.names();
         let visible = self.dock.visible_panels();

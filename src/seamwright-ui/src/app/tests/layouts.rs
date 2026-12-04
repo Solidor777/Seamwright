@@ -113,6 +113,26 @@ fn the_layout_survives_a_restart() {
     assert_eq!(shell.status(), "");
 }
 
+/// A unit picked for a property is kept by the layout across a restart.
+#[test]
+fn unit_overrides_survive_a_restart() {
+    let mut shell = Shell::start();
+    let root = shell.root().to_path_buf();
+    shell.run("scene.add_cone", ParamValues::new());
+    shell.select_all();
+    let height_mm = shell.field_number("Height").unwrap();
+    shell.choose("Shape units", "cm");
+    shell.click("File");
+    shell.click("Quit");
+    shell.click("Quit Without Saving");
+    let mut shell = Shell::start_at(&root, |c| c);
+    shell.run("scene.add_cone", ParamValues::new());
+    shell.select_all();
+    shell.step();
+    let shown = shell.field_number("Height").unwrap();
+    assert!((shown - height_mm / 10.0).abs() < 1e-9, "{shown}");
+}
+
 /// A layouts file that cannot be used is named in the status bar and is still there, byte for
 /// byte, after the shell quits.
 #[test]

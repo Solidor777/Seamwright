@@ -14,6 +14,7 @@ use crate::editors::show_field;
 use crate::invoke::{attach_label, edited};
 use crate::panel_context::{PanelEffect, PanelEnv};
 use crate::property_heading::{property_heading, rows_by_property};
+use crate::unit_overrides::{holds_length, tool_scope};
 use crate::{EditorEnv, FieldValue, SchemaOwner, Text};
 
 #[cfg(test)]
@@ -82,9 +83,26 @@ impl ToolBar {
         let options = self.options_for(def);
         ui.horizontal(|ui| {
             ui.strong(env.strings.tool_label(def));
+            let scope = tool_scope(&def.id);
             let all: Vec<&ParamDef> = def.options.defs().iter().collect();
             for (group, params) in rows_by_property(&def.options, &all) {
-                property_heading(ui, &env.strings.property_label(group));
+                let property = group.id.to_string();
+                let lengths = params.iter().any(|param| holds_length(param));
+                let choice = env.overrides.get(&scope, &property);
+                let heading = env.strings.property_label(group);
+                let picked = property_heading(ui, &heading, lengths, choice, env.strings);
+                if let Some(unit) = picked {
+                    effects.push(PanelEffect::SetUnitOverride {
+                        scope: scope.clone(),
+                        property: property.clone(),
+                        unit,
+                    });
+                }
+                let units = env.overrides.units(&scope, &property, env.units);
+                let editor = EditorEnv {
+                    units: &units,
+                    ..editor
+                };
                 for param in params {
                     let name = env.strings.param_label(editor.owner, param);
                     let label = ui.label(&name);
@@ -167,9 +185,16 @@ impl ToolBar {
                 None => return,
             },
         };
+        let scope = tool_scope(&tool.id);
+        let group = schema.group_of(name);
+        let property = group.map(|group| group.id.to_string());
+        let units = match &property {
+            Some(property) => env.overrides.units(&scope, property, env.units),
+            None => *env.units,
+        };
         let editor = EditorEnv {
             strings: env.strings,
-            units: env.units,
+            units: &units,
             owner,
             enabled: true,
         };
@@ -177,8 +202,17 @@ impl ToolBar {
             .pending
             .entry(name.clone())
             .or_insert_with(|| field_of(param.default.as_ref()));
-        if let Some(group) = schema.group_of(name) {
-            property_heading(ui, &env.strings.property_label(group));
+        if let (Some(group), Some(property)) = (group, &property) {
+            let choice = env.overrides.get(&scope, property);
+            let heading = env.strings.property_label(group);
+            let lengths = holds_length(param);
+            if let Some(unit) = property_heading(ui, &heading, lengths, choice, env.strings) {
+                effects.push(PanelEffect::SetUnitOverride {
+                    scope: scope.clone(),
+                    property: property.clone(),
+                    unit,
+                });
+            }
         }
         let label_text = env.strings.param_label(editor.owner, param);
         let label = ui.label(&label_text);
