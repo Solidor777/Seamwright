@@ -32,8 +32,8 @@ pub enum GeomError {
     },
     /// A parameter lies outside its legal set.
     ///
-    /// `what` is one of `weight`, `tolerance`, `ratio`, `distance`, `pitch`, `turns` and
-    /// `width`.
+    /// `what` is one of `weight`, `tolerance`, `ratio`, `distance`, `pitch`, `turns`,
+    /// `width`, `size`, `scale` and `direction`.
     #[error("invalid parameter: {what}")]
     InvalidParameter {
         /// Fixed identifier of the offending parameter.
