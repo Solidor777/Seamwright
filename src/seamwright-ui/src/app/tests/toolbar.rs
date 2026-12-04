@@ -16,6 +16,10 @@ fn the_toolbar_names_and_runs_its_commands() {
         "Redo",
         "Command Palette…",
         "Preferences…",
+        "Add Cone",
+        "Add Cube",
+        "Add Capsule",
+        "Add Sphere",
     ] {
         assert!(shell.has(label), "{label}");
     }

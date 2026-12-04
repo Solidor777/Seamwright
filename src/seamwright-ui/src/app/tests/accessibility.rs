@@ -513,7 +513,7 @@ fn focus_next_panel_moves_keyboard_focus_into_the_panel() {
     let sixth = KeyChord::new(Key::Function(6), Modifiers::default()).unwrap();
     let next = sixth.to_string();
     let properties = PanelId::parse("shell.properties").unwrap();
-    for _ in 0..3 {
+    for _ in 0..4 {
         shell.press(&next);
         if shell.app().focused_panel() == Some(properties.clone()) {
             break;

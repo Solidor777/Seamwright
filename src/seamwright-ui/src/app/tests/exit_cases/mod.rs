@@ -16,6 +16,7 @@ use crate::shell_mod::toggle_panel_command;
 
 mod canvas;
 mod pattern;
+mod scene;
 mod shell;
 
 /// What a case does to a fresh shell before the command runs.
@@ -146,6 +147,7 @@ impl Case {
 pub(super) fn cases() -> Vec<Case> {
     let mut all = shell::cases();
     all.extend(pattern::cases());
+    all.extend(scene::cases());
     all.extend(canvas::cases());
     all
 }
@@ -249,6 +251,11 @@ fn notes_toggle() -> String {
 /// The id of the command that shows or hides the transform panel.
 fn transform_toggle() -> String {
     toggle_panel_command(&PanelId::parse("canvas.transform").unwrap()).to_string()
+}
+
+/// The id of the command that shows or hides the objects panel.
+fn objects_toggle() -> String {
+    toggle_panel_command(&PanelId::parse("scene.objects").unwrap()).to_string()
 }
 
 /// The id of the command that shows or hides the properties panel.

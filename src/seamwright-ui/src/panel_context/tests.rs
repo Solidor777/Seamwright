@@ -203,14 +203,16 @@ impl UiMod for ProbeUi {
     }
 }
 
-/// A shell with a `Probe` view on the notes panel.
+/// A shell with a `Probe` view on the notes panel, whose tab is brought to the front of the left
+/// panels.
 fn shell_with_probe(start: Option<ToolId>) -> (Shell, Arc<Mutex<Option<bool>>>) {
     let seen = Arc::new(Mutex::new(None));
     let ui = ProbeUi {
         seen: Arc::clone(&seen),
         start,
     };
-    let shell = Shell::start_owned(|config| config.with_ui_mod(Box::new(ui)));
+    let mut shell = Shell::start_owned(|config| config.with_ui_mod(Box::new(ui)));
+    shell.click("Notes");
     (shell, seen)
 }
 

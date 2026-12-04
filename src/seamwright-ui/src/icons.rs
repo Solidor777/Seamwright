@@ -81,8 +81,17 @@ impl Icon {
     /// A clipboard, for the paste tool.
     pub const PASTE: Icon = Icon('\u{f0ea}');
 
+    /// A caret pointing up, a triangle that reads as a cone seen from the side, for the add cone command.
+    pub const CONE: Icon = Icon('\u{f0d8}');
+    /// A cube, for the add cube command.
+    pub const CUBE: Icon = Icon('\u{f1b2}');
+    /// A pair of capsules, for the add capsule command.
+    pub const CAPSULE: Icon = Icon('\u{f46b}');
+    /// A globe, for the add sphere command.
+    pub const SPHERE: Icon = Icon('\u{f0ac}');
+
     /// Every icon the interface ships.
-    pub const ALL: [Icon; 21] = [
+    pub const ALL: [Icon; 25] = [
         Icon::NEW,
         Icon::OPEN,
         Icon::SAVE,
@@ -104,6 +113,10 @@ impl Icon {
         Icon::RULER_COMBINED,
         Icon::PASTE,
         Icon::CIRCLE_HALF_STROKE,
+        Icon::CONE,
+        Icon::CUBE,
+        Icon::CAPSULE,
+        Icon::SPHERE,
     ];
 }
 

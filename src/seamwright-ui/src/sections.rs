@@ -103,6 +103,12 @@ pub const NEW_PIECE_COMMANDS: MenuSection = MenuSection::new("new_piece.commands
 /// The commands of the Internal submenu of Piece: commands that add a shape inside a piece.
 pub const INTERNAL_COMMANDS: MenuSection = MenuSection::new("internal.commands");
 
+/// The Piece menu group that holds the Add Primitive submenu.
+pub const PIECE_PRIMITIVES: MenuSection = MenuSection::new("piece.primitives");
+
+/// The commands of the Add Primitive submenu of Piece: commands that add a primitive to the scene.
+pub const ADD_PRIMITIVE_COMMANDS: MenuSection = MenuSection::new("add_primitive.commands");
+
 /// The transform group of the Piece menu: moving, turning, scaling and aligning pieces, and the Nudge submenu.
 pub const PIECE_TRANSFORM: MenuSection = MenuSection::new("piece.transform");
 
@@ -155,7 +161,7 @@ pub const HELP_PALETTE: MenuSection = MenuSection::new("help.palette");
 pub const HELP_MORE: MenuSection = MenuSection::new("help.more");
 
 /// Every section a registration may name, in menu order.
-pub(crate) const PLACEABLE: [MenuSection; 49] = [
+pub(crate) const PLACEABLE: [MenuSection; 51] = [
     FILE_DOCUMENT,
     FILE_SAVE,
     FILE_EXCHANGE,
@@ -188,6 +194,8 @@ pub(crate) const PLACEABLE: [MenuSection; 49] = [
     PIECE_CREATE,
     NEW_PIECE_COMMANDS,
     INTERNAL_COMMANDS,
+    PIECE_PRIMITIVES,
+    ADD_PRIMITIVE_COMMANDS,
     PIECE_TRANSFORM,
     NUDGE_SMALL,
     NUDGE_LARGE,

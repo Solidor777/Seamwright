@@ -11,11 +11,16 @@ use pattern::PatternMod;
 mod delete;
 mod document;
 pub mod pattern;
+mod scene;
 
 pub use delete::CMD_DELETE;
 pub use document::{
     CMD_CLOSE, CMD_NEW, CMD_OPEN, CMD_OPEN_RECOVERED, CMD_REDO, CMD_SAVE, CMD_SAVE_AS,
     CMD_SET_PARAM, CMD_UNDO, DocumentMod, FORMAT_NATIVE,
+};
+pub use scene::{
+    CMD_ADD_CAPSULE, CMD_ADD_CONE, CMD_ADD_CUBE, CMD_ADD_SPHERE, CMD_TRANSFORM, PANEL_OBJECTS,
+    SceneMod,
 };
 
 /// The built-in mods, in the order they register.
@@ -27,10 +32,14 @@ pub use document::{
 ///
 /// let mods = builtin_mods();
 /// let namespaces: Vec<&str> = mods.iter().map(|a_mod| a_mod.namespace()).collect();
-/// assert_eq!(namespaces, ["seamwright", "pattern"]);
+/// assert_eq!(namespaces, ["seamwright", "pattern", "scene"]);
 /// ```
 pub fn builtin_mods() -> Vec<Box<dyn Mod>> {
-    vec![Box::new(DocumentMod), Box::new(PatternMod)]
+    vec![
+        Box::new(DocumentMod),
+        Box::new(PatternMod),
+        Box::new(SceneMod),
+    ]
 }
 
 /// The registry of the built-in mods alone.
