@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glam::DVec2;
-use seamwright_doc::{Editor, Fragment, GestureId, LoadWarning, ParamValues};
+use seamwright_doc::{Editor, Fragment, GestureId, LoadWarning, Message, ParamValues};
 
 use crate::tool::ActiveTool;
 use crate::{
-    Action, CommandContext, CommandDef, CommandError, CommandId, CommandStatus, Keymap,
+    Action, CheckKind, CommandContext, CommandDef, CommandError, CommandId, CommandStatus, Keymap,
     KeymapConflict, PanelContent, PanelId, Platform, Preview, Prompt, Registry, Selection,
     ToolError, ToolId, ToolInput, ToolProgress, ToolStep, ToolView,
 };
@@ -631,6 +631,45 @@ impl Session {
         self.registry
             .command(id)
             .is_some_and(|command| (command.enabled)(self))
+    }
+
+    /// The kind of check the command `id` carries and whether it is on now, or `None` for an id
+    /// that is not registered or a command without a check. The check function runs on each call.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::{CommandId, RegistryBuilder, Session};
+    ///
+    /// let session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
+    /// assert_eq!(session.check_state(&CommandId::parse("notes.clear").unwrap()), None);
+    /// ```
+    pub fn check_state(&self, id: &CommandId) -> Option<(CheckKind, bool)> {
+        let (kind, checked) = self.registry.command(id)?.checked.as_ref()?;
+        Some((*kind, checked(self)))
+    }
+
+    /// The message that says why the command `id` cannot run now: `Some` only while it is
+    /// disabled and declares a reason.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::{CommandId, RegistryBuilder, Session};
+    ///
+    /// let session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
+    /// assert!(session.disabled_reason(&CommandId::parse("notes.clear").unwrap()).is_none());
+    /// ```
+    pub fn disabled_reason(&self, id: &CommandId) -> Option<Message> {
+        let command = self.registry.command(id)?;
+        if (command.enabled)(self) {
+            return None;
+        }
+        command.disabled_reason.clone().map(Message::new)
     }
 
     /// What a menu or palette shows for every command, in registration order.

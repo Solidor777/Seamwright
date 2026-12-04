@@ -11,13 +11,33 @@ use std::sync::Arc;
 
 use seamwright_doc::{
     Document, EditError, Editor, Fragment, GestureId, LoadWarning, Message, ParamSchema,
-    ParamValues, ReadError, SchemaError, Transaction, Value, WriteError,
+    ParamValues, QualifiedName, ReadError, SchemaError, Transaction, Value, WriteError,
 };
 
 use crate::{CommandId, DocumentHandle, KeyChord, Selection, Session};
 
 /// Decides from the session whether a command can run now.
 pub type EnabledFn = Arc<dyn Fn(&Session) -> bool + Send + Sync>;
+
+/// The kind of mark a command's menu entry carries while its check holds.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::CheckKind;
+///
+/// assert_ne!(CheckKind::Toggle, CheckKind::Choice);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CheckKind {
+    /// A check box: the command switches something on or off.
+    Toggle,
+    /// The radio mark of a group: the command picks one of several exclusive choices.
+    Choice,
+}
+
+/// Decides from the session whether a command's check is on.
+pub type CheckedFn = Arc<dyn Fn(&Session) -> bool + Send + Sync>;
 
 /// The body of a command. It gets the parameters resolved against the command's schema.
 pub type RunFn =
@@ -252,6 +272,11 @@ pub struct CommandDef {
     /// or non-text clipboard content runs nothing and shows nothing; text that is not a pattern
     /// fragment runs nothing and shows a status message.
     pub reads_system_clipboard: bool,
+    /// The kind of mark the command's entry carries and the test for whether it is on, when the
+    /// command has a check.
+    pub checked: Option<(CheckKind, CheckedFn)>,
+    /// The key of the message that says why the command is disabled, when it declares one.
+    pub disabled_reason: Option<QualifiedName>,
 }
 
 impl CommandDef {
@@ -287,6 +312,8 @@ impl CommandDef {
             prompt: None,
             start: None,
             reads_system_clipboard: false,
+            checked: None,
+            disabled_reason: None,
         }
     }
 
@@ -447,6 +474,52 @@ impl CommandDef {
         enabled: impl Fn(&Session) -> bool + Send + Sync + 'static,
     ) -> CommandDef {
         self.enabled = Arc::new(enabled);
+        self
+    }
+
+    /// Gives the command a check of kind `kind` that is on while `checked` returns true.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CheckKind, CommandDef, CommandId};
+    ///
+    /// let id = CommandId::parse("notes.show_ruler").unwrap();
+    /// let show = CommandDef::new(id, "Show ruler", |_, _| Ok(()))
+    ///     .with_checked(CheckKind::Toggle, |_| true);
+    /// assert_eq!(show.checked.unwrap().0, CheckKind::Toggle);
+    /// ```
+    pub fn with_checked(
+        mut self,
+        kind: CheckKind,
+        checked: impl Fn(&Session) -> bool + Send + Sync + 'static,
+    ) -> CommandDef {
+        self.checked = Some((kind, Arc::new(checked)));
+        self
+    }
+
+    /// Sets the test for whether the command can run now, and the key of the message that says
+    /// why it cannot while the test fails.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    /// use seamwright_doc::QualifiedName;
+    ///
+    /// let id = CommandId::parse("notes.clear").unwrap();
+    /// let reason = QualifiedName::parse("notes.needs_document").unwrap();
+    /// let clear = CommandDef::new(id, "Clear notes", |_, _| Ok(()))
+    ///     .with_enabled_because(|session| session.active().is_some(), reason.clone());
+    /// assert_eq!(clear.disabled_reason, Some(reason));
+    /// ```
+    pub fn with_enabled_because(
+        mut self,
+        enabled: impl Fn(&Session) -> bool + Send + Sync + 'static,
+        reason: QualifiedName,
+    ) -> CommandDef {
+        self.enabled = Arc::new(enabled);
+        self.disabled_reason = Some(reason);
         self
     }
 }
