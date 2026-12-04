@@ -45,6 +45,7 @@ fn shell_commands_and_panels_register_through_the_shell_mod() {
             CMD_QUIT,
             CMD_NEXT_DOCUMENT,
             CMD_PREVIOUS_DOCUMENT,
+            CMD_ACTIVATE_DOCUMENT,
             CMD_RESET_LAYOUT,
             CMD_SAVE_LAYOUT,
             CMD_USE_LAYOUT,
@@ -66,6 +67,17 @@ fn shell_commands_and_panels_register_through_the_shell_mod() {
             (PANEL_PROPERTIES.to_string(), DockSide::Right)
         ]
     );
+}
+
+/// The activate-document command is internal and posts the position it is given.
+#[test]
+fn activate_document_is_internal_and_posts_its_position() {
+    let (mut session, bus) = shell_session();
+    let id = CommandId::parse(CMD_ACTIVATE_DOCUMENT).unwrap();
+    assert!(session.registry().command(&id).unwrap().internal);
+    let params = ParamValues::from([(ParamName::new("position").unwrap(), Value::Int(1))]);
+    session.run(&id, &params, None).unwrap();
+    assert_eq!(bus.drain(), [ShellRequest::ActivateDocument(1)]);
 }
 
 /// Each shell command posts one request, changes no object and adds no undo step.

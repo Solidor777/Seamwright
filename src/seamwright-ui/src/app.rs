@@ -1400,6 +1400,16 @@ impl ShellApp {
             }
             ShellRequest::NextDocument => self.step_document(1),
             ShellRequest::PreviousDocument => self.step_document(-1),
+            ShellRequest::ActivateDocument(position) => {
+                let handle = self
+                    .session
+                    .documents()
+                    .nth(*position)
+                    .map(|(handle, _)| handle);
+                if let Some(handle) = handle {
+                    self.session.set_active(handle);
+                }
+            }
             ShellRequest::ResetLayout => self.dock.reset(self.session.registry()),
             ShellRequest::SaveLayout(name) => self.save_layout(name),
             ShellRequest::UseLayout(name) => self.use_layout(name),

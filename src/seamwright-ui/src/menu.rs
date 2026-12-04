@@ -13,8 +13,10 @@ use seamwright_doc::{ParamName, ParamValues, Value};
 
 use crate::menu_skeleton::{DynamicList, MENUS, SectionSpec, Slot};
 use crate::panel_context::{PanelEffect, PanelEnv};
-use crate::shell_mod::{CMD_USE_LAYOUT, PARAM_LAYOUT_NAME};
-use crate::{Menu, Text, UiRegistry, labels};
+use crate::shell_mod::{
+    CMD_ACTIVATE_DOCUMENT, CMD_USE_LAYOUT, PARAM_DOCUMENT_POSITION, PARAM_LAYOUT_NAME,
+};
+use crate::{Menu, Text, UiRegistry, labels, status};
 
 /// What one menu entry shows.
 #[derive(Clone, Copy, Debug)]
@@ -106,6 +108,15 @@ pub(crate) enum MenuEntry {
         path: PathBuf,
         /// The entry's text.
         text: String,
+    },
+    /// An open document; a click makes it the active one.
+    Document {
+        /// The document's position, from 0, in the order the session lists them.
+        position: usize,
+        /// The entry's text.
+        text: String,
+        /// Whether the document is the active one.
+        active: bool,
     },
     /// A greyed-out line of text.
     Note {
@@ -212,6 +223,7 @@ impl MenuBar<'_> {
                 Slot::Dynamic(DynamicList::Recent) => entries.extend(self.recent_entries()),
                 Slot::Dynamic(DynamicList::Panels) => entries.extend(self.panel_entries()),
                 Slot::Dynamic(DynamicList::Layouts) => entries.extend(self.layout_entries()),
+                Slot::Dynamic(DynamicList::Documents) => entries.extend(self.document_entries()),
             }
         }
         entries
@@ -310,6 +322,28 @@ impl MenuBar<'_> {
         let layouts = self.layouts.iter();
         layouts
             .map(|name| MenuEntry::Layout { name: name.clone() })
+            .collect()
+    }
+
+    /// One entry for each open document, in the session's order, read as its number from 1 and
+    /// its title. The active document's entry is checked.
+    fn document_entries(&self) -> Vec<MenuEntry> {
+        let strings = self.env.strings;
+        let session = self.env.session;
+        let active = session.active();
+        session
+            .documents()
+            .enumerate()
+            .map(|(position, (handle, open))| {
+                let index = (position + 1).to_string();
+                let title = status::file_title(strings, open.path());
+                let args = [("index", index.as_str()), ("title", title.as_str())];
+                MenuEntry::Document {
+                    position,
+                    text: strings.format(Text::MenuDocumentEntry, &args),
+                    active: Some(handle) == active,
+                }
+            })
             .collect()
     }
 
@@ -474,6 +508,21 @@ pub(crate) fn open_recent_effect(path: &Path) -> PanelEffect {
     }
 }
 
+/// The effect of a choice of the open document at `position`: a run of the activate-document
+/// command with the position.
+pub(crate) fn activate_document_effect(position: usize) -> PanelEffect {
+    let param = ParamName::new(PARAM_DOCUMENT_POSITION)
+        .expect("the parameter name constant is a parameter name");
+    let command = CommandId::parse(CMD_ACTIVATE_DOCUMENT)
+        .expect("the id constants of the shell are qualified names");
+    let position = i64::try_from(position).expect("a document position fits a 64-bit integer");
+    PanelEffect::Run {
+        command,
+        params: ParamValues::from([(param, Value::Int(position))]),
+        gesture: None,
+    }
+}
+
 /// Space, in logical pixels, that `entries_per_column` keeps free above and below a menu column
 /// so a full column stays inside the window. The value was set by measuring menus in a small
 /// window; it is not read from the toolkit.
@@ -506,9 +555,11 @@ fn draw(
     chosen: &mut Vec<Action>,
     effects: &mut Vec<PanelEffect>,
 ) {
-    let gutter = entries
-        .iter()
-        .any(|entry| matches!(entry, MenuEntry::Item { check: Some(_), .. }));
+    let gutter = entries.iter().any(|entry| match entry {
+        MenuEntry::Item { check, .. } => check.is_some(),
+        MenuEntry::Document { .. } => true,
+        _ => false,
+    });
     let per_column = entries_per_column(ui);
     if entries.len() <= per_column {
         draw_column(ui, entries, gutter, chosen, effects);
@@ -579,6 +630,24 @@ fn draw_column(
             MenuEntry::Layout { name } => {
                 if plain_entry(ui, name, true, gutter) {
                     effects.push(use_layout_effect(name));
+                }
+            }
+            MenuEntry::Document {
+                position,
+                text,
+                active,
+            } => {
+                let look = EntryLook {
+                    text,
+                    shortcut: None,
+                    enabled: true,
+                    check: Some((CheckKind::Toggle, *active)),
+                    reason: None,
+                    gutter,
+                };
+                if entry(ui, &look) {
+                    effects.push(activate_document_effect(*position));
+                    ui.close();
                 }
             }
             MenuEntry::Recent { path, text } => {

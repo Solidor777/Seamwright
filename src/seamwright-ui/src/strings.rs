@@ -390,6 +390,8 @@ define_texts! {
     MenuOpenRecent => "menu.open_recent",
     /// One file of the recent-files submenu. Placeholders: `name`, `folder`.
     MenuRecentEntry => "menu.recent_entry",
+    /// One open document of the Window menu. Placeholders: `index` (from 1), `title`.
+    MenuDocumentEntry => "menu.document_entry",
     /// The tooltip of a toolbar button whose command has a shortcut. Placeholders: `command`,
     /// `shortcut`.
     ToolbarTooltip => "toolbar.tooltip",

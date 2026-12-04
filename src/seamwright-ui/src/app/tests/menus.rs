@@ -45,6 +45,7 @@ fn texts(entries: &[MenuEntry]) -> Vec<String> {
         .iter()
         .map(|entry| match entry {
             MenuEntry::Item { text, .. }
+            | MenuEntry::Document { text, .. }
             | MenuEntry::Recent { text, .. }
             | MenuEntry::Note { text } => text.clone(),
             MenuEntry::Layout { name } => name.clone(),
@@ -608,4 +609,55 @@ fn a_disabled_command_run_by_its_shortcut_reports_its_reason() {
         shell.status(),
         "Undo is not available now: Nothing to undo."
     );
+}
+
+/// The Window menu lists the open documents by number and title, and checks the active one.
+#[test]
+fn the_window_menu_lists_the_open_documents_and_marks_the_active_one() {
+    let mut shell = Shell::start();
+    shell.run("seamwright.new", ParamValues::new());
+    shell.click("Window");
+    assert_eq!(shell.is_checked("1. Untitled"), Some(false));
+    assert_eq!(shell.is_checked("2. Untitled"), Some(true));
+}
+
+/// A click on a document's entry makes that document the active one.
+#[test]
+fn choosing_a_document_in_the_window_menu_makes_it_active() {
+    let mut shell = Shell::start();
+    let first = shell.app().session().active().unwrap();
+    shell.run("seamwright.new", ParamValues::new());
+    shell.click("Window");
+    shell.click("1. Untitled");
+    assert_eq!(shell.app().session().active(), Some(first));
+}
+
+/// With no document open the Window menu has no document entries.
+#[test]
+fn with_no_document_open_the_window_menu_lists_none() {
+    let mut shell = Shell::start();
+    shell.run("seamwright.close", ParamValues::new());
+    shell.click("Window");
+    assert!(shell.has_in_menu("Next Document"));
+    assert!(!shell.has("1. Untitled"));
+}
+
+/// After a document closes, the list renumbers and each entry activates the document it names.
+#[test]
+fn the_document_list_follows_a_closed_document() {
+    let mut shell = Shell::start();
+    shell.run("seamwright.new", ParamValues::new());
+    shell.run("seamwright.new", ParamValues::new());
+    let third = shell.app().session().active().unwrap();
+    shell.click("Window");
+    shell.click("2. Untitled");
+    let discard = ParamName::new("discard").unwrap();
+    shell.run(
+        "seamwright.close",
+        ParamValues::from([(discard, Value::Bool(true))]),
+    );
+    shell.click("Window");
+    assert!(shell.has("1. Untitled") && shell.has("2. Untitled") && !shell.has("3. Untitled"));
+    shell.click("2. Untitled");
+    assert_eq!(shell.app().session().active(), Some(third));
 }
