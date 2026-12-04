@@ -67,3 +67,14 @@
 - Wrote the geometry, render and pattern codebase skills and updated the document, command and interface skills.
 - Added the exit tests: a bodice block is drawn by hand, edited, saved and reloaded with identical geometry.
 - CI installs a software Vulkan driver on Linux so the canvas tests render there.
+
+## 2026-12-04 — Menu organisation
+
+- Rebuilt the menu bar as eight menus (File, Edit, View, Tools, Piece, Draft, Window, Help) from a fixed skeleton of named sections and submenus, with one separator between sections; `menu_skeleton` pins the bar order, that every placeable section is named once and that no submenu holds a submenu.
+- Added section and tool placement: `UiRegistrar::menu_item` and `tool_item` take a `Menu` or a `MenuSection`, the built-in tree places every built-in command and tool (`builtin_tree`), a mod places into a built-in section, and what no mod placed shows in an automatic Tools submenu per namespace. `menu_tree` has one outline test per menu.
+- Added check and radio marks: `CommandDef::with_checked` and `Session::check_state`; the canvas toggles, modes and walk choices carry them (`canvas/tests/checks.rs`).
+- Added disabled reasons: `CommandDef::with_enabled_because` and `Session::disabled_reason`; Save, Save As, Close, Undo and Redo give theirs as hover text and in the status line.
+- Made View stay open after a marked entry is clicked, and kept the entry alignment of marked and plain entries and submenus in one drawer (`menu::entry`).
+- Listed panels by name with checks, saved layouts, recent files and, in Window, the open documents (the internal command `shell.activate_document`).
+- `app/tests/menu_size.rs` pins one column for every menu and submenu at 800 by 600 pixels.
+- Wrote `references/menus.md` in the interface skill and updated the command and pattern skills.
