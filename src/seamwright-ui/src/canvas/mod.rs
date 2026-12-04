@@ -10,8 +10,9 @@ use std::sync::Arc;
 
 use glam::DVec2;
 use seamwright_cmd::{
-    CommandContext, CommandDef, CommandError, CommandId, DockSide, InterfaceSettings, KeyChord,
-    MessageDef, Mod, PanelContent, PanelDef, PanelId, Registrar, RegistryError, Selection, Session,
+    CheckKind, CommandContext, CommandDef, CommandError, CommandId, DockSide, InterfaceSettings,
+    KeyChord, MessageDef, Mod, PanelContent, PanelDef, PanelId, Registrar, RegistryError,
+    Selection, Session,
 };
 use seamwright_doc::pattern::measure::DistanceMode;
 use seamwright_doc::{
@@ -249,6 +250,39 @@ type SimpleCommand = (
     Option<&'static str>,
     CanvasRequest,
 );
+
+/// The field of the settings that the toggle command `id` switches, or `None` for any other
+/// command.
+fn toggle_setting(id: &str) -> Option<fn(&CanvasSettings) -> bool> {
+    Some(match id {
+        CMD_TOGGLE_GRID => |settings| settings.show_grid,
+        CMD_TOGGLE_GRID_AUTO => |settings| settings.grid_auto,
+        CMD_TOGGLE_RULERS => |settings| settings.show_rulers,
+        CMD_TOGGLE_GUIDES => |settings| settings.show_guides,
+        CMD_TOGGLE_NAMES => |settings| settings.show_names,
+        CMD_TOGGLE_LENGTHS => |settings| settings.show_lengths,
+        CMD_TOGGLE_REFERENCE_OUTLINE => |settings| settings.show_reference_outline,
+        CMD_TOGGLE_AUTOPAN => |settings| settings.autopan,
+        CMD_TOGGLE_LASSO => |settings| settings.lasso,
+        CMD_TOGGLE_SNAP => |settings| settings.snap_geometry,
+        CMD_TOGGLE_GRID_SNAP => |settings| settings.snap_grid,
+        CMD_TOGGLE_SMART_GUIDES => |settings| settings.smart_guides,
+        CMD_TOGGLE_GUIDE_SNAP => |settings| settings.snap_guides,
+        _ => return None,
+    })
+}
+
+/// The canvas mode that the mode command `id` sets, or `None` for any other command.
+fn mode_of(id: &str) -> Option<CanvasMode> {
+    Some(match id {
+        CMD_MODE_PIECES => CanvasMode::Pieces,
+        CMD_MODE_POINTS => CanvasMode::Points,
+        CMD_MODE_CURVATURE => CanvasMode::Curvature,
+        CMD_MODE_MEASURE => CanvasMode::Measure,
+        CMD_MODE_WALK => CanvasMode::Walk,
+        _ => return None,
+    })
+}
 
 /// The commands that take no parameter. The commands that take a parameter are registered
 /// separately.
@@ -601,6 +635,33 @@ impl CanvasMod {
         })
     }
 
+    /// `def`, the command `id`, with its check when the command has state: a toggle reads its
+    /// setting or walk choice, and a mode command is on while no tool runs and the canvas is in
+    /// its mode.
+    fn with_check(&self, def: CommandDef, id: &str) -> CommandDef {
+        let shared = self.shared.clone();
+        if let Some(setting) = toggle_setting(id) {
+            return def.with_checked(CheckKind::Toggle, move |_session| {
+                setting(&shared.settings())
+            });
+        }
+        if let Some(mode) = mode_of(id) {
+            return def.with_checked(CheckKind::Choice, move |session| {
+                session.active_tool().is_none()
+                    && shared.status().is_some_and(|status| status.mode == mode)
+            });
+        }
+        match id {
+            CMD_WALK_REVERSE => def.with_checked(CheckKind::Toggle, move |_session| {
+                shared.status().is_some_and(|status| status.walk_reverse)
+            }),
+            CMD_WALK_MIRROR => def.with_checked(CheckKind::Toggle, move |_session| {
+                shared.status().is_some_and(|status| status.walk_mirror)
+            }),
+            _ => def,
+        }
+    }
+
     /// The command that empties the selection of the active document. It acts on the session
     /// directly, so it works while no canvas is shown.
     fn clear_selection(&self) -> CommandDef {
@@ -795,7 +856,7 @@ impl Mod for CanvasMod {
                     KeyChord::parse(text).expect("the shortcuts of this module are chord text");
                 def = def.with_shortcut(chord);
             }
-            registrar.command(def)?;
+            registrar.command(self.with_check(def, id))?;
         }
         let chord = KeyChord::parse("Mod+Shift+A").expect("the shortcut is chord text");
         registrar.command(self.clear_selection().with_shortcut(chord))?;

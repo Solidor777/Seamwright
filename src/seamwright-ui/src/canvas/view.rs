@@ -1281,7 +1281,11 @@ impl PanelView for CanvasView {
             rect
         };
         self.follow_document(cx, size);
+        let took_requests = self.shared.has_requests();
         self.apply_requests(cx);
+        if took_requests {
+            ui.ctx().request_repaint();
+        }
         self.ruler_gestures(ui, cx, rect, &settings);
         self.navigate(ui, cx, rect, &response, &settings);
         self.select(ui, cx, rect, &response);
@@ -1390,6 +1394,8 @@ impl PanelView for CanvasView {
                 .flatten()
                 .map(|reading| (reading.distance(), reading.along)),
             walk,
+            walk_reverse: self.walk.reverse(),
+            walk_mirror: self.walk.mirror(),
         });
         self.zoom_field(ui, cx, rect);
         self.tool_strip(ui, cx, rect);
