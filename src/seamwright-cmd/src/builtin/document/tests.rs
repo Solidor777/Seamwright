@@ -357,6 +357,9 @@ fn every_document_command_and_the_native_format_register_through_the_mod() {
             CMD_REDO,
             CMD_SET_PARAM,
             CMD_OPEN_RECOVERED,
+            "seamwright.no_document",
+            "seamwright.nothing_to_undo",
+            "seamwright.nothing_to_redo",
             "seamwright.set_param_bad_name",
             "seamwright.set_param_needs_length",
             "seamwright.set_param_needs_point"
@@ -619,4 +622,49 @@ fn close_cancels_a_running_tool() {
         s.tool_input(ToolInput::Point(DVec2::ZERO)),
         Err(ToolError::NoActiveTool)
     );
+}
+
+/// The key of the message that says why the command `id` is disabled, if it is.
+fn reason_key(session: &Session, id: &str) -> Option<String> {
+    let reason = session.disabled_reason(&CommandId::parse(id).unwrap());
+    reason.map(|m| m.key().to_string())
+}
+
+/// With no document open, save, save as and close each give the no-document reason.
+#[test]
+fn save_save_as_and_close_say_no_document_is_open() {
+    let registry = Arc::new(builtin_registry().unwrap());
+    let session = Session::new(registry.clone());
+    for id in [CMD_SAVE, CMD_SAVE_AS, CMD_CLOSE] {
+        assert_eq!(
+            reason_key(&session, id).as_deref(),
+            Some("seamwright.no_document"),
+            "{id}"
+        );
+    }
+    let key = QualifiedName::parse("seamwright.no_document").unwrap();
+    assert_eq!(
+        registry.message(&key).unwrap().english,
+        "No document is open."
+    );
+}
+
+/// Undo and redo give their reasons while the history is empty and none once it has a step.
+#[test]
+fn undo_and_redo_say_there_is_nothing_to_undo_or_redo() {
+    let registry = Arc::new(builtin_registry().unwrap());
+    let mut session = Session::new(registry);
+    run(&mut session, CMD_NEW, ParamValues::new()).unwrap();
+    assert_eq!(
+        reason_key(&session, CMD_UNDO).as_deref(),
+        Some("seamwright.nothing_to_undo")
+    );
+    assert_eq!(
+        reason_key(&session, CMD_REDO).as_deref(),
+        Some("seamwright.nothing_to_redo")
+    );
+    let (mut edited, _, _) = session_with_note();
+    assert_eq!(reason_key(&edited, CMD_UNDO), None);
+    run(&mut edited, CMD_UNDO, ParamValues::new()).unwrap();
+    assert_eq!(reason_key(&edited, CMD_REDO), None);
 }
