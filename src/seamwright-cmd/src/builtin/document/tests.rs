@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests for the document commands: each runs, is undone, and the document is compared.
 
-use glam::DVec2;
-use seamwright_doc::{Document, GestureId, Namespace, ObjectId, QualifiedName};
+use glam::{DVec2, DVec3};
+use seamwright_doc::{Document, GestureId, KindId, KindSchema, Namespace, ObjectId, QualifiedName};
 
 use super::*;
 use crate::builtin::builtin_registry;
-use crate::fixtures::{GeoMod, msg, pn, scratch_dir};
+use crate::fixtures::{GeoMod, kind_grouped, msg, pn, scratch_dir};
 use crate::{Registry, ToolError, ToolId, ToolInput};
 
 /// Runs the command `id` with `params` and no gesture.
@@ -211,6 +211,8 @@ fn set_param_failures_carry_registered_messages() {
         "seamwright.set_param_bad_name",
         "seamwright.set_param_needs_length",
         "seamwright.set_param_needs_point",
+        "seamwright.set_param_no_z",
+        "seamwright.set_param_needs_angle",
     ] {
         assert!(
             registry
@@ -362,7 +364,9 @@ fn every_document_command_and_the_native_format_register_through_the_mod() {
             "seamwright.nothing_to_redo",
             "seamwright.set_param_bad_name",
             "seamwright.set_param_needs_length",
-            "seamwright.set_param_needs_point"
+            "seamwright.set_param_needs_point",
+            "seamwright.set_param_no_z",
+            "seamwright.set_param_needs_angle"
         ]
     );
     assert_eq!(
@@ -667,4 +671,175 @@ fn undo_and_redo_say_there_is_nothing_to_undo_or_redo() {
     assert_eq!(reason_key(&edited, CMD_UNDO), None);
     run(&mut edited, CMD_UNDO, ParamValues::new()).unwrap();
     assert_eq!(reason_key(&edited, CMD_REDO), None);
+}
+
+/// A mod of one kind of solid with a 3D point, a rotation and a 2D point, each defaulting to zero.
+struct SolidMod;
+
+/// The id of the kind of solid.
+fn thing_kind() -> KindId {
+    KindId::parse("solid.thing").unwrap()
+}
+
+impl Mod for SolidMod {
+    fn namespace(&self) -> &str {
+        "solid"
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        registrar.section(2, None)?;
+        let def = |param: &str, ty, default| ParamDef {
+            name: pn(param),
+            label: param.into(),
+            ty,
+            default: Some(default),
+        };
+        let params = ParamSchema::new(vec![
+            def("at", ParamType::Point3, Value::Point3(DVec3::ZERO)),
+            def("turn", ParamType::Rotation, Value::Rotation(DVec3::ZERO)),
+            def("flat", ParamType::Point, Value::Point(DVec2::ZERO)),
+        ])
+        .unwrap();
+        registrar.kind(KindSchema {
+            id: thing_kind(),
+            label: "Thing".into(),
+            params: kind_grouped(params, &thing_kind(), "Thing"),
+        })?;
+        registrar.command(CommandDef::new(
+            CommandId::parse("solid.add_thing").unwrap(),
+            "Add thing",
+            |context, _params| {
+                context.edit_active(|tx| Ok(tx.insert(&thing_kind(), ParamValues::new())?))?;
+                Ok(())
+            },
+        ))?;
+        Ok(())
+    }
+}
+
+/// A session with one new document holding `n` things at the origin, and the things' ids.
+fn session_with_things(n: usize) -> (Session, Vec<ObjectId>) {
+    let registry = Registry::from_mods([&DocumentMod as &dyn Mod, &SolidMod]).unwrap();
+    let mut s = Session::new(Arc::new(registry));
+    run(&mut s, CMD_NEW, ParamValues::new()).unwrap();
+    for _ in 0..n {
+        run(&mut s, "solid.add_thing", ParamValues::new()).unwrap();
+    }
+    let ids = content(&s).objects().map(|object| object.id()).collect();
+    (s, ids)
+}
+
+/// Runs the set-property command on `ids` with a component edit.
+fn set_component(
+    s: &mut Session,
+    ids: &[ObjectId],
+    param: &str,
+    value: Value,
+    component: &str,
+) -> Result<(), CommandError> {
+    run(s, CMD_SET_PARAM, set_params(ids, param, value, component))
+}
+
+/// Gives every listed thing the 3D point `point` and the rotation `angles`.
+fn place(s: &mut Session, ids: &[ObjectId], point: DVec3, angles: DVec3) {
+    set_component(s, ids, "at", Value::Point3(point), "whole").unwrap();
+    set_component(s, ids, "turn", Value::Rotation(angles), "whole").unwrap();
+}
+
+/// The z component edit sets only z of a 3D point, and undo restores the point.
+#[test]
+fn z_sets_only_the_z_of_a_point3_and_undo_restores_it() {
+    let (mut s, ids) = session_with_things(1);
+    place(&mut s, &ids, DVec3::new(1.0, 2.0, 3.0), DVec3::ZERO);
+    set_component(&mut s, &ids, "at", Value::mm(30.0), "z").unwrap();
+    assert_eq!(
+        value_of(&s, ids[0], "at"),
+        Value::Point3(DVec3::new(1.0, 2.0, 30.0))
+    );
+    run(&mut s, CMD_UNDO, ParamValues::new()).unwrap();
+    assert_eq!(
+        value_of(&s, ids[0], "at"),
+        Value::Point3(DVec3::new(1.0, 2.0, 3.0))
+    );
+}
+
+/// An angle component edit sets one angle of a rotation and keeps the other two.
+#[test]
+fn an_angle_component_sets_one_angle_of_a_rotation() {
+    let (mut s, ids) = session_with_things(1);
+    place(&mut s, &ids, DVec3::ZERO, DVec3::new(0.1, 0.2, 0.3));
+    set_component(&mut s, &ids, "turn", Value::rad(1.0), "y").unwrap();
+    assert_eq!(
+        value_of(&s, ids[0], "turn"),
+        Value::Rotation(DVec3::new(0.1, 1.0, 0.3))
+    );
+}
+
+/// A z edit of a 2D point is refused with its own message and changes nothing.
+#[test]
+fn z_on_a_2d_point_is_refused_and_changes_nothing() {
+    let (mut s, ids) = session_with_things(1);
+    let before = content(&s);
+    let steps = undo_len(&s);
+    assert_eq!(
+        set_component(&mut s, &ids, "flat", Value::mm(5.0), "z"),
+        Err(CommandError::Failed(msg("seamwright.set_param_no_z")))
+    );
+    assert_eq!(content(&s).content(), before.content());
+    assert_eq!(undo_len(&s), steps);
+}
+
+/// A length on a rotation and an angle on a point are each refused with the message for the
+/// value that was expected.
+#[test]
+fn a_length_on_a_rotation_and_an_angle_on_a_point_are_refused() {
+    let (mut s, ids) = session_with_things(1);
+    assert_eq!(
+        set_component(&mut s, &ids, "turn", Value::mm(5.0), "y"),
+        Err(CommandError::Failed(msg(
+            "seamwright.set_param_needs_angle"
+        )))
+    );
+    assert_eq!(
+        set_component(&mut s, &ids, "at", Value::rad(1.0), "x"),
+        Err(CommandError::Failed(msg(
+            "seamwright.set_param_needs_length"
+        )))
+    );
+}
+
+/// One component edit over two objects changes both and is one undo step.
+#[test]
+fn one_component_edit_over_two_objects_is_one_undo_step() {
+    let (mut s, ids) = session_with_things(2);
+    set_component(
+        &mut s,
+        &ids[..1],
+        "at",
+        Value::Point3(DVec3::new(1.0, 2.0, 3.0)),
+        "whole",
+    )
+    .unwrap();
+    set_component(
+        &mut s,
+        &ids[1..],
+        "at",
+        Value::Point3(DVec3::new(4.0, 5.0, 6.0)),
+        "whole",
+    )
+    .unwrap();
+    let before = content(&s);
+    let steps = undo_len(&s);
+    set_component(&mut s, &ids, "at", Value::mm(0.0), "x").unwrap();
+    assert_eq!(
+        value_of(&s, ids[0], "at"),
+        Value::Point3(DVec3::new(0.0, 2.0, 3.0))
+    );
+    assert_eq!(
+        value_of(&s, ids[1], "at"),
+        Value::Point3(DVec3::new(0.0, 5.0, 6.0))
+    );
+    assert_eq!(undo_len(&s), steps + 1);
+    run(&mut s, CMD_UNDO, ParamValues::new()).unwrap();
+    assert_eq!(content(&s).content(), before.content());
 }
