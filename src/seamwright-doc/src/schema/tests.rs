@@ -583,3 +583,76 @@ fn ratio_link_refuses_unsuitable_pairs() {
         invalid("width")
     );
 }
+
+/// A 3D point and a rotation each accept only their own variant and refuse a non-finite
+/// component, also under the any-type; their units are millimetres and radians.
+#[test]
+fn point3_and_rotation_check_their_type_and_finiteness() {
+    use glam::DVec3;
+    let def = |ty| ParamDef {
+        name: n("at"),
+        label: "At".into(),
+        ty,
+        default: None,
+    };
+    assert_eq!(
+        def(ParamType::Point3).check(&Value::Point3(DVec3::ONE)),
+        Ok(())
+    );
+    assert_eq!(
+        def(ParamType::Rotation).check(&Value::Rotation(DVec3::ONE)),
+        Ok(())
+    );
+    assert!(matches!(
+        def(ParamType::Point3).check(&Value::Rotation(DVec3::ONE)),
+        Err(SchemaError::TypeMismatch { .. })
+    ));
+    assert!(matches!(
+        def(ParamType::Rotation).check(&Value::Point3(DVec3::ONE)),
+        Err(SchemaError::TypeMismatch { .. })
+    ));
+    assert!(matches!(
+        def(ParamType::Rotation).check(&Value::Rotation(DVec3::new(f64::NAN, 0.0, 0.0))),
+        Err(SchemaError::NotFinite { .. })
+    ));
+    assert!(matches!(
+        def(ParamType::Point3).check(&Value::Point3(DVec3::new(0.0, 0.0, f64::NEG_INFINITY))),
+        Err(SchemaError::NotFinite { .. })
+    ));
+    assert!(matches!(
+        def(ParamType::Any).check(&Value::Point3(DVec3::new(0.0, f64::INFINITY, 0.0))),
+        Err(SchemaError::NotFinite { .. })
+    ));
+    assert!(matches!(
+        def(ParamType::Any).check(&Value::Rotation(DVec3::new(0.0, f64::NAN, 0.0))),
+        Err(SchemaError::NotFinite { .. })
+    ));
+    assert_eq!(def(ParamType::Point3).unit(), Unit::Millimetre);
+    assert_eq!(def(ParamType::Rotation).unit(), Unit::Radian);
+}
+
+/// A list takes 3D point and rotation items, and checks each.
+#[test]
+fn a_list_may_hold_point3_and_rotation_items() {
+    use glam::DVec3;
+    for (item, value) in [
+        (ParamType::Point3, Value::Point3(DVec3::new(1.0, 2.0, 3.0))),
+        (
+            ParamType::Rotation,
+            Value::Rotation(DVec3::new(0.1, 0.2, 0.3)),
+        ),
+    ] {
+        let def = ParamDef {
+            name: n("items"),
+            label: "Items".into(),
+            ty: ParamType::List {
+                item: Box::new(item),
+                min_len: 0,
+                max_len: 4,
+            },
+            default: None,
+        };
+        assert!(ParamSchema::new(vec![def.clone()]).is_ok());
+        assert_eq!(def.check(&Value::List(vec![value.clone(), value])), Ok(()));
+    }
+}

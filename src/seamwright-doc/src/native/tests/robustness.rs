@@ -202,6 +202,42 @@ fn malformed_inputs_return_located_errors() {
     }
 }
 
+/// A 3D point or rotation that is not an array of three numbers is a shape error at the value.
+#[test]
+fn malformed_point3_and_rotation_values_are_refused_with_a_location() {
+    let good = sample_bytes();
+    let cases = [
+        (
+            serde_json::json!({"point3_mm": [1, 2]}),
+            "point3_mm",
+            "point3",
+        ),
+        (serde_json::json!({"point3_mm": "x"}), "point3_mm", "point3"),
+        (
+            serde_json::json!({"rotation_rad": 4}),
+            "rotation_rad",
+            "rotation",
+        ),
+        (
+            serde_json::json!({"rotation_rad": [1, 2, "z"]}),
+            "rotation_rad",
+            "rotation",
+        ),
+    ];
+    for (form, tail, expected) in cases {
+        let bytes = section_patched(&good, "sections/geo.json", |s| {
+            s["objects"][0]["values"]["width"] = form.clone();
+        });
+        let err = native::read(&bytes, &geo_catalog()).expect_err(tail);
+        assert_eq!(err.kind, ReadErrorKind::Shape { expected }, "{tail}");
+        assert_eq!(err.location.entry.as_deref(), Some("sections/geo.json"));
+        assert_eq!(
+            err.location.pointer.as_deref(),
+            Some(format!("/objects/0/values/width/{tail}").as_str())
+        );
+    }
+}
+
 /// A syntax error in the manifest is located by line and column.
 #[test]
 fn manifest_syntax_error_reports_line_and_column() {

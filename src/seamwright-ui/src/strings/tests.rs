@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 use seamwright_cmd::builtin::builtin_registry;
 use seamwright_cmd::{CommandDef, CommandId, MessageDef, Mod, Registrar, Registry, RegistryError};
 use seamwright_doc::{
@@ -188,6 +188,33 @@ fn messages_use_the_registered_english_and_fill_arguments_in_display_units() {
         "Nothing to fill: {missing}"
     );
     assert_eq!(s.message(&registry, &say("say.absent"), &cm), "say.absent");
+}
+
+/// A 3D point and a rotation are shown as three numbers in the display units.
+#[test]
+fn a_message_formats_point3_and_rotation_arguments_in_display_units() {
+    let s = english();
+    let registry = say_registry();
+    let units = DisplayUnits {
+        length: LengthUnit::Centimetre,
+        angle: AngleUnit::Degree,
+    };
+    let shown = |value: Value| {
+        let message = say("say.one").with_arg(ParamName::new("value").unwrap(), value);
+        s.message(&registry, &message, &units)
+    };
+    assert_eq!(
+        shown(Value::Point3(DVec3::new(10.0, 20.0, 30.0))),
+        "1.000 cm, 2.000 cm, 3.000 cm"
+    );
+    assert_eq!(
+        shown(Value::Rotation(DVec3::new(
+            std::f64::consts::FRAC_PI_2,
+            0.0,
+            0.0
+        ))),
+        "90.00 °, 0.00 °, 0.00 °"
+    );
 }
 
 /// Each kind of argument value has its own text.

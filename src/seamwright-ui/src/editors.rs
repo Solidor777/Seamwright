@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use egui::emath::round_to_decimals;
 use egui::{Checkbox, ComboBox, DragValue, Response, TextEdit, Ui};
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 use seamwright_doc::{
     Catalog, ChoiceOption, GestureId, Object, ObjectId, ParamDef, ParamName, ParamType,
     ParamValues, Unit, Value,
@@ -273,15 +273,19 @@ pub(crate) fn show_field(
             FieldValue::Missing => list_editor(ui, def, item, &name, &[], env),
             _ => (None, read_only(ui, &name, &def.ty, value, env)),
         },
-        ParamType::Ref { .. } | ParamType::RefList { .. } | ParamType::Blob | ParamType::Any => {
-            (None, read_only(ui, &name, &def.ty, value, env))
-        }
+        ParamType::Point3
+        | ParamType::Rotation
+        | ParamType::Ref { .. }
+        | ParamType::RefList { .. }
+        | ParamType::Blob
+        | ParamType::Any => (None, read_only(ui, &name, &def.ty, value, env)),
     });
     inner.inner
 }
 
 /// The text of one list item as the list field shows it: a number in its display unit without
-/// the unit suffix, a point as two such numbers separated by a space, a boolean as `true` or
+/// the unit suffix, a point as two such numbers separated by a space, a 3D point or a rotation as
+/// three, a boolean as `true` or
 /// `false`, and a choice as its option id. Numbers use the shortest text that reads back as the
 /// same display value.
 fn list_item_text(item: &Value, units: &DisplayUnits, strings: &Strings) -> String {
@@ -295,8 +299,32 @@ fn list_item_text(item: &Value, units: &DisplayUnits, strings: &Strings) -> Stri
             let y = units.to_display(Unit::Millimetre, point.y);
             format!("{x} {y}")
         }
+        Value::Point3(point) => triple_text(*point, Unit::Millimetre, units),
+        Value::Rotation(angles) => triple_text(*angles, Unit::Radian, units),
         other => strings.argument(other, units),
     }
+}
+
+/// Three numbers of unit `unit` in their display unit, separated by spaces.
+fn triple_text(vector: DVec3, unit: Unit, units: &DisplayUnits) -> String {
+    let [x, y, z] = vector.to_array().map(|value| units.to_display(unit, value));
+    format!("{x} {y} {z}")
+}
+
+/// The three numbers typed in `text`, separated by whitespace, converted from the display unit
+/// to `unit`, or `None` when the text is not exactly three numbers.
+fn parse_triple(text: &str, unit: Unit, units: &DisplayUnits) -> Option<DVec3> {
+    let mut numbers = text.split_whitespace();
+    let (x, y, z) = (numbers.next()?, numbers.next()?, numbers.next()?);
+    if numbers.next().is_some() {
+        return None;
+    }
+    let [x, y, z] = [x, y, z].map(|number| number.parse().ok());
+    Some(DVec3::new(
+        units.from_display(unit, x?),
+        units.from_display(unit, y?),
+        units.from_display(unit, z?),
+    ))
 }
 
 /// The text of a list: its items in the form of `list_item_text`, separated by `; `.
@@ -338,6 +366,8 @@ fn parse_list_item(text: &str, ty: &ParamType, units: &DisplayUnits) -> Option<V
                 units.from_display(Unit::Millimetre, y),
             )))
         }
+        ParamType::Point3 => parse_triple(text, Unit::Millimetre, units).map(Value::Point3),
+        ParamType::Rotation => parse_triple(text, Unit::Radian, units).map(Value::Rotation),
         _ => None,
     }
 }
@@ -788,6 +818,9 @@ fn read_only(
         }
         (ParamType::RefList { .. }, FieldValue::Single(Value::RefList(ids))) => {
             strings.format(Text::FieldItems, &[("count", &ids.len().to_string())])
+        }
+        (ParamType::Point3 | ParamType::Rotation, FieldValue::Single(shown)) => {
+            strings.argument(shown, env.units)
         }
         (ParamType::Blob, FieldValue::Single(Value::Blob(blob))) => {
             strings.format(Text::FieldBytes, &[("count", &blob.len().to_string())])

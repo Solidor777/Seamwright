@@ -80,6 +80,10 @@ pub enum ParamType {
     },
     /// A position in millimetres.
     Point,
+    /// A position in 3D space in millimetres.
+    Point3,
+    /// A 3D rotation as angles in radians about world X, then Y, then Z.
+    Rotation,
     /// A reference to an object.
     Ref {
         /// The kinds the target may have. Empty means any kind.
@@ -103,8 +107,8 @@ pub enum ParamType {
     Blob,
     /// An ordered list of items of one type, with a length limit.
     ///
-    /// The item type is `Bool`, `Int`, `Number`, `Choice` or `Point`: no references, so a
-    /// list never names another object.
+    /// The item type is `Bool`, `Int`, `Number`, `Choice`, `Point`, `Point3` or `Rotation`: no
+    /// references, so a list never names another object.
     List {
         /// The type of every item.
         item: Box<ParamType>,
@@ -129,6 +133,8 @@ impl ParamType {
             ParamType::Text { .. } => "text",
             ParamType::Choice { .. } => "choice",
             ParamType::Point => "point",
+            ParamType::Point3 => "point3",
+            ParamType::Rotation => "rotation",
             ParamType::Ref { .. } => "ref",
             ParamType::RefList { .. } => "ref_list",
             ParamType::FilePath { .. } => "path",
@@ -168,6 +174,8 @@ impl ParamType {
                         | ParamType::Number { .. }
                         | ParamType::Choice { .. }
                         | ParamType::Point
+                        | ParamType::Point3
+                        | ParamType::Rotation
                 ) =>
             {
                 Some("invalid_list_item")
@@ -367,6 +375,12 @@ impl ParamDef {
             (ParamType::Any | ParamType::Point, Value::Point(point)) if !point.is_finite() => {
                 Err(SchemaError::NotFinite { name: name() })
             }
+            (ParamType::Any | ParamType::Point3, Value::Point3(vector))
+            | (ParamType::Any | ParamType::Rotation, Value::Rotation(vector))
+                if !vector.is_finite() =>
+            {
+                Err(SchemaError::NotFinite { name: name() })
+            }
             (ParamType::Any, Value::Number { value, .. }) if !value.is_finite() => {
                 Err(SchemaError::NotFinite { name: name() })
             }
@@ -397,6 +411,8 @@ impl ParamDef {
             (ParamType::Any, _)
             | (ParamType::Bool, Value::Bool(_))
             | (ParamType::Point, Value::Point(_))
+            | (ParamType::Point3, Value::Point3(_))
+            | (ParamType::Rotation, Value::Rotation(_))
             | (ParamType::RefList { .. }, Value::RefList(_))
             | (ParamType::FilePath { .. }, Value::Path(_))
             | (ParamType::Blob, Value::Blob(_)) => Ok(()),
@@ -469,7 +485,8 @@ impl ParamDef {
         }
     }
 
-    /// The unit of the parameter's value: the number's unit, millimetres for a point, the item
+    /// The unit of the parameter's value: the number's unit, millimetres for a point, radians for
+    /// a rotation, the item
     /// type's unit for a list, and dimensionless for every other type.
     ///
     /// # Examples
@@ -488,7 +505,8 @@ impl ParamDef {
     pub fn unit(&self) -> Unit {
         match &self.ty {
             ParamType::Number { unit, .. } => *unit,
-            ParamType::Point => Unit::Millimetre,
+            ParamType::Point | ParamType::Point3 => Unit::Millimetre,
+            ParamType::Rotation => Unit::Radian,
             ParamType::List { item, .. } => ParamDef {
                 name: self.name.clone(),
                 label: String::new(),
