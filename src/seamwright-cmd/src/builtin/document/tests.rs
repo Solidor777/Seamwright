@@ -334,7 +334,8 @@ fn every_document_command_and_the_native_format_register_through_the_mod() {
             CMD_UNDO,
             CMD_REDO,
             CMD_SET_PARAM,
-            CMD_OPEN_RECOVERED
+            CMD_OPEN_RECOVERED,
+            crate::builtin::CMD_DELETE
         ]
     );
     let native_format = registry
@@ -368,7 +369,9 @@ fn every_document_command_and_the_native_format_register_through_the_mod() {
             "seamwright.set_param_needs_length",
             "seamwright.set_param_needs_point",
             "seamwright.set_param_no_z",
-            "seamwright.set_param_needs_angle"
+            "seamwright.set_param_needs_angle",
+            crate::builtin::CMD_DELETE,
+            "seamwright.delete_no_rule"
         ]
     );
     assert_eq!(
@@ -391,7 +394,8 @@ fn every_document_command_and_the_native_format_register_through_the_mod() {
             "Mod+Shift+S",
             "Mod+W",
             "Mod+Z",
-            "Mod+Shift+Z"
+            "Mod+Shift+Z",
+            "Delete"
         ]
     );
 }
