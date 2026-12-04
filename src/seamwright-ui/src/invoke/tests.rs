@@ -413,7 +413,8 @@ impl Mod for AskMod {
                 default: Some(Value::Choice("plain".into())),
             },
         ])
-        .unwrap();
+        .unwrap()
+        .grouped_as_options();
         let id = CommandId::parse("ask.restyle").unwrap();
         registrar.command(
             CommandDef::new(id, "Restyle", |_context, params| {
@@ -490,7 +491,8 @@ impl Mod for ShowMod {
             },
             default: None,
         }])
-        .unwrap();
+        .unwrap()
+        .grouped_as_options();
         let id = CommandId::parse("show.label").unwrap();
         registrar.command(
             CommandDef::new(id, "Show label", |_context, _params| Ok(()))

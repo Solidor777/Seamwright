@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use glam::DVec2;
 use seamwright_doc::{
-    Fragment, KindId, KindSchema, Location, Message, ParamDef, ParamName, ParamSchema, ParamType,
-    ParamValues, QualifiedName, ReadError, ReadErrorKind, Unit, Value,
+    Fragment, KindId, KindSchema, Location, Message, ParamDef, ParamGroup, ParamName, ParamSchema,
+    ParamType, ParamValues, QualifiedName, ReadError, ReadErrorKind, Unit, Value,
 };
 
 use crate::{
@@ -116,9 +116,24 @@ fn point_def(name: &str, label: &str) -> ParamDef {
     }
 }
 
+/// The schema with all its parameters in one group named after the kind `id` and labelled `label`.
+pub(crate) fn kind_grouped(schema: ParamSchema, id: &KindId, label: &str) -> ParamSchema {
+    let params = schema.defs().iter().map(|def| def.name.clone()).collect();
+    let group = ParamGroup {
+        id: id.name().clone(),
+        label: label.to_owned(),
+        params,
+    };
+    schema
+        .with_groups(vec![group])
+        .expect("one group of every parameter is valid")
+}
+
 /// The parameters of a segment: its two end points, both required.
 fn segment_params() -> ParamSchema {
-    ParamSchema::new(vec![point_def("from", "From"), point_def("to", "To")]).unwrap()
+    ParamSchema::new(vec![point_def("from", "From"), point_def("to", "To")])
+        .unwrap()
+        .grouped_as_options()
 }
 
 /// Draws a segment from two picked points.
@@ -241,14 +256,22 @@ impl Mod for GeoMod {
         registrar.kind(KindSchema {
             id: note_kind(),
             label: "Note".into(),
-            params: ParamSchema::new(vec![text_def(Some(""))]).unwrap(),
+            params: kind_grouped(
+                ParamSchema::new(vec![text_def(Some(""))]).unwrap(),
+                &note_kind(),
+                "Note",
+            ),
         })?;
         registrar.command(
             CommandDef::new(cmd("geo.add_note"), "Add note", |context, params| {
                 context.edit_active(|tx| Ok(tx.insert(&note_kind(), params.clone())?))?;
                 Ok(())
             })
-            .with_params(ParamSchema::new(vec![text_def(Some("note"))]).unwrap())
+            .with_params(
+                ParamSchema::new(vec![text_def(Some("note"))])
+                    .unwrap()
+                    .grouped_as_options(),
+            )
             .with_shortcut(KeyChord::parse("Mod+Shift+N").unwrap()),
         )?;
         registrar.command(CommandDef::new(
@@ -291,14 +314,18 @@ impl Mod for GeoMod {
                 };
                 context.edit_active(|tx| Ok(tx.set(*note, &pn("text"), text.clone())?))
             })
-            .with_params(ParamSchema::new(vec![note_def, text_def(None)]).unwrap()),
+            .with_params(
+                ParamSchema::new(vec![note_def, text_def(None)])
+                    .unwrap()
+                    .grouped_as_options(),
+            ),
         )?;
         registrar.message(MessageDef::new(qn("geo.refused"), "The note was refused."))?;
         let segment_kind = KindId::parse("geo.segment").unwrap();
         registrar.kind(KindSchema {
             id: segment_kind.clone(),
             label: "Segment".into(),
-            params: segment_params(),
+            params: kind_grouped(segment_params(), &segment_kind, "Segment"),
         })?;
         registrar.command(
             CommandDef::new(
@@ -321,7 +348,7 @@ impl Mod for GeoMod {
             id: ToolId::parse("geo.segment").unwrap(),
             label: "Segment".into(),
             default_shortcut: None,
-            options: ParamSchema::new(vec![closed]).unwrap(),
+            options: ParamSchema::new(vec![closed]).unwrap().grouped_as_options(),
             values: ParamSchema::empty(),
             command: cmd("geo.add_segment"),
             create: Arc::new(|_options| Box::new(SegmentTool { first: None })),
@@ -365,7 +392,7 @@ impl Mod for GeoMod {
         registrar.kind(KindSchema {
             id: marker_kind.clone(),
             label: "Marker".into(),
-            params: marker_params(),
+            params: kind_grouped(marker_params(), &marker_kind, "Marker"),
         })?;
         let adding_kind = marker_kind.clone();
         registrar.command(
@@ -449,7 +476,7 @@ impl Mod for GeoMod {
                     })
                 },
             )
-            .with_params(ParamSchema::new(vec![x]).unwrap()),
+            .with_params(ParamSchema::new(vec![x]).unwrap().grouped_as_options()),
         )?;
         registrar.tool(ToolDef {
             id: ToolId::parse("geo.trace").unwrap(),
@@ -481,7 +508,9 @@ fn marker_params() -> ParamSchema {
         },
         default: Some(Value::mm(10.0)),
     };
-    ParamSchema::new(vec![at, size]).unwrap()
+    ParamSchema::new(vec![at, size])
+        .unwrap()
+        .grouped_as_options()
 }
 
 /// The content of the notes panel: a heading, then the properties of each note of the active

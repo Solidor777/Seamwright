@@ -267,7 +267,9 @@ fn paste_defs() -> Vec<ParamDef> {
 pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
     registrar
         .command(CommandDef::new(id(CMD_COPY), "Copy", run_copy).with_shortcut(chord("Mod+C")))?;
-    let paste = ParamSchema::new(paste_defs()).expect("the paste parameter names are distinct");
+    let paste = ParamSchema::new(paste_defs())
+        .expect("the paste parameter names are distinct")
+        .grouped_as_options();
     registrar.command(
         CommandDef::new(id(CMD_PASTE), "Paste", |cx, params| {
             run_paste(cx, params, Reflect::No)
@@ -283,7 +285,9 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         choice_type(&[HORIZONTAL, VERTICAL]),
         Some(Value::Choice(HORIZONTAL.to_owned())),
     ));
-    let mirrored = ParamSchema::new(defs).expect("the mirror paste parameter names are distinct");
+    let mirrored = ParamSchema::new(defs)
+        .expect("the mirror paste parameter names are distinct")
+        .grouped_as_options();
     registrar.command(
         CommandDef::new(id(CMD_MIRROR_PASTE), "Mirror Paste", |cx, params| {
             run_paste(cx, params, Reflect::Yes)

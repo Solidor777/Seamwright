@@ -47,6 +47,7 @@ Files by subject: `ids`, `keys`, `command`, `registry`, `session`, `selection`, 
 
 ## Gotchas
 
+- **Ungrouped schemas are refused.** `Registrar::kind`, `command` and `tool` (both `options` and `values`) return `RegistryError::UngroupedParams` for a schema with parameters and no groups; every command and tool schema calls `grouped_as_options()`, a kind states its own groups.
 - **Keymap conflicts: first wins.** `Keymap::from_registry` binds command defaults in registration order, then tool defaults. A chord already bound keeps its action, and the later one is reported as a `KeymapConflict` and logged by `Session::new`.
 - **A keymap is built for one `Platform`.** It normalizes every chord it stores or is given. `Ctrl` and `Mod` chords are one binding on Windows and Linux and two on macOS. Compare chords through the keymap, not by hand.
 - **`Save` with no path.** `seamwright.save` returns `CommandError::NoPath`. The interface answers by running `seamwright.save_as`.

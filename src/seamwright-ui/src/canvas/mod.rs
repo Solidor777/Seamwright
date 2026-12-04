@@ -564,7 +564,9 @@ fn required(name: &str, label: &str, ty: ParamType) -> ParamDef {
 
 /// The schema of a command whose one parameter is `def`.
 fn single(def: ParamDef) -> ParamSchema {
-    ParamSchema::new(vec![def]).expect("one parameter cannot repeat a name")
+    ParamSchema::new(vec![def])
+        .expect("one parameter cannot repeat a name")
+        .grouped_as_options()
 }
 
 /// The choice option for the piece style id `id`, labelled by the registry rule: the id with
@@ -767,7 +769,8 @@ impl CanvasMod {
             required(PARAM_STEP, "Step", ty()),
             required(PARAM_LARGE_STEP, "Large step", ty()),
         ])
-        .expect("the two parameter names differ");
+        .expect("the two parameter names differ")
+        .grouped_as_options();
         CommandDef::new(command_id(CMD_SET_NUDGE_STEPS), "Nudge Steps…", run).with_params(schema)
     }
 

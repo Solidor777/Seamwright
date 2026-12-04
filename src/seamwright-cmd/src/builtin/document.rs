@@ -119,7 +119,9 @@ fn chord(key: Key, shift: bool) -> KeyChord {
 
 /// A schema of the one parameter `def`.
 fn one_param(def: ParamDef) -> ParamSchema {
-    ParamSchema::new(vec![def]).expect("a single well-formed parameter is a valid schema")
+    ParamSchema::new(vec![def])
+        .expect("a single well-formed parameter is a valid schema")
+        .grouped_as_options()
 }
 
 /// The schema of a required path to a native file, for saving if `save`.
@@ -195,6 +197,7 @@ fn set_param_params() -> ParamSchema {
         ),
     ])
     .expect("the set-property parameters have distinct names and a default among the choices")
+    .grouped_as_options()
 }
 
 /// The schema of the open-recovered command: the copy to read, and the path the document gets.
@@ -218,6 +221,7 @@ fn open_recovered_params() -> ParamSchema {
         },
     ])
     .expect("the open-recovered parameters have distinct names")
+    .grouped_as_options()
 }
 
 /// Sets one parameter, or one coordinate of a point parameter, on every listed object as one

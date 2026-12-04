@@ -462,7 +462,9 @@ fn schema(own: Vec<ParamDef>, pivoted: bool) -> ParamSchema {
     if pivoted {
         defs.extend(pivot_defs());
     }
-    ParamSchema::new(defs).expect("the parameter names of a transform command are distinct")
+    ParamSchema::new(defs)
+        .expect("the parameter names of a transform command are distinct")
+        .grouped_as_options()
 }
 
 /// Registers the four transform commands.

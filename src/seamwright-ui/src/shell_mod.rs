@@ -226,7 +226,9 @@ fn layout_name_schema() -> ParamSchema {
         },
         default: None,
     };
-    ParamSchema::new(vec![name]).expect("one parameter cannot repeat a name")
+    ParamSchema::new(vec![name])
+        .expect("one parameter cannot repeat a name")
+        .grouped_as_options()
 }
 
 /// The layout name in `params` with the white space at its ends removed. It fails with the
@@ -291,7 +293,9 @@ impl ShellMod {
             },
             default: None,
         };
-        let schema = ParamSchema::new(vec![param]).expect("one parameter cannot repeat a name");
+        let schema = ParamSchema::new(vec![param])
+            .expect("one parameter cannot repeat a name")
+            .grouped_as_options();
         let def = CommandDef::new(
             command_id(CMD_ACTIVATE_DOCUMENT),
             "Activate Document",

@@ -1235,7 +1235,9 @@ fn count_def(max: i64, default: i64) -> ParamDef {
 
 /// The schema of `defs`; the names in each list are distinct.
 pub(super) fn schema(defs: Vec<ParamDef>) -> ParamSchema {
-    ParamSchema::new(defs).expect("the point command parameters have distinct names")
+    ParamSchema::new(defs)
+        .expect("the point command parameters have distinct names")
+        .grouped_as_options()
 }
 
 /// Registers the eight point editing commands.

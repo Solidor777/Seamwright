@@ -86,6 +86,7 @@ const PROMPT_PICK_END: &str = "pattern.prompt_pick_end_segment";
 fn polygon_values() -> ParamSchema {
     ParamSchema::new(vec![size_def(LENGTH, "Edge length")])
         .expect("the polygon values have distinct names")
+        .grouped_as_options()
 }
 
 /// The name of the typed length of the next polygon edge, in millimetres.
@@ -761,7 +762,9 @@ fn shape_options(leading: Vec<ParamDef>, names: &[&str]) -> ParamSchema {
             .into_iter()
             .filter(|def| names.contains(&def.name.as_str())),
     );
-    ParamSchema::new(defs).expect("the shape options have distinct names")
+    ParamSchema::new(defs)
+        .expect("the shape options have distinct names")
+        .grouped_as_options()
 }
 
 /// The options of the perpendicular line tool: every parameter of its command except the two
@@ -771,7 +774,9 @@ fn perpendicular_options() -> ParamSchema {
         .into_iter()
         .filter(|def| def.name.as_str() != SOURCE && def.name.as_str() != END_AT)
         .collect();
-    ParamSchema::new(defs).expect("the perpendicular line options have distinct names")
+    ParamSchema::new(defs)
+        .expect("the perpendicular line options have distinct names")
+        .grouped_as_options()
 }
 
 /// Registers the prompt messages and the drawing tools.
@@ -824,7 +829,9 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
             id: tool_id(id),
             label: label.to_owned(),
             default_shortcut: shortcut(chord),
-            options: ParamSchema::new(options).expect("the polygon options have distinct names"),
+            options: ParamSchema::new(options)
+                .expect("the polygon options have distinct names")
+                .grouped_as_options(),
             values: polygon_values(),
             command: command_id(command),
             create: Arc::new(move |options| {
@@ -904,7 +911,8 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         })?;
     }
     let freehand_options = ParamSchema::new(vec![tolerance_def(), name_def()])
-        .expect("the freehand options have distinct names");
+        .expect("the freehand options have distinct names")
+        .grouped_as_options();
     registrar.tool(ToolDef {
         id: tool_id(TOOL_FREEHAND),
         label: "Freehand Piece".to_owned(),
@@ -932,9 +940,11 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         label: "Round Corner".to_owned(),
         default_shortcut: None,
         options: ParamSchema::new(vec![curvature_def()])
-            .expect("the round corner options have distinct names"),
+            .expect("the round corner options have distinct names")
+            .grouped_as_options(),
         values: ParamSchema::new(vec![size_def(LENGTH, "Length")])
-            .expect("the round corner values have distinct names"),
+            .expect("the round corner values have distinct names")
+            .grouped_as_options(),
         command: command_id(CMD_SMOOTH_CORNER),
         create: Arc::new(|options| {
             Box::new(RoundCornerTool {

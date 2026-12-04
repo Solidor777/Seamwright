@@ -645,8 +645,9 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         choice_type(&[CHANGE, KEEP_SHAPE]),
         Some(Value::Choice(CHANGE.to_owned())),
     );
-    let schema =
-        ParamSchema::new(vec![objects, curves]).expect("the delete parameter names are distinct");
+    let schema = ParamSchema::new(vec![objects, curves])
+        .expect("the delete parameter names are distinct")
+        .grouped_as_options();
     let shortcut = KeyChord::parse("Delete").expect("the delete shortcut is chord text");
     registrar.command(
         CommandDef::new(id(CMD_DELETE), "Delete", run_delete)

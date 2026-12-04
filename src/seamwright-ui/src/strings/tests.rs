@@ -13,6 +13,7 @@ use seamwright_doc::{
 
 use super::*;
 use crate::canvas::CanvasShared;
+use crate::fixtures::kind_grouped;
 use crate::shell_mod::{CMD_TOGGLE_PANEL_PREFIX, ShellBus, assemble_registry};
 use crate::{AngleUnit, LengthUnit};
 
@@ -36,7 +37,11 @@ fn table(json: &str) -> StringTable {
 /// The keys of the parameters of `params`, and of their choice options, for the owner `id` of
 /// the sort `owner`.
 fn schema_keys(owner: &str, id: &str, params: &ParamSchema) -> Vec<String> {
-    let mut keys = Vec::new();
+    let mut keys: Vec<String> = params
+        .groups()
+        .iter()
+        .map(|group| format!("property.{}", group.id))
+        .collect();
     for def in params.defs() {
         let name = def.name.as_str();
         keys.push(format!("param.{owner}.{id}.{name}"));
@@ -119,10 +124,15 @@ impl Mod for LoneMod {
             },
             default: Some(Value::Choice("dark".into())),
         };
+        let lone_thing = KindId::parse("lone.thing").unwrap();
         registrar.kind(KindSchema {
-            id: KindId::parse("lone.thing").unwrap(),
+            id: lone_thing.clone(),
             label: "Thing".into(),
-            params: ParamSchema::new(vec![size, shade]).unwrap(),
+            params: kind_grouped(
+                ParamSchema::new(vec![size, shade]).unwrap(),
+                &lone_thing,
+                "Thing",
+            ),
         })?;
         let wave = CommandId::parse("lone.wave").unwrap();
         registrar.command(CommandDef::new(wave, "Wave", |_context, _params| Ok(())))
@@ -358,6 +368,22 @@ fn format_fills_named_placeholders_once() {
         "{title} (modified)"
     );
     assert_eq!(s.format(Text::DocumentModified, &[]), "{title} (modified)");
+}
+
+/// A property's name comes from its `property.<id>` line, else from the group's own label.
+#[test]
+fn property_label_reads_its_key_and_falls_back_to_the_english_label() {
+    let s = english();
+    let group = |id: &str, label: &str| ParamGroup {
+        id: QualifiedName::parse(id).unwrap(),
+        label: label.into(),
+        params: vec![ParamName::new("locked").unwrap()],
+    };
+    assert_eq!(s.property_label(&group("pattern.lock", "Padlock")), "Lock");
+    assert_eq!(
+        s.property_label(&group("nowhere.thing", "Own label")),
+        "Own label"
+    );
 }
 
 /// A registry item's name comes from the table when it has a line, else from the mod's label.
