@@ -93,7 +93,8 @@ fn without_a_picker_the_prompt_asks_for_the_path() {
 #[test]
 fn the_prompt_asks_for_missing_text_and_runs_on_enter() {
     let mut shell = Shell::start();
-    shell.click("View");
+    shell.click("Window");
+    shell.click("Layouts");
     shell.click("Save Layout…");
     shell.type_into("Name", "Cutting");
     shell.press("Enter");
@@ -104,7 +105,8 @@ fn the_prompt_asks_for_missing_text_and_runs_on_enter() {
 #[test]
 fn run_with_a_required_value_missing_explains_inside_the_prompt() {
     let mut shell = Shell::start();
-    shell.click("View");
+    shell.click("Window");
+    shell.click("Layouts");
     shell.click("Save Layout…");
     shell.click("Run");
     assert!(shell.has("Name is required"));
@@ -114,7 +116,8 @@ fn run_with_a_required_value_missing_explains_inside_the_prompt() {
 #[test]
 fn escape_closes_the_prompt_without_running() {
     let mut shell = Shell::start();
-    shell.click("View");
+    shell.click("Window");
+    shell.click("Layouts");
     shell.click("Save Layout…");
     shell.type_into("Name", "Cutting");
     shell.press("Escape");
@@ -125,7 +128,8 @@ fn escape_closes_the_prompt_without_running() {
 #[test]
 fn a_click_outside_the_prompt_leaves_it_open_with_its_text() {
     let mut shell = Shell::start();
-    shell.click("View");
+    shell.click("Window");
+    shell.click("Layouts");
     shell.click("Save Layout…");
     shell.type_into("Name", "Cutting");
     let outside = egui::pos2(2.0, 2.0);
@@ -147,7 +151,8 @@ fn a_click_outside_the_prompt_leaves_it_open_with_its_text() {
 #[test]
 fn cancel_closes_the_prompt_without_running() {
     let mut shell = Shell::start();
-    shell.click("View");
+    shell.click("Window");
+    shell.click("Layouts");
     shell.click("Save Layout…");
     shell.type_into("Name", "Cutting");
     shell.click("Cancel");

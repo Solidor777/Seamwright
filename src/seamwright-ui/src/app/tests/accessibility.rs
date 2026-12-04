@@ -37,10 +37,12 @@ fn preferences_page(shell: &mut Shell, page: &str) {
     shell.click(page);
 }
 
-/// Opens the View menu and then its submenu `submenu`.
-fn view_submenu(shell: &mut Shell, submenu: &str) {
-    shell.click("View");
-    shell.click(submenu);
+/// Opens the menu `menu` and then each submenu of `path` in turn.
+fn submenu(shell: &mut Shell, menu: &str, path: &[&str]) {
+    shell.click(menu);
+    for label in path {
+        shell.click(label);
+    }
 }
 
 /// Adds a note, which modifies the active document.
@@ -71,12 +73,22 @@ fn surfaces() -> Vec<Surface> {
         (
             "View menu",
             |s| s.click("View"),
-            |s| s.has_in_menu("Reset Layout"),
+            |s| s.has_in_menu("Zoom In"),
         ),
         (
             "Tools menu",
             |s| s.click("Tools"),
-            |s| s.has_in_menu("Stamp"),
+            |s| s.has_in_menu("Select Pieces"),
+        ),
+        (
+            "Piece menu",
+            |s| s.click("Piece"),
+            |s| s.has_in_menu("Move…"),
+        ),
+        (
+            "Draft menu",
+            |s| s.click("Draft"),
+            |s| s.has_in_menu("Add Point…"),
         ),
         (
             "Window menu",
@@ -84,14 +96,59 @@ fn surfaces() -> Vec<Surface> {
             |s| s.has_in_menu("Next Document"),
         ),
         (
+            "Help menu",
+            |s| s.click("Help"),
+            |s| s.has_in_menu("Command Palette…"),
+        ),
+        (
             "View, Panels",
-            |s| view_submenu(s, "Panels"),
+            |s| submenu(s, "View", &["Panels"]),
             |s| s.has_in_menu("Show or Hide Properties"),
         ),
         (
-            "View, Layouts",
-            |s| view_submenu(s, "Layouts"),
+            "View, Show",
+            |s| submenu(s, "View", &["Show"]),
+            |s| s.has_in_menu("Show Grid"),
+        ),
+        (
+            "View, Snapping",
+            |s| submenu(s, "View", &["Snapping"]),
+            |s| s.has_in_menu("Snap to Grid"),
+        ),
+        (
+            "Window, Layouts",
+            |s| submenu(s, "Window", &["Layouts"]),
             |s| s.has_in_menu("No saved layouts"),
+        ),
+        (
+            "Tools, Walk",
+            |s| submenu(s, "Tools", &["Walk"]),
+            |s| s.has_in_menu("Walk Forward"),
+        ),
+        (
+            "Tools, pad",
+            |s| submenu(s, "Tools", &["pad"]),
+            |s| s.has_in_menu("Stamp"),
+        ),
+        (
+            "Piece, New Piece",
+            |s| submenu(s, "Piece", &["New Piece"]),
+            |s| s.has_in_menu("New Rectangle Piece…"),
+        ),
+        (
+            "Piece, Internal",
+            |s| submenu(s, "Piece", &["Internal"]),
+            |s| s.has_in_menu("Add Internal Rectangle…"),
+        ),
+        (
+            "Piece, Nudge",
+            |s| submenu(s, "Piece", &["Nudge"]),
+            |s| s.has_in_menu("Nudge Left"),
+        ),
+        (
+            "Draft, Guides",
+            |s| submenu(s, "Draft", &["Guides"]),
+            |s| s.has_in_menu("Add Guide…"),
         ),
         (
             "palette",
@@ -126,7 +183,7 @@ fn surfaces() -> Vec<Surface> {
         (
             "Save Layout prompt",
             |s| {
-                s.click("View");
+                submenu(s, "Window", &["Layouts"]);
                 s.click("Save Layout…");
             },
             |s| s.has("Run") && s.has("Name"),
@@ -158,7 +215,7 @@ fn surfaces() -> Vec<Surface> {
         (
             "Stamp tool",
             |s| {
-                s.click("Tools");
+                submenu(s, "Tools", &["pad"]);
                 s.click("Stamp");
             },
             |s| s.has("Cancel Tool"),
@@ -276,6 +333,7 @@ fn tab_reaches_every_control_of_the_main_window_in_a_small_window() {
 /// Starts the Stamp tool, which adds its option fields and its prompt line to the window.
 fn start_stamp(shell: &mut Shell) {
     shell.click("Tools");
+    shell.click("pad");
     shell.click("Stamp");
 }
 

@@ -1795,6 +1795,32 @@ impl ShellApp {
             .unwrap_or_else(|| panic!("no menu holds {command}"))
     }
 
+    /// The entries of `menu` as the menu bar draws them.
+    #[cfg(test)]
+    pub(crate) fn menu_entries(&self, menu: crate::Menu) -> Vec<crate::menu::MenuEntry> {
+        let env = Self::env_of(
+            &self.session,
+            &self.strings,
+            &self.preferences,
+            &self.toggles,
+            &self.gpu,
+        );
+        let layouts = self.dock.names();
+        let bar = MenuBar {
+            env,
+            placements: &self.ui_registry,
+            layouts: &layouts,
+            recent: self.recent.paths(),
+        };
+        bar.entries(menu)
+    }
+
+    /// The interface registry: where the mods placed their entries.
+    #[cfg(test)]
+    pub(crate) fn ui_registry(&self) -> &UiRegistry {
+        &self.ui_registry
+    }
+
     /// What the canvas drew in its last frame, or `None` before the first frame.
     #[cfg(test)]
     pub(crate) fn canvas_status(&self) -> Option<crate::canvas::CanvasStatus> {
