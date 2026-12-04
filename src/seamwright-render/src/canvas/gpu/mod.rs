@@ -10,7 +10,8 @@
 //! (position 2 x f32, colour 4 x u8); a line instance is 24 bytes (two endpoints, a width in
 //! points, colour); a point instance is 20 bytes (position, radius in points, colour, shape as a
 //! u32 with disc 0, square 1, ring 2). Colours are premultiplied alpha, blended with
-//! `BlendState::PREMULTIPLIED_ALPHA_BLENDING`.
+//! `BlendState::PREMULTIPLIED_ALPHA_BLENDING`. Pipelines can declare a depth format so the renderer
+//! can draw into a pass with a depth attachment; they never test or write depth.
 
 use glam::DVec2;
 use wgpu::util::DeviceExt;
@@ -220,13 +221,13 @@ fn push_f32s(bytes: &mut Vec<u8>, values: &[f32]) {
 }
 
 /// A vertex or instance buffer that grows and never shrinks.
-struct GrowBuffer {
+pub(crate) struct GrowBuffer {
     /// The GPU buffer, absent until the first non-empty upload.
-    buffer: Option<wgpu::Buffer>,
+    pub(crate) buffer: Option<wgpu::Buffer>,
     /// The size of `buffer` in bytes.
     capacity: u64,
     /// How many elements the last upload wrote.
-    count: u32,
+    pub(crate) count: u32,
     /// The bytes per element.
     stride: u64,
     /// The buffer's debug label.
@@ -235,7 +236,7 @@ struct GrowBuffer {
 
 impl GrowBuffer {
     /// An empty buffer of elements of `stride` bytes.
-    fn new(label: &'static str, stride: u64) -> GrowBuffer {
+    pub(crate) fn new(label: &'static str, stride: u64) -> GrowBuffer {
         GrowBuffer {
             buffer: None,
             capacity: 0,
@@ -246,7 +247,7 @@ impl GrowBuffer {
     }
 
     /// Replaces the contents with `bytes`, allocating a larger buffer when they do not fit.
-    fn write(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, bytes: &[u8]) {
+    pub(crate) fn write(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, bytes: &[u8]) {
         self.count = (bytes.len() as u64 / self.stride) as u32;
         if bytes.is_empty() {
             return;
@@ -293,7 +294,7 @@ struct LayerData {
 /// use seamwright_render::canvas::gpu::CanvasRenderer;
 ///
 /// fn make(device: &wgpu::Device) -> CanvasRenderer {
-///     CanvasRenderer::new(device, wgpu::TextureFormat::Rgba8UnormSrgb)
+///     CanvasRenderer::new(device, wgpu::TextureFormat::Rgba8UnormSrgb, None)
 /// }
 /// ```
 pub struct CanvasRenderer {
@@ -342,7 +343,10 @@ const fn float_attribute(location: u32, offset: u64) -> wgpu::VertexAttribute {
 }
 
 impl CanvasRenderer {
-    /// Builds the pipelines for render targets of `format`: one sample, no depth or stencil.
+    /// Builds the pipelines for render targets of `format`: one sample, no stencil. With
+    /// `Some(depth_format)` every pipeline declares that depth format with depth compare `Always`
+    /// and depth writes off, so the canvas can draw into a pass that has a depth attachment and is
+    /// never hidden by depth or hides anything; with `None` the pass has no depth attachment.
     ///
     /// # Examples
     ///
@@ -350,10 +354,14 @@ impl CanvasRenderer {
     /// use seamwright_render::canvas::gpu::CanvasRenderer;
     ///
     /// fn make(device: &wgpu::Device) -> CanvasRenderer {
-    ///     CanvasRenderer::new(device, wgpu::TextureFormat::Bgra8Unorm)
+    ///     CanvasRenderer::new(device, wgpu::TextureFormat::Bgra8Unorm, None)
     /// }
     /// ```
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> CanvasRenderer {
+    pub fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        depth_format: Option<wgpu::TextureFormat>,
+    ) -> CanvasRenderer {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("canvas shaders"),
             source: wgpu::ShaderSource::Wgsl(include_str!("canvas.wgsl").into()),
@@ -423,7 +431,13 @@ impl CanvasRenderer {
                     })],
                 }),
                 primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
+                depth_stencil: depth_format.map(|format| wgpu::DepthStencilState {
+                    format,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
                 multisample: wgpu::MultisampleState::default(),
                 multiview_mask: None,
                 cache: None,

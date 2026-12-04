@@ -20,6 +20,9 @@ mod tests;
 pub(crate) struct GpuTarget {
     /// The texture format of the window surface.
     pub(crate) format: wgpu::TextureFormat,
+    /// The depth format of the window's render pass, `None` when the pass has no depth
+    /// attachment.
+    pub(crate) depth_format: Option<wgpu::TextureFormat>,
 }
 
 /// Whether GPU drawing can be used. Every clone shares one flag, so a device callback on
@@ -70,6 +73,7 @@ pub(crate) fn attach(state: Option<&RenderState>) -> GpuHealth {
     };
     state.renderer.write().callback_resources.insert(GpuTarget {
         format: state.target_format,
+        depth_format: None,
     });
     let health = GpuHealth::available();
     let on_error = health.clone();
