@@ -26,6 +26,7 @@ mod prefs;
 mod prefs_window;
 mod properties;
 mod recovery_ui;
+pub mod sections;
 mod settings_file;
 mod shell_mod;
 mod shell_ui_mod;
@@ -47,6 +48,7 @@ pub use panel_context::PanelContext;
 pub use prefs::{KeymapOverrides, Preferences, ThemeChoice};
 pub use strings::{SchemaOwner, StringTable, Strings, StringsError, Text, builtin_tables};
 pub use ui_registry::{
-    Menu, PanelView, PanelViewFactory, UiMod, UiRegistrar, UiRegistry, UiRegistryError,
+    Menu, MenuPlace, MenuSection, PanelView, PanelViewFactory, UiMod, UiRegistrar, UiRegistry,
+    UiRegistryError,
 };
 pub use units::{AngleUnit, DisplayUnits, LengthUnit};

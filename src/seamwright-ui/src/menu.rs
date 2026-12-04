@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use seamwright_cmd::builtin::{CMD_OPEN, CMD_REDO, CMD_UNDO};
-use seamwright_cmd::{Action, CommandDef, CommandId};
+use seamwright_cmd::{Action, CommandDef, CommandId, ToolDef};
 use seamwright_doc::{Namespace, ParamName, ParamValues, Value};
 
 use crate::panel_context::{PanelEffect, PanelEnv};
@@ -121,10 +121,18 @@ impl MenuBar<'_> {
     /// every tool, and then one submenu for each namespace that has commands no mod placed.
     pub(crate) fn entries(&self, menu: Menu) -> Vec<MenuEntry> {
         let mut entries = Vec::new();
-        for id in self.placements.menu_items(menu) {
-            entries.extend(self.command(id));
-            if id.to_string() == CMD_OPEN {
-                entries.push(self.recent_group());
+        for action in self.placements.menu_items(menu) {
+            match action {
+                Action::Command(id) => {
+                    entries.extend(self.command(id));
+                    if id.to_string() == CMD_OPEN {
+                        entries.push(self.recent_group());
+                    }
+                }
+                Action::Tool(id) => {
+                    let tool = self.env.session.registry().tool(id);
+                    entries.extend(tool.map(|tool| self.tool_entry(tool)));
+                }
             }
         }
         if menu == Menu::View {
@@ -133,15 +141,7 @@ impl MenuBar<'_> {
         }
         if menu == Menu::Tools {
             let registry = self.env.session.registry();
-            entries.extend(registry.tools().map(|tool| {
-                let action = Action::Tool(tool.id.clone());
-                MenuEntry::Item {
-                    text: self.env.strings.tool_label(tool),
-                    shortcut: self.shortcut(&action),
-                    enabled: true,
-                    action,
-                }
-            }));
+            entries.extend(registry.tools().map(|tool| self.tool_entry(tool)));
             let groups = registry.namespaces().filter_map(|name| self.unplaced(name));
             entries.extend(groups);
         }
@@ -236,6 +236,17 @@ impl MenuBar<'_> {
     /// The first chord that starts `action`, as the platform shows it.
     fn shortcut(&self, action: &Action) -> Option<String> {
         labels::shortcut_text(self.env.session, action, self.env.platform)
+    }
+
+    /// The entry that starts `tool`.
+    fn tool_entry(&self, tool: &ToolDef) -> MenuEntry {
+        let action = Action::Tool(tool.id.clone());
+        MenuEntry::Item {
+            text: self.env.strings.tool_label(tool),
+            shortcut: self.shortcut(&action),
+            enabled: true,
+            action,
+        }
     }
 
     /// The entry of the command `id`. `None` for a command no mod registered, and for an

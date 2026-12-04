@@ -8,10 +8,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use seamwright_cmd::{CommandId, PanelId, Registry};
+use seamwright_cmd::{Action, CommandId, PanelId, Registry, ToolId};
 use seamwright_doc::{NameError, Namespace};
 
-use crate::{Icon, PanelContext};
+use crate::{Icon, PanelContext, sections};
+
+/// The namespace of the interface mod that registers the built-in menu tree. Its entries come
+/// first in every section.
+const SHELL_NAMESPACE: &str = "shell";
 
 #[cfg(test)]
 mod tests;
@@ -25,6 +29,7 @@ mod tests;
 ///
 /// assert_ne!(Menu::File, Menu::Edit);
 /// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Menu {
     /// Documents and the program: new, open, save, quit.
@@ -35,8 +40,90 @@ pub enum Menu {
     View,
     /// Tools and the commands of mods.
     Tools,
-    /// The open documents.
+    /// Pieces as a whole: creating, transforming and locking them.
+    Piece,
+    /// Points, curves and guides.
+    Draft,
+    /// The open documents and the window layout.
     Window,
+    /// The command palette and help.
+    Help,
+}
+
+/// A named group of entries inside a menu or a submenu.
+///
+/// The ids that a registration may name are the constants of [`crate::sections`].
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_ui::{MenuSection, sections};
+///
+/// assert_eq!(sections::FILE_SAVE, MenuSection::new("file.save"));
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct MenuSection(&'static str);
+
+impl MenuSection {
+    /// The section with the id `id`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::MenuSection;
+    ///
+    /// let section = MenuSection::new("edit.history");
+    /// assert_eq!(section.id(), "edit.history");
+    /// ```
+    pub const fn new(id: &'static str) -> MenuSection {
+        MenuSection(id)
+    }
+
+    /// The section's id.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_ui::sections;
+    ///
+    /// assert_eq!(sections::EDIT_HISTORY.id(), "edit.history");
+    /// ```
+    pub fn id(self) -> &'static str {
+        self.0
+    }
+}
+
+/// Where an entry is placed: the closing section of a menu, or a named section.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_ui::{Menu, MenuPlace, sections};
+///
+/// assert_eq!(MenuPlace::from(Menu::Edit), MenuPlace::Menu(Menu::Edit));
+/// assert_eq!(
+///     MenuPlace::from(sections::EDIT_HISTORY),
+///     MenuPlace::Section(sections::EDIT_HISTORY)
+/// );
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuPlace {
+    /// The closing section of the menu: the entry lands after the entries placed before it.
+    Menu(Menu),
+    /// The section.
+    Section(MenuSection),
+}
+
+impl From<Menu> for MenuPlace {
+    fn from(menu: Menu) -> Self {
+        MenuPlace::Menu(menu)
+    }
+}
+
+impl From<MenuSection> for MenuPlace {
+    fn from(section: MenuSection) -> Self {
+        MenuPlace::Section(section)
+    }
 }
 
 /// Draws one panel.
@@ -124,9 +211,16 @@ pub enum UiRegistryError {
     /// The panel already has a view.
     #[error("the panel `{0}` has two views")]
     DuplicateView(PanelId),
-    /// The command already sits in a menu, or already has a toolbar button.
-    #[error("the command `{0}` is placed twice")]
-    DuplicatePlacement(CommandId),
+    /// No mod registered the tool in the engine registry.
+    #[error("the tool `{0}` is not registered")]
+    UnknownTool(ToolId),
+    /// The menu section is not one the menus have.
+    #[error("the menu section `{0}` does not exist")]
+    UnknownSection(String),
+    /// The command or tool already sits in a menu, or the command already has a toolbar button.
+    /// The payload is the id of the command or tool.
+    #[error("`{0}` is placed twice")]
+    DuplicatePlacement(String),
 }
 
 /// A unit of interface features: a namespace and what it registers for the window.
@@ -134,7 +228,7 @@ pub enum UiRegistryError {
 /// # Examples
 ///
 /// ```
-/// use seamwright_cmd::CommandId;
+/// use seamwright_cmd::{Action, CommandId};
 /// use seamwright_cmd::builtin::{CMD_NEW, builtin_registry};
 /// use seamwright_ui::{Menu, UiMod, UiRegistrar, UiRegistry, UiRegistryError};
 ///
@@ -152,7 +246,8 @@ pub enum UiRegistryError {
 ///
 /// let registry = builtin_registry().unwrap();
 /// let ui = UiRegistry::build(&registry, &[&FileMenu as &dyn UiMod]).unwrap();
-/// assert_eq!(ui.menu_items(Menu::File).len(), 1);
+/// let new = Action::Command(CommandId::parse(CMD_NEW).unwrap());
+/// assert_eq!(ui.menu_items(Menu::File), [new]);
 /// ```
 pub trait UiMod {
     /// The mod's namespace. A panel the mod gives a view lies in it.
@@ -284,15 +379,17 @@ impl UiRegistrar<'_> {
         Ok(())
     }
 
-    /// Places `command` at the end of `menu`.
+    /// Places `command` at the end of `place`: the section named, or the closing section of the
+    /// menu named.
     ///
-    /// The command must be registered in the engine registry (`UnknownCommand`), by this mod or
-    /// by any other. A command sits in one menu, once (`DuplicatePlacement`).
+    /// The section must be one the menus have (`UnknownSection`). The command must be registered
+    /// in the engine registry (`UnknownCommand`), by this mod or by any other. A command sits in
+    /// one section, once (`DuplicatePlacement`).
     ///
     /// # Examples
     ///
     /// ```
-    /// use seamwright_cmd::CommandId;
+    /// use seamwright_cmd::{Action, CommandId};
     /// use seamwright_cmd::builtin::{CMD_REDO, CMD_UNDO, builtin_registry};
     /// use seamwright_ui::{Menu, UiMod, UiRegistrar, UiRegistry, UiRegistryError};
     ///
@@ -311,18 +408,79 @@ impl UiRegistrar<'_> {
     ///
     /// let registry = builtin_registry().unwrap();
     /// let ui = UiRegistry::build(&registry, &[&EditMenu as &dyn UiMod]).unwrap();
-    /// let ids: Vec<String> = ui.menu_items(Menu::Edit).iter().map(|id| id.to_string()).collect();
-    /// assert_eq!(ids, [CMD_UNDO, CMD_REDO]);
+    /// let expected = [CMD_UNDO, CMD_REDO].map(|id| Action::Command(CommandId::parse(id).unwrap()));
+    /// assert_eq!(ui.menu_items(Menu::Edit), expected);
     /// ```
-    pub fn menu_item(&mut self, menu: Menu, command: &CommandId) -> Result<(), UiRegistryError> {
+    pub fn menu_item(
+        &mut self,
+        place: impl Into<MenuPlace>,
+        command: &CommandId,
+    ) -> Result<(), UiRegistryError> {
+        let section = section_of(place.into())?;
         if self.registry.command(command).is_none() {
             return Err(UiRegistryError::UnknownCommand(command.clone()));
         }
         if !self.ui.placed.insert(command.clone()) {
-            return Err(UiRegistryError::DuplicatePlacement(command.clone()));
+            return Err(UiRegistryError::DuplicatePlacement(command.to_string()));
         }
-        self.ui.menus.entry(menu).or_default().push(command.clone());
+        self.push_placement(section, Action::Command(command.clone()));
         Ok(())
+    }
+
+    /// Places `tool` at the end of `place`: the section named, or the closing section of the menu
+    /// named.
+    ///
+    /// The section must be one the menus have (`UnknownSection`). The tool must be registered in
+    /// the engine registry (`UnknownTool`). A tool sits in one section, once
+    /// (`DuplicatePlacement`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::ToolId;
+    /// use seamwright_cmd::builtin::builtin_registry;
+    /// use seamwright_ui::{UiMod, UiRegistrar, UiRegistry, UiRegistryError, sections};
+    ///
+    /// struct Draw;
+    ///
+    /// impl UiMod for Draw {
+    ///     fn namespace(&self) -> &str {
+    ///         "seamwright"
+    ///     }
+    ///
+    ///     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+    ///         registrar.tool_item(sections::TOOLS_DRAW, &ToolId::parse("pattern.polygon").unwrap())
+    ///     }
+    /// }
+    ///
+    /// let registry = builtin_registry().unwrap();
+    /// let ui = UiRegistry::build(&registry, &[&Draw as &dyn UiMod]).unwrap();
+    /// assert_eq!(ui.menu_items(sections::TOOLS_DRAW).len(), 1);
+    /// ```
+    pub fn tool_item(
+        &mut self,
+        place: impl Into<MenuPlace>,
+        tool: &ToolId,
+    ) -> Result<(), UiRegistryError> {
+        let section = section_of(place.into())?;
+        if self.registry.tool(tool).is_none() {
+            return Err(UiRegistryError::UnknownTool(tool.clone()));
+        }
+        if !self.ui.placed_tools.insert(tool.clone()) {
+            return Err(UiRegistryError::DuplicatePlacement(tool.to_string()));
+        }
+        self.push_placement(section, Action::Tool(tool.clone()));
+        Ok(())
+    }
+
+    /// Records the placement of `action` in `section` for this mod; `UiRegistry::build` orders
+    /// the records once every mod has registered.
+    fn push_placement(&mut self, section: MenuSection, action: Action) {
+        self.ui.pending.push(Placement {
+            namespace: self.namespace.clone(),
+            section,
+            action,
+        });
     }
 
     /// Adds a toolbar button for `command` after the buttons already registered. The button
@@ -359,14 +517,35 @@ impl UiRegistrar<'_> {
             return Err(UiRegistryError::UnknownCommand(command.clone()));
         }
         if self.ui.toolbar.iter().any(|(placed, _)| placed == command) {
-            return Err(UiRegistryError::DuplicatePlacement(command.clone()));
+            return Err(UiRegistryError::DuplicatePlacement(command.to_string()));
         }
         self.ui.toolbar.push((command.clone(), icon));
         Ok(())
     }
 }
 
-/// What the interface mods contribute: the view of each panel and the entries of each menu.
+/// The section `place` names, if the menus have it.
+fn section_of(place: MenuPlace) -> Result<MenuSection, UiRegistryError> {
+    match place {
+        MenuPlace::Menu(menu) => Ok(sections::closing_section(menu)),
+        MenuPlace::Section(section) if sections::PLACEABLE.contains(&section) => Ok(section),
+        MenuPlace::Section(section) => {
+            Err(UiRegistryError::UnknownSection(section.id().to_owned()))
+        }
+    }
+}
+
+/// One entry a mod placed, kept until the build orders the entries of every mod.
+struct Placement {
+    /// The namespace of the mod that placed the entry.
+    namespace: Namespace,
+    /// The section the entry sits in.
+    section: MenuSection,
+    /// What a click on the entry starts.
+    action: Action,
+}
+
+/// What the interface mods contribute: the view of each panel and the entries of each section.
 ///
 /// # Examples
 ///
@@ -382,10 +561,15 @@ impl UiRegistrar<'_> {
 pub struct UiRegistry {
     /// The view factory of each panel that has one.
     views: BTreeMap<PanelId, PanelViewFactory>,
-    /// The commands of each menu, in registration order. A menu with no entry has no key.
-    menus: BTreeMap<Menu, Vec<CommandId>>,
-    /// Every command that sits in a menu.
+    /// The entries each section holds, in the order `build` fixes. A section with no entry has
+    /// no key.
+    sections: BTreeMap<MenuSection, Vec<Action>>,
+    /// The entries placed so far, in registration order; empty once `build` has ordered them.
+    pending: Vec<Placement>,
+    /// Every command that sits in a section.
     placed: BTreeSet<CommandId>,
+    /// Every tool that sits in a section.
+    placed_tools: BTreeSet<ToolId>,
     /// The toolbar buttons, in registration order.
     toolbar: Vec<(CommandId, Icon)>,
 }
@@ -393,6 +577,11 @@ pub struct UiRegistry {
 impl UiRegistry {
     /// The interface registry of `mods`, registered in the order given and checked against
     /// `registry`.
+    ///
+    /// After every mod has registered, the entries of each section are ordered: first those the
+    /// mod of the namespace `shell` placed, in its registration order, then those of every other
+    /// mod by namespace ascending, each mod's in its registration order. The order in which
+    /// `mods` are given does not change the result.
     ///
     /// Each mod's namespace must be a valid one (`InvalidNamespace`) that no earlier mod of
     /// `mods` has (`DuplicateMod`).
@@ -429,6 +618,20 @@ impl UiRegistry {
             };
             a_mod.register_ui(&mut registrar)?;
         }
+        let mut pending = std::mem::take(&mut ui.pending);
+        // The sort is stable, so one mod's entries keep their registration order.
+        pending.sort_by_key(|placement| {
+            (
+                placement.namespace.as_str() != SHELL_NAMESPACE,
+                placement.namespace.clone(),
+            )
+        });
+        for placement in pending {
+            ui.sections
+                .entry(placement.section)
+                .or_default()
+                .push(placement.action);
+        }
         Ok(ui)
     }
 
@@ -448,19 +651,26 @@ impl UiRegistry {
         self.views.get(panel)
     }
 
-    /// The commands of `menu`, in registration order.
+    /// The entries of `place`, in placement order: first those the interface mod of the namespace
+    /// `shell` placed, in its registration order, then those of every other mod by namespace
+    /// ascending, each mod's in its registration order. A menu stands for its closing section.
     ///
     /// # Examples
     ///
     /// ```
     /// use seamwright_cmd::builtin::builtin_registry;
-    /// use seamwright_ui::{Menu, UiRegistry};
+    /// use seamwright_ui::{Menu, UiRegistry, sections};
     ///
     /// let ui = UiRegistry::build(&builtin_registry().unwrap(), &[]).unwrap();
     /// assert!(ui.menu_items(Menu::Tools).is_empty());
+    /// assert!(ui.menu_items(sections::TOOLS_DRAW).is_empty());
     /// ```
-    pub fn menu_items(&self, menu: Menu) -> &[CommandId] {
-        self.menus.get(&menu).map_or(&[], Vec::as_slice)
+    pub fn menu_items(&self, place: impl Into<MenuPlace>) -> &[Action] {
+        let section = match place.into() {
+            MenuPlace::Menu(menu) => sections::closing_section(menu),
+            MenuPlace::Section(section) => section,
+        };
+        self.sections.get(&section).map_or(&[], Vec::as_slice)
     }
 
     /// The toolbar buttons, each a command and its icon, in registration order.
@@ -478,7 +688,7 @@ impl UiRegistry {
         &self.toolbar
     }
 
-    /// Whether a mod placed `command` in a menu.
+    /// Whether a mod placed `command` in a section.
     ///
     /// # Examples
     ///
@@ -492,5 +702,21 @@ impl UiRegistry {
     /// ```
     pub fn is_placed(&self, command: &CommandId) -> bool {
         self.placed.contains(command)
+    }
+
+    /// Whether a mod placed `tool` in a section.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::ToolId;
+    /// use seamwright_cmd::builtin::builtin_registry;
+    /// use seamwright_ui::UiRegistry;
+    ///
+    /// let ui = UiRegistry::build(&builtin_registry().unwrap(), &[]).unwrap();
+    /// assert!(!ui.is_tool_placed(&ToolId::parse("pattern.polygon").unwrap()));
+    /// ```
+    pub fn is_tool_placed(&self, tool: &ToolId) -> bool {
+        self.placed_tools.contains(tool)
     }
 }
