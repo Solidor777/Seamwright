@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Shared test fixtures: pattern documents built through the editor, and tolerance comparisons.
 
+use std::cell::RefCell;
+use std::future::Future;
+use std::pin::pin;
 use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
 
 use glam::{DVec2, dvec2};
 use seamwright_doc::pattern::{
@@ -15,6 +19,54 @@ use seamwright_doc::{
 use seamwright_geom::Curve;
 
 use crate::canvas::CanvasScene;
+
+thread_local! {
+    /// The device that `block_on` polls between future polls on this thread.
+    static POLLED_DEVICE: RefCell<Option<wgpu::Device>> = const { RefCell::new(None) };
+}
+
+/// Requests a device from the first adapter wgpu offers, then from the fallback (software)
+/// adapter; remembers the device for `block_on` on this thread.
+pub(crate) fn gpu_device() -> (wgpu::Device, wgpu::Queue) {
+    let instance = wgpu::Instance::default();
+    for force_fallback_adapter in [false, true] {
+        let options = wgpu::RequestAdapterOptions {
+            force_fallback_adapter,
+            ..wgpu::RequestAdapterOptions::default()
+        };
+        let Ok(adapter) = block_on(instance.request_adapter(&options)) else {
+            continue;
+        };
+        if let Ok((device, queue)) =
+            block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+        {
+            POLLED_DEVICE.with(|d| *d.borrow_mut() = Some(device.clone()));
+            return (device, queue);
+        }
+    }
+    panic!("no GPU adapter; on Linux install the Mesa software Vulkan driver");
+}
+
+/// Runs `f` to completion by polling it with a no-op waker and polling the thread's device
+/// between attempts.
+pub(crate) fn block_on<F: Future>(f: F) -> F::Output {
+    let mut f = pin!(f);
+    let mut cx = Context::from_waker(Waker::noop());
+    loop {
+        if let Poll::Ready(value) = f.as_mut().poll(&mut cx) {
+            return value;
+        }
+        POLLED_DEVICE.with(|d| {
+            if let Some(device) = d.borrow().as_ref() {
+                assert!(
+                    device.poll(wgpu::PollType::Poll).is_ok(),
+                    "device poll failed"
+                );
+            }
+        });
+        std::thread::yield_now();
+    }
+}
 
 /// A parameter name known to be valid.
 fn name(text: &str) -> ParamName {

@@ -1,63 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests for the canvas renderer: byte packing on the CPU, drawing on a GPU adapter.
 
-use std::cell::RefCell;
-use std::future::Future;
-use std::pin::pin;
-use std::task::{Context, Poll, Waker};
-
 use glam::{DVec2, dvec2};
 
 use super::*;
 use crate::canvas::Rgba;
-
-thread_local! {
-    /// The device that `block_on` polls between future polls on this thread.
-    static POLLED_DEVICE: RefCell<Option<wgpu::Device>> = const { RefCell::new(None) };
-}
-
-/// Requests a device from the first adapter wgpu offers, then from the fallback (software)
-/// adapter; remembers the device for `block_on` on this thread.
-fn test_device() -> (wgpu::Device, wgpu::Queue) {
-    let instance = wgpu::Instance::default();
-    for force_fallback_adapter in [false, true] {
-        let options = wgpu::RequestAdapterOptions {
-            force_fallback_adapter,
-            ..wgpu::RequestAdapterOptions::default()
-        };
-        let Ok(adapter) = block_on(instance.request_adapter(&options)) else {
-            continue;
-        };
-        if let Ok((device, queue)) =
-            block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-        {
-            POLLED_DEVICE.with(|d| *d.borrow_mut() = Some(device.clone()));
-            return (device, queue);
-        }
-    }
-    panic!("no GPU adapter; on Linux install the Mesa software Vulkan driver");
-}
-
-/// Runs `f` to completion by polling it with a no-op waker and polling the thread's device
-/// between attempts.
-fn block_on<F: Future>(f: F) -> F::Output {
-    let mut f = pin!(f);
-    let mut cx = Context::from_waker(Waker::noop());
-    loop {
-        if let Poll::Ready(value) = f.as_mut().poll(&mut cx) {
-            return value;
-        }
-        POLLED_DEVICE.with(|d| {
-            if let Some(device) = d.borrow().as_ref() {
-                assert!(
-                    device.poll(wgpu::PollType::Poll).is_ok(),
-                    "device poll failed"
-                );
-            }
-        });
-        std::thread::yield_now();
-    }
-}
+use crate::fixtures::{block_on, gpu_device};
 
 /// A scene of one square of side `side` mm with its lower-left corner at `corner`, filled with
 /// `colour`.
@@ -95,9 +43,9 @@ fn line_scene(a: DVec2, b: DVec2, width: f32, colour: Rgba) -> CanvasScene {
 /// Draws `scene` seen through `view` into a `size` x `size` pixel `Rgba8UnormSrgb` texture
 /// cleared to opaque white, at one pixel per point, and returns the pixels as rows of RGBA bytes.
 fn render_offscreen(scene: &CanvasScene, view: &Viewport, size: u32) -> Vec<u8> {
-    let (device, queue) = test_device();
+    let (device, queue) = gpu_device();
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    let mut renderer = CanvasRenderer::new(&device, format);
+    let mut renderer = CanvasRenderer::new(&device, format, None);
     renderer.upload(&device, &queue, Layer::Document, scene);
     renderer.set_view(
         &queue,
@@ -241,9 +189,21 @@ fn byte_packing_matches_the_shader_layout() {
 /// The shader module and pipelines pass validation on a real device.
 #[test]
 fn the_shaders_compile_on_the_device() {
-    let (device, _queue) = test_device();
+    let (device, _queue) = gpu_device();
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let renderer = CanvasRenderer::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb);
+    let renderer = CanvasRenderer::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, None);
+    let error = block_on(scope.pop());
+    assert!(error.is_none(), "validation error: {error:?}");
+    drop(renderer);
+}
+
+/// The pipelines pass validation when the pass has a depth attachment.
+#[test]
+fn the_pipelines_validate_with_a_depth_format() {
+    let (device, _queue) = gpu_device();
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let renderer = CanvasRenderer::new(&device, format, Some(wgpu::TextureFormat::Depth32Float));
     let error = block_on(scope.pop());
     assert!(error.is_none(), "validation error: {error:?}");
     drop(renderer);

@@ -164,14 +164,17 @@ impl CallbackTrait for CanvasCallback {
         _encoder: &mut wgpu::CommandEncoder,
         resources: &mut CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
-        let Some(format) = resources.get::<GpuTarget>().map(|target| target.format) else {
+        let Some((format, depth_format)) = resources
+            .get::<GpuTarget>()
+            .map(|target| (target.format, target.depth_format))
+        else {
             return Vec::new();
         };
         let renderers = resources
             .entry::<Renderers>()
             .or_insert_with(Renderers::default);
         let slot = renderers.slots.entry(self.view_id).or_insert_with(|| Slot {
-            renderer: CanvasRenderer::new(device, format),
+            renderer: CanvasRenderer::new(device, format, depth_format),
             document: None,
             overlay: None,
         });
