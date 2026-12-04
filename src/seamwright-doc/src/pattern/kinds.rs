@@ -6,7 +6,8 @@ use std::f64::consts::PI;
 use glam::DVec2;
 
 use crate::{
-    ChoiceOption, KindId, KindSchema, ParamDef, ParamName, ParamSchema, ParamType, Unit, Value,
+    ChoiceOption, KindId, KindSchema, ParamDef, ParamGroup, ParamName, ParamSchema, ParamType,
+    QualifiedName, Unit, Value,
 };
 
 #[cfg(test)]
@@ -271,9 +272,28 @@ fn point_def(name: &str, label: &str) -> ParamDef {
     )
 }
 
-/// A parameter table from its definitions, which are fixed in this module.
-fn schema(defs: Vec<ParamDef>) -> ParamSchema {
-    ParamSchema::new(defs).expect("the pattern parameter tables are valid")
+/// The property group with the id `id` and label `label` over the parameters `params`.
+fn group(id: &str, label: &str, params: &[&str]) -> ParamGroup {
+    ParamGroup {
+        id: QualifiedName::parse(id).expect("the pattern group ids are qualified names"),
+        label: label.to_owned(),
+        params: params
+            .iter()
+            .map(|name| ParamName::new(name).expect("the pattern parameter names are valid"))
+            .collect(),
+    }
+}
+
+/// The group every pattern kind ends with: its `locked` flag.
+fn lock_group() -> ParamGroup {
+    group("pattern.lock", "Lock", &["locked"])
+}
+
+/// A parameter table from its definitions and property groups, which are fixed in this module.
+fn schema(defs: Vec<ParamDef>, groups: Vec<ParamGroup>) -> ParamSchema {
+    ParamSchema::new(defs)
+        .and_then(|schema| schema.with_groups(groups))
+        .expect("the pattern parameter tables are valid")
 }
 
 /// The schemas of the five pattern kinds: point, segment, contour, piece and guide.
@@ -294,116 +314,162 @@ pub fn kind_schemas() -> Vec<KindSchema> {
         KindSchema {
             id: kinds.point,
             label: "Point".to_owned(),
-            params: schema(vec![
-                point_def("at", "Position"),
-                def(
-                    "smooth",
-                    "Smooth",
-                    ParamType::Bool,
-                    Some(Value::Bool(false)),
-                ),
-                locked_def(),
-            ]),
+            params: schema(
+                vec![
+                    point_def("at", "Position"),
+                    def(
+                        "smooth",
+                        "Smooth",
+                        ParamType::Bool,
+                        Some(Value::Bool(false)),
+                    ),
+                    locked_def(),
+                ],
+                vec![
+                    group("pattern.point", "Point", &["at", "smooth"]),
+                    lock_group(),
+                ],
+            ),
         },
         KindSchema {
             id: kinds.segment,
             label: "Segment".to_owned(),
-            params: schema(vec![
-                def("start", "Start", required_ref(KIND_POINT), None),
-                def("end", "End", required_ref(KIND_POINT), None),
-                def(
-                    "shape",
-                    "Shape",
-                    ParamType::Choice {
-                        options: SegmentShape::ALL
-                            .map(|shape| option(shape.as_str()))
-                            .to_vec(),
-                    },
-                    Some(Value::Choice(SegmentShape::Line.as_str().to_owned())),
-                ),
-                point_def("handle_start", "Handle start"),
-                point_def("handle_end", "Handle end"),
-                def(
-                    "weight",
-                    "Weight",
-                    ParamType::Number {
-                        unit: Unit::Dimensionless,
-                        min: 1e-6,
-                        max: 1e3,
-                    },
-                    Some(Value::number(1.0)),
-                ),
-                def(
-                    "via",
-                    "Curve points",
-                    ref_list(KIND_POINT),
-                    Some(Value::RefList(Vec::new())),
-                ),
-                locked_def(),
-            ]),
+            params: schema(
+                vec![
+                    def("start", "Start", required_ref(KIND_POINT), None),
+                    def("end", "End", required_ref(KIND_POINT), None),
+                    def(
+                        "shape",
+                        "Shape",
+                        ParamType::Choice {
+                            options: SegmentShape::ALL
+                                .map(|shape| option(shape.as_str()))
+                                .to_vec(),
+                        },
+                        Some(Value::Choice(SegmentShape::Line.as_str().to_owned())),
+                    ),
+                    point_def("handle_start", "Handle start"),
+                    point_def("handle_end", "Handle end"),
+                    def(
+                        "weight",
+                        "Weight",
+                        ParamType::Number {
+                            unit: Unit::Dimensionless,
+                            min: 1e-6,
+                            max: 1e3,
+                        },
+                        Some(Value::number(1.0)),
+                    ),
+                    def(
+                        "via",
+                        "Curve points",
+                        ref_list(KIND_POINT),
+                        Some(Value::RefList(Vec::new())),
+                    ),
+                    locked_def(),
+                ],
+                vec![
+                    group(
+                        "pattern.segment",
+                        "Segment",
+                        &[
+                            "start",
+                            "end",
+                            "shape",
+                            "handle_start",
+                            "handle_end",
+                            "weight",
+                            "via",
+                        ],
+                    ),
+                    lock_group(),
+                ],
+            ),
         },
         KindSchema {
             id: kinds.contour,
             label: "Contour".to_owned(),
-            params: schema(vec![
-                def(
-                    "segments",
-                    "Segments",
-                    ref_list(KIND_SEGMENT),
-                    Some(Value::RefList(Vec::new())),
-                ),
-                def("closed", "Closed", ParamType::Bool, Some(Value::Bool(true))),
-                def(
-                    "role",
-                    "Role",
-                    ParamType::Choice {
-                        options: ContourRole::ALL.map(|role| option(role.as_str())).to_vec(),
-                    },
-                    Some(Value::Choice(ContourRole::Outline.as_str().to_owned())),
-                ),
-                locked_def(),
-            ]),
+            params: schema(
+                vec![
+                    def(
+                        "segments",
+                        "Segments",
+                        ref_list(KIND_SEGMENT),
+                        Some(Value::RefList(Vec::new())),
+                    ),
+                    def("closed", "Closed", ParamType::Bool, Some(Value::Bool(true))),
+                    def(
+                        "role",
+                        "Role",
+                        ParamType::Choice {
+                            options: ContourRole::ALL.map(|role| option(role.as_str())).to_vec(),
+                        },
+                        Some(Value::Choice(ContourRole::Outline.as_str().to_owned())),
+                    ),
+                    locked_def(),
+                ],
+                vec![
+                    group(
+                        "pattern.contour",
+                        "Contour",
+                        &["segments", "closed", "role"],
+                    ),
+                    lock_group(),
+                ],
+            ),
         },
         KindSchema {
             id: kinds.piece,
             label: "Piece".to_owned(),
-            params: schema(vec![
-                def(
-                    "name",
-                    "Name",
-                    ParamType::Text {
-                        multiline: false,
-                        max_chars: 64,
-                    },
-                    Some(Value::Text(String::new())),
-                ),
-                def("outline", "Outline", required_ref(KIND_CONTOUR), None),
-                def(
-                    "internals",
-                    "Internal shapes",
-                    ref_list(KIND_CONTOUR),
-                    Some(Value::RefList(Vec::new())),
-                ),
-                locked_def(),
-            ]),
+            params: schema(
+                vec![
+                    def(
+                        "name",
+                        "Name",
+                        ParamType::Text {
+                            multiline: false,
+                            max_chars: 64,
+                        },
+                        Some(Value::Text(String::new())),
+                    ),
+                    def("outline", "Outline", required_ref(KIND_CONTOUR), None),
+                    def(
+                        "internals",
+                        "Internal shapes",
+                        ref_list(KIND_CONTOUR),
+                        Some(Value::RefList(Vec::new())),
+                    ),
+                    locked_def(),
+                ],
+                vec![
+                    group("pattern.piece", "Piece", &["name", "outline", "internals"]),
+                    lock_group(),
+                ],
+            ),
         },
         KindSchema {
             id: kinds.guide,
             label: "Guide".to_owned(),
-            params: schema(vec![
-                point_def("origin", "Origin"),
-                def(
-                    "angle",
-                    "Angle",
-                    ParamType::Number {
-                        unit: Unit::Radian,
-                        min: 0.0,
-                        max: PI,
-                    },
-                    Some(Value::rad(0.0)),
-                ),
-                locked_def(),
-            ]),
+            params: schema(
+                vec![
+                    point_def("origin", "Origin"),
+                    def(
+                        "angle",
+                        "Angle",
+                        ParamType::Number {
+                            unit: Unit::Radian,
+                            min: 0.0,
+                            max: PI,
+                        },
+                        Some(Value::rad(0.0)),
+                    ),
+                    locked_def(),
+                ],
+                vec![
+                    group("pattern.guide", "Guide", &["origin", "angle"]),
+                    lock_group(),
+                ],
+            ),
         },
     ]
 }

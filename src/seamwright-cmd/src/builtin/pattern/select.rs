@@ -293,7 +293,9 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
     );
     registrar.command(
         CommandDef::new(id(CMD_SELECT_SAME), "Select Same…", select_same).with_params(
-            ParamSchema::new(vec![param]).expect("one parameter cannot repeat a name"),
+            ParamSchema::new(vec![param])
+                .expect("one parameter cannot repeat a name")
+                .grouped_as_options(),
         ),
     )?;
     registrar.command(plain(
@@ -321,7 +323,9 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         CommandDef::new(id(CMD_LOCK), "Lock", lock)
             .internal()
             .with_params(
-                ParamSchema::new(vec![objects]).expect("one parameter cannot repeat a name"),
+                ParamSchema::new(vec![objects])
+                    .expect("one parameter cannot repeat a name")
+                    .grouped_as_options(),
             ),
     )?;
     let lock_category = def(
@@ -332,7 +336,9 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
     );
     registrar.command(
         CommandDef::new(id(CMD_LOCK_ALL), "Lock All…", lock_all).with_params(
-            ParamSchema::new(vec![lock_category]).expect("one parameter cannot repeat a name"),
+            ParamSchema::new(vec![lock_category])
+                .expect("one parameter cannot repeat a name")
+                .grouped_as_options(),
         ),
     )?;
     let unlock_category = def(
@@ -346,7 +352,8 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
             .with_shortcut(chord("Mod+Shift+L"))
             .with_params(
                 ParamSchema::new(vec![unlock_category])
-                    .expect("one parameter cannot repeat a name"),
+                    .expect("one parameter cannot repeat a name")
+                    .grouped_as_options(),
             ),
     )
 }

@@ -167,7 +167,9 @@ fn shape_schema(leading: Vec<ParamDef>) -> ParamSchema {
     defs.push(role_def(false));
     defs.extend(placement_defs());
     defs.extend(copies_defs());
-    ParamSchema::new(defs).expect("the internal shape parameters have distinct names")
+    ParamSchema::new(defs)
+        .expect("the internal shape parameters have distinct names")
+        .grouped_as_options()
 }
 
 /// The contour role the `role` parameter names.
@@ -680,7 +682,8 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
                 piece_def(),
                 role_def(false),
             ])
-            .expect("the internal polygon parameters have distinct names"),
+            .expect("the internal polygon parameters have distinct names")
+            .grouped_as_options(),
         ),
     )?;
     let contour = def(
@@ -700,7 +703,8 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         )
         .with_params(
             ParamSchema::new(vec![contour, role_def(true)])
-                .expect("the role parameters have distinct names"),
+                .expect("the role parameters have distinct names")
+                .grouped_as_options(),
         ),
     )?;
     registrar.command(
@@ -711,7 +715,8 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         )
         .with_params(
             ParamSchema::new(perpendicular_defs())
-                .expect("the perpendicular line parameters have distinct names"),
+                .expect("the perpendicular line parameters have distinct names")
+                .grouped_as_options(),
         ),
     )
 }

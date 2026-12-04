@@ -9,6 +9,76 @@ fn n(s: &str) -> ParamName {
     ParamName::new(s).unwrap()
 }
 
+/// A bool parameter named `name`.
+fn flag(name: &str) -> ParamDef {
+    ParamDef {
+        name: n(name),
+        label: name.into(),
+        ty: ParamType::Bool,
+        default: None,
+    }
+}
+
+/// A group with id `id` over the named parameters.
+fn group(id: &str, params: &[&str]) -> ParamGroup {
+    ParamGroup {
+        id: QualifiedName::parse(id).unwrap(),
+        label: id.into(),
+        params: params.iter().map(|p| n(p)).collect(),
+    }
+}
+
+/// A schema of the bool parameters `a` and `b`.
+fn ab() -> ParamSchema {
+    ParamSchema::new(vec![flag("a"), flag("b")]).unwrap()
+}
+
+/// Groups must cover every parameter exactly once, name only defined parameters, be non-empty
+/// and have distinct ids.
+#[test]
+fn groups_must_cover_every_parameter_once() {
+    let ok = ab().with_groups(vec![group("t.one", &["a", "b"])]).unwrap();
+    assert_eq!(ok.group_of(&n("b")).unwrap().id.to_string(), "t.one");
+    let reason = |groups: Vec<ParamGroup>| match ab().with_groups(groups) {
+        Err(SchemaError::InvalidGroups { reason }) => reason,
+        other => panic!("expected InvalidGroups, got {other:?}"),
+    };
+    assert_eq!(reason(vec![group("t.one", &["a"])]), "ungrouped_param");
+    assert_eq!(
+        reason(vec![group("t.one", &["a", "b"]), group("t.two", &["b"])]),
+        "param_in_two_groups"
+    );
+    assert_eq!(
+        reason(vec![group("t.one", &["a", "b", "c"])]),
+        "unknown_param"
+    );
+    assert_eq!(
+        reason(vec![group("t.one", &["a", "b"]), group("t.two", &[])]),
+        "empty_group"
+    );
+    assert_eq!(
+        reason(vec![group("t.one", &["a"]), group("t.one", &["b"])]),
+        "duplicate_group"
+    );
+}
+
+/// The options group holds every parameter in schema order; an empty schema gets none.
+#[test]
+fn grouped_as_options_puts_every_parameter_in_one_options_group() {
+    let schema = ab().grouped_as_options();
+    assert_eq!(schema.groups().len(), 1);
+    let only = &schema.groups()[0];
+    assert_eq!(only.id.to_string(), OPTIONS_GROUP);
+    assert_eq!(only.label, "Options");
+    assert_eq!(only.params, vec![n("a"), n("b")]);
+    assert!(
+        ParamSchema::empty()
+            .grouped_as_options()
+            .groups()
+            .is_empty()
+    );
+}
+
 /// A width in millimetres from 0 to 1000, default 10.
 fn width() -> ParamDef {
     ParamDef {

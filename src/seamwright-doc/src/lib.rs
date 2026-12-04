@@ -34,7 +34,7 @@ pub use message::Message;
 pub use name::{KindId, NameError, Namespace, ParamName, QualifiedName};
 pub use object::{Object, ObjectId};
 pub use schema::{
-    ChoiceOption, KindSchema, ParamDef, ParamSchema, ParamType, ParamValues, SchemaError,
-    SectionMigration, SectionSchema,
+    ChoiceOption, KindSchema, OPTIONS_GROUP, ParamDef, ParamGroup, ParamSchema, ParamType,
+    ParamValues, SchemaError, SectionMigration, SectionSchema,
 };
 pub use value::{Blob, Unit, Value};

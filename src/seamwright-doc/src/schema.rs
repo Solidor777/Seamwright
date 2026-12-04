@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
-use crate::{KindId, Message, Namespace, ParamName, Unit, Value};
+use crate::{KindId, Message, Namespace, ParamName, QualifiedName, Unit, Value};
 
 #[cfg(test)]
 mod tests;
@@ -316,6 +316,46 @@ pub enum SchemaError {
         /// `invalid_ratio_link`.
         reason: &'static str,
     },
+    /// A grouping of the parameters is malformed.
+    #[error("the parameter groups are invalid: {reason}")]
+    InvalidGroups {
+        /// One of `duplicate_group`, `empty_group`, `unknown_param`, `param_in_two_groups`,
+        /// `ungrouped_param`.
+        reason: &'static str,
+    },
+}
+
+/// The id of the group that `ParamSchema::grouped_as_options` creates.
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(seamwright_doc::OPTIONS_GROUP, "seamwright.options");
+/// ```
+pub const OPTIONS_GROUP: &str = "seamwright.options";
+
+/// A named group of parameters that an interface shows as one property.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_doc::{ParamGroup, ParamName, QualifiedName};
+///
+/// let group = ParamGroup {
+///     id: QualifiedName::parse("pattern.lock").unwrap(),
+///     label: "Lock".into(),
+///     params: vec![ParamName::new("locked").unwrap()],
+/// };
+/// assert_eq!(group.params.len(), 1);
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParamGroup {
+    /// The property id. One id may be shared by several kinds.
+    pub id: QualifiedName,
+    /// The English text; the string key is `property.<id>`.
+    pub label: String,
+    /// The parameters of the group, in display order.
+    pub params: Vec<ParamName>,
 }
 
 /// The definition of one parameter.
@@ -534,6 +574,8 @@ pub struct ParamSchema {
     defs: Vec<ParamDef>,
     /// The proportional pairs of parameter names, in declaration order.
     ratio_links: Vec<(ParamName, ParamName)>,
+    /// The parameter groups, in display order; empty until grouped.
+    groups: Vec<ParamGroup>,
 }
 
 impl ParamSchema {
@@ -578,6 +620,7 @@ impl ParamSchema {
         Ok(ParamSchema {
             defs,
             ratio_links: Vec::new(),
+            groups: Vec::new(),
         })
     }
 
@@ -641,6 +684,117 @@ impl ParamSchema {
     /// ```
     pub fn ratio_links(&self) -> &[(ParamName, ParamName)] {
         &self.ratio_links
+    }
+
+    /// Groups the parameters into properties.
+    ///
+    /// Every parameter must be in exactly one group, every named parameter must exist, no group
+    /// may be empty and no two groups may share an id; otherwise the error is
+    /// `SchemaError::InvalidGroups` with the reason `duplicate_group`, `empty_group`,
+    /// `unknown_param`, `param_in_two_groups` or `ungrouped_param`. Groups and ratio links do not
+    /// affect each other.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_doc::{ParamDef, ParamGroup, ParamName, ParamSchema, ParamType, QualifiedName};
+    ///
+    /// let flag = ParamName::new("flag").unwrap();
+    /// let schema = ParamSchema::new(vec![ParamDef {
+    ///     name: flag.clone(),
+    ///     label: "Flag".into(),
+    ///     ty: ParamType::Bool,
+    ///     default: None,
+    /// }])
+    /// .unwrap();
+    /// let group = ParamGroup {
+    ///     id: QualifiedName::parse("demo.flags").unwrap(),
+    ///     label: "Flags".into(),
+    ///     params: vec![flag.clone()],
+    /// };
+    /// let grouped = schema.with_groups(vec![group.clone()]).unwrap();
+    /// assert_eq!(grouped.group_of(&flag), Some(&group));
+    /// ```
+    pub fn with_groups(mut self, groups: Vec<ParamGroup>) -> Result<ParamSchema, SchemaError> {
+        let invalid = |reason| SchemaError::InvalidGroups { reason };
+        let mut seen: BTreeSet<&ParamName> = BTreeSet::new();
+        for (index, group) in groups.iter().enumerate() {
+            if groups[..index].iter().any(|earlier| earlier.id == group.id) {
+                return Err(invalid("duplicate_group"));
+            }
+            if group.params.is_empty() {
+                return Err(invalid("empty_group"));
+            }
+            for name in &group.params {
+                if self.get(name).is_none() {
+                    return Err(invalid("unknown_param"));
+                }
+                if !seen.insert(name) {
+                    return Err(invalid("param_in_two_groups"));
+                }
+            }
+        }
+        if self.defs.iter().any(|def| !seen.contains(&def.name)) {
+            return Err(invalid("ungrouped_param"));
+        }
+        self.groups = groups;
+        Ok(self)
+    }
+
+    /// Puts every parameter into one group, `OPTIONS_GROUP` labelled "Options", in schema order.
+    /// A schema with no parameters is returned as it is.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_doc::{ParamDef, ParamName, ParamSchema, ParamType};
+    ///
+    /// let schema = ParamSchema::new(vec![ParamDef {
+    ///     name: ParamName::new("flag").unwrap(),
+    ///     label: "Flag".into(),
+    ///     ty: ParamType::Bool,
+    ///     default: None,
+    /// }])
+    /// .unwrap()
+    /// .grouped_as_options();
+    /// assert_eq!(schema.groups().len(), 1);
+    /// assert!(ParamSchema::empty().grouped_as_options().groups().is_empty());
+    /// ```
+    pub fn grouped_as_options(mut self) -> ParamSchema {
+        if !self.defs.is_empty() {
+            self.groups = vec![ParamGroup {
+                id: QualifiedName::parse(OPTIONS_GROUP)
+                    .expect("the options group id is a qualified name"),
+                label: "Options".to_owned(),
+                params: self.defs.iter().map(|def| def.name.clone()).collect(),
+            }];
+        }
+        self
+    }
+
+    /// The parameter groups in display order; empty until `with_groups` or `grouped_as_options`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// assert!(seamwright_doc::ParamSchema::empty().groups().is_empty());
+    /// ```
+    pub fn groups(&self) -> &[ParamGroup] {
+        &self.groups
+    }
+
+    /// The group that holds the parameter `name`, if any.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_doc::{ParamName, ParamSchema};
+    ///
+    /// let width = ParamName::new("width").unwrap();
+    /// assert!(ParamSchema::empty().group_of(&width).is_none());
+    /// ```
+    pub fn group_of(&self, name: &ParamName) -> Option<&ParamGroup> {
+        self.groups.iter().find(|group| group.params.contains(name))
     }
 
     /// A schema with no parameters.

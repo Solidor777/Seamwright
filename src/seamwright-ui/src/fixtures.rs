@@ -25,8 +25,8 @@ use seamwright_cmd::{
 };
 use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::{
-    ChoiceOption, Document, KindId, KindSchema, Message, Object, ObjectId, ParamDef, ParamName,
-    ParamSchema, ParamType, ParamValues, QualifiedName, Unit, Value,
+    ChoiceOption, Document, KindId, KindSchema, Message, Object, ObjectId, ParamDef, ParamGroup,
+    ParamName, ParamSchema, ParamType, ParamValues, QualifiedName, Unit, Value,
 };
 use seamwright_geom::Aabb;
 
@@ -145,6 +145,19 @@ fn count_def(min: i64, max: i64) -> ParamDef {
     def("count", ParamType::Int { min, max }, Value::Int(1))
 }
 
+/// The schema with all its parameters in one group named after the kind `id` and labelled `label`.
+pub(crate) fn kind_grouped(schema: ParamSchema, id: &KindId, label: &str) -> ParamSchema {
+    let params = schema.defs().iter().map(|def| def.name.clone()).collect();
+    let group = ParamGroup {
+        id: id.name().clone(),
+        label: label.to_owned(),
+        params,
+    };
+    schema
+        .with_groups(vec![group])
+        .expect("one group of every parameter is valid")
+}
+
 /// The parameters of a note.
 fn note_params() -> ParamSchema {
     let angle = ParamType::Number {
@@ -169,6 +182,7 @@ fn note_params() -> ParamSchema {
         count_def(0, 99),
     ])
     .unwrap()
+    .grouped_as_options()
 }
 
 /// Stamps one note where the user picks, types or confirms.
@@ -293,13 +307,17 @@ impl Mod for PadMod {
         registrar.kind(KindSchema {
             id: note.clone(),
             label: "Note".into(),
-            params: note_params(),
+            params: kind_grouped(note_params(), &note, "Note"),
         })?;
         let pin = KindId::parse("pad.pin").unwrap();
         registrar.kind(KindSchema {
             id: pin.clone(),
             label: "Pin".into(),
-            params: ParamSchema::new(vec![width_def(50.0), short_text_def("label")]).unwrap(),
+            params: kind_grouped(
+                ParamSchema::new(vec![width_def(50.0), short_text_def("label")]).unwrap(),
+                &pin,
+                "Pin",
+            ),
         })?;
         let labelled = note.clone();
         registrar.command(
@@ -307,7 +325,11 @@ impl Mod for PadMod {
                 context.edit_active(|tx| Ok(tx.insert(&note, params.clone())?))?;
                 Ok(())
             })
-            .with_params(ParamSchema::new(vec![anchor_def(), count_def(0, 99)]).unwrap())
+            .with_params(
+                ParamSchema::new(vec![anchor_def(), count_def(0, 99)])
+                    .unwrap()
+                    .grouped_as_options(),
+            )
             .with_enabled(|session| session.active().is_some()),
         )?;
         let path = ParamDef {
@@ -339,7 +361,11 @@ impl Mod for PadMod {
                     Ok(())
                 },
             )
-            .with_params(ParamSchema::new(vec![path, label]).unwrap())
+            .with_params(
+                ParamSchema::new(vec![path, label])
+                    .unwrap()
+                    .grouped_as_options(),
+            )
             .with_enabled(|session| session.active().is_some()),
         )?;
         let styled = KindId::parse("pad.note").unwrap();
@@ -374,7 +400,11 @@ impl Mod for PadMod {
                     Ok(())
                 },
             )
-            .with_params(ParamSchema::new(vec![flag, style]).unwrap())
+            .with_params(
+                ParamSchema::new(vec![flag, style])
+                    .unwrap()
+                    .grouped_as_options(),
+            )
             .with_enabled(|session| session.active().is_some()),
         )?;
         registrar.command(CommandDef::new(
@@ -404,7 +434,9 @@ impl Mod for PadMod {
             id: ToolId::parse("pad.stamp").unwrap(),
             label: "Stamp".into(),
             default_shortcut: None,
-            options: ParamSchema::new(vec![count_def(1, 9)]).unwrap(),
+            options: ParamSchema::new(vec![count_def(1, 9)])
+                .unwrap()
+                .grouped_as_options(),
             values: ParamSchema::empty(),
             command: cmd("pad.add_note"),
             create: Arc::new(|options| {

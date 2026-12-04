@@ -316,7 +316,9 @@ fn point_ref_def(name: &str, label: &str) -> ParamDef {
 
 /// The schema of `defs`; the names in each list are distinct.
 fn schema(defs: Vec<ParamDef>) -> ParamSchema {
-    ParamSchema::new(defs).expect("the guide command parameters have distinct names")
+    ParamSchema::new(defs)
+        .expect("the guide command parameters have distinct names")
+        .grouped_as_options()
 }
 
 /// The optional guide reference parameter.

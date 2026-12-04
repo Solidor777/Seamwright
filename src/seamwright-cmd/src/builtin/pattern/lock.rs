@@ -64,7 +64,8 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         ty,
         default: None,
     }])
-    .expect("one parameter cannot repeat a name");
+    .expect("one parameter cannot repeat a name")
+    .grouped_as_options();
     let id = CommandId::parse(CMD_UNLOCK).expect("the id constant is a qualified name");
     registrar.command(
         CommandDef::new(id, "Unlock", unlock)

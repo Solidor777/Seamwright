@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use seamwright_doc::{
-    Catalog, CatalogError, KindSchema, Message, NameError, Namespace, QualifiedName,
+    Catalog, CatalogError, KindSchema, Message, NameError, Namespace, ParamSchema, QualifiedName,
     SectionMigration, SectionSchema,
 };
 
@@ -75,6 +75,12 @@ pub enum RegistryError {
     /// A section or kind was refused by the schema catalog.
     #[error("{0}")]
     Catalog(CatalogError),
+    /// A kind, command or tool has parameters and no property groups.
+    #[error("the schema of `{id}` has parameters and no property groups")]
+    UngroupedParams {
+        /// The id of the kind, command or tool.
+        id: String,
+    },
     /// A tool names a command that is not registered.
     #[error("the tool `{tool}` runs the command `{command}`, which is not registered")]
     ToolCommandMissing {
@@ -349,6 +355,15 @@ pub struct Registrar<'a> {
 }
 
 impl Registrar<'_> {
+    /// Refuses a schema that has parameters and no property groups. `id` is the id of the kind,
+    /// command or tool that owns it.
+    fn check_grouped(schema: &ParamSchema, id: &dyn ToString) -> Result<(), RegistryError> {
+        if schema.defs().is_empty() || !schema.groups().is_empty() {
+            return Ok(());
+        }
+        Err(RegistryError::UngroupedParams { id: id.to_string() })
+    }
+
     /// Checks that `namespace` is the registering mod's. `id` is the id being registered.
     fn check_namespace(
         &self,
@@ -456,6 +471,7 @@ impl Registrar<'_> {
     /// ```
     pub fn kind(&mut self, kind: KindSchema) -> Result<(), RegistryError> {
         self.check_namespace(kind.id.namespace(), &kind.id)?;
+        Self::check_grouped(&kind.params, &kind.id)?;
         let catalog = &mut self.builder.catalog;
         catalog.add_kind(kind).map_err(RegistryError::Catalog)
     }
@@ -487,6 +503,7 @@ impl Registrar<'_> {
     /// ```
     pub fn command(&mut self, command: CommandDef) -> Result<(), RegistryError> {
         self.check_namespace(command.id.namespace(), &command.id)?;
+        Self::check_grouped(&command.params, &command.id)?;
         if self.builder.commands.contains(&command.id) {
             return Err(RegistryError::Duplicate {
                 what: "command",
@@ -556,6 +573,8 @@ impl Registrar<'_> {
     /// ```
     pub fn tool(&mut self, tool: ToolDef) -> Result<(), RegistryError> {
         self.check_namespace(tool.id.namespace(), &tool.id)?;
+        Self::check_grouped(&tool.options, &tool.id)?;
+        Self::check_grouped(&tool.values, &tool.id)?;
         if self.builder.tools.contains(&tool.id) {
             return Err(RegistryError::Duplicate {
                 what: "tool",

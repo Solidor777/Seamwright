@@ -233,7 +233,9 @@ pub(super) fn name_def() -> ParamDef {
 fn schema(leading: Vec<ParamDef>) -> ParamSchema {
     let mut defs = leading;
     defs.extend(replication_defs());
-    ParamSchema::new(defs).expect("the creation parameters have distinct names")
+    ParamSchema::new(defs)
+        .expect("the creation parameters have distinct names")
+        .grouped_as_options()
 }
 
 /// `schema` with `width` and `height` marked as a proportional pair.
@@ -1006,7 +1008,8 @@ fn register_freeform(registrar: &mut Registrar<'_>) -> Result<(), RegistryError>
                 mirror_def(),
                 name_def(),
             ])
-            .expect("the polygon parameters have distinct names"),
+            .expect("the polygon parameters have distinct names")
+            .grouped_as_options(),
         ),
     )?;
     let edge = def(
@@ -1046,7 +1049,8 @@ fn register_freeform(registrar: &mut Registrar<'_>) -> Result<(), RegistryError>
                 point_def(CENTRE, "Centre"),
                 name_def(),
             ])
-            .expect("the spiral parameters have distinct names"),
+            .expect("the spiral parameters have distinct names")
+            .grouped_as_options(),
         ),
     )?;
     registrar.command(
@@ -1061,7 +1065,8 @@ fn register_freeform(registrar: &mut Registrar<'_>) -> Result<(), RegistryError>
                 tolerance_def(),
                 name_def(),
             ])
-            .expect("the freehand parameters have distinct names"),
+            .expect("the freehand parameters have distinct names")
+            .grouped_as_options(),
         ),
     )
 }

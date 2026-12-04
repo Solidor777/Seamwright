@@ -9,7 +9,8 @@ use std::collections::BTreeMap;
 
 use seamwright_cmd::{CommandDef, CommandId, FormatDef, PanelDef, Registry, ToolDef, ToolId};
 use seamwright_doc::{
-    ChoiceOption, KindId, KindSchema, Message, Namespace, ParamDef, ParamName, Unit, Value,
+    ChoiceOption, KindId, KindSchema, Message, Namespace, ParamDef, ParamGroup, ParamName, Unit,
+    Value,
 };
 use serde_json::Value as Json;
 
@@ -856,6 +857,27 @@ impl Strings {
     /// ```
     pub fn kind_label(&self, kind: &KindSchema) -> String {
         self.label(&format!("kind.{}", kind.id), &kind.label)
+    }
+
+    /// The name of a property, a named group of parameters: the text of `property.<id>`, else the
+    /// group's own label.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_doc::{ParamGroup, ParamName, QualifiedName};
+    /// use seamwright_ui::{Strings, builtin_tables};
+    ///
+    /// let group = ParamGroup {
+    ///     id: QualifiedName::parse("pattern.lock").unwrap(),
+    ///     label: "Lock".into(),
+    ///     params: vec![ParamName::new("locked").unwrap()],
+    /// };
+    /// let strings = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+    /// assert_eq!(strings.property_label(&group), "Lock");
+    /// ```
+    pub fn property_label(&self, group: &ParamGroup) -> String {
+        self.label(&format!("property.{}", group.id), &group.label)
     }
 
     /// The name of a file format: the text of `format.<id>`, else the format's own label.
