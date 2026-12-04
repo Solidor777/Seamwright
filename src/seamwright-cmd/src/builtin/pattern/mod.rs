@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The pattern mod: the pattern kinds, their error messages, the commands that create pieces and
 //! add internal shapes, lines and holes to them, the commands that edit their points, the commands
-//! that move, rotate, scale and flip objects, copy and paste pieces and internal shapes, delete
-//! objects with their dependents, add and move guides, and the tools that draw pieces.
+//! that move, rotate, scale and flip objects, copy and paste pieces and internal shapes, the delete
+//! rule of the pattern kinds, add and move guides, and the tools that draw pieces.
 //!
 //! Every creation and internal-shape command builds its geometry through [`ops`] and ends with
 //! [`ops::check_pieces`], so a piece that would be left unusable refuses the command and records
@@ -43,7 +43,6 @@ pub use create::{
     CMD_CREATE_RECTANGLE, CMD_CREATE_SPIRAL,
 };
 pub use curves::{CMD_BEND_SEGMENT, CMD_REDUCE_POINTS, CMD_SCALE_CURVATURE, CMD_SMOOTH_CORNER};
-pub use delete::CMD_DELETE;
 pub use guides::{
     CMD_ADD_GUIDE, CMD_ADD_GUIDE_ALONG_SEGMENT, CMD_ADD_GUIDE_THROUGH_POINTS,
     CMD_DELETE_ALL_GUIDES, CMD_FLIP_GUIDE, CMD_MOVE_GUIDE, CMD_OFFSET_GUIDES,

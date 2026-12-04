@@ -88,7 +88,7 @@ pub(super) fn move_params(guide: ObjectId, distance: f64) -> ParamValues {
     ])
 }
 
-/// The parameters of the `pattern.delete` run that removes `guide`.
+/// The parameters of the `seamwright.delete` run that removes `guide`.
 pub(super) fn delete_params(guide: ObjectId) -> ParamValues {
     params(&[("objects", Value::RefList(vec![guide]))])
 }

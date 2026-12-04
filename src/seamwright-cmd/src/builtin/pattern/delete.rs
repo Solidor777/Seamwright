@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The command that deletes pattern objects together with what depends on them.
+//! The delete rule of the pattern kinds: it removes pattern objects together with what depends on
+//! them.
 //!
 //! Objects are handled pieces first, then guides, contours, segments and points, each group in
 //! ascending id, and an object that an earlier step already removed is skipped. Every removal keeps
@@ -7,8 +8,8 @@
 //! removed, a vertex merges its two segments, and a point is removed only when no segment still
 //! uses it. An outline is never left with fewer than three vertices or open; such a delete is
 //! refused with `PatternError::WouldDegenerate` and changes nothing. A locked target, or one owned
-//! by a locked object, refuses the whole run with `PatternError::Locked`. The run ends with
-//! [`check_pieces`] on every piece it edited and leaves the selection empty.
+//! by a locked object, refuses the whole run with `PatternError::Locked`. The rule ends with
+//! [`check_pieces`] on every piece it edited.
 //!
 //! A delete that changes a curve (a curve point, or a vertex whose two segments are not both lines)
 //! either merges the segments by fixed rules or keeps the shape: with `keep_shape` the changed
@@ -22,31 +23,19 @@ use seamwright_doc::pattern::{
     ContourRole, ContourView, PatternError, PatternGeometry, PatternKinds, PieceView, SegmentShape,
     SegmentView,
 };
-use seamwright_doc::{Document, ObjectId, ParamSchema, ParamType, ParamValues, Transaction, Value};
+use seamwright_doc::{Document, ObjectId, ParamValues, Transaction, Value};
 use seamwright_geom::{ParamCurve, Path};
 
-use super::create::{choice, choice_type, def, id, pn};
-use super::ops::{check_pieces, ensure_unlocked, object, read_point, targets};
+use super::create::{choice, pn};
+use super::ops::{check_pieces, ensure_unlocked, object, read_point};
 use super::points::{SegmentData, joining, keep_curve, offsets, write_shape};
+use crate::builtin::delete::{CHANGE, CURVES, KEEP_SHAPE};
 use crate::{
-    CommandContext, CommandDef, CommandError, KeyChord, PromptField, PromptLayout, Registrar,
-    RegistryError, Selection, Session,
+    CommandError, DeleteRule, PromptField, PromptLayout, Registrar, RegistryError, Session,
 };
 
 #[cfg(test)]
 mod tests;
-
-/// The id of the command that deletes objects with their dependents.
-pub const CMD_DELETE: &str = "pattern.delete";
-
-/// The name of the parameter that lists the objects to delete.
-const OBJECTS: &str = "objects";
-/// The name of the parameter that says how a changed curve is treated.
-const CURVES: &str = "curves";
-/// The curves choice that merges segments by fixed rules.
-const CHANGE: &str = "change";
-/// The curves choice that keeps the shape of a changed curve.
-const KEEP_SHAPE: &str = "keep_shape";
 
 /// How a delete treats a curve it changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -542,13 +531,13 @@ fn curve_changes(doc: &Document, objects: &[ObjectId]) -> Vec<bool> {
         .collect()
 }
 
-/// The parameter prompt of a delete of the active selection. A delete that changes no curve opens
-/// none. Otherwise the prompt shows `curves`: both answers, or only `change` when any vertex
-/// deleted is a sharp corner, because one answer applies to every curve the delete changes and
-/// `keep_shape` cannot follow a corner.
-fn delete_prompt(session: &Session) -> Option<PromptLayout> {
+/// The parameter prompt of a delete of `targets`. A delete that changes no curve opens none.
+/// Otherwise the prompt shows `curves`: both answers, or only `change` when any vertex deleted is a
+/// sharp corner, because one answer applies to every curve the delete changes and `keep_shape`
+/// cannot follow a corner.
+fn delete_prompt(session: &Session, targets: &[ObjectId]) -> Option<PromptLayout> {
     let open = session.active_document()?;
-    let changes = curve_changes(open.editor().document(), open.selection().ids());
+    let changes = curve_changes(open.editor().document(), targets);
     if changes.is_empty() {
         return None;
     }
@@ -560,24 +549,22 @@ fn delete_prompt(session: &Session) -> Option<PromptLayout> {
     }]))
 }
 
-/// Deletes the listed objects, or the selection, with their dependents.
-fn run_delete(cx: &mut CommandContext<'_>, params: &ParamValues) -> Result<(), CommandError> {
-    let objects = targets(cx, params, OBJECTS)?;
+/// Deletes the pattern objects `objects` with their dependents, inside the edit `tx` belongs to.
+fn delete_objects(
+    tx: &mut Transaction<'_>,
+    objects: &[ObjectId],
+    params: &ParamValues,
+) -> Result<(), CommandError> {
     let curves = match choice(params, CURVES)? {
         KEEP_SHAPE => Curves::KeepShape,
         _ => Curves::Change,
     };
-    let open = cx
-        .session()
-        .active_document()
-        .ok_or(CommandError::NoActiveDocument)?;
-    let document = open.editor().document().clone();
-    let geometry = PatternGeometry::build(&document);
-    ensure_unlocked(&geometry, &document, &objects)?;
+    let geometry = PatternGeometry::build(tx.document());
+    ensure_unlocked(&geometry, tx.document(), objects)?;
     let kinds = PatternKinds::new();
     let mut groups: [BTreeSet<ObjectId>; 5] = Default::default();
-    for &id in &objects {
-        let Some(found) = document.object(id) else {
+    for &id in objects {
+        let Some(found) = tx.document().object(id) else {
             continue;
         };
         let kind = found.kind();
@@ -594,65 +581,48 @@ fn run_delete(cx: &mut CommandContext<'_>, params: &ParamValues) -> Result<(), C
             groups[at].insert(id);
         }
     }
-    cx.edit_active(|tx| {
-        let mut touched = BTreeSet::new();
-        let [pieces, guides, contours, segments, points] = &groups;
-        let present = |tx: &Transaction<'_>, id: ObjectId| tx.document().object(id).is_some();
-        for &piece in pieces {
-            if present(tx, piece) {
-                delete_piece(tx, piece)?;
-            }
+    let mut touched = BTreeSet::new();
+    let [pieces, guides, contours, segments, points] = &groups;
+    let present = |tx: &Transaction<'_>, id: ObjectId| tx.document().object(id).is_some();
+    for &piece in pieces {
+        if present(tx, piece) {
+            delete_piece(tx, piece)?;
         }
-        for &guide in guides {
-            if present(tx, guide) {
-                tx.remove(guide)?;
-            }
+    }
+    for &guide in guides {
+        if present(tx, guide) {
+            tx.remove(guide)?;
         }
-        for &contour in contours {
-            if present(tx, contour) {
-                delete_contour(tx, contour, &mut touched)?;
-            }
+    }
+    for &contour in contours {
+        if present(tx, contour) {
+            delete_contour(tx, contour, &mut touched)?;
         }
-        for &segment in segments {
-            if present(tx, segment) {
-                delete_segment(tx, segment, &mut touched)?;
-            }
+    }
+    for &segment in segments {
+        if present(tx, segment) {
+            delete_segment(tx, segment, &mut touched)?;
         }
-        for &point in points {
-            if present(tx, point) {
-                delete_point(tx, &geometry, point, curves, &mut touched)?;
-            }
+    }
+    for &point in points {
+        if present(tx, point) {
+            delete_point(tx, &geometry, point, curves, &mut touched)?;
         }
-        touched.retain(|piece| present(tx, *piece));
-        check_pieces(tx.document(), &touched)?;
-        Ok(())
-    })?;
-    cx.set_selection(Selection::new());
+    }
+    touched.retain(|piece| present(tx, *piece));
+    check_pieces(tx.document(), &touched)?;
     Ok(())
 }
 
-/// Registers the delete command.
+/// Registers the delete rule of the five pattern kinds.
 pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
-    let objects = def(
-        OBJECTS,
-        "Objects",
-        ParamType::RefList { kinds: Vec::new() },
-        Some(Value::RefList(Vec::new())),
-    );
-    let curves = def(
-        CURVES,
-        "Curves",
-        choice_type(&[CHANGE, KEEP_SHAPE]),
-        Some(Value::Choice(CHANGE.to_owned())),
-    );
-    let schema = ParamSchema::new(vec![objects, curves])
-        .expect("the delete parameter names are distinct")
-        .grouped_as_options();
-    let shortcut = KeyChord::parse("Delete").expect("the delete shortcut is chord text");
-    registrar.command(
-        CommandDef::new(id(CMD_DELETE), "Delete", run_delete)
-            .with_params(schema)
-            .with_shortcut(shortcut)
-            .with_prompt(delete_prompt),
-    )
+    let kinds = PatternKinds::new();
+    let served = vec![
+        kinds.piece,
+        kinds.guide,
+        kinds.contour,
+        kinds.segment,
+        kinds.point,
+    ];
+    registrar.delete_rule(DeleteRule::new(served, delete_objects).with_prompt(delete_prompt))
 }

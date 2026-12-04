@@ -283,7 +283,7 @@ fn copy_paste_delete_and_select_all_are_one_level_deep_in_edit() {
         ("pattern.copy", "Copy"),
         ("pattern.paste", "Paste"),
         ("pattern.mirror_paste", "Mirror Paste"),
-        ("pattern.delete", "Delete"),
+        ("seamwright.delete", "Delete"),
         ("pattern.select_all_pieces", "Select All Pieces"),
     ] {
         assert_eq!(shell.menu_path(id), ["Edit", label]);

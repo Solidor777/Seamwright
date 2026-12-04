@@ -7,6 +7,7 @@
 
 pub mod builtin;
 mod command;
+mod delete;
 #[cfg(test)]
 mod fixtures;
 mod format;
@@ -25,6 +26,7 @@ pub use command::{
     CheckKind, CheckedFn, CommandContext, CommandDef, CommandError, CommandStatus, EnabledFn,
     InterfaceSettings, PromptField, PromptFn, PromptLayout, RunFn, StartFn, SuggestFn,
 };
+pub use delete::{DeleteFn, DeletePromptFn, DeleteRule};
 pub use format::{FormatDef, FormatDirection, ReadFn, WriteFn};
 pub use ids::{CommandId, FormatId, PanelId, ToolId};
 pub use keymap::{Action, Keymap, KeymapConflict};

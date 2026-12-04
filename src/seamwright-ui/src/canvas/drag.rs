@@ -22,8 +22,9 @@ use egui::{Event, Pos2, Rect};
 use glam::{DVec2, dvec2};
 use std::collections::BTreeSet;
 
+use seamwright_cmd::builtin::CMD_DELETE;
 use seamwright_cmd::builtin::pattern::{
-    CMD_BEND_SEGMENT, CMD_DELETE, CMD_MOVE, CMD_MOVE_GUIDE, CMD_SET_HANDLE,
+    CMD_BEND_SEGMENT, CMD_MOVE, CMD_MOVE_GUIDE, CMD_SET_HANDLE,
 };
 use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};

@@ -8,9 +8,11 @@ use crate::{Mod, Registry, RegistryError};
 
 use pattern::PatternMod;
 
+mod delete;
 mod document;
 pub mod pattern;
 
+pub use delete::CMD_DELETE;
 pub use document::{
     CMD_CLOSE, CMD_NEW, CMD_OPEN, CMD_OPEN_RECOVERED, CMD_REDO, CMD_SAVE, CMD_SAVE_AS,
     CMD_SET_PARAM, CMD_UNDO, DocumentMod, FORMAT_NATIVE,

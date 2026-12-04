@@ -10,12 +10,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use seamwright_doc::{
-    Catalog, CatalogError, KindSchema, Message, NameError, Namespace, ParamSchema, QualifiedName,
-    SectionMigration, SectionSchema,
+    Catalog, CatalogError, KindId, KindSchema, Message, NameError, Namespace, ParamSchema,
+    QualifiedName, SectionMigration, SectionSchema,
 };
 
 use crate::{
-    CommandDef, CommandId, FormatDef, FormatDirection, FormatId, PanelDef, PanelId, ToolDef, ToolId,
+    CommandDef, CommandId, DeleteRule, FormatDef, FormatDirection, FormatId, PanelDef, PanelId,
+    ToolDef, ToolId,
 };
 
 #[cfg(test)]
@@ -67,7 +68,7 @@ pub enum RegistryError {
     /// An id is registered twice in one table.
     #[error("the {what} `{id}` is registered twice")]
     Duplicate {
-        /// One of `command`, `tool`, `panel`, `format`, `message`.
+        /// One of `command`, `tool`, `panel`, `format`, `message`, `delete rule`.
         what: &'static str,
         /// The repeated id.
         id: String,
@@ -89,6 +90,9 @@ pub enum RegistryError {
         /// The command it names.
         command: CommandId,
     },
+    /// A delete rule names a kind that is not registered.
+    #[error("the delete rule names the kind `{0}`, which is not registered")]
+    UnknownKind(KindId),
     /// A file format's definition is malformed.
     #[error("the format `{format}` is invalid: {reason}")]
     InvalidFormat {
@@ -229,6 +233,10 @@ pub struct RegistryBuilder {
     formats: Table<FormatId, FormatDef>,
     /// The messages registered so far.
     messages: Table<QualifiedName, MessageDef>,
+    /// The delete rules registered so far, in order.
+    delete_rules: Vec<DeleteRule>,
+    /// The position in `delete_rules` of the rule of each kind.
+    delete_by_kind: BTreeMap<KindId, usize>,
 }
 
 impl RegistryBuilder {
@@ -319,6 +327,8 @@ impl RegistryBuilder {
             panels: self.panels,
             formats: self.formats,
             messages: self.messages,
+            delete_rules: self.delete_rules,
+            delete_by_kind: self.delete_by_kind,
         })
     }
 }
@@ -713,6 +723,59 @@ impl Registrar<'_> {
         self.builder.messages.push(message.key.clone(), message);
         Ok(())
     }
+
+    /// Registers the rule that deletes the objects of each kind in `rule.kinds`. Each kind lies
+    /// in the mod's namespace, is already registered, and has no rule yet; when one is not, no
+    /// kind of the rule gets it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{DeleteRule, Mod, Registrar, Registry, RegistryError};
+    /// use seamwright_doc::{KindId, KindSchema, ParamSchema};
+    ///
+    /// struct Notes;
+    ///
+    /// impl Mod for Notes {
+    ///     fn namespace(&self) -> &str {
+    ///         "notes"
+    ///     }
+    ///
+    ///     fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+    ///         registrar.section(1, None)?;
+    ///         let note = KindId::parse("notes.note").unwrap();
+    ///         registrar.kind(KindSchema {
+    ///             id: note.clone(),
+    ///             label: "Note".into(),
+    ///             params: ParamSchema::empty(),
+    ///         })?;
+    ///         registrar.delete_rule(DeleteRule::new(vec![note], |_tx, _objects, _params| Ok(())))
+    ///     }
+    /// }
+    ///
+    /// let registry = Registry::from_mods([&Notes as &dyn Mod]).unwrap();
+    /// assert_eq!(registry.delete_rules().count(), 1);
+    /// ```
+    pub fn delete_rule(&mut self, rule: DeleteRule) -> Result<(), RegistryError> {
+        for kind in &rule.kinds {
+            self.check_namespace(kind.namespace(), kind)?;
+            if self.builder.catalog.kind(kind).is_none() {
+                return Err(RegistryError::UnknownKind(kind.clone()));
+            }
+            if self.builder.delete_by_kind.contains_key(kind) {
+                return Err(RegistryError::Duplicate {
+                    what: "delete rule",
+                    id: kind.to_string(),
+                });
+            }
+        }
+        let position = self.builder.delete_rules.len();
+        for kind in &rule.kinds {
+            self.builder.delete_by_kind.insert(kind.clone(), position);
+        }
+        self.builder.delete_rules.push(rule);
+        Ok(())
+    }
 }
 
 /// Everything the loaded mods contribute. It never changes after it is built.
@@ -757,6 +820,10 @@ pub struct Registry {
     formats: Table<FormatId, FormatDef>,
     /// The messages, among them one per command.
     messages: Table<QualifiedName, MessageDef>,
+    /// The delete rules, in registration order.
+    delete_rules: Vec<DeleteRule>,
+    /// The position in `delete_rules` of the rule of each kind.
+    delete_by_kind: BTreeMap<KindId, usize>,
 }
 
 impl Registry {
@@ -933,6 +1000,34 @@ impl Registry {
         self.formats
             .iter()
             .find(|format| format.handles(&extension, direction))
+    }
+
+    /// The delete rule that serves the kind `kind`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::RegistryBuilder;
+    /// use seamwright_doc::KindId;
+    ///
+    /// let registry = RegistryBuilder::new().build().unwrap();
+    /// assert!(registry.delete_rule(&KindId::parse("notes.note").unwrap()).is_none());
+    /// ```
+    pub fn delete_rule(&self, kind: &KindId) -> Option<&DeleteRule> {
+        self.delete_rules.get(*self.delete_by_kind.get(kind)?)
+    }
+
+    /// Every delete rule, in registration order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::RegistryBuilder;
+    ///
+    /// assert_eq!(RegistryBuilder::new().build().unwrap().delete_rules().count(), 0);
+    /// ```
+    pub fn delete_rules(&self) -> impl Iterator<Item = &DeleteRule> {
+        self.delete_rules.iter()
     }
 
     /// The English text registered for the message key `key`. Every command id is a message
