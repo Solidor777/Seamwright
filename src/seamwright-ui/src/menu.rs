@@ -662,8 +662,30 @@ fn draw_column(
                 ui.separator();
             }
             MenuEntry::Group { label, entries } => {
-                ui.menu_button(label.as_str(), |ui| draw(ui, entries, chosen, effects));
+                group_button(ui, label, gutter, |ui| draw(ui, entries, chosen, effects));
             }
         }
     }
+}
+
+/// Draws the button of a submenu inside the open menu `ui` and shows `contents` in the submenu.
+/// Like a plain entry, the button keeps the width of a mark free when `gutter` is set, so its
+/// label lines up with the labels of the other entries. The accessible name is `label`.
+fn group_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    gutter: bool,
+    contents: impl FnOnce(&mut egui::Ui),
+) {
+    let mut atoms = egui::Atoms::new(());
+    if gutter {
+        let width = ui.spacing().icon_width;
+        atoms.push_right(egui::Atom::custom(
+            egui::IdSalt::new("menu_mark_gutter"),
+            egui::vec2(width, 0.0),
+        ));
+    }
+    atoms.push_right(label);
+    let (response, _) = egui::containers::menu::SubMenuButton::new(atoms).ui(ui, contents);
+    response.accessible_name(label);
 }

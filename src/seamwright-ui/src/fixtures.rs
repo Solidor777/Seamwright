@@ -1495,6 +1495,20 @@ impl Shell {
             .collect()
     }
 
+    /// The left edge on screen of the text drawn as `label` in the last frame, in points. Fails
+    /// the test when no text shape reads `label`.
+    pub(crate) fn text_left_of(&self, label: &str) -> f32 {
+        self.harness
+            .output()
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::epaint::Shape::Text(text) if text.galley.text() == label => Some(text.pos.x),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no text {label} was drawn"))
+    }
+
     /// The right edge on screen of the node labelled `label`, in points.
     pub(crate) fn right_edge_of(&self, label: &str) -> f32 {
         self.harness.get_by_label(label).rect().max.x
