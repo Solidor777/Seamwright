@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests for the interface registry: what a mod may register, and what is refused.
 
+use seamwright_cmd::builtin::{CMD_CLOSE, CMD_NEW, CMD_OPEN, CMD_SAVE, builtin_registry};
 use seamwright_cmd::{
     CommandDef, DockSide, Mod, PanelContent, PanelDef, Registrar, Registry, RegistryError,
 };
@@ -137,7 +138,7 @@ fn views_and_menu_items_register_in_order() {
         ui.panel_view(&PanelId::parse("view.ghost").unwrap())
             .is_none()
     );
-    assert_eq!(ui.menu_items(Menu::Tools), [wave()]);
+    assert_eq!(ui.menu_items(Menu::Tools), [Action::Command(wave())]);
     assert!(ui.menu_items(Menu::File).is_empty());
     assert!(ui.is_placed(&wave()));
     assert!(!ui.is_placed(&CommandId::parse("view.ghost").unwrap()));
@@ -249,10 +250,169 @@ fn toolbar_items_are_checked_and_keep_order() {
 fn any_mod_may_place_any_command_once() {
     let registry = Registry::from_mods([&ViewMod as &dyn Mod]).unwrap();
     let ui = UiRegistry::build(&registry, &[&PLACER_UI as &dyn UiMod]).unwrap();
-    assert_eq!(ui.menu_items(Menu::Edit), [wave()]);
+    assert_eq!(ui.menu_items(Menu::Edit), [Action::Command(wave())]);
     let both = UiRegistry::build(&registry, &[&GOOD_UI as &dyn UiMod, &PLACER_UI]);
     assert!(matches!(
         both.err(),
         Some(UiRegistryError::DuplicatePlacement(_))
     ));
+}
+
+/// An interface mod that places each of `commands` at `place`.
+struct Placer {
+    /// The namespace the mod gives.
+    namespace: &'static str,
+    /// Where the mod places its commands.
+    place: MenuPlace,
+    /// The ids of the commands placed, in order.
+    commands: &'static [&'static str],
+}
+
+impl Placer {
+    /// A mod of `namespace` that places `commands` at `place`.
+    fn new(namespace: &'static str, place: MenuPlace, commands: &'static [&'static str]) -> Self {
+        Placer {
+            namespace,
+            place,
+            commands,
+        }
+    }
+}
+
+impl UiMod for Placer {
+    fn namespace(&self) -> &str {
+        self.namespace
+    }
+
+    fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+        for id in self.commands {
+            registrar.menu_item(self.place, &CommandId::parse(id).unwrap())?;
+        }
+        Ok(())
+    }
+}
+
+/// The command actions of `ids`.
+fn actions(ids: &[&str]) -> Vec<Action> {
+    ids.iter()
+        .map(|id| Action::Command(CommandId::parse(id).unwrap()))
+        .collect()
+}
+
+/// The tool `pattern.polygon`.
+fn polygon() -> ToolId {
+    ToolId::parse("pattern.polygon").unwrap()
+}
+
+/// A section lists the entries of the `shell` mod first, then each other mod by namespace, each
+/// in its own registration order, whatever order the mods are handed to the build.
+#[test]
+fn a_section_lists_the_shell_entries_first_then_each_mod_by_namespace() {
+    let registry = builtin_registry().unwrap();
+    let shell = Placer::new("shell", sections::EDIT_MORE.into(), &[CMD_SAVE]);
+    let alpha = Placer::new("alpha", sections::EDIT_MORE.into(), &[CMD_NEW, CMD_OPEN]);
+    let beta = Placer::new("beta", sections::EDIT_MORE.into(), &[CMD_CLOSE]);
+    let expected = actions(&[CMD_SAVE, CMD_NEW, CMD_OPEN, CMD_CLOSE]);
+    for order in [
+        [&beta, &alpha, &shell],
+        [&shell, &alpha, &beta],
+        [&alpha, &shell, &beta],
+    ] {
+        let mods: Vec<&dyn UiMod> = order.iter().map(|m| *m as &dyn UiMod).collect();
+        let ui = UiRegistry::build(&registry, &mods).unwrap();
+        assert_eq!(ui.menu_items(sections::EDIT_MORE), expected.as_slice());
+    }
+}
+
+/// Placing in a menu places in the closing section of that menu.
+#[test]
+fn placing_in_a_menu_places_in_its_closing_section() {
+    let registry = builtin_registry().unwrap();
+    let menus = [
+        (Menu::File, sections::FILE_MORE),
+        (Menu::Edit, sections::EDIT_MORE),
+        (Menu::View, sections::VIEW_MORE),
+        (Menu::Tools, sections::TOOLS_MORE),
+        (Menu::Piece, sections::PIECE_MORE),
+        (Menu::Draft, sections::DRAFT_MORE),
+        (Menu::Window, sections::WINDOW_MORE),
+        (Menu::Help, sections::HELP_MORE),
+    ];
+    for (menu, closing) in menus {
+        let placer = Placer::new("placer", menu.into(), &[CMD_NEW]);
+        let ui = UiRegistry::build(&registry, &[&placer as &dyn UiMod]).unwrap();
+        assert_eq!(ui.menu_items(menu), ui.menu_items(closing));
+        assert_eq!(ui.menu_items(closing), actions(&[CMD_NEW]).as_slice());
+    }
+}
+
+/// A section the skeleton lacks is refused.
+#[test]
+fn a_section_the_skeleton_lacks_is_refused() {
+    const NOWHERE_UI: Ui = Ui {
+        namespace: "view",
+        register: |registrar| {
+            let new = CommandId::parse(CMD_NEW).unwrap();
+            registrar.menu_item(MenuSection::new("nowhere.at_all"), &new)
+        },
+    };
+    let registry = builtin_registry().unwrap();
+    let error = UiRegistry::build(&registry, &[&NOWHERE_UI as &dyn UiMod]).err();
+    assert_eq!(
+        error,
+        Some(UiRegistryError::UnknownSection("nowhere.at_all".into()))
+    );
+}
+
+/// A tool placed in two sections is refused.
+#[test]
+fn a_tool_placed_twice_is_refused() {
+    const TWICE_TOOL_UI: Ui = Ui {
+        namespace: "view",
+        register: |registrar| {
+            registrar.tool_item(sections::TOOLS_DRAW, &polygon())?;
+            registrar.tool_item(sections::TOOLS_MORE, &polygon())
+        },
+    };
+    let registry = builtin_registry().unwrap();
+    let error = UiRegistry::build(&registry, &[&TWICE_TOOL_UI as &dyn UiMod]).err();
+    assert_eq!(
+        error,
+        Some(UiRegistryError::DuplicatePlacement(
+            "pattern.polygon".into()
+        ))
+    );
+}
+
+/// A tool no mod registered is refused.
+#[test]
+fn an_unknown_tool_is_refused() {
+    const GHOST_TOOL_UI: Ui = Ui {
+        namespace: "view",
+        register: |registrar| {
+            registrar.tool_item(
+                sections::TOOLS_DRAW,
+                &ToolId::parse("nowhere.tool").unwrap(),
+            )
+        },
+    };
+    let registry = builtin_registry().unwrap();
+    let error = UiRegistry::build(&registry, &[&GHOST_TOOL_UI as &dyn UiMod]).err();
+    assert!(matches!(error, Some(UiRegistryError::UnknownTool(_))));
+}
+
+/// A placed tool is listed in its section and known as placed.
+#[test]
+fn a_placed_tool_is_listed_and_known_as_placed() {
+    const TOOL_UI: Ui = Ui {
+        namespace: "view",
+        register: |registrar| registrar.tool_item(sections::TOOLS_DRAW, &polygon()),
+    };
+    let registry = builtin_registry().unwrap();
+    let ui = UiRegistry::build(&registry, &[&TOOL_UI as &dyn UiMod]).unwrap();
+    assert_eq!(
+        ui.menu_items(sections::TOOLS_DRAW),
+        [Action::Tool(polygon())].as_slice()
+    );
+    assert!(ui.is_tool_placed(&polygon()));
 }
