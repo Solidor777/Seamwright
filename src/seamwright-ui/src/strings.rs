@@ -107,6 +107,8 @@ define_texts! {
     MenuNewPiece => "menu.new_piece",
     /// The submenu of the commands that add internal shapes.
     MenuInternal => "menu.internal",
+    /// The submenu of the commands that add a primitive to the scene.
+    MenuAddPrimitive => "menu.add_primitive",
     /// The submenu of the commands that nudge the selection.
     MenuNudge => "menu.nudge",
     /// The submenu of the commands that walk a piece along another.

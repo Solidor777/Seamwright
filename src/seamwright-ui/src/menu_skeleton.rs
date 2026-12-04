@@ -202,6 +202,13 @@ pub(crate) const MENUS: [MenuSpec; 8] = [
                 ],
             ),
             named(
+                PIECE_PRIMITIVES,
+                &[submenu(
+                    Text::MenuAddPrimitive,
+                    &[named(ADD_PRIMITIVE_COMMANDS, &[Slot::Placed])],
+                )],
+            ),
+            named(
                 PIECE_TRANSFORM,
                 &[
                     Slot::Placed,

@@ -23,8 +23,8 @@ fn run(session: &mut Session, id: &str) {
     session.run(&id, &ParamValues::new(), None).unwrap();
 }
 
-/// The shell mod registers its commands, then one show-or-hide command for the properties
-/// panel, and its two panels, in order.
+/// The shell mod registers its commands, then one show-or-hide command for each panel outside the
+/// centre, and its two panels, in order.
 #[test]
 fn shell_commands_and_panels_register_through_the_shell_mod() {
     let (s, _) = shell_session();
@@ -34,6 +34,8 @@ fn shell_commands_and_panels_register_through_the_shell_mod() {
         .filter(|c| c.id.namespace().as_str() == "shell")
         .map(|c| c.id.to_string())
         .collect();
+    let objects_toggle =
+        toggle_panel_command(&PanelId::parse("scene.objects").unwrap()).to_string();
     let toggle = toggle_panel_command(&PanelId::parse(PANEL_PROPERTIES).unwrap()).to_string();
     let transform_toggle =
         toggle_panel_command(&PanelId::parse("canvas.transform").unwrap()).to_string();
@@ -50,6 +52,7 @@ fn shell_commands_and_panels_register_through_the_shell_mod() {
             CMD_SAVE_LAYOUT,
             CMD_USE_LAYOUT,
             CMD_FOCUS_NEXT_PANEL,
+            objects_toggle.as_str(),
             toggle.as_str(),
             transform_toggle.as_str()
         ]
@@ -137,14 +140,18 @@ fn the_preferences_command_posts_its_request_and_leaves_the_document_alone() {
 fn every_non_central_panel_gets_one_stable_toggle_command() {
     let (registry, toggles) =
         assemble_registry(&[&PadMod], &ShellBus::default(), &CanvasShared::default()).unwrap();
-    let expected: BTreeMap<CommandId, PanelId> =
-        ["pad.notes", "shell.properties", "canvas.transform"]
-            .iter()
-            .map(|id| {
-                let panel = PanelId::parse(id).unwrap();
-                (toggle_panel_command(&panel), panel)
-            })
-            .collect();
+    let expected: BTreeMap<CommandId, PanelId> = [
+        "pad.notes",
+        "scene.objects",
+        "shell.properties",
+        "canvas.transform",
+    ]
+    .iter()
+    .map(|id| {
+        let panel = PanelId::parse(id).unwrap();
+        (toggle_panel_command(&panel), panel)
+    })
+    .collect();
     assert_eq!(toggles, expected);
     for command in toggles.keys() {
         assert!(registry.command(command).is_some());

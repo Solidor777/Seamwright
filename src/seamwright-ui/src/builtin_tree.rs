@@ -20,7 +20,8 @@ use seamwright_cmd::builtin::pattern::{
     TOOL_POLYGON, TOOL_RECTANGLE, TOOL_ROUND_CORNER,
 };
 use seamwright_cmd::builtin::{
-    CMD_CLOSE, CMD_DELETE, CMD_NEW, CMD_OPEN, CMD_REDO, CMD_SAVE, CMD_SAVE_AS, CMD_UNDO,
+    CMD_ADD_CAPSULE, CMD_ADD_CONE, CMD_ADD_CUBE, CMD_ADD_SPHERE, CMD_CLOSE, CMD_DELETE, CMD_NEW,
+    CMD_OPEN, CMD_REDO, CMD_SAVE, CMD_SAVE_AS, CMD_UNDO,
 };
 use seamwright_cmd::{CommandId, ToolId};
 
@@ -203,6 +204,15 @@ const PIECE: &Rows = &[
             Command(CMD_ADD_INTERNAL_POLYGON),
             Command(CMD_ADD_PERPENDICULAR_LINE),
             Command(CMD_SET_CONTOUR_ROLE),
+        ],
+    ),
+    (
+        ADD_PRIMITIVE_COMMANDS,
+        &[
+            Command(CMD_ADD_CONE),
+            Command(CMD_ADD_CUBE),
+            Command(CMD_ADD_CAPSULE),
+            Command(CMD_ADD_SPHERE),
         ],
     ),
     (

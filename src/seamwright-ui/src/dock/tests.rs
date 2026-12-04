@@ -116,6 +116,7 @@ fn the_default_layout_orders_panels_left_centre_bottom_right() {
     assert_eq!(
         dock.visible_panels(),
         [
+            p("scene.objects"),
             p("pad.notes"),
             p("extra.tree"),
             p("canvas.pattern"),
@@ -293,6 +294,7 @@ fn the_hidden_list_of_a_file_hides_only_side_panels() {
     assert_eq!(
         dock.visible_panels(),
         [
+            p("scene.objects"),
             p("canvas.pattern"),
             p("shell.properties"),
             p("canvas.transform")
@@ -307,26 +309,29 @@ fn focus_moves_through_visible_panels_in_order() {
     let mut dock = fresh_dock(&registry_with(&[]));
     assert_eq!(dock.focused(), None);
     let mut seen = Vec::new();
-    for _ in 0..5 {
+    for _ in 0..6 {
         dock.focus_next();
         seen.push(dock.focused().cloned().unwrap());
     }
     assert_eq!(
         seen,
         [
+            p("scene.objects"),
             p("pad.notes"),
             p("canvas.pattern"),
             p("shell.properties"),
             p("canvas.transform"),
-            p("pad.notes")
+            p("scene.objects")
         ]
     );
     dock.focus_next();
-    assert_eq!(dock.focused(), Some(&p("canvas.pattern")));
+    assert_eq!(dock.focused(), Some(&p("pad.notes")));
     dock.toggle(&p("shell.properties"));
     dock.toggle(&p("canvas.transform"));
     dock.focus_next();
-    assert_eq!(dock.focused(), Some(&p("pad.notes")));
+    assert_eq!(dock.focused(), Some(&p("canvas.pattern")));
+    dock.focus_next();
+    assert_eq!(dock.focused(), Some(&p("scene.objects")));
 }
 
 /// Hiding the focused panel leaves no panel focused.
@@ -334,6 +339,6 @@ fn focus_moves_through_visible_panels_in_order() {
 fn hiding_the_focused_panel_clears_the_focus() {
     let mut dock = fresh_dock(&registry_with(&[]));
     dock.focus_next();
-    dock.toggle(&p("pad.notes"));
+    dock.toggle(&p("scene.objects"));
     assert_eq!(dock.focused(), None);
 }

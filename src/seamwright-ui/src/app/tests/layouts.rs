@@ -168,6 +168,7 @@ fn find_file(folder: &std::path::Path, name: &str) -> Option<std::path::PathBuf>
 #[test]
 fn panels_without_a_view_draw_their_content() {
     let mut shell = Shell::start();
+    shell.click("Notes");
     assert!(shell.has("Note list"));
     assert!(shell.has("Objects: 0"));
     shell.click("Add Pin");
@@ -180,14 +181,16 @@ fn the_focus_command_outlines_the_next_panel() {
     let mut shell = Shell::start();
     assert_eq!(shell.app().focused_panel(), None);
     shell.run("shell.focus_next_panel", ParamValues::new());
-    let notes = PanelId::parse("pad.notes").unwrap();
-    assert_eq!(shell.app().focused_panel(), Some(notes));
+    let objects = PanelId::parse("scene.objects").unwrap();
+    assert_eq!(shell.app().focused_panel(), Some(objects));
 }
 
 /// A press inside a pane gives that pane the panel focus.
 #[test]
 fn a_press_in_a_pane_focuses_its_panel() {
     let mut shell = Shell::start();
+    shell.click("Notes");
+    assert_eq!(shell.app().focused_panel(), None);
     shell.click("Add Pin");
     let notes = PanelId::parse("pad.notes").unwrap();
     assert_eq!(shell.app().focused_panel(), Some(notes));
