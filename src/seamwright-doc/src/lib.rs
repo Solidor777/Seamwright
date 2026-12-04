@@ -17,6 +17,7 @@ mod name;
 pub mod native;
 mod object;
 pub mod pattern;
+pub mod scene;
 mod schema;
 mod value;
 
