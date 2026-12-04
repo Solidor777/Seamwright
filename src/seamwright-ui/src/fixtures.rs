@@ -1462,6 +1462,39 @@ impl Shell {
         self.field(label).accesskit_node().value()
     }
 
+    /// For each accessibility node of role Menu below the menu bar's own, the number of distinct
+    /// left edges (whole points) among the interactive nodes whose nearest Menu ancestor is that
+    /// node, in tree order. One column of entries has one left edge.
+    pub(crate) fn open_menu_columns(&self) -> Vec<usize> {
+        let nearest_menu = |node: &egui_kittest::Node<'_>| {
+            let mut at = node.parent();
+            while let Some(parent) = at {
+                if parent.accesskit_node().role() == Role::Menu {
+                    return Some(parent.accesskit_node().id());
+                }
+                at = parent.parent();
+            }
+            None
+        };
+        let interactive = self.interactive_nodes();
+        self.harness
+            .root()
+            .children_recursive()
+            .filter(|node| {
+                node.accesskit_node().role() == Role::Menu && nearest_menu(node).is_some()
+            })
+            .map(|menu| {
+                let id = menu.accesskit_node().id();
+                let edges: BTreeSet<i32> = interactive
+                    .iter()
+                    .filter(|node| nearest_menu(node) == Some(id))
+                    .map(|node| node.rect().min.x.round() as i32)
+                    .collect();
+                edges.len()
+            })
+            .collect()
+    }
+
     /// The right edge on screen of the node labelled `label`, in points.
     pub(crate) fn right_edge_of(&self, label: &str) -> f32 {
         self.harness.get_by_label(label).rect().max.x
