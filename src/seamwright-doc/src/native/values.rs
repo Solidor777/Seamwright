@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 use serde_json::{Map, Number, Value as Json, json};
 
 use crate::{Blob, Location, ObjectId, ReadError, ReadErrorKind, Unit, Value, WriteError};
@@ -164,6 +164,12 @@ pub(crate) fn value_to_json(
         Value::Text(text) => json!({ "text": text }),
         Value::Choice(id) => json!({ "choice": id }),
         Value::Point(point) => json!({ "point_mm": [number(point.x)?, number(point.y)?] }),
+        Value::Point3(point) => {
+            json!({ "point3_mm": [number(point.x)?, number(point.y)?, number(point.z)?] })
+        }
+        Value::Rotation(angles) => {
+            json!({ "rotation_rad": [number(angles.x)?, number(angles.y)?, number(angles.z)?] })
+        }
         Value::Ref(target) => json!({ "ref": target.map(ObjectId::raw) }),
         Value::RefList(targets) => {
             json!({ "refs": targets.iter().map(|id| id.raw()).collect::<Vec<_>>() })
@@ -291,6 +297,18 @@ impl<'e> BlobReader<'e> {
     }
 }
 
+/// Reads three numbers from `inner`; a shape error naming `expected` at `at` when it is not an
+/// array of exactly three numbers.
+fn vec3_in(inner: &Json, at: &At<'_>, expected: &'static str) -> Result<DVec3, ReadError> {
+    match inner.as_array().map(Vec::as_slice) {
+        Some([x, y, z]) => match (x.as_f64(), y.as_f64(), z.as_f64()) {
+            (Some(x), Some(y), Some(z)) => Ok(DVec3::new(x, y, z)),
+            _ => Err(at.shape(expected)),
+        },
+        _ => Err(at.shape(expected)),
+    }
+}
+
 /// Reads a value from its one-key JSON form.
 pub(crate) fn value_from_json(
     json: &Json,
@@ -318,6 +336,8 @@ pub(crate) fn value_from_json(
             )),
             _ => return Err(inner_at.shape("point")),
         },
+        "point3_mm" => Value::Point3(vec3_in(inner, &inner_at, "point3")?),
+        "rotation_rad" => Value::Rotation(vec3_in(inner, &inner_at, "rotation")?),
         "ref" if inner.is_null() => Value::Ref(None),
         "ref" => Value::Ref(Some(as_object_id(inner, &inner_at)?)),
         "refs" => Value::RefList(

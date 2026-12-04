@@ -990,7 +990,7 @@ impl Strings {
         })
     }
 
-    /// The text of one message argument. A number and a point are shown in `units`, a
+    /// The text of one message argument. A number, a point, a 3D point and a rotation are shown in `units`, a
     /// reference as `#` and the object's id, a list of references or embedded bytes by its
     /// size, and a list of values as its items separated by semicolons.
     pub(crate) fn argument(&self, value: &Value, units: &DisplayUnits) -> String {
@@ -1004,6 +1004,18 @@ impl Strings {
                 let x = display_number(units, Unit::Millimetre, point.x);
                 let y = display_number(units, Unit::Millimetre, point.y);
                 format!("{x}, {y}")
+            }
+            Value::Point3(point) => {
+                let x = display_number(units, Unit::Millimetre, point.x);
+                let y = display_number(units, Unit::Millimetre, point.y);
+                let z = display_number(units, Unit::Millimetre, point.z);
+                format!("{x}, {y}, {z}")
+            }
+            Value::Rotation(angles) => {
+                let x = display_number(units, Unit::Radian, angles.x);
+                let y = display_number(units, Unit::Radian, angles.y);
+                let z = display_number(units, Unit::Radian, angles.z);
+                format!("{x}, {y}, {z}")
             }
             Value::Ref(Some(id)) => format!("#{id}"),
             Value::Ref(None) => self.text(Text::FieldNone).to_owned(),

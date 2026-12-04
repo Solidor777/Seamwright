@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 
 use crate::ObjectId;
 
@@ -148,6 +148,10 @@ pub enum Value {
     Choice(String),
     /// A position in millimetres.
     Point(DVec2),
+    /// A position in 3D space in millimetres.
+    Point3(DVec3),
+    /// A 3D rotation as angles in radians about world X, then Y, then Z.
+    Rotation(DVec3),
     /// A reference to another object, or none.
     Ref(Option<ObjectId>),
     /// References to other objects, in order.
@@ -157,7 +161,7 @@ pub enum Value {
     /// Embedded bytes.
     Blob(Blob),
     /// An ordered list of values. A parameter of list type holds only booleans, whole numbers,
-    /// numbers, choices and points.
+    /// numbers, choices, points, 3D points and rotations.
     List(Vec<Value>),
 }
 
@@ -228,6 +232,8 @@ impl Value {
             Value::Text(_) => "text",
             Value::Choice(_) => "choice",
             Value::Point(_) => "point",
+            Value::Point3(_) => "point3",
+            Value::Rotation(_) => "rotation",
             Value::Ref(_) => "ref",
             Value::RefList(_) => "ref_list",
             Value::Path(_) => "path",

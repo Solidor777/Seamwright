@@ -3,6 +3,13 @@
 
 use super::*;
 
+/// The 3D point and the rotation name their types.
+#[test]
+fn point3_and_rotation_have_their_type_names() {
+    assert_eq!(Value::Point3(glam::DVec3::ZERO).type_name(), "point3");
+    assert_eq!(Value::Rotation(glam::DVec3::ZERO).type_name(), "rotation");
+}
+
 /// The number constructors attach the unit their name states.
 #[test]
 fn constructors_carry_units() {

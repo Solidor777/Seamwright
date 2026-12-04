@@ -2,14 +2,16 @@
 //! Tests of the schema field editors and their helpers.
 
 use egui_kittest::kittest::{NodeT, Queryable};
-use glam::DVec2;
+use std::f64::consts::FRAC_PI_2;
+
+use glam::{DVec2, DVec3};
 use seamwright_doc::{
     Blob, GestureId, KindId, Object, ObjectId, ParamDef, ParamName, ParamType, Unit, Value,
 };
 
 use super::{
-    EditorEnv, FieldValue, ParamChange, ParamEdit, common_params, number_text, param_field,
-    set_param_args, track_gesture,
+    EditorEnv, FieldValue, ParamChange, ParamEdit, common_params, list_text, number_text,
+    param_field, set_param_args, track_gesture,
 };
 use crate::fixtures::Shell;
 use crate::{AngleUnit, DisplayUnits, LengthUnit, SchemaOwner, Strings, Text, builtin_tables};
@@ -336,6 +338,57 @@ fn a_list_field_parses_points_in_display_units() {
             Value::Point(DVec2::new(10.0, 20.0)),
             Value::Point(DVec2::new(30.0, 40.0)),
         ])))
+    );
+}
+
+/// A list of 3D points shows and reads three numbers per item in the display length unit.
+#[test]
+fn a_list_field_reads_and_writes_point3_items_in_display_units() {
+    let def = list_def(ParamType::Point3);
+    let units = DisplayUnits {
+        length: LengthUnit::Centimetre,
+        angle: AngleUnit::Degree,
+    };
+    let s = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+    let items = [Value::Point3(DVec3::new(10.0, 20.0, 30.0))];
+    assert_eq!(list_text(&items, &units, &s), "1 2 3");
+    let change = type_into_field(
+        &def,
+        &FieldValue::Single(Value::List(vec![])),
+        &units,
+        "1 2 3; 4 5 6",
+    );
+    assert_eq!(
+        change.map(|c| c.edit),
+        Some(ParamEdit::Set(Value::List(vec![
+            Value::Point3(DVec3::new(10.0, 20.0, 30.0)),
+            Value::Point3(DVec3::new(40.0, 50.0, 60.0)),
+        ])))
+    );
+}
+
+/// A list of rotations shows and reads three numbers per item in the display angle unit.
+#[test]
+fn a_list_field_reads_and_writes_rotation_items_in_display_units() {
+    let def = list_def(ParamType::Rotation);
+    let units = DisplayUnits {
+        length: LengthUnit::Centimetre,
+        angle: AngleUnit::Degree,
+    };
+    let s = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+    let items = [Value::Rotation(DVec3::new(FRAC_PI_2, 0.0, 0.0))];
+    assert_eq!(list_text(&items, &units, &s), "90 0 0");
+    let change = type_into_field(
+        &def,
+        &FieldValue::Single(Value::List(vec![])),
+        &units,
+        "90 0 180",
+    );
+    assert_eq!(
+        change.map(|c| c.edit),
+        Some(ParamEdit::Set(Value::List(vec![Value::Rotation(
+            DVec3::new(FRAC_PI_2, 0.0, std::f64::consts::PI)
+        )])))
     );
 }
 

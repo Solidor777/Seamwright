@@ -3,11 +3,14 @@
 
 use std::path::PathBuf;
 
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 
 use super::{entries_of, json_of, non_utf8_path, sample_editor, zip_of};
 use crate::fixtures::{geo_catalog, msg, note, p, shape};
-use crate::{Catalog, Document, Editor, ParamValues, ReadErrorKind, Value, WriteError, native};
+use crate::{
+    Catalog, Document, Editor, KindId, KindSchema, Namespace, ParamDef, ParamSchema, ParamType,
+    ParamValues, ReadErrorKind, SectionSchema, Value, WriteError, native,
+};
 
 /// An empty document is one manifest entry and loads as an empty document.
 #[test]
@@ -295,4 +298,60 @@ fn input_that_is_not_a_container_is_refused() {
     let err = native::read(&zip_of(&[("manifest.json", b"[]")]), &geo_catalog()).unwrap_err();
     assert_eq!(err.kind, ReadErrorKind::Shape { expected: "object" });
     assert_eq!(err.location.pointer, None);
+}
+
+/// The id of the kind that has a 3D point and a rotation parameter.
+fn body() -> KindId {
+    KindId::parse("geo.body").unwrap()
+}
+
+/// A catalog with the kind `geo.body`, which has a 3D point and a rotation parameter.
+fn body_catalog() -> std::sync::Arc<Catalog> {
+    let def = |name: &str, ty, default| ParamDef {
+        name: p(name),
+        label: name.to_owned(),
+        ty,
+        default: Some(default),
+    };
+    let mut catalog = Catalog::new();
+    catalog
+        .add_section(SectionSchema::new(Namespace::new("geo").unwrap(), 1))
+        .unwrap();
+    catalog
+        .add_kind(KindSchema {
+            id: body(),
+            label: "Body".to_owned(),
+            params: ParamSchema::new(vec![
+                def("at", ParamType::Point3, Value::Point3(DVec3::ZERO)),
+                def("turn", ParamType::Rotation, Value::Rotation(DVec3::ZERO)),
+            ])
+            .unwrap(),
+        })
+        .unwrap();
+    std::sync::Arc::new(catalog)
+}
+
+/// A 3D point and a rotation are stored as one-key objects of three numbers and read back equal.
+#[test]
+fn point3_and_rotation_values_round_trip() {
+    let mut editor = Editor::new(body_catalog());
+    let values = ParamValues::from([
+        (p("at"), Value::Point3(DVec3::new(1.5, -2.0, 300.25))),
+        (p("turn"), Value::Rotation(DVec3::new(0.1, -1.2, 3.0))),
+    ]);
+    editor
+        .edit(&msg("geo.add"), None, |tx| tx.insert(&body(), values))
+        .unwrap();
+    let bytes = native::write(editor.document(), None, &body_catalog()).unwrap();
+    let section = json_of(&entries_of(&bytes)["sections/geo.json"]);
+    assert_eq!(
+        section["objects"][0]["values"]["at"],
+        serde_json::json!({"point3_mm": [1.5, -2.0, 300.25]})
+    );
+    assert_eq!(
+        section["objects"][0]["values"]["turn"],
+        serde_json::json!({"rotation_rad": [0.1, -1.2, 3.0]})
+    );
+    let loaded = native::read(&bytes, &body_catalog()).unwrap();
+    assert_eq!(loaded.document.content(), editor.document().content());
 }
