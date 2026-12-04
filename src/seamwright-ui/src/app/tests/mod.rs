@@ -6,6 +6,7 @@ mod exit;
 mod exit_cases;
 mod layouts;
 mod lifecycle;
+mod menu_tree;
 mod menus;
 mod startup;
 mod suggest;
