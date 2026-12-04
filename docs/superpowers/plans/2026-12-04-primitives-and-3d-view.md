@@ -24,6 +24,7 @@ High-risk signals present: file-format changes (Tasks 2 and 12) and public inter
 
 ## Owner-delegated rulings on the plan
 
+- `Gizmo::drag` takes the pointer movement as one `GizmoPointer { from, to, step }` value, so its signature stays within the lint limit of seven arguments without a suppression.
 - The 3D view adds to the selection with Shift-click, matching the 2D canvas; the design's "Ctrl-click ... matching the 2D canvas" names the wrong key, and matching the canvas is its intent. The object list keeps Ctrl-click to add or remove and Shift-click for a range, as the design states.
 
 ## Global Constraints
@@ -725,8 +726,12 @@ pub enum Handle { Arrow(Axis), Plane(Axis) /* the square in the plane normal to 
 impl Gizmo {
     pub fn hit(&self, camera: &Camera, viewport: DVec2, pointer: DVec2) -> Option<Handle>;
     pub fn drawing(&self, camera: &Camera, viewport: DVec2, highlighted: Option<Handle>) -> GizmoDrawing;
-    pub fn drag(&self, handle: Handle, start: &[Solid], from: DVec2, to: DVec2,
-        camera: &Camera, viewport: DVec2, step: bool) -> Vec<Solid>;   // one result per start solid, same order
+    pub fn drag(&self, handle: Handle, start: &[Solid], pointer: GizmoPointer,
+        camera: &Camera, viewport: DVec2) -> Vec<Solid>;   // one result per start solid, same order
+}
+/// The pointer movement of one drag step: from the press point to the current point, in points, and whether Ctrl stepping is on.
+#[derive(Clone, Copy, Debug, PartialEq)] pub struct GizmoPointer { pub from: DVec2, pub to: DVec2, pub step: bool }
+impl Gizmo {
 }
 ```
 
@@ -1433,7 +1438,7 @@ Rules the code must keep:
 - Each mode command sets the mode in `View3dShared` and carries `with_checked(CheckKind::Choice, …)` that is true for the current mode; Move is the mode at start. The shortcuts G, T and S are free in the keymap today (R, E, P, F, V, D, C, M, W and L are taken); the keymap conflict list stays empty.
 - `TOOLS_GIZMO` sits in the Tools menu directly after `TOOLS_MODES` and holds the three commands in the order Move, Rotate, Scale (`builtin_tree.rs`); its constant is listed in `PLACEABLE` in menu order.
 - The gizmo shows when the selection holds at least one primitive; pattern objects in the selection are ignored. Its centre is `selection_centre` of the selected primitives' solids, taken when no drag runs.
-- A primary press on a handle (`Gizmo::hit`) starts a drag: it records the handle, the start solids, the press point and a fresh `GestureId`. Each frame while the pointer is held, `Gizmo::drag` (with `step` true while Ctrl, `Modifiers::command`, is held) gives the new solids, and the view runs `scene.transform` with the drag's gesture and only the lists the handle changes: `position` for move; `position` and `rotation` for rotate; the changed size list or `scale` for scale (from `placement_values` of each new solid). The release ends the drag. The steps of one drag share the gesture, so the drag is one undo step.
+- A primary press on a handle (`Gizmo::hit`) starts a drag: it records the handle, the start solids, the press point and a fresh `GestureId`. Each frame while the pointer is held, `Gizmo::drag` (with `GizmoPointer::step` true while Ctrl, `Modifiers::command`, is held) gives the new solids, and the view runs `scene.transform` with the drag's gesture and only the lists the handle changes: `position` for move; `position` and `rotation` for rotate; the changed size list or `scale` for scale (from `placement_values` of each new solid). The release ends the drag. The steps of one drag share the gesture, so the drag is one undo step.
 - Escape while dragging calls `cancel_gesture` with the drag's gesture and ends the drag, so the primitives return to where the drag began.
 - A press that hits no handle is a click as in the picking rules; the hovered handle is drawn highlighted.
 - `en.json`: `command.view3d.gizmo_move` "Move Gizmo", `command.view3d.gizmo_rotate` "Rotate Gizmo", `command.view3d.gizmo_scale` "Scale Gizmo".
