@@ -64,6 +64,8 @@ pub(crate) enum DynamicList {
     Panels,
     /// The saved layouts.
     Layouts,
+    /// The open documents.
+    Documents,
 }
 
 /// A section that mods place entries into.
@@ -239,7 +241,10 @@ pub(crate) const MENUS: [MenuSpec; 8] = [
         menu: Menu::Window,
         title: Text::MenuWindow,
         sections: &[
-            named(WINDOW_DOCUMENTS, &[Slot::Placed]),
+            named(
+                WINDOW_DOCUMENTS,
+                &[Slot::Placed, Slot::Dynamic(DynamicList::Documents)],
+            ),
             named(
                 WINDOW_LAYOUTS,
                 &[

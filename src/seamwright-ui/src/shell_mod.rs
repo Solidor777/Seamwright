@@ -13,7 +13,8 @@ use seamwright_cmd::{
     PanelContent, PanelDef, PanelId, PanelItem, Registrar, Registry, RegistryError, Session,
 };
 use seamwright_doc::{
-    Message, ParamDef, ParamName, ParamSchema, ParamType, ParamValues, QualifiedName, Value,
+    Message, ParamDef, ParamName, ParamSchema, ParamType, ParamValues, QualifiedName, SchemaError,
+    Value,
 };
 
 use crate::canvas::{CanvasMod, CanvasShared};
@@ -35,6 +36,13 @@ pub(crate) const CMD_NEXT_DOCUMENT: &str = "shell.next_document";
 
 /// The id of the command that makes the previous open document the active one.
 pub(crate) const CMD_PREVIOUS_DOCUMENT: &str = "shell.previous_document";
+
+/// The id of the internal command that makes the open document at a position the active one.
+pub(crate) const CMD_ACTIVATE_DOCUMENT: &str = "shell.activate_document";
+
+/// The name of the one parameter of the activate-document command: the position, from 0, of the
+/// document in the order the session lists them.
+pub(crate) const PARAM_DOCUMENT_POSITION: &str = "position";
 
 /// The id of the command that puts every panel back where it is by default.
 pub(crate) const CMD_RESET_LAYOUT: &str = "shell.reset_layout";
@@ -82,6 +90,8 @@ pub(crate) enum ShellRequest {
     NextDocument,
     /// Make the previous open document the active one.
     PreviousDocument,
+    /// Make the open document at this position, from 0, in the session's order the active one.
+    ActivateDocument(usize),
     /// Put every panel back where it is by default.
     ResetLayout,
     /// Keep the current layout under this name.
@@ -266,6 +276,39 @@ impl ShellMod {
         def.with_params(layout_name_schema())
     }
 
+    /// The internal command that posts the request to activate the document at its `position`
+    /// parameter.
+    fn activate_document_command(&self) -> CommandDef {
+        let bus = self.bus.clone();
+        let position = ParamName::new(PARAM_DOCUMENT_POSITION)
+            .expect("the parameter name constant is a parameter name");
+        let param = ParamDef {
+            name: position.clone(),
+            label: "Position".to_owned(),
+            ty: ParamType::Int {
+                min: 0,
+                max: i64::from(u32::MAX),
+            },
+            default: None,
+        };
+        let schema = ParamSchema::new(vec![param]).expect("one parameter cannot repeat a name");
+        let def = CommandDef::new(
+            command_id(CMD_ACTIVATE_DOCUMENT),
+            "Activate Document",
+            move |_context, params| {
+                let Some(Value::Int(at)) = params.get(&position) else {
+                    return Err(CommandError::Params(SchemaError::MissingParam {
+                        name: position.clone(),
+                    }));
+                };
+                let at = usize::try_from(*at).expect("the schema range fits a position");
+                bus.push(ShellRequest::ActivateDocument(at));
+                Ok(())
+            },
+        );
+        def.with_params(schema).internal()
+    }
+
     /// The layout and focus commands, then one show-or-hide command for each listed panel.
     fn layout_commands(&self) -> Vec<CommandDef> {
         let reset = self.command(
@@ -361,6 +404,7 @@ impl Mod for ShellMod {
         let previous = previous.with_shortcut(chord("Mod+PageUp"));
         registrar
             .command(previous.with_enabled_because(has_other_document, no_other_document()))?;
+        registrar.command(self.activate_document_command())?;
         for command in self.layout_commands() {
             registrar.command(command)?;
         }

@@ -23,6 +23,7 @@ fn outline(entries: &[MenuEntry], depth: usize, lines: &mut Vec<String>) {
                 lines.push(format!("{pad}{text} [{kind} {id}]"));
             }
             MenuEntry::Layout { name } => lines.push(format!("{pad}layout {name}")),
+            MenuEntry::Document { text, .. } => lines.push(format!("{pad}document {text}")),
             MenuEntry::Recent { text, .. } => lines.push(format!("{pad}recent {text}")),
             MenuEntry::Note { text } => lines.push(format!("{pad}note {text}")),
             MenuEntry::Separator => lines.push(format!("{pad}---")),
@@ -251,6 +252,7 @@ fn the_window_menu_is_laid_out_as_designed() {
     let expected = [
         "Next Document [command shell.next_document]",
         "Previous Document [command shell.previous_document]",
+        "document 1. Untitled",
         "---",
         "Layouts >",
         "  note No saved layouts",
