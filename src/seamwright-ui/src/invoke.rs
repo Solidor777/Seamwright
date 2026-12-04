@@ -11,15 +11,16 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::task::Poll;
 
 use egui::{Context, Response};
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 use seamwright_cmd::{
     CommandDef, CommandId, DocumentHandle, PromptField, PromptLayout, Session, SuggestFn,
 };
 use seamwright_doc::{
-    ChoiceOption, ParamDef, ParamName, ParamSchema, ParamType, ParamValues, Value,
+    ChoiceOption, ParamDef, ParamGroup, ParamName, ParamSchema, ParamType, ParamValues, Value,
 };
 
-use crate::editors::show_field;
+use crate::editors::{names_its_axes, show_field};
+use crate::property_heading::{property_heading, rows_by_property};
 use crate::{
     DisplayUnits, EditorEnv, FieldValue, ParamChange, ParamEdit, SchemaOwner, Strings, Text,
 };
@@ -246,24 +247,42 @@ pub(crate) fn add_save_extensions(schema: &ParamSchema, params: &mut ParamValues
 
 /// The value that `edit` makes of `current`.
 ///
-/// A coordinate edit replaces one coordinate of the current point, in millimetres. A point that
-/// is not set yet starts at the origin.
-pub(crate) fn edited(current: &FieldValue, edit: &ParamEdit) -> Value {
+/// A coordinate edit replaces one coordinate, in millimetres, of the current point, which is a 3D
+/// point when `ty` is a 3D point type. An angle edit replaces one angle, in radians, of the current
+/// rotation. A point or rotation that is not set yet starts at zero.
+pub(crate) fn edited(current: &FieldValue, ty: &ParamType, edit: &ParamEdit) -> Value {
     let point = match current {
         FieldValue::Single(Value::Point(point)) => *point,
         _ => DVec2::ZERO,
     };
+    let triple = match current {
+        FieldValue::Single(Value::Point3(vector) | Value::Rotation(vector)) => *vector,
+        _ => DVec3::ZERO,
+    };
+    let with = |axis: usize, component: f64| {
+        let mut vector = triple;
+        vector[axis] = component;
+        vector
+    };
+    let is_3d = matches!(ty, ParamType::Point3);
     match edit {
         ParamEdit::Set(value) => value.clone(),
+        ParamEdit::PointX(x) if is_3d => Value::Point3(with(0, *x)),
+        ParamEdit::PointY(y) if is_3d => Value::Point3(with(1, *y)),
         ParamEdit::PointX(x) => Value::Point(DVec2::new(*x, point.y)),
         ParamEdit::PointY(y) => Value::Point(DVec2::new(point.x, *y)),
+        ParamEdit::PointZ(z) => Value::Point3(with(2, *z)),
+        ParamEdit::AngleX(x) => Value::Rotation(with(0, *x)),
+        ParamEdit::AngleY(y) => Value::Rotation(with(1, *y)),
+        ParamEdit::AngleZ(z) => Value::Rotation(with(2, *z)),
     }
 }
 
 /// Names the editor `response` of the parameter `def` after its visible label `label`, as a
-/// screen reader reads a row. A point's two fields keep their own axis names.
+/// screen reader reads a row. The fields of a point, 3D point or rotation keep their own axis
+/// names.
 pub(crate) fn attach_label(response: &Response, label: &Response, name: &str, def: &ParamDef) {
-    if !matches!(def.ty, ParamType::Point) {
+    if !names_its_axes(&def.ty) {
         response.clone().labelled_by(label.id).accessible_name(name);
     }
 }
@@ -278,6 +297,8 @@ fn takes_text(ty: &ParamType) -> bool {
             | ParamType::Number { .. }
             | ParamType::Int { .. }
             | ParamType::Point
+            | ParamType::Point3
+            | ParamType::Rotation
             | ParamType::FilePath { .. }
     )
 }
@@ -471,7 +492,26 @@ impl ParamPrompt {
                 Some(offered(param, field))
             })
             .collect();
-        let schema = ParamSchema::new(kept).expect("a subset of a valid schema is valid");
+        let groups: Vec<ParamGroup> = def
+            .params
+            .groups()
+            .iter()
+            .filter_map(|group| {
+                let params: Vec<ParamName> = group
+                    .params
+                    .iter()
+                    .filter(|name| kept.iter().any(|param| &param.name == *name))
+                    .cloned()
+                    .collect();
+                (!params.is_empty()).then(|| ParamGroup {
+                    params,
+                    ..group.clone()
+                })
+            })
+            .collect();
+        let schema = ParamSchema::new(kept)
+            .and_then(|schema| schema.with_groups(groups))
+            .expect("a subset of a valid grouped schema is valid");
         let mut subset = def.clone();
         subset.params = schema;
         ParamPrompt::new(&subset, title)
@@ -530,57 +570,69 @@ impl ParamPrompt {
         let mut multiline_focus = false;
         let (mut run, mut cancel, mut suggest) = (false, false, false);
         let mut focus_wanted = self.focus_first;
+        let all: Vec<&ParamDef> = self.schema.defs().iter().collect();
+        let properties = rows_by_property(&self.schema, &all);
         let modal = egui::Modal::new(egui::Id::unique(PROMPT_ID)).show(ctx, |ui| {
             ui.heading(&self.title);
-            for (index, param) in self.schema.defs().iter().enumerate() {
-                for (link, _) in self
-                    .links
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, (a, b))| index == *a.max(b))
-                {
-                    let keep = env.strings.text(Text::PromptKeepRatio);
-                    ui.checkbox(&mut self.keep_ratio[link], keep);
-                }
-                let name = env.strings.param_label(editor.owner, param);
-                let label = ui.label(&name);
-                let (change, response) = ui
-                    .horizontal(|ui| {
-                        let value = &self.values[index];
-                        let shown = show_field(ui, param, value, &editor);
-                        if matches!(param.ty, ParamType::FilePath { .. })
-                            && let Some(dialogs) = env.dialogs
-                        {
-                            let idle = self.browsing.is_none();
-                            let browse = egui::Button::new(env.strings.text(Text::PromptBrowse));
-                            if ui.add_enabled(idle, browse).clicked() {
-                                let pick = start_pick(
-                                    dialogs,
-                                    &self.title,
-                                    &param.ty,
-                                    env.strings,
-                                    env.session,
-                                );
-                                self.browsing = pick.map(|pick| (index, pick));
-                            }
-                        }
-                        shown
-                    })
-                    .inner;
-                attach_label(&response, &label, &name, param);
-                if focus_wanted && takes_text(&param.ty) {
-                    response.request_focus();
-                    focus_wanted = false;
-                }
-                let multiline = matches!(
-                    param.ty,
-                    ParamType::Text {
-                        multiline: true,
-                        ..
+            for (group, params) in properties {
+                property_heading(ui, &env.strings.property_label(group));
+                for param in params {
+                    let index = self
+                        .schema
+                        .defs()
+                        .iter()
+                        .position(|def| def.name == param.name)
+                        .expect("a shown parameter belongs to the schema");
+                    for (link, _) in self
+                        .links
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, (a, b))| index == *a.max(b))
+                    {
+                        let keep = env.strings.text(Text::PromptKeepRatio);
+                        ui.checkbox(&mut self.keep_ratio[link], keep);
                     }
-                );
-                multiline_focus |= multiline && response.has_focus();
-                edits.extend(change.map(|change| (index, change)));
+                    let name = env.strings.param_label(editor.owner, param);
+                    let label = ui.label(&name);
+                    let (change, response) = ui
+                        .horizontal(|ui| {
+                            let value = &self.values[index];
+                            let shown = show_field(ui, param, value, &editor);
+                            if matches!(param.ty, ParamType::FilePath { .. })
+                                && let Some(dialogs) = env.dialogs
+                            {
+                                let idle = self.browsing.is_none();
+                                let browse =
+                                    egui::Button::new(env.strings.text(Text::PromptBrowse));
+                                if ui.add_enabled(idle, browse).clicked() {
+                                    let pick = start_pick(
+                                        dialogs,
+                                        &self.title,
+                                        &param.ty,
+                                        env.strings,
+                                        env.session,
+                                    );
+                                    self.browsing = pick.map(|pick| (index, pick));
+                                }
+                            }
+                            shown
+                        })
+                        .inner;
+                    attach_label(&response, &label, &name, param);
+                    if focus_wanted && takes_text(&param.ty) {
+                        response.request_focus();
+                        focus_wanted = false;
+                    }
+                    let multiline = matches!(
+                        param.ty,
+                        ParamType::Text {
+                            multiline: true,
+                            ..
+                        }
+                    );
+                    multiline_focus |= multiline && response.has_focus();
+                    edits.extend(change.map(|change| (index, change)));
+                }
             }
             if let Some(problem) = &self.problem {
                 let colour = ui.visuals().error_fg_color;
@@ -599,7 +651,8 @@ impl ParamPrompt {
             && ctx.memory(|memory| memory.focused().is_none());
         self.focus_first = false;
         for (index, change) in edits {
-            let value = edited(&self.values[index], &change.edit);
+            let ty = &self.schema.defs()[index].ty;
+            let value = edited(&self.values[index], ty, &change.edit);
             for (link, (a, b)) in self.links.iter().enumerate() {
                 let partner = match index {
                     _ if !self.keep_ratio[link] => continue,

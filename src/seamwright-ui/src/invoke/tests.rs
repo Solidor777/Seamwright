@@ -510,3 +510,13 @@ fn a_start_function_prefills_a_field_from_the_canvas_settings() {
     shell.run_from_palette("show.label");
     assert_eq!(shell.field_text("Label").as_deref(), Some("step 25"));
 }
+
+#[test]
+fn a_prompt_shows_its_fields_under_the_options_heading() {
+    let mut shell = Shell::start();
+    shell.click("Window");
+    shell.click("Layouts");
+    shell.click("Save Layout…");
+    assert!(shell.has("Options"));
+    assert!(shell.has("Name"));
+}

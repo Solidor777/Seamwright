@@ -53,6 +53,15 @@ pub enum FieldValue {
         /// or a typed edit from.
         first: DVec2,
     },
+    /// The objects hold 3D points or rotations that differ.
+    MixedTriple {
+        /// Each component shared by every object: millimetres for a 3D point, radians for a
+        /// rotation. `None` where the objects differ.
+        values: [Option<f64>; 3],
+        /// The first object's value in the same unit, which a component that differs starts a
+        /// drag or a typed edit from.
+        first: DVec3,
+    },
     /// There are no objects, or the value has not been set yet. A list field over it is an
     /// editable empty list.
     Missing,
@@ -62,13 +71,14 @@ impl FieldValue {
     /// The value of a parameter across `values`, one per object.
     ///
     /// An empty slice gives `Missing` and equal values give `Single`. Points that differ give
-    /// `MixedPoint`, which keeps the coordinate that every object shares and the first point. Any
+    /// `MixedPoint`, which keeps the coordinate that every object shares and the first point. 3D points
+    /// or rotations that differ give `MixedTriple`, which does the same for three components. Any
     /// other difference gives `Mixed` holding the first value.
     ///
     /// # Examples
     ///
     /// ```
-    /// use glam::DVec2;
+    /// use glam::{DVec2, DVec3};
     /// use seamwright_doc::Value;
     /// use seamwright_ui::FieldValue;
     ///
@@ -79,6 +89,12 @@ impl FieldValue {
     ///     FieldValue::MixedPoint { x: Some(1.0), y: None, first: DVec2::new(1.0, 2.0) }
     /// );
     /// assert_eq!(FieldValue::from_values(&[]), FieldValue::Missing);
+    ///
+    /// let (a, b) = (Value::Point3(DVec3::new(1.0, 2.0, 3.0)), Value::Point3(DVec3::new(1.0, 5.0, 3.0)));
+    /// assert_eq!(
+    ///     FieldValue::from_values(&[&a, &b]),
+    ///     FieldValue::MixedTriple { values: [Some(1.0), None, Some(3.0)], first: DVec3::new(1.0, 2.0, 3.0) }
+    /// );
     /// ```
     pub fn from_values(values: &[&Value]) -> FieldValue {
         let Some(first) = values.first() else {
@@ -86,6 +102,16 @@ impl FieldValue {
         };
         if values.iter().all(|value| value == first) {
             return FieldValue::Single((*first).clone());
+        }
+        if let Some(triples) = triples(values) {
+            let first = triples[0];
+            return FieldValue::MixedTriple {
+                values: std::array::from_fn(|axis| {
+                    let shared = triples.iter().all(|triple| triple[axis] == first[axis]);
+                    shared.then_some(first[axis])
+                }),
+                first,
+            };
         }
         let points: Option<Vec<DVec2>> = values
             .iter()
@@ -104,6 +130,18 @@ impl FieldValue {
             first: points[0],
         }
     }
+}
+
+/// The 3D points or the rotations in `values` as vectors, or `None` when they are not all of one of
+/// those two types.
+fn triples(values: &[&Value]) -> Option<Vec<DVec3>> {
+    values
+        .iter()
+        .map(|value| match value {
+            Value::Point3(vector) | Value::Rotation(vector) => Some(*vector),
+            _ => None,
+        })
+        .collect()
 }
 
 /// What an editor reads besides the value.
@@ -154,6 +192,14 @@ pub enum ParamEdit {
     PointX(f64),
     /// Replace the y coordinate of a point, in millimetres.
     PointY(f64),
+    /// Replace the z coordinate of a 3D point, in millimetres.
+    PointZ(f64),
+    /// Replace the x angle of a rotation, in radians.
+    AngleX(f64),
+    /// Replace the y angle of a rotation, in radians.
+    AngleY(f64),
+    /// Replace the z angle of a rotation, in radians.
+    AngleZ(f64),
 }
 
 /// A change the user made in an editor.
@@ -238,6 +284,8 @@ pub(crate) fn show_field(
         }
         ParamType::Int { min, max } => int_editor(ui, &name, *min..=*max, value, env),
         ParamType::Point => point_editor(ui, &name, value, env),
+        ParamType::Point3 => point3_editor(ui, &name, value, env),
+        ParamType::Rotation => rotation_editor(ui, &name, value, env),
         ParamType::Bool => bool_editor(ui, &name, value),
         ParamType::Text {
             multiline,
@@ -275,12 +323,9 @@ pub(crate) fn show_field(
             FieldValue::Missing => list_editor(ui, def, item, &name, &[], env),
             _ => (None, read_only(ui, &name, &def.ty, value, env)),
         },
-        ParamType::Point3
-        | ParamType::Rotation
-        | ParamType::Ref { .. }
-        | ParamType::RefList { .. }
-        | ParamType::Blob
-        | ParamType::Any => (None, read_only(ui, &name, &def.ty, value, env)),
+        ParamType::Ref { .. } | ParamType::RefList { .. } | ParamType::Blob | ParamType::Any => {
+            (None, read_only(ui, &name, &def.ty, value, env))
+        }
     });
     inner.inner
 }
@@ -491,6 +536,10 @@ pub(crate) fn set_param_args(
         ParamEdit::Set(value) => ("whole", value.clone()),
         ParamEdit::PointX(x) => ("x", Value::mm(*x)),
         ParamEdit::PointY(y) => ("y", Value::mm(*y)),
+        ParamEdit::PointZ(z) => ("z", Value::mm(*z)),
+        ParamEdit::AngleX(x) => ("x", Value::rad(*x)),
+        ParamEdit::AngleY(y) => ("y", Value::rad(*y)),
+        ParamEdit::AngleZ(z) => ("z", Value::rad(*z)),
     };
     let name = |text: &str| ParamName::new(text).expect("the command's parameter names are valid");
     ParamValues::from([
@@ -810,6 +859,95 @@ fn point_editor(
     .inner
 }
 
+/// Whether the editor of a parameter of type `ty` names each of its fields by an axis, so that a
+/// row label cannot name the editor as a whole.
+pub(crate) fn names_its_axes(ty: &ParamType) -> bool {
+    matches!(
+        ty,
+        ParamType::Point | ParamType::Point3 | ParamType::Rotation
+    )
+}
+
+/// One field of a three-component editor: the text of its accessible name and the edit it reports.
+type Axis = (Text, fn(f64) -> ParamEdit);
+
+/// The editor of a parameter of three components of the stored unit `unit`: one drag field for
+/// each, unbounded, in one wrapped row. A field is named by its `axes` text with the parameter
+/// name `name`. The returned response covers all three fields.
+fn triple_editor(
+    ui: &mut Ui,
+    name: &str,
+    unit: Unit,
+    value: &FieldValue,
+    axes: [Axis; 3],
+    env: &EditorEnv<'_>,
+) -> (Option<ParamChange>, Response) {
+    let parts: [(f64, bool); 3] = match value {
+        FieldValue::Single(Value::Point3(vector) | Value::Rotation(vector)) => {
+            vector.to_array().map(|component| (component, false))
+        }
+        FieldValue::MixedTriple { values, first } => std::array::from_fn(|axis| {
+            (values[axis].unwrap_or(first[axis]), values[axis].is_none())
+        }),
+        _ => [(0.0, true); 3],
+    };
+    let unbounded = f64::NEG_INFINITY..=f64::INFINITY;
+    let speed = number_speed(unit);
+    ui.horizontal_wrapped(|ui| {
+        let mut change = None;
+        let mut responses = Vec::with_capacity(3);
+        for ((shown, mixed), (text, edit)) in parts.into_iter().zip(axes) {
+            let (axis_change, response) =
+                drag_number(ui, unit, shown, mixed, unbounded.clone(), speed, env);
+            let axis_name = env.strings.format(text, &[("param", name)]);
+            responses.push(response.accessible_name(axis_name));
+            change = change.or_else(|| {
+                axis_change.map(|axis_change| ParamChange {
+                    edit: edit(axis_change.value),
+                    gesture: axis_change.gesture,
+                })
+            });
+        }
+        let response = responses
+            .into_iter()
+            .reduce(|all, response| all.union(response))
+            .expect("a three-component editor has three fields");
+        (change, response)
+    })
+    .inner
+}
+
+/// The editor of a 3D point parameter: x, y and z drag fields in display length units.
+fn point3_editor(
+    ui: &mut Ui,
+    name: &str,
+    value: &FieldValue,
+    env: &EditorEnv<'_>,
+) -> (Option<ParamChange>, Response) {
+    let axes: [Axis; 3] = [
+        (Text::FieldPointX, ParamEdit::PointX),
+        (Text::FieldPointY, ParamEdit::PointY),
+        (Text::FieldPointZ, ParamEdit::PointZ),
+    ];
+    triple_editor(ui, name, Unit::Millimetre, value, axes, env)
+}
+
+/// The editor of a rotation parameter: x, y and z drag fields in display angle units, with the
+/// angles stored in radians.
+fn rotation_editor(
+    ui: &mut Ui,
+    name: &str,
+    value: &FieldValue,
+    env: &EditorEnv<'_>,
+) -> (Option<ParamChange>, Response) {
+    let axes: [Axis; 3] = [
+        (Text::FieldAngleX, ParamEdit::AngleX),
+        (Text::FieldAngleY, ParamEdit::AngleY),
+        (Text::FieldAngleZ, ParamEdit::AngleZ),
+    ];
+    triple_editor(ui, name, Unit::Radian, value, axes, env)
+}
+
 /// The editor of a boolean parameter: a checkbox with no text of its own, indeterminate when
 /// the objects differ.
 fn bool_editor(ui: &mut Ui, name: &str, value: &FieldValue) -> (Option<ParamChange>, Response) {
@@ -917,9 +1055,6 @@ fn read_only(
         }
         (ParamType::RefList { .. }, FieldValue::Single(Value::RefList(ids))) => {
             strings.format(Text::FieldItems, &[("count", &ids.len().to_string())])
-        }
-        (ParamType::Point3 | ParamType::Rotation, FieldValue::Single(shown)) => {
-            strings.argument(shown, env.units)
         }
         (ParamType::Blob, FieldValue::Single(Value::Blob(blob))) => {
             strings.format(Text::FieldBytes, &[("count", &blob.len().to_string())])

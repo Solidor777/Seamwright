@@ -8,11 +8,12 @@
 use std::collections::BTreeMap;
 
 use seamwright_cmd::{PickKind, ToolDef, ToolId, ToolInput};
-use seamwright_doc::{ParamName, ParamSchema, ParamValues};
+use seamwright_doc::{ParamDef, ParamName, ParamSchema, ParamValues};
 
 use crate::editors::show_field;
 use crate::invoke::{attach_label, edited};
 use crate::panel_context::{PanelEffect, PanelEnv};
+use crate::property_heading::{property_heading, rows_by_property};
 use crate::{EditorEnv, FieldValue, SchemaOwner, Text};
 
 #[cfg(test)]
@@ -55,7 +56,8 @@ impl ToolBar {
         self.pending.clear();
     }
 
-    /// Draws the running tool's name and one editor per option into `ui`.
+    /// Draws the running tool's name and one editor per option into `ui`, the options of each
+    /// property after the property's heading.
     ///
     /// A changed option is remembered, and the tool is queued to start again with it. Does
     /// nothing when no tool runs.
@@ -80,19 +82,23 @@ impl ToolBar {
         let options = self.options_for(def);
         ui.horizontal(|ui| {
             ui.strong(env.strings.tool_label(def));
-            for param in def.options.defs() {
-                let name = env.strings.param_label(editor.owner, param);
-                let label = ui.label(&name);
-                let value = field_of(options.get(&param.name));
-                let (change, response) = show_field(ui, param, &value, &editor);
-                attach_label(&response, &label, &name, param);
-                if let Some(change) = change {
-                    let new = edited(&value, &change.edit);
-                    let remembered = self.options.entry(def.id.clone());
-                    remembered
-                        .or_insert_with(|| options.clone())
-                        .insert(param.name.clone(), new);
-                    effects.push(PanelEffect::StartTool(def.id.clone()));
+            let all: Vec<&ParamDef> = def.options.defs().iter().collect();
+            for (group, params) in rows_by_property(&def.options, &all) {
+                property_heading(ui, &env.strings.property_label(group));
+                for param in params {
+                    let name = env.strings.param_label(editor.owner, param);
+                    let label = ui.label(&name);
+                    let value = field_of(options.get(&param.name));
+                    let (change, response) = show_field(ui, param, &value, &editor);
+                    attach_label(&response, &label, &name, param);
+                    if let Some(change) = change {
+                        let new = edited(&value, &param.ty, &change.edit);
+                        let remembered = self.options.entry(def.id.clone());
+                        remembered
+                            .or_insert_with(|| options.clone())
+                            .insert(param.name.clone(), new);
+                        effects.push(PanelEffect::StartTool(def.id.clone()));
+                    }
                 }
             }
         });
@@ -153,10 +159,11 @@ impl ToolBar {
         effects: &mut Vec<PanelEffect>,
     ) {
         let command = env.session.registry().command(&tool.command);
-        let (param, owner) = match command.and_then(|c| c.params.get(name).map(|p| (p, c))) {
-            Some((param, command)) => (param, SchemaOwner::Command(&command.id)),
+        let (param, owner, schema) = match command.and_then(|c| c.params.get(name).map(|p| (p, c)))
+        {
+            Some((param, command)) => (param, SchemaOwner::Command(&command.id), &command.params),
             None => match tool.values.get(name) {
-                Some(param) => (param, SchemaOwner::Tool(&tool.id)),
+                Some(param) => (param, SchemaOwner::Tool(&tool.id), &tool.values),
                 None => return,
             },
         };
@@ -170,12 +177,15 @@ impl ToolBar {
             .pending
             .entry(name.clone())
             .or_insert_with(|| field_of(param.default.as_ref()));
+        if let Some(group) = schema.group_of(name) {
+            property_heading(ui, &env.strings.property_label(group));
+        }
         let label_text = env.strings.param_label(editor.owner, param);
         let label = ui.label(&label_text);
         let (change, response) = show_field(ui, param, value, &editor);
         attach_label(&response, &label, &label_text, param);
         if let Some(change) = change {
-            *value = FieldValue::Single(edited(value, &change.edit));
+            *value = FieldValue::Single(edited(value, &param.ty, &change.edit));
         }
         let apply = egui::Button::new(env.strings.text(Text::ToolApply));
         let set = match value {
