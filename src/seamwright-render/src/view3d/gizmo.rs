@@ -56,6 +56,23 @@ const MIN_FACTOR: f64 = 0.01;
 const MAX_FACTOR: f64 = 100.0;
 /// Sine (cosine, for a plane) of the angle below which a ray counts as parallel.
 const PARALLEL: f64 = 1e-9;
+/// Smallest absolute cosine between a pointer ray and a plane square's normal for the square to
+/// take a press; a flatter square is seen nearly edge on and its drag would be erratic.
+const PLANE_MIN_COSINE: f64 = 0.1;
+/// Smallest absolute cosine between the press ray and a ring's normal for the drag to read the
+/// angle from the pointer's position in the ring plane; a flatter ring is dragged along its
+/// screen tangent.
+const RING_PLANE_MIN_COSINE: f64 = 0.25;
+/// Number of ring points searched for the one nearest the press when dragging along the tangent.
+const RING_SEARCH_POINTS: usize = 720;
+/// Distance in points within which a ring point counts as equally near the press; the one nearest
+/// the camera wins.
+const RING_SEARCH_TIE: f64 = 1.0;
+/// Step of the central difference that measures a ring point's screen speed, in radians.
+const RING_SPEED_STEP: f64 = 1e-4;
+/// Smallest screen speed of a ring point, as a fraction of the ring radius in points per radian;
+/// a slower point (the ring seen edge on, at its ends) turns less than the pointer moves.
+const RING_MIN_SPEED: f64 = 0.25;
 
 /// What the gizmo does to the selection.
 ///
@@ -307,7 +324,8 @@ enum Change {
 impl Gizmo {
     /// The handle under the pointer, or `None`. The pointer is in points from the top-left corner
     /// of a viewport of `viewport` points. The nearest handle within 8 points wins; on equal
-    /// distance a plane square wins over an arrow.
+    /// distance a plane square wins over an arrow. A plane square seen nearly edge on (the cosine
+    /// between the pointer ray and its normal below 0.1) is never hit.
     ///
     /// # Examples
     ///
@@ -322,7 +340,13 @@ impl Gizmo {
     pub fn hit(&self, camera: &Camera, viewport: DVec2, pointer: DVec2) -> Option<Handle> {
         let unit = camera.pixel_size_at(self.centre, viewport);
         let mut best: Option<(f64, Handle)> = None;
+        let ray = camera.ray(pointer, viewport);
         for handle in self.mode.handles() {
+            if let Handle::Plane(a) = handle
+                && a.dir().dot(ray.dir).abs() < PLANE_MIN_COSINE
+            {
+                continue;
+            }
             if let Some(distance) = self.screen_distance(handle, unit, camera, viewport, pointer)
                 && distance <= HIT_TOLERANCE
                 && best.is_none_or(|(nearest, _)| distance < nearest)
@@ -526,9 +550,14 @@ impl Gizmo {
             }
             Handle::Ring(a) => {
                 let n = a.dir();
-                let u = plane_hit(c, n, &ray_from)? - c;
-                let v = plane_hit(c, n, &ray_to)? - c;
-                let angle = n.dot(u.cross(v)).atan2(u.dot(v));
+                let angle = if n.dot(ray_from.dir).abs() < RING_PLANE_MIN_COSINE {
+                    let unit = camera.pixel_size_at(c, viewport);
+                    ring_tangent_angle(a, c, unit, camera, viewport, pointer)?
+                } else {
+                    let u = plane_hit(c, n, &ray_from)? - c;
+                    let v = plane_hit(c, n, &ray_to)? - c;
+                    n.dot(u.cross(v)).atan2(u.dot(v))
+                };
                 Some(Change::Turn(a, stepped(angle, ROTATE_STEP, pointer.step)))
             }
             Handle::ScaleBox(a) => {
@@ -681,6 +710,48 @@ fn plane_hit(point: DVec3, normal: DVec3, ray: &Ray3) -> Option<DVec3> {
         return None;
     }
     Some(ray.at(normal.dot(point - ray.origin) / cosine))
+}
+
+/// The angle in radians, positive about the axis, that a pointer movement turns a ring seen
+/// nearly edge on. The ring point nearest the press (the one nearest the camera among equals)
+/// moves on screen at a speed `s` in points per radian; the angle is the pointer movement
+/// projected on `s`, divided by the squared speed. Source: least-squares fit of a one-parameter
+/// motion to a displacement (Golub and Van Loan 2013, ch. 5). `unit` is millimetres per point.
+fn ring_tangent_angle(
+    axis: Axis,
+    c: DVec3,
+    unit: f64,
+    camera: &Camera,
+    viewport: DVec2,
+    pointer: GizmoPointer,
+) -> Option<f64> {
+    let (u, v) = axis.others();
+    let radius = RING_RADIUS * unit;
+    let at = |angle: f64| c + (u * angle.cos() + v * angle.sin()) * radius;
+    let samples: Vec<(f64, DVec2)> = (0..RING_SEARCH_POINTS)
+        .filter_map(|i| {
+            let angle = 2.0 * PI * i as f64 / RING_SEARCH_POINTS as f64;
+            Some((angle, camera.project(at(angle), viewport)?))
+        })
+        .collect();
+    let nearest = samples
+        .iter()
+        .map(|(_, p)| (*p - pointer.from).length())
+        .fold(f64::INFINITY, f64::min);
+    let (angle, _) = samples
+        .iter()
+        .filter(|(_, p)| (*p - pointer.from).length() <= nearest + RING_SEARCH_TIE)
+        .min_by(|(a, _), (b, _)| {
+            let da = (at(*a) - camera.eye).length_squared();
+            let db = (at(*b) - camera.eye).length_squared();
+            da.total_cmp(&db)
+        })?;
+    let ahead = camera.project(at(angle + RING_SPEED_STEP), viewport)?;
+    let behind = camera.project(at(angle - RING_SPEED_STEP), viewport)?;
+    let speed = (ahead - behind) / (2.0 * RING_SPEED_STEP);
+    let floor = RING_MIN_SPEED * RING_RADIUS;
+    let divisor = speed.length().max(floor).powi(2);
+    Some((pointer.to - pointer.from).dot(speed) / divisor)
 }
 
 /// The four corners of the plane square for `axis` around centre `c`, in order around the
