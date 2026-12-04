@@ -264,3 +264,14 @@ fn the_bus_keeps_request_order_across_copies() {
     );
     assert!(copy.drain().is_empty());
 }
+
+/// With one document open, next and previous document give the no-other-document reason.
+#[test]
+fn next_and_previous_document_say_no_other_document_is_open() {
+    let (session, _) = shell_session();
+    for id in [CMD_NEXT_DOCUMENT, CMD_PREVIOUS_DOCUMENT] {
+        let reason = session.disabled_reason(&CommandId::parse(id).unwrap());
+        let key = reason.map(|m| m.key().to_string());
+        assert_eq!(key.as_deref(), Some("shell.no_other_document"), "{id}");
+    }
+}

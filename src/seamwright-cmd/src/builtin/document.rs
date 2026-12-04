@@ -67,6 +67,14 @@ const X: &str = "x";
 const Y: &str = "y";
 /// The name of the open-recovered command's parameter that holds the path the document gets.
 const ORIGINAL: &str = "original";
+/// The key of the reason given while no document is open.
+const MSG_NO_DOCUMENT: &str = "seamwright.no_document";
+
+/// The key of the reason given while the active document has nothing to undo.
+const MSG_NOTHING_TO_UNDO: &str = "seamwright.nothing_to_undo";
+
+/// The key of the reason given while the active document has nothing to redo.
+const MSG_NOTHING_TO_REDO: &str = "seamwright.nothing_to_redo";
 /// The key of the message for a parameter name that is not a valid name.
 const MSG_BAD_NAME: &str = "seamwright.set_param_bad_name";
 /// The key of the message for a coordinate edit whose value is not a length.
@@ -405,7 +413,7 @@ impl Mod for DocumentMod {
                 save_to(context, &path)
             })
             .with_shortcut(chord(Key::S, false))
-            .with_enabled(has_active),
+            .with_enabled_because(has_active, message_key(MSG_NO_DOCUMENT)),
         )?;
         registrar.command(
             CommandDef::new(id(CMD_SAVE_AS), "Save As…", |context, params| {
@@ -415,7 +423,7 @@ impl Mod for DocumentMod {
             })
             .with_shortcut(chord(Key::S, true))
             .with_params(path_params(true))
-            .with_enabled(has_active),
+            .with_enabled_because(has_active, message_key(MSG_NO_DOCUMENT)),
         )?;
         registrar.command(
             CommandDef::new(id(CMD_CLOSE), "Close", close)
@@ -426,7 +434,7 @@ impl Mod for DocumentMod {
                     ty: ParamType::Bool,
                     default: Some(Value::Bool(false)),
                 }))
-                .with_enabled(has_active),
+                .with_enabled_because(has_active, message_key(MSG_NO_DOCUMENT)),
         )?;
         registrar.command(
             CommandDef::new(id(CMD_UNDO), "Undo", |context, _params| {
@@ -434,7 +442,10 @@ impl Mod for DocumentMod {
                 Ok(())
             })
             .with_shortcut(chord(Key::Z, false))
-            .with_enabled(|session| active_editor_is(session, Editor::can_undo)),
+            .with_enabled_because(
+                |session| active_editor_is(session, Editor::can_undo),
+                message_key(MSG_NOTHING_TO_UNDO),
+            ),
         )?;
         registrar.command(
             CommandDef::new(id(CMD_REDO), "Redo", |context, _params| {
@@ -442,7 +453,10 @@ impl Mod for DocumentMod {
                 Ok(())
             })
             .with_shortcut(chord(Key::Z, true))
-            .with_enabled(|session| active_editor_is(session, Editor::can_redo)),
+            .with_enabled_because(
+                |session| active_editor_is(session, Editor::can_redo),
+                message_key(MSG_NOTHING_TO_REDO),
+            ),
         )?;
         registrar.command(
             CommandDef::new(id(CMD_SET_PARAM), "Set property", set_param)
@@ -459,6 +473,18 @@ impl Mod for DocumentMod {
             .with_params(open_recovered_params())
             .internal(),
         )?;
+        registrar.message(MessageDef::new(
+            message_key(MSG_NO_DOCUMENT),
+            "No document is open.",
+        ))?;
+        registrar.message(MessageDef::new(
+            message_key(MSG_NOTHING_TO_UNDO),
+            "Nothing to undo.",
+        ))?;
+        registrar.message(MessageDef::new(
+            message_key(MSG_NOTHING_TO_REDO),
+            "Nothing to redo.",
+        ))?;
         registrar.message(MessageDef::new(
             message_key(MSG_BAD_NAME),
             "{name} is not a parameter name",

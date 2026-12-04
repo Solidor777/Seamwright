@@ -57,6 +57,9 @@ pub(crate) const PARAM_LAYOUT_NAME: &str = "name";
 /// The key of the message a layout command fails with when its name is empty.
 const MSG_LAYOUT_NEEDS_NAME: &str = "shell.layout_needs_name";
 
+/// The key of the reason given while no other document is open.
+const MSG_NO_OTHER_DOCUMENT: &str = "shell.no_other_document";
+
 /// The most characters a layout name holds.
 const MAX_LAYOUT_NAME_CHARS: usize = 64;
 
@@ -305,6 +308,12 @@ fn has_other_document(session: &Session) -> bool {
     session.documents().nth(1).is_some()
 }
 
+/// The key of the reason next and previous document give while they are disabled.
+fn no_other_document() -> QualifiedName {
+    QualifiedName::parse(MSG_NO_OTHER_DOCUMENT)
+        .expect("the message key constant is a qualified name")
+}
+
 /// One `Properties` item for each selected object of the active document.
 fn properties_content(session: &Session) -> PanelContent {
     let selected = session
@@ -343,20 +352,25 @@ impl Mod for ShellMod {
             ShellRequest::NextDocument,
         );
         let next = next.with_shortcut(chord("Mod+PageDown"));
-        registrar.command(next.with_enabled(has_other_document))?;
+        registrar.command(next.with_enabled_because(has_other_document, no_other_document()))?;
         let previous = self.command(
             command_id(CMD_PREVIOUS_DOCUMENT),
             "Previous Document",
             ShellRequest::PreviousDocument,
         );
         let previous = previous.with_shortcut(chord("Mod+PageUp"));
-        registrar.command(previous.with_enabled(has_other_document))?;
+        registrar
+            .command(previous.with_enabled_because(has_other_document, no_other_document()))?;
         for command in self.layout_commands() {
             registrar.command(command)?;
         }
         let needs_name = QualifiedName::parse(MSG_LAYOUT_NEEDS_NAME)
             .expect("the message key constant is a qualified name");
         registrar.message(MessageDef::new(needs_name, "A layout needs a name"))?;
+        registrar.message(MessageDef::new(
+            no_other_document(),
+            "No other document is open.",
+        ))?;
         let panel_id =
             |id| PanelId::parse(id).expect("the id constants of this module are qualified names");
         registrar.panel(PanelDef {
