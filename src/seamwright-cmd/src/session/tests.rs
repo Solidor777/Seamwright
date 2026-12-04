@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests for the session: running commands, undo steps, refusals and document tracking.
 
-use seamwright_doc::{ObjectId, SchemaError, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use seamwright_doc::{ObjectId, QualifiedName, SchemaError, Value};
 
 use super::*;
 use crate::builtin::DocumentMod;
 use crate::fixtures::{ClashMod, GeoMod, cmd, geo_session, msg, pn};
-use crate::{KeyChord, Mod, PanelItem, PointerInput, ToolId};
+use crate::{
+    CheckKind, CommandDef, KeyChord, Mod, PanelItem, PointerInput, Registrar, RegistryError, ToolId,
+};
 
 /// A session over the document commands and `GeoMod`, with one new, active document.
 fn doc_session() -> Session {
@@ -443,4 +447,96 @@ fn cancel_gesture_drops_removed_objects_from_the_selection() {
     .unwrap();
     assert!(s.cancel_gesture(g));
     assert!(s.active_document().unwrap().selection().is_empty());
+}
+
+/// A mod whose commands carry checks and disabled reasons; the toggle reads `flag`.
+struct MarkMod(Arc<AtomicBool>);
+
+impl Mod for MarkMod {
+    fn namespace(&self) -> &str {
+        "mark"
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        let flag = Arc::clone(&self.0);
+        registrar.command(
+            CommandDef::new(cmd("mark.toggle"), "Toggle", |_, _| Ok(()))
+                .with_checked(CheckKind::Toggle, move |_| flag.load(Ordering::SeqCst)),
+        )?;
+        registrar.command(
+            CommandDef::new(cmd("mark.choice"), "Choice", |_, _| Ok(()))
+                .with_checked(CheckKind::Choice, |_| true),
+        )?;
+        registrar.command(CommandDef::new(cmd("mark.plain"), "Plain", |_, _| Ok(())))?;
+        registrar.command(
+            CommandDef::new(cmd("mark.guarded"), "Guarded", |_, _| Ok(())).with_enabled_because(
+                |s| s.active().is_some(),
+                QualifiedName::parse("mark.needs_document").unwrap(),
+            ),
+        )?;
+        registrar
+            .command(CommandDef::new(cmd("mark.off"), "Off", |_, _| Ok(())).with_enabled(|_| false))
+    }
+}
+
+/// A session over `MarkMod`, with one new, active document when `with_document` is set.
+fn mark_session(flag: &Arc<AtomicBool>, with_document: bool) -> Session {
+    let registry = Registry::from_mods([&MarkMod(Arc::clone(flag)) as &dyn Mod]).unwrap();
+    let mut session = Session::new(Arc::new(registry));
+    if with_document {
+        session.add_document(session.new_editor(), None, Vec::new());
+    }
+    session
+}
+
+/// The check state follows the check function on each query.
+#[test]
+fn check_state_follows_the_check_function() {
+    let flag = Arc::new(AtomicBool::new(false));
+    let s = mark_session(&flag, false);
+    assert_eq!(
+        s.check_state(&cmd("mark.toggle")),
+        Some((CheckKind::Toggle, false))
+    );
+    flag.store(true, Ordering::SeqCst);
+    assert_eq!(
+        s.check_state(&cmd("mark.toggle")),
+        Some((CheckKind::Toggle, true))
+    );
+    assert_eq!(
+        s.check_state(&cmd("mark.choice")),
+        Some((CheckKind::Choice, true))
+    );
+}
+
+/// A command with no check, and an unknown command, have no check state.
+#[test]
+fn check_state_is_none_without_a_check_or_a_command() {
+    let s = mark_session(&Arc::new(AtomicBool::new(false)), false);
+    assert_eq!(s.check_state(&cmd("mark.plain")), None);
+    assert_eq!(s.check_state(&cmd("mark.missing")), None);
+}
+
+/// The reason is given only while the command is disabled.
+#[test]
+fn disabled_reason_is_given_only_while_the_command_is_disabled() {
+    let flag = Arc::new(AtomicBool::new(false));
+    let s = mark_session(&flag, false);
+    assert!(!s.is_enabled(&cmd("mark.guarded")));
+    let key = s
+        .disabled_reason(&cmd("mark.guarded"))
+        .map(|m| m.key().to_string());
+    assert_eq!(key.as_deref(), Some("mark.needs_document"));
+    let s = mark_session(&flag, true);
+    assert!(s.is_enabled(&cmd("mark.guarded")));
+    assert_eq!(s.disabled_reason(&cmd("mark.guarded")), None);
+}
+
+/// A disabled command with no declared reason, or an unknown command, gives none.
+#[test]
+fn a_disabled_command_without_a_reason_gives_none() {
+    let s = mark_session(&Arc::new(AtomicBool::new(false)), false);
+    assert!(!s.is_enabled(&cmd("mark.off")));
+    assert_eq!(s.disabled_reason(&cmd("mark.off")), None);
+    assert_eq!(s.disabled_reason(&cmd("mark.missing")), None);
 }
