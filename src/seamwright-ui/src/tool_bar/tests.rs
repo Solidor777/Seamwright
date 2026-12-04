@@ -138,3 +138,9 @@ fn a_prompt_without_back_shows_no_back_button() {
     shell.press("Backspace");
     assert!(shell.app().session().active_tool().is_some());
 }
+
+#[test]
+fn the_tool_options_row_names_its_property() {
+    let shell = stamp_shell();
+    assert!(shell.has("Options"));
+}

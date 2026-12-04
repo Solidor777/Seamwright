@@ -152,6 +152,14 @@ define_texts! {
     FieldPointX => "field.point_x",
     /// The name of the y field of a point. Placeholder: `param`.
     FieldPointY => "field.point_y",
+    /// The name of the z field of a 3D point. Placeholder: `param`.
+    FieldPointZ => "field.point_z",
+    /// The name of the x field of a rotation. Placeholder: `param`.
+    FieldAngleX => "field.angle_x",
+    /// The name of the y field of a rotation. Placeholder: `param`.
+    FieldAngleY => "field.angle_y",
+    /// The name of the z field of a rotation. Placeholder: `param`.
+    FieldAngleZ => "field.angle_z",
     /// The hover text of a list field: how to type the items.
     FieldListHint => "field.list_hint",
     /// The property panel when no object is selected.

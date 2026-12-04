@@ -7,11 +7,13 @@
 
 use seamwright_cmd::CommandId;
 use seamwright_cmd::builtin::CMD_SET_PARAM;
-use seamwright_doc::{GestureId, Object, ObjectId, ParamName, ParamType, Value};
+use seamwright_doc::{GestureId, Object, ObjectId, ParamName, Value};
 
 use crate::editors::{
-    EditorEnv, FieldValue, ParamEdit, common_params, is_editable, set_param_args, show_field,
+    EditorEnv, FieldValue, ParamEdit, common_params, is_editable, names_its_axes, set_param_args,
+    show_field,
 };
+use crate::property_heading::{property_heading, rows_by_property};
 use crate::{PanelContext, PanelView, SchemaOwner, Text};
 
 #[cfg(test)]
@@ -47,7 +49,8 @@ struct PendingEdit {
 /// queues the edits the user makes.
 ///
 /// Ids that name no object are skipped. With no object left it says so. The rows are the
-/// parameters that every object's kind has under the same name and type.
+/// parameters that every object's kind has under the same name and type, each property of the
+/// first object's kind under a heading of its own.
 pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &[ObjectId]) {
     let mut focus_wanted = cx.take_focus_request();
     let set_param = CommandId::parse(CMD_SET_PARAM).expect("the built-in command id is valid");
@@ -86,60 +89,70 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
             owner,
             enabled,
         };
+        let shown = common_params(&objects, catalog);
+        let properties = catalog
+            .kind(first.kind())
+            .map(|schema| rows_by_property(&schema.params, &shown))
+            .unwrap_or_default();
         egui::Grid::new(("object_fields", first.id()))
             .num_columns(2)
             .show(ui, |ui| {
-                for def in common_params(&objects, catalog) {
-                    let values: Vec<&Value> = objects
-                        .iter()
-                        .filter_map(|object| object.value(&def.name))
-                        .collect();
-                    let value = FieldValue::from_values(&values);
-                    let name = strings.param_label(owner, def);
-                    let label = ui.label(&name);
-                    let (change, response) = show_field(ui, def, &value, &env);
-                    // A point's two fields are named by their axis, which the row label cannot
-                    // replace.
-                    if !matches!(def.ty, ParamType::Point) {
-                        response
-                            .clone()
-                            .labelled_by(label.id)
-                            .accessible_name(&name);
-                    }
-                    // The scroll area does not follow the keyboard focus by itself: a field that
-                    // Tab reaches below the visible part stays out of sight without this.
-                    if response.gained_focus() {
-                        response.scroll_to_me(None);
-                    }
-                    if focus_wanted && enabled && is_editable(&def.ty) {
-                        response.request_focus();
-                        focus_wanted = false;
-                    }
-                    // A popup id of its own: a combo box opens its popup under the id that
-                    // `Response::context_menu` would also use.
-                    let menu_id = response.id.with("reset_to_default");
-                    egui::Popup::context_menu(&response).id(menu_id).show(|ui| {
-                        let reset = egui::Button::new(strings.text(Text::PropertiesResetToDefault));
-                        let default = def.default.as_ref();
-                        if ui.add_enabled(default.is_some(), reset).clicked()
-                            && let Some(default) = default
-                        {
+                for (group, defs) in properties {
+                    property_heading(ui, &strings.property_label(group));
+                    ui.end_row();
+                    for def in defs {
+                        let values: Vec<&Value> = objects
+                            .iter()
+                            .filter_map(|object| object.value(&def.name))
+                            .collect();
+                        let value = FieldValue::from_values(&values);
+                        let name = strings.param_label(owner, def);
+                        let label = ui.label(&name);
+                        let (change, response) = show_field(ui, def, &value, &env);
+                        // A point's, 3D point's or rotation's fields are named by their axis, which
+                        // the row label cannot replace.
+                        if !names_its_axes(&def.ty) {
+                            response
+                                .clone()
+                                .labelled_by(label.id)
+                                .accessible_name(&name);
+                        }
+                        // The scroll area does not follow the keyboard focus by itself: a field that
+                        // Tab reaches below the visible part stays out of sight without this.
+                        if response.gained_focus() {
+                            response.scroll_to_me(None);
+                        }
+                        if focus_wanted && enabled && is_editable(&def.ty) {
+                            response.request_focus();
+                            focus_wanted = false;
+                        }
+                        // A popup id of its own: a combo box opens its popup under the id that
+                        // `Response::context_menu` would also use.
+                        let menu_id = response.id.with("reset_to_default");
+                        egui::Popup::context_menu(&response).id(menu_id).show(|ui| {
+                            let reset =
+                                egui::Button::new(strings.text(Text::PropertiesResetToDefault));
+                            let default = def.default.as_ref();
+                            if ui.add_enabled(default.is_some(), reset).clicked()
+                                && let Some(default) = default
+                            {
+                                pending.push(PendingEdit {
+                                    param: def.name.clone(),
+                                    edit: ParamEdit::Set(default.clone()),
+                                    gesture: None,
+                                });
+                                ui.close();
+                            }
+                        });
+                        if let Some(change) = change {
                             pending.push(PendingEdit {
                                 param: def.name.clone(),
-                                edit: ParamEdit::Set(default.clone()),
-                                gesture: None,
+                                edit: change.edit,
+                                gesture: change.gesture,
                             });
-                            ui.close();
                         }
-                    });
-                    if let Some(change) = change {
-                        pending.push(PendingEdit {
-                            param: def.name.clone(),
-                            edit: change.edit,
-                            gesture: change.gesture,
-                        });
+                        ui.end_row();
                     }
-                    ui.end_row();
                 }
             });
         (pending, existing)

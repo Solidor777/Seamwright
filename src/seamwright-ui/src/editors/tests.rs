@@ -768,3 +768,132 @@ fn each_point_coordinate_is_its_own_expression() {
         Some(ParamEdit::PointY(8.0))
     );
 }
+
+/// A 3D point parameter named `position`.
+fn position_def() -> ParamDef {
+    ParamDef {
+        name: ParamName::new("position").unwrap(),
+        label: "Position".into(),
+        ty: ParamType::Point3,
+        default: Some(Value::Point3(DVec3::ZERO)),
+    }
+}
+
+/// A rotation parameter named `rotation`.
+fn rotation_def() -> ParamDef {
+    ParamDef {
+        name: ParamName::new("rotation").unwrap(),
+        label: "Rotation".into(),
+        ty: ParamType::Rotation,
+        default: Some(Value::Rotation(DVec3::ZERO)),
+    }
+}
+
+#[test]
+fn differing_3d_points_keep_their_shared_components() {
+    let a = Value::Point3(DVec3::new(1.0, 2.0, 3.0));
+    let b = Value::Point3(DVec3::new(1.0, 5.0, 3.0));
+    assert_eq!(
+        FieldValue::from_values(&[&a, &b]),
+        FieldValue::MixedTriple {
+            values: [Some(1.0), None, Some(3.0)],
+            first: DVec3::new(1.0, 2.0, 3.0)
+        }
+    );
+    assert_eq!(
+        FieldValue::from_values(&[&a, &a]),
+        FieldValue::Single(a.clone())
+    );
+    let (r, s) = (
+        Value::Rotation(DVec3::new(0.0, 1.0, 2.0)),
+        Value::Rotation(DVec3::new(0.5, 1.0, 2.0)),
+    );
+    assert_eq!(
+        FieldValue::from_values(&[&r, &s]),
+        FieldValue::MixedTriple {
+            values: [None, Some(1.0), Some(2.0)],
+            first: DVec3::new(0.0, 1.0, 2.0)
+        }
+    );
+}
+
+#[test]
+fn a_typed_z_coordinate_reports_point_z() {
+    let start = FieldValue::Single(Value::Point3(DVec3::new(1.0, 2.0, 3.0)));
+    let mut harness = field_harness(position_def(), start, DisplayUnits::default());
+    harness.run();
+    enter_text(&mut harness, "Position Z", "30");
+    assert_eq!(
+        harness.state().changes.last().map(|c| c.edit.clone()),
+        Some(ParamEdit::PointZ(30.0))
+    );
+    enter_text(&mut harness, "Position X", "10+5");
+    assert_eq!(
+        harness.state().changes.last().map(|c| c.edit.clone()),
+        Some(ParamEdit::PointX(15.0))
+    );
+    enter_text(&mut harness, "Position Y", "7");
+    assert_eq!(
+        harness.state().changes.last().map(|c| c.edit.clone()),
+        Some(ParamEdit::PointY(7.0))
+    );
+}
+
+#[test]
+fn a_rotation_angle_is_typed_in_degrees_and_reported_in_radians() {
+    let start = FieldValue::Single(Value::Rotation(DVec3::ZERO));
+    let units = DisplayUnits::default();
+    assert_eq!(units.angle, AngleUnit::Degree);
+    let mut harness = field_harness(rotation_def(), start, units);
+    harness.run();
+    enter_text(&mut harness, "Rotation Y", "90");
+    let edit = harness.state().changes.last().map(|c| c.edit.clone());
+    assert!(
+        matches!(edit, Some(ParamEdit::AngleY(y)) if (y - FRAC_PI_2).abs() < 1e-12),
+        "{edit:?}"
+    );
+    enter_text(&mut harness, "Rotation X", "45");
+    let edit = harness.state().changes.last().map(|c| c.edit.clone());
+    assert!(
+        matches!(edit, Some(ParamEdit::AngleX(x)) if (x - FRAC_PI_2 / 2.0).abs() < 1e-12),
+        "{edit:?}"
+    );
+    enter_text(&mut harness, "Rotation Z", "180");
+    let edit = harness.state().changes.last().map(|c| c.edit.clone());
+    assert!(
+        matches!(edit, Some(ParamEdit::AngleZ(z)) if (z - std::f64::consts::PI).abs() < 1e-12),
+        "{edit:?}"
+    );
+}
+
+#[test]
+fn a_mixed_3d_point_shows_a_dash_only_where_the_objects_differ() {
+    let start = FieldValue::MixedTriple {
+        values: [Some(1.0), None, Some(3.0)],
+        first: DVec3::new(1.0, 2.0, 3.0),
+    };
+    let mut harness = field_harness(position_def(), start, DisplayUnits::default());
+    harness.run();
+    let (_, y) = role_and_text(&harness, "Position Y");
+    assert_eq!(y, "—");
+    let (_, x) = role_and_text(&harness, "Position X");
+    assert!(x.starts_with('1'), "{x}");
+}
+
+#[test]
+fn set_param_args_name_the_z_and_angle_components() {
+    let ids = [ObjectId::from_raw(1).unwrap()];
+    let name = ParamName::new("position").unwrap();
+    let component = ParamName::new("component").unwrap();
+    let value = ParamName::new("value").unwrap();
+    let args = set_param_args(&ids, &name, &ParamEdit::PointZ(5.0));
+    assert_eq!(args.get(&component), Some(&Value::Choice("z".into())));
+    assert_eq!(args.get(&value), Some(&Value::mm(5.0)));
+    let args = set_param_args(&ids, &name, &ParamEdit::AngleX(1.0));
+    assert_eq!(args.get(&component), Some(&Value::Choice("x".into())));
+    assert_eq!(args.get(&value), Some(&Value::rad(1.0)));
+    let args = set_param_args(&ids, &name, &ParamEdit::AngleY(1.0));
+    assert_eq!(args.get(&component), Some(&Value::Choice("y".into())));
+    let args = set_param_args(&ids, &name, &ParamEdit::AngleZ(1.0));
+    assert_eq!(args.get(&component), Some(&Value::Choice("z".into())));
+}

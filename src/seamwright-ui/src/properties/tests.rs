@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the property panel, driven through the shell's accessibility tree.
 
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 use seamwright_doc::{ObjectId, ParamName, ParamValues, Value};
 
 use crate::LengthUnit;
 use crate::editors::{ParamEdit, set_param_args};
 use crate::fixtures::{Shell, undo_len, value_of};
+use crate::property_heading::rows_by_property;
 
 /// A shell with `n` notes whose anchors are `(10 * i, 100 + i)` millimetres, all selected.
 /// Returns the shell and the notes' ids.
@@ -154,4 +155,87 @@ fn text_longer_than_the_limit_cannot_be_typed() {
         value_of(&shell, ids[0], "title"),
         Value::Text("a".repeat(32))
     );
+}
+
+/// A shell with one primitive of each of the commands `scene.add_<name>` in `names`, all selected.
+fn primitives_shell(names: &[&str]) -> (Shell, Vec<ObjectId>) {
+    let mut shell = Shell::start();
+    for name in names {
+        shell.run(&format!("scene.add_{name}"), ParamValues::new());
+    }
+    let ids = shell.select_all();
+    (shell, ids)
+}
+
+#[test]
+fn the_panel_shows_each_property_under_its_heading() {
+    let (shell, _) = primitives_shell(&["cone"]);
+    for label in ["Transform", "Shape", "Position X", "Height"] {
+        assert!(shell.has(label), "{label}");
+    }
+    let session = shell.app().session();
+    let cone = seamwright_doc::KindId::parse("scene.cone").unwrap();
+    let schema = &session.registry().catalog().kind(&cone).unwrap().params;
+    let all: Vec<_> = schema.defs().iter().collect();
+    let rows = rows_by_property(schema, &all);
+    let names: Vec<(String, Vec<String>)> = rows
+        .iter()
+        .map(|(group, defs)| {
+            let defs = defs.iter().map(|def| def.name.to_string()).collect();
+            (group.id.to_string(), defs)
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            (
+                "scene.transform".to_owned(),
+                vec![
+                    "position".to_owned(),
+                    "rotation".to_owned(),
+                    "scale".to_owned()
+                ]
+            ),
+            (
+                "scene.shape".to_owned(),
+                vec!["radius".to_owned(), "height".to_owned()]
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_cone_and_a_sphere_share_radius_under_shape() {
+    let (shell, _) = primitives_shell(&["cone", "sphere"]);
+    assert!(shell.has("Transform"));
+    assert!(shell.has("Shape"));
+    assert!(shell.has("Radius"));
+    assert!(!shell.has("Height"));
+}
+
+#[test]
+fn typing_a_z_coordinate_moves_only_z() {
+    let (mut shell, ids) = primitives_shell(&["cone"]);
+    let before = value_of(&shell, ids[0], "position");
+    let Value::Point3(start) = before else {
+        panic!("a primitive's position is a 3D point");
+    };
+    let steps = undo_len(&shell);
+    shell.enter_value("Position Z", "50");
+    assert_eq!(
+        value_of(&shell, ids[0], "position"),
+        Value::Point3(DVec3::new(start.x, start.y, 50.0))
+    );
+    assert_eq!(undo_len(&shell), steps + 1);
+}
+
+#[test]
+fn typing_a_rotation_angle_in_degrees_rotates_about_that_axis() {
+    let (mut shell, ids) = primitives_shell(&["cube"]);
+    shell.enter_value("Rotation Y", "90");
+    let Value::Rotation(angles) = value_of(&shell, ids[0], "rotation") else {
+        panic!("a primitive's rotation is a rotation");
+    };
+    assert!((angles.y - std::f64::consts::FRAC_PI_2).abs() < 1e-9);
+    assert_eq!((angles.x, angles.z), (0.0, 0.0));
 }

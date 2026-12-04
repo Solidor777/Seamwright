@@ -28,6 +28,7 @@ mod panel_context;
 mod prefs;
 mod prefs_window;
 mod properties;
+mod property_heading;
 mod recovery_ui;
 pub mod sections;
 mod settings_file;
