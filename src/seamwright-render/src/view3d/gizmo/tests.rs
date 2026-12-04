@@ -103,11 +103,6 @@ fn each_handle_is_hit_where_it_is_drawn() {
         (GizmoMode::Move, Handle::Arrow(Axis::Z), DVec3::Z * 60.0),
         (
             GizmoMode::Move,
-            Handle::Plane(Axis::X),
-            DVec3::new(0.0, 35.0, 35.0),
-        ),
-        (
-            GizmoMode::Move,
             Handle::Plane(Axis::Y),
             DVec3::new(35.0, 0.0, 35.0),
         ),
@@ -362,4 +357,138 @@ fn scaling_a_capsule_radius_keeps_its_height_at_least_twice_the_radius() {
     let (radius, height) = capsule_sizes(&second[0]);
     assert_num(radius, 300.0);
     assert_num(height, 600.0);
+}
+
+/// The gizmo centres of the edge-on tests: on the camera plane x = 0, slightly off it, and well
+/// off it.
+const EDGE_CENTRES: [DVec3; 3] = [
+    DVec3::new(0.0, 150.0, 0.0),
+    DVec3::new(100.0, 150.0, 0.0),
+    DVec3::new(600.0, 150.0, 300.0),
+];
+
+/// The point at angle `angle` on the ring about X of radius `radius` around `c`, measured from
+/// the in-plane direction towards the camera.
+fn x_ring_point(c: DVec3, radius: f64, angle: f64) -> DVec3 {
+    let eye = Camera::fixed().eye - c;
+    let toward = DVec3::new(0.0, eye.y, eye.z).normalize();
+    let side = DVec3::X.cross(toward);
+    c + (toward * angle.cos() + side * angle.sin()) * radius
+}
+
+#[test]
+fn the_x_ring_turns_by_the_pointer_movement_at_any_centre() {
+    let camera = Camera::fixed();
+    for c in EDGE_CENTRES {
+        let start = [sphere(100.0, c)];
+        let gizmo = Gizmo {
+            mode: GizmoMode::Rotate,
+            centre: c,
+        };
+        let radius = 80.0 * camera.pixel_size_at(c, VIEWPORT);
+        let delta = 20.0_f64.to_radians();
+        let pointer = between(
+            x_ring_point(c, radius, 0.0),
+            x_ring_point(c, radius, delta),
+            false,
+        );
+        let result = drag(&gizmo, Handle::Ring(Axis::X), &start, pointer);
+        let got = rotation_matrix(result[0].rotation());
+        let want = DMat3::from_rotation_x(delta);
+        let error = (got - want)
+            .abs()
+            .to_cols_array()
+            .iter()
+            .fold(0.0, |m, d| d.max(m));
+        assert!(error < 0.03, "centre {c}: error {error}");
+        assert!(got.y_axis.z > 0.0, "centre {c}: wrong direction");
+    }
+}
+
+#[test]
+fn an_edge_on_ring_turns_more_for_a_longer_pointer_movement() {
+    let c = EDGE_CENTRES[0];
+    let start = [sphere(100.0, c)];
+    let gizmo = Gizmo {
+        mode: GizmoMode::Rotate,
+        centre: c,
+    };
+    let radius = 80.0 * Camera::fixed().pixel_size_at(c, VIEWPORT);
+    let turned = |degrees: f64| {
+        let pointer = between(
+            x_ring_point(c, radius, 0.0),
+            x_ring_point(c, radius, degrees.to_radians()),
+            false,
+        );
+        let result = drag(&gizmo, Handle::Ring(Axis::X), &start, pointer);
+        rotation_matrix(result[0].rotation()).y_axis.z.asin()
+    };
+    assert!(turned(10.0) > 0.0 && turned(30.0) > turned(10.0));
+    assert!(turned(-10.0) < 0.0);
+}
+
+#[test]
+fn a_plane_square_seen_edge_on_takes_no_press() {
+    let camera = Camera::fixed();
+    let c = EDGE_CENTRES[0];
+    let gizmo = Gizmo {
+        mode: GizmoMode::Move,
+        centre: c,
+    };
+    let unit = camera.pixel_size_at(c, VIEWPORT);
+    let corners = [
+        c + DVec3::new(0.0, 25.0, 25.0) * unit,
+        c + DVec3::new(0.0, 45.0, 45.0) * unit,
+        c + DVec3::new(0.0, 35.0, 35.0) * unit,
+    ];
+    for p in corners {
+        let hit = gizmo.hit(&camera, VIEWPORT, screen(p));
+        assert_ne!(hit, Some(Handle::Plane(Axis::X)), "{p}");
+    }
+}
+
+#[test]
+fn a_plane_square_that_takes_a_press_moves_in_its_plane() {
+    let camera = Camera::fixed();
+    for c in EDGE_CENTRES {
+        let gizmo = Gizmo {
+            mode: GizmoMode::Move,
+            centre: c,
+        };
+        let unit = camera.pixel_size_at(c, VIEWPORT);
+        let inside = c + DVec3::new(0.0, 35.0, 35.0) * unit;
+        let hit = gizmo.hit(&camera, VIEWPORT, screen(inside));
+        if c.x < 500.0 {
+            assert_ne!(hit, Some(Handle::Plane(Axis::X)), "centre {c}");
+            continue;
+        }
+        assert_eq!(hit, Some(Handle::Plane(Axis::X)), "centre {c}");
+        let start = [sphere(100.0, c)];
+        let pointer = between(inside, inside + DVec3::new(0.0, 40.0, 20.0), false);
+        let result = drag(&gizmo, Handle::Plane(Axis::X), &start, pointer);
+        let moved = result[0].position() - c;
+        assert!(moved.length() > 1.0, "centre {c}");
+        assert!(moved.x.abs() < 1e-6, "centre {c}");
+    }
+}
+
+#[test]
+fn a_press_on_the_visible_part_of_the_y_arrow_drags_along_y() {
+    let camera = Camera::fixed();
+    for c in EDGE_CENTRES {
+        let gizmo = Gizmo {
+            mode: GizmoMode::Move,
+            centre: c,
+        };
+        let unit = camera.pixel_size_at(c, VIEWPORT);
+        let start = [sphere(100.0, c)];
+        for fraction in [0.2, 0.4, 0.6, 0.8] {
+            let on_arrow = c + DVec3::Y * 90.0 * unit * fraction;
+            let handle = gizmo.hit(&camera, VIEWPORT, screen(on_arrow));
+            assert_eq!(handle, Some(Handle::Arrow(Axis::Y)), "{c} {fraction}");
+            let pointer = between(on_arrow, on_arrow + DVec3::Y * 50.0, false);
+            let result = drag(&gizmo, Handle::Arrow(Axis::Y), &start, pointer);
+            assert_vec(result[0].position(), c + DVec3::Y * 50.0);
+        }
+    }
 }
