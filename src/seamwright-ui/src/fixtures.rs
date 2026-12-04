@@ -815,6 +815,20 @@ fn in_menu(node: &egui_kittest::Node<'_>) -> bool {
     false
 }
 
+/// Whether `node` lies inside a menu that is open: below a menu inside the menu bar, which is
+/// itself a menu node, so a bar's own title buttons do not count.
+fn in_open_menu(node: &egui_kittest::Node<'_>) -> bool {
+    let mut menus = 0;
+    let mut at = node.parent();
+    while let Some(parent) = at {
+        if parent.accesskit_node().role() == Role::Menu {
+            menus += 1;
+        }
+        at = parent.parent();
+    }
+    menus >= 2
+}
+
 /// The shell in a window of 1280 by 800 logical pixels with no display, driven through its
 /// accessibility tree.
 pub(crate) struct Shell {
@@ -1042,6 +1056,15 @@ impl Shell {
         let mut nodes = self.harness.root().children_recursive();
         let focused = nodes.find(|node| node.accesskit_node().is_focused())?;
         out_of_reach(&self.harness.ctx, &focused).then(|| describe(&focused))
+    }
+
+    /// Presses Escape until no interactive node lies in an open menu (the bar's own title
+    /// buttons are not in one). A menu held open by a click on a marked entry stays open until
+    /// then.
+    pub(crate) fn close_menus(&mut self) {
+        while self.interactive_nodes().iter().any(in_open_menu) {
+            self.press("Escape");
+        }
     }
 
     /// Whether any node with the label `label` lies inside an open menu. A toolbar button and a
@@ -1428,6 +1451,7 @@ impl Shell {
     /// Clicks the menu entry of the command `id`, opening each menu and submenu on the way, then
     /// runs frames until idle.
     pub(crate) fn click_menu_entry(&mut self, id: &str) {
+        self.close_menus();
         for label in self.menu_path(id) {
             self.click(&label);
         }

@@ -120,6 +120,9 @@ define_texts! {
     StatusReady => "status.ready",
     /// The status line after a disabled command was asked for. Placeholder: `command`.
     StatusUnavailable => "status.unavailable",
+    /// The status line after a disabled command was asked for, when the command says why it is
+    /// off. Placeholders: `command`, `reason`.
+    StatusUnavailableBecause => "status.unavailable_because",
     /// The status line after a command or tool failed. Placeholders: `command`, `detail`.
     StatusFailed => "status.failed",
     /// The status line when a settings file cannot be used. Placeholders: `file`, `detail`.

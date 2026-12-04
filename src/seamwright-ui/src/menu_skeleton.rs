@@ -20,6 +20,10 @@ pub(crate) struct MenuSpec {
     pub(crate) title: Text,
     /// The sections of the menu, top to bottom.
     pub(crate) sections: &'static [SectionSpec],
+    /// Whether the menu stays open after a click on a marked entry, so several settings can be
+    /// changed in one visit. A click outside the menu, Escape and a click on an unmarked entry
+    /// still close it.
+    pub(crate) keep_open: bool,
 }
 
 /// One section of a menu or a submenu.
@@ -102,6 +106,7 @@ pub(crate) const MENUS: [MenuSpec; 8] = [
             named(FILE_CLOSE, &[Slot::Placed]),
             named(FILE_QUIT, &[Slot::Placed]),
         ],
+        keep_open: false,
     },
     MenuSpec {
         menu: Menu::Edit,
@@ -114,6 +119,7 @@ pub(crate) const MENUS: [MenuSpec; 8] = [
             named(EDIT_MORE, &[Slot::Placed]),
             named(EDIT_PREFERENCES, &[Slot::Placed]),
         ],
+        keep_open: false,
     },
     MenuSpec {
         menu: Menu::View,
@@ -153,6 +159,7 @@ pub(crate) const MENUS: [MenuSpec; 8] = [
             ),
             named(VIEW_MORE, &[Slot::Placed]),
         ],
+        keep_open: true,
     },
     MenuSpec {
         menu: Menu::Tools,
@@ -172,6 +179,7 @@ pub(crate) const MENUS: [MenuSpec; 8] = [
             ),
             named(TOOLS_MORE, &[Slot::Placed]),
         ],
+        keep_open: false,
     },
     MenuSpec {
         menu: Menu::Piece,
@@ -208,6 +216,7 @@ pub(crate) const MENUS: [MenuSpec; 8] = [
             named(PIECE_LOCK, &[Slot::Placed]),
             named(PIECE_MORE, &[Slot::Placed]),
         ],
+        keep_open: false,
     },
     MenuSpec {
         menu: Menu::Draft,
@@ -224,6 +233,7 @@ pub(crate) const MENUS: [MenuSpec; 8] = [
             ),
             named(DRAFT_MORE, &[Slot::Placed]),
         ],
+        keep_open: false,
     },
     MenuSpec {
         menu: Menu::Window,
@@ -245,6 +255,7 @@ pub(crate) const MENUS: [MenuSpec; 8] = [
             ),
             named(WINDOW_MORE, &[Slot::Placed]),
         ],
+        keep_open: false,
     },
     MenuSpec {
         menu: Menu::Help,
@@ -253,5 +264,6 @@ pub(crate) const MENUS: [MenuSpec; 8] = [
             named(HELP_PALETTE, &[Slot::Placed]),
             named(HELP_MORE, &[Slot::Placed]),
         ],
+        keep_open: false,
     },
 ];

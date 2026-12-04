@@ -30,6 +30,7 @@
     "menu.redo_named": "Redo {label}",
     "status.ready": "Ready",
     "status.unavailable": "{command} is not available now",
+    "status.unavailable_because": "{command} is not available now: {reason}",
     "status.failed": "{command} failed: {detail}",
     "status.settings_unusable": "{file} could not be read and will be left unchanged: {detail}",
     "status.document_index": "{title} ({index} of {count})",

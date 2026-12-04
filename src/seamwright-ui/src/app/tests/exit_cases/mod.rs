@@ -161,6 +161,7 @@ fn objects(shell: &Shell) -> Option<usize> {
 /// Every label after the menu title must be in an open menu before it is clicked, so a toolbar
 /// button that shares the entry's label is never clicked in its place.
 pub(super) fn click_menu(shell: &mut Shell, command: &str) {
+    shell.close_menus();
     for (at, label) in shell.menu_path(command).iter().enumerate() {
         if at > 0 {
             assert!(

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests for the menu bar and the status bar.
 
-use seamwright_cmd::{Action, CommandId};
+use glam::{DVec2, dvec2};
+use seamwright_cmd::{Action, CommandId, PanelId};
 use seamwright_doc::{ParamName, ParamValues, Value};
 
-use crate::fixtures::Shell;
+use crate::canvas::CanvasSettings;
+use crate::fixtures::{Shell, shell_rect};
 use crate::menu::MenuEntry;
 use crate::shell_mod::{CMD_TOGGLE_PANEL_PREFIX, CMD_USE_LAYOUT};
 use crate::{Menu, UiMod, UiRegistrar, UiRegistryError, sections};
@@ -410,5 +412,200 @@ fn the_saved_layouts_are_the_menu_route_of_use_layout() {
     assert_eq!(
         shell.menu_path(CMD_USE_LAYOUT),
         ["Window", "Layouts", "mine"]
+    );
+}
+
+/// A toggle entry of the menus: its text, the menus to open to reach it and the setting its mark
+/// reads.
+type ToggleEntry = (
+    &'static str,
+    &'static [&'static str],
+    fn(&CanvasSettings) -> bool,
+);
+
+/// Every canvas toggle entry with the menus that hold it and the setting its mark follows.
+const TOGGLE_ENTRIES: [ToggleEntry; 13] = [
+    ("Pan at Edges While Dragging", &["View"], |s| s.autopan),
+    ("Show Grid", &["View", "Show"], |s| s.show_grid),
+    ("Grid Follows Zoom", &["View", "Show"], |s| s.grid_auto),
+    ("Show Rulers", &["View", "Show"], |s| s.show_rulers),
+    ("Show Guides", &["View", "Show"], |s| s.show_guides),
+    ("Show Piece Names", &["View", "Show"], |s| s.show_names),
+    ("Show Segment Lengths", &["View", "Show"], |s| {
+        s.show_lengths
+    }),
+    (
+        "Show Original Outline While Editing",
+        &["View", "Show"],
+        |s| s.show_reference_outline,
+    ),
+    ("Snap to Pattern", &["View", "Snapping"], |s| {
+        s.snap_geometry
+    }),
+    ("Snap to Grid", &["View", "Snapping"], |s| s.snap_grid),
+    ("Snap to Guides", &["View", "Snapping"], |s| s.snap_guides),
+    ("Smart Guides", &["View", "Snapping"], |s| s.smart_guides),
+    ("Lasso Selection", &["Tools"], |s| s.lasso),
+];
+
+/// Closes every open menu, then clicks each label of `path`.
+fn open(shell: &mut Shell, path: &[&str]) {
+    shell.close_menus();
+    for label in path {
+        shell.click(label);
+    }
+}
+
+/// The reason of the item with the text `text` among `entries`, submenus included. The outer
+/// `Option` says whether the item exists.
+fn find_reason(entries: &[MenuEntry], text: &str) -> Option<Option<String>> {
+    entries.iter().find_map(|entry| match entry {
+        MenuEntry::Item {
+            text: found,
+            reason,
+            ..
+        } if found == text => Some(reason.clone()),
+        MenuEntry::Group { entries, .. } => find_reason(entries, text),
+        _ => None,
+    })
+}
+
+/// The reason of the item with the text `text` among `entries`, submenus included.
+fn reason_of(entries: &[MenuEntry], text: &str) -> Option<String> {
+    find_reason(entries, text).flatten()
+}
+
+/// Every canvas toggle's mark follows its setting after a click.
+#[test]
+fn every_canvas_toggle_mark_follows_its_setting_after_a_click() {
+    for (label, path, field) in TOGGLE_ENTRIES {
+        let mut shell = Shell::start();
+        open(&mut shell, path);
+        let before = field(&shell.app().canvas_settings());
+        assert_eq!(shell.is_checked(label), Some(before), "{label}");
+        shell.click(label);
+        if !shell.has_in_menu(label) {
+            open(&mut shell, path);
+        }
+        assert_eq!(field(&shell.app().canvas_settings()), !before, "{label}");
+        assert_eq!(shell.is_checked(label), Some(!before), "{label}");
+    }
+}
+
+/// The View menu stays open after a toggle and closes after a command.
+#[test]
+fn the_view_menu_stays_open_after_a_toggle_and_closes_after_a_command() {
+    let mut shell = Shell::start();
+    open(&mut shell, &["View", "Show"]);
+    shell.click("Show Grid");
+    assert!(shell.has_in_menu("Show Rulers"));
+    shell.click("Grid Spacing…");
+    assert!(!shell.has_in_menu("Show Rulers"));
+    assert!(shell.prompt_open());
+}
+
+/// Escape closes a menu held open by a toggle.
+#[test]
+fn escape_closes_a_held_open_menu() {
+    let mut shell = Shell::start();
+    open(&mut shell, &["View", "Show"]);
+    shell.click("Show Grid");
+    shell.press("Escape");
+    assert!(!shell.has_in_menu("Show Rulers"));
+}
+
+/// The radio mark follows the mode and the running tool.
+#[test]
+fn the_radio_mark_follows_the_mode_and_the_running_tool() {
+    let mut shell = Shell::start();
+    open(&mut shell, &["Tools"]);
+    shell.click("Edit Points");
+    open(&mut shell, &["Tools"]);
+    assert_eq!(shell.is_checked("Edit Points"), Some(true));
+    assert_eq!(shell.is_checked("Select Pieces"), Some(false));
+    shell.click("Polygon Piece");
+    open(&mut shell, &["Tools"]);
+    assert_eq!(shell.is_checked("Polygon Piece"), Some(true));
+    assert_eq!(shell.is_checked("Edit Points"), Some(false));
+}
+
+/// Paste Here takes the radio mark while its tool runs.
+#[test]
+fn paste_here_takes_the_radio_mark_while_it_runs() {
+    let mut shell = Shell::start();
+    let piece = shell_rect(&mut shell, DVec2::ZERO, dvec2(100.0, 50.0));
+    shell.select(&[piece]);
+    shell.run_command("pattern.copy");
+    open(&mut shell, &["Edit"]);
+    shell.click("Paste Here");
+    open(&mut shell, &["Edit"]);
+    assert_eq!(shell.is_checked("Paste Here"), Some(true));
+}
+
+/// A mod's tool started from its automatic submenu carries the radio mark there.
+#[test]
+fn a_running_mod_tool_takes_the_radio_mark_in_its_submenu() {
+    let mut shell = Shell::start();
+    open(&mut shell, &["Tools", "pad"]);
+    shell.click("Stamp");
+    open(&mut shell, &["Tools", "pad"]);
+    assert_eq!(shell.is_checked("Stamp"), Some(true));
+    assert_eq!(shell.is_checked("Select Pieces"), Some(false));
+}
+
+/// The walk toggles' marks follow the walk choices.
+#[test]
+fn the_walk_toggle_marks_follow_the_walk_choices() {
+    let mut shell = Shell::start();
+    open(&mut shell, &["Tools", "Walk"]);
+    assert_eq!(shell.is_checked("Reverse Walk Direction"), Some(false));
+    shell.click("Reverse Walk Direction");
+    open(&mut shell, &["Tools", "Walk"]);
+    assert_eq!(shell.is_checked("Reverse Walk Direction"), Some(true));
+}
+
+/// A panel entry reads as the panel's name and follows hide and show.
+#[test]
+fn panel_entries_are_named_after_their_panels_and_follow_hide_and_show() {
+    let mut shell = Shell::start();
+    open(&mut shell, &["View", "Panels"]);
+    assert_eq!(shell.is_checked("Notes"), Some(true));
+    shell.click("Notes");
+    assert_eq!(shell.is_checked("Notes"), Some(false));
+    let notes = PanelId::parse("pad.notes").unwrap();
+    assert!(!shell.app().visible_panels().contains(&notes));
+}
+
+/// A disabled entry carries the reason its command declares.
+#[test]
+fn a_disabled_entry_carries_its_reason() {
+    let shell = Shell::start();
+    let edit = shell.app().menu_entries(Menu::Edit);
+    assert_eq!(
+        reason_of(&edit, "Undo").as_deref(),
+        Some("Nothing to undo.")
+    );
+}
+
+/// With no document open, Save, Save As and Close say so.
+#[test]
+fn save_save_as_and_close_carry_their_reason_with_no_document_open() {
+    let mut shell = Shell::start();
+    shell.run("seamwright.close", ParamValues::new());
+    let file = shell.app().menu_entries(Menu::File);
+    for label in ["Save", "Save As…", "Close"] {
+        let reason = reason_of(&file, label);
+        assert_eq!(reason.as_deref(), Some("No document is open."), "{label}");
+    }
+}
+
+/// A disabled command run by its shortcut puts its reason in the status line.
+#[test]
+fn a_disabled_command_run_by_its_shortcut_reports_its_reason() {
+    let mut shell = Shell::start();
+    shell.press("Mod+Z");
+    assert_eq!(
+        shell.status(),
+        "Undo is not available now: Nothing to undo."
     );
 }
