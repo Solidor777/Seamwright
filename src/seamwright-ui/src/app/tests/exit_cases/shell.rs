@@ -3,6 +3,7 @@
 
 use seamwright_doc::Value;
 
+use super::pattern::{big_rectangle, pieces};
 use super::{
     Before, Case, add_note, added, answer_save, click_menu, first_of_three_active, hide_notes,
     middle_document_is_active, new_document, notes_toggle, objects, only_panel_toggled,
@@ -59,6 +60,11 @@ pub(super) fn cases() -> Vec<Case> {
             .check(|s, b| {
                 let undo_len = Before::of(s).undo_len;
                 undo_len == b.undo_len.map(|n| n + 1) && objects(s) == b.objects.map(|n| n + 1)
+            }),
+        Case::new("seamwright.delete")
+            .setup(|shell, _| big_rectangle(shell))
+            .check(|shell, before| {
+                pieces(shell) == 0 && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
             }),
         Case::new("shell.command_palette")
             .check(|s, b| !b.palette && s.app().palette_labels().is_some()),

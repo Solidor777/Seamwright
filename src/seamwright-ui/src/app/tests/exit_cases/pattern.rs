@@ -12,7 +12,7 @@ use super::{Before, Case, click_menu, properties_toggle};
 use crate::fixtures::{Shell, piece_bounds, piece_rotation};
 
 /// The number of pieces in the geometry of the active document, or zero with no document open.
-fn pieces(shell: &Shell) -> usize {
+pub(super) fn pieces(shell: &Shell) -> usize {
     shell.app().session().active_document().map_or(0, |open| {
         PatternGeometry::build(open.editor().document())
             .pieces()
@@ -40,7 +40,7 @@ fn internal_roles(shell: &Shell) -> Vec<ContourRole> {
 }
 
 /// Creates a 200 mm by 100 mm rectangle piece, which stays selected.
-fn big_rectangle(shell: &mut Shell) {
+pub(super) fn big_rectangle(shell: &mut Shell) {
     let size = [("width", Value::mm(200.0)), ("height", Value::mm(100.0))];
     shell.run_pattern("pattern.create_rectangle", &size);
 }
@@ -529,11 +529,6 @@ pub(super) fn cases() -> Vec<Case> {
             .check(|shell, before| {
                 shell.app().session().clipboard_serial() == 1
                     && Before::of(shell).undo_len == before.undo_len
-            }),
-        Case::new("pattern.delete")
-            .setup(|shell, _| big_rectangle(shell))
-            .check(|shell, before| {
-                pieces(shell) == 0 && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
             }),
         Case::new("pattern.paste")
             .setup(|shell, _| copied_rectangle(shell))

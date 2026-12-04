@@ -74,7 +74,7 @@ fn the_edit_menu_is_laid_out_as_designed() {
         "Mirror Paste [command pattern.mirror_paste]",
         "Paste Here [tool pattern.paste_here]",
         "---",
-        "Delete [command pattern.delete]",
+        "Delete [command seamwright.delete]",
         "---",
         "Select All Pieces [command pattern.select_all_pieces]",
         "Clear Selection [command canvas.clear_selection]",

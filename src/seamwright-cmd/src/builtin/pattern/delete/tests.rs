@@ -9,7 +9,7 @@ use seamwright_doc::pattern::{
 use seamwright_doc::{ObjectId, ParamName, ParamType, Value};
 use seamwright_geom::Path;
 
-use super::CMD_DELETE;
+use crate::builtin::CMD_DELETE;
 use crate::builtin::pattern::fixtures::{
     assert_close, assert_point_close, bodice_like_document, corner, dangling_references,
     deletable_targets, document, edge_curves, geometry, internal, internals_len, lock,

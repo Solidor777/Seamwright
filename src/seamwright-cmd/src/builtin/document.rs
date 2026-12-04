@@ -572,6 +572,7 @@ impl Mod for DocumentMod {
             message_key(MSG_NEEDS_ANGLE),
             "A rotation component edit needs an angle in radians",
         ))?;
+        super::delete::register(registrar)?;
         registrar.format(FormatDef {
             id: FormatId::parse(FORMAT_NATIVE)
                 .expect("the id constants of this module are qualified names"),
