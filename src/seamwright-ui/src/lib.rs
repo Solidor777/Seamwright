@@ -5,6 +5,7 @@
 //! run headless. It may depend on every other library crate of the workspace.
 
 mod app;
+mod builtin_tree;
 mod canvas;
 mod clipboard;
 mod dirs;
@@ -19,6 +20,7 @@ mod icons;
 mod invoke;
 mod labels;
 mod menu;
+mod menu_skeleton;
 mod navigation;
 mod palette;
 mod panel_context;

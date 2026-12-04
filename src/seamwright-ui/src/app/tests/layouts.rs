@@ -25,22 +25,22 @@ fn notes_shown(shell: &Shell) -> bool {
     shell.app().visible_panels().contains(&notes)
 }
 
-/// The view menu holds the layout commands and the two submenus, and the panels submenu lists
-/// the show-or-hide command of each side panel.
+/// The window menu holds the layouts submenu and the panel focus command, the layouts submenu
+/// holds the layout commands but not the command that picks a layout, and the panels submenu of
+/// the view menu lists the show-or-hide command of each side panel.
 #[test]
-fn the_view_menu_lists_panels_layouts_and_layout_commands() {
+fn the_menus_list_panels_layouts_and_layout_commands() {
     let mut shell = Shell::start();
-    shell.click("View");
-    for item in [
-        "Save Layout…",
-        "Use Layout…",
-        "Reset Layout",
-        "Focus Next Panel",
-        "Panels",
-        "Layouts",
-    ] {
+    shell.click("Window");
+    for item in ["Layouts", "Focus Next Panel"] {
         assert!(shell.has(item), "{item}");
     }
+    shell.click("Layouts");
+    assert!(shell.has("Save Layout…"));
+    assert!(shell.has("Reset Layout"));
+    assert!(!shell.has("Use Layout…"));
+    let mut shell = Shell::start();
+    shell.click("View");
     shell.click("Panels");
     assert!(shell.has("Show or Hide Notes"));
     assert!(shell.has("Show or Hide Properties"));
@@ -50,7 +50,7 @@ fn the_view_menu_lists_panels_layouts_and_layout_commands() {
 #[test]
 fn the_layouts_menu_says_when_there_are_none() {
     let mut shell = Shell::start();
-    shell.click("View");
+    shell.click("Window");
     shell.click("Layouts");
     assert!(!shell.is_enabled("No saved layouts"));
 }
@@ -85,7 +85,7 @@ fn a_saved_layout_is_offered_in_the_layouts_menu_and_applies() {
     assert!(shell.status().contains("Cutting"));
     shell.run("shell.reset_layout", ParamValues::new());
     assert!(notes_shown(&shell));
-    shell.click("View");
+    shell.click("Window");
     shell.click("Layouts");
     shell.click("Cutting");
     assert!(!notes_shown(&shell));

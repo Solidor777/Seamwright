@@ -1,0 +1,329 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The built-in menu tree: where every built-in command and tool sits.
+//!
+//! One table per menu, in menu order. Each row names a section and what it holds, top to
+//! bottom. A section no built-in fills has no row.
+
+use seamwright_cmd::builtin::pattern::{
+    CMD_ADD_CURVE_POINT, CMD_ADD_GUIDE, CMD_ADD_GUIDE_ALONG_SEGMENT, CMD_ADD_GUIDE_THROUGH_POINTS,
+    CMD_ADD_INTERNAL_CIRCLE, CMD_ADD_INTERNAL_ELLIPSE, CMD_ADD_INTERNAL_POLYGON,
+    CMD_ADD_INTERNAL_RECTANGLE, CMD_ADD_PERPENDICULAR_LINE, CMD_ADD_POINT,
+    CMD_ADD_POINT_AT_INTERSECTION, CMD_ALIGN, CMD_BEND_SEGMENT, CMD_CONVERT_POINT, CMD_COPY,
+    CMD_CREATE_CIRCLE, CMD_CREATE_ELLIPSE, CMD_CREATE_FREEHAND, CMD_CREATE_POLYGON,
+    CMD_CREATE_RECTANGLE, CMD_CREATE_SPIRAL, CMD_CURVE_TO_CURVE_POINTS, CMD_DELETE,
+    CMD_DELETE_ALL_GUIDES, CMD_DISTRIBUTE, CMD_FLIP, CMD_FLIP_GUIDE, CMD_INVERT_SELECTION,
+    CMD_LOCK_ALL, CMD_LOCK_SELECTION, CMD_MIRROR_PASTE, CMD_MOVE, CMD_MOVE_GUIDE,
+    CMD_OFFSET_GUIDES, CMD_PASTE, CMD_REDUCE_POINTS, CMD_ROTATE, CMD_SCALE, CMD_SCALE_CURVATURE,
+    CMD_SELECT_ALL_PIECES, CMD_SELECT_SAME, CMD_SET_CONTOUR_ROLE, CMD_SET_HANDLE,
+    CMD_SMOOTH_CORNER, CMD_SPLIT_SEGMENT, CMD_STRAIGHTEN_SEGMENT, CMD_UNLOCK_ALL, TOOL_ELLIPSE,
+    TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE, TOOL_INTERNAL_POLYGON, TOOL_INTERNAL_RECTANGLE,
+    TOOL_PASTE_HERE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON, TOOL_RECTANGLE, TOOL_ROUND_CORNER,
+};
+use seamwright_cmd::builtin::{
+    CMD_CLOSE, CMD_NEW, CMD_OPEN, CMD_REDO, CMD_SAVE, CMD_SAVE_AS, CMD_UNDO,
+};
+use seamwright_cmd::{CommandId, ToolId};
+
+use crate::canvas::{
+    CMD_CLEAR_SELECTION, CMD_MODE_CURVATURE, CMD_MODE_MEASURE, CMD_MODE_PIECES, CMD_MODE_POINTS,
+    CMD_MODE_WALK, CMD_NUDGE_DOWN, CMD_NUDGE_DOWN_LARGE, CMD_NUDGE_LEFT, CMD_NUDGE_LEFT_LARGE,
+    CMD_NUDGE_RIGHT, CMD_NUDGE_RIGHT_LARGE, CMD_NUDGE_UP, CMD_NUDGE_UP_LARGE, CMD_SELECT_NEXT,
+    CMD_SELECT_PREVIOUS, CMD_SET_DISTANCE_DISPLAY, CMD_SET_GRID_SPACING, CMD_SET_NUDGE_STEPS,
+    CMD_SET_PIECE_STYLE, CMD_SET_SNAP_STEP, CMD_TOGGLE_AUTOPAN, CMD_TOGGLE_GRID,
+    CMD_TOGGLE_GRID_AUTO, CMD_TOGGLE_GRID_SNAP, CMD_TOGGLE_GUIDE_SNAP, CMD_TOGGLE_GUIDES,
+    CMD_TOGGLE_LASSO, CMD_TOGGLE_LENGTHS, CMD_TOGGLE_NAMES, CMD_TOGGLE_REFERENCE_OUTLINE,
+    CMD_TOGGLE_RULERS, CMD_TOGGLE_SMART_GUIDES, CMD_TOGGLE_SNAP, CMD_WALK_BACK, CMD_WALK_FORWARD,
+    CMD_WALK_MIRROR, CMD_WALK_REVERSE, CMD_ZOOM_ACTUAL, CMD_ZOOM_FIT, CMD_ZOOM_IN, CMD_ZOOM_OUT,
+    CMD_ZOOM_SELECTION, CMD_ZOOM_TO,
+};
+use crate::sections::*;
+use crate::shell_mod::{
+    CMD_COMMAND_PALETTE, CMD_FOCUS_NEXT_PANEL, CMD_NEXT_DOCUMENT, CMD_PREFERENCES,
+    CMD_PREVIOUS_DOCUMENT, CMD_QUIT, CMD_RESET_LAYOUT, CMD_SAVE_LAYOUT,
+};
+use crate::{MenuSection, UiRegistrar, UiRegistryError};
+
+/// One entry of a section: the id of a command or a tool.
+#[derive(Clone, Copy)]
+enum Placement {
+    /// A command.
+    Command(&'static str),
+    /// A tool.
+    Tool(&'static str),
+}
+
+use Placement::{Command, Tool};
+
+/// The rows of one menu: a section and what it holds, top to bottom.
+type Rows = [(MenuSection, &'static [Placement])];
+
+/// The File menu.
+const FILE: &Rows = &[
+    (FILE_DOCUMENT, &[Command(CMD_NEW), Command(CMD_OPEN)]),
+    (FILE_SAVE, &[Command(CMD_SAVE), Command(CMD_SAVE_AS)]),
+    (FILE_CLOSE, &[Command(CMD_CLOSE)]),
+    (FILE_QUIT, &[Command(CMD_QUIT)]),
+];
+
+/// The Edit menu.
+const EDIT: &Rows = &[
+    (EDIT_HISTORY, &[Command(CMD_UNDO), Command(CMD_REDO)]),
+    (
+        EDIT_CLIPBOARD,
+        &[
+            Command(CMD_COPY),
+            Command(CMD_PASTE),
+            Command(CMD_MIRROR_PASTE),
+            Tool(TOOL_PASTE_HERE),
+        ],
+    ),
+    (EDIT_DELETE, &[Command(CMD_DELETE)]),
+    (
+        EDIT_SELECT,
+        &[
+            Command(CMD_SELECT_ALL_PIECES),
+            Command(CMD_CLEAR_SELECTION),
+            Command(CMD_INVERT_SELECTION),
+            Command(CMD_SELECT_SAME),
+            Command(CMD_SELECT_NEXT),
+            Command(CMD_SELECT_PREVIOUS),
+        ],
+    ),
+    (EDIT_PREFERENCES, &[Command(CMD_PREFERENCES)]),
+];
+
+/// The View menu.
+const VIEW: &Rows = &[
+    (
+        VIEW_ZOOM,
+        &[
+            Command(CMD_ZOOM_IN),
+            Command(CMD_ZOOM_OUT),
+            Command(CMD_ZOOM_FIT),
+            Command(CMD_ZOOM_SELECTION),
+            Command(CMD_ZOOM_ACTUAL),
+            Command(CMD_ZOOM_TO),
+        ],
+    ),
+    (VIEW_NAVIGATION, &[Command(CMD_TOGGLE_AUTOPAN)]),
+    (
+        SHOW_LAYERS,
+        &[
+            Command(CMD_TOGGLE_GRID),
+            Command(CMD_TOGGLE_GRID_AUTO),
+            Command(CMD_TOGGLE_RULERS),
+            Command(CMD_TOGGLE_GUIDES),
+            Command(CMD_TOGGLE_NAMES),
+            Command(CMD_TOGGLE_LENGTHS),
+            Command(CMD_TOGGLE_REFERENCE_OUTLINE),
+        ],
+    ),
+    (
+        SHOW_SETTINGS,
+        &[
+            Command(CMD_SET_GRID_SPACING),
+            Command(CMD_SET_PIECE_STYLE),
+            Command(CMD_SET_DISTANCE_DISPLAY),
+        ],
+    ),
+    (
+        SNAP_TARGETS,
+        &[
+            Command(CMD_TOGGLE_SNAP),
+            Command(CMD_TOGGLE_GRID_SNAP),
+            Command(CMD_TOGGLE_GUIDE_SNAP),
+            Command(CMD_TOGGLE_SMART_GUIDES),
+        ],
+    ),
+    (SNAP_SETTINGS, &[Command(CMD_SET_SNAP_STEP)]),
+];
+
+/// The Tools menu.
+const TOOLS: &Rows = &[
+    (
+        TOOLS_MODES,
+        &[
+            Command(CMD_MODE_PIECES),
+            Command(CMD_MODE_POINTS),
+            Command(CMD_MODE_CURVATURE),
+            Command(CMD_MODE_MEASURE),
+            Command(CMD_MODE_WALK),
+        ],
+    ),
+    (
+        TOOLS_DRAW,
+        &[
+            Tool(TOOL_POLYGON),
+            Tool(TOOL_RECTANGLE),
+            Tool(TOOL_ELLIPSE),
+            Tool(TOOL_FREEHAND),
+        ],
+    ),
+    (
+        TOOLS_INTERNAL,
+        &[
+            Tool(TOOL_INTERNAL_POLYGON),
+            Tool(TOOL_INTERNAL_RECTANGLE),
+            Tool(TOOL_INTERNAL_ELLIPSE),
+            Tool(TOOL_PERPENDICULAR_LINE),
+        ],
+    ),
+    (TOOLS_MODIFY, &[Tool(TOOL_ROUND_CORNER)]),
+    (TOOLS_OPTIONS, &[Command(CMD_TOGGLE_LASSO)]),
+    (
+        WALK_COMMANDS,
+        &[
+            Command(CMD_WALK_FORWARD),
+            Command(CMD_WALK_BACK),
+            Command(CMD_WALK_REVERSE),
+            Command(CMD_WALK_MIRROR),
+        ],
+    ),
+];
+
+/// The Piece menu.
+const PIECE: &Rows = &[
+    (
+        NEW_PIECE_COMMANDS,
+        &[
+            Command(CMD_CREATE_RECTANGLE),
+            Command(CMD_CREATE_ELLIPSE),
+            Command(CMD_CREATE_CIRCLE),
+            Command(CMD_CREATE_POLYGON),
+            Command(CMD_CREATE_SPIRAL),
+            Command(CMD_CREATE_FREEHAND),
+        ],
+    ),
+    (
+        INTERNAL_COMMANDS,
+        &[
+            Command(CMD_ADD_INTERNAL_RECTANGLE),
+            Command(CMD_ADD_INTERNAL_ELLIPSE),
+            Command(CMD_ADD_INTERNAL_CIRCLE),
+            Command(CMD_ADD_INTERNAL_POLYGON),
+            Command(CMD_ADD_PERPENDICULAR_LINE),
+            Command(CMD_SET_CONTOUR_ROLE),
+        ],
+    ),
+    (
+        PIECE_TRANSFORM,
+        &[
+            Command(CMD_MOVE),
+            Command(CMD_ROTATE),
+            Command(CMD_SCALE),
+            Command(CMD_FLIP),
+            Command(CMD_ALIGN),
+            Command(CMD_DISTRIBUTE),
+        ],
+    ),
+    (
+        NUDGE_SMALL,
+        &[
+            Command(CMD_NUDGE_LEFT),
+            Command(CMD_NUDGE_RIGHT),
+            Command(CMD_NUDGE_UP),
+            Command(CMD_NUDGE_DOWN),
+        ],
+    ),
+    (
+        NUDGE_LARGE,
+        &[
+            Command(CMD_NUDGE_LEFT_LARGE),
+            Command(CMD_NUDGE_RIGHT_LARGE),
+            Command(CMD_NUDGE_UP_LARGE),
+            Command(CMD_NUDGE_DOWN_LARGE),
+        ],
+    ),
+    (NUDGE_SETTINGS, &[Command(CMD_SET_NUDGE_STEPS)]),
+    (
+        PIECE_LOCK,
+        &[
+            Command(CMD_LOCK_SELECTION),
+            Command(CMD_LOCK_ALL),
+            Command(CMD_UNLOCK_ALL),
+        ],
+    ),
+];
+
+/// The Draft menu.
+const DRAFT: &Rows = &[
+    (
+        DRAFT_POINTS,
+        &[
+            Command(CMD_ADD_POINT),
+            Command(CMD_SPLIT_SEGMENT),
+            Command(CMD_ADD_POINT_AT_INTERSECTION),
+            Command(CMD_ADD_CURVE_POINT),
+            Command(CMD_CONVERT_POINT),
+            Command(CMD_SET_HANDLE),
+        ],
+    ),
+    (
+        DRAFT_CURVES,
+        &[
+            Command(CMD_BEND_SEGMENT),
+            Command(CMD_SCALE_CURVATURE),
+            Command(CMD_SMOOTH_CORNER),
+            Command(CMD_REDUCE_POINTS),
+            Command(CMD_STRAIGHTEN_SEGMENT),
+            Command(CMD_CURVE_TO_CURVE_POINTS),
+        ],
+    ),
+    (
+        GUIDES_COMMANDS,
+        &[
+            Command(CMD_ADD_GUIDE),
+            Command(CMD_ADD_GUIDE_ALONG_SEGMENT),
+            Command(CMD_ADD_GUIDE_THROUGH_POINTS),
+            Command(CMD_MOVE_GUIDE),
+            Command(CMD_FLIP_GUIDE),
+            Command(CMD_OFFSET_GUIDES),
+            Command(CMD_DELETE_ALL_GUIDES),
+        ],
+    ),
+];
+
+/// The Window menu.
+const WINDOW: &Rows = &[
+    (
+        WINDOW_DOCUMENTS,
+        &[Command(CMD_NEXT_DOCUMENT), Command(CMD_PREVIOUS_DOCUMENT)],
+    ),
+    (
+        LAYOUTS_COMMANDS,
+        &[Command(CMD_SAVE_LAYOUT), Command(CMD_RESET_LAYOUT)],
+    ),
+    (WINDOW_LAYOUTS, &[Command(CMD_FOCUS_NEXT_PANEL)]),
+];
+
+/// The Help menu.
+const HELP: &Rows = &[(HELP_PALETTE, &[Command(CMD_COMMAND_PALETTE)])];
+
+/// Places every built-in command and tool into its section.
+///
+/// # Errors
+///
+/// Fails when the engine registry lacks a command or tool of the table.
+pub(crate) fn register_builtin_tree(
+    registrar: &mut UiRegistrar<'_>,
+) -> Result<(), UiRegistryError> {
+    for rows in [FILE, EDIT, VIEW, TOOLS, PIECE, DRAFT, WINDOW, HELP] {
+        for (section, placements) in rows {
+            for placement in *placements {
+                match placement {
+                    Command(id) => {
+                        let id = CommandId::parse(id)
+                            .expect("the built-in command ids are qualified names");
+                        registrar.menu_item(*section, &id)?;
+                    }
+                    Tool(id) => {
+                        let id =
+                            ToolId::parse(id).expect("the built-in tool ids are qualified names");
+                        registrar.tool_item(*section, &id)?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}

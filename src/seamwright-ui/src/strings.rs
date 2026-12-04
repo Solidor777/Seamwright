@@ -92,6 +92,26 @@ define_texts! {
     MenuTools => "menu.tools",
     /// The title of the menu of the open documents.
     MenuWindow => "menu.window",
+    /// The title of the menu of pieces as a whole.
+    MenuPiece => "menu.piece",
+    /// The title of the menu of points, curves and guides.
+    MenuDraft => "menu.draft",
+    /// The title of the menu of the command palette and help.
+    MenuHelp => "menu.help",
+    /// The submenu of what the canvas shows.
+    MenuShow => "menu.show",
+    /// The submenu of the snapping switches and settings.
+    MenuSnapping => "menu.snapping",
+    /// The submenu of the commands that create a piece.
+    MenuNewPiece => "menu.new_piece",
+    /// The submenu of the commands that add internal shapes.
+    MenuInternal => "menu.internal",
+    /// The submenu of the commands that nudge the selection.
+    MenuNudge => "menu.nudge",
+    /// The submenu of the commands that walk a piece along another.
+    MenuWalk => "menu.walk",
+    /// The submenu of the guide commands.
+    MenuGuides => "menu.guides",
     /// The undo entry when there is a step to undo. Placeholder: `label`.
     MenuUndoNamed => "menu.undo_named",
     /// The redo entry when there is a step to redo. Placeholder: `label`.

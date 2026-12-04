@@ -169,7 +169,8 @@ fn copy_cut_and_paste_events_reach_the_keymap() {
 #[test]
 fn shortcuts_wait_while_a_prompt_is_open() {
     let mut shell = Shell::start();
-    shell.click("View");
+    shell.click("Window");
+    shell.click("Layouts");
     shell.click("Save Layout…");
     shell.press("Mod+N");
     assert_eq!(shell.app().session().documents().count(), 1);

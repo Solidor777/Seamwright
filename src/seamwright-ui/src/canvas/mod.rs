@@ -20,7 +20,7 @@ use seamwright_doc::{
 };
 
 use crate::units::display_number;
-use crate::{DisplayUnits, Menu, Strings, Text, UiMod, UiRegistrar, UiRegistryError};
+use crate::{DisplayUnits, Strings, Text, UiMod, UiRegistrar, UiRegistryError};
 
 mod drag;
 mod guides;
@@ -250,8 +250,8 @@ type SimpleCommand = (
     CanvasRequest,
 );
 
-/// The commands that take no parameter, in the order the View menu lists them. The three
-/// commands that take a parameter are registered separately.
+/// The commands that take no parameter. The commands that take a parameter are registered
+/// separately.
 const SIMPLE_COMMANDS: [SimpleCommand; 37] = [
     (
         CMD_ZOOM_IN,
@@ -499,46 +499,6 @@ const SIMPLE_COMMANDS: [SimpleCommand; 37] = [
             large: true,
         },
     ),
-];
-
-/// The selection commands in the order the Edit menu lists them.
-const EDIT_ORDER: [&str; 3] = [CMD_SELECT_NEXT, CMD_SELECT_PREVIOUS, CMD_CLEAR_SELECTION];
-
-/// Every canvas command in the order the View menu lists them.
-const MENU_ORDER: [&str; 33] = [
-    CMD_ZOOM_IN,
-    CMD_ZOOM_OUT,
-    CMD_ZOOM_FIT,
-    CMD_ZOOM_SELECTION,
-    CMD_ZOOM_ACTUAL,
-    CMD_ZOOM_TO,
-    CMD_MODE_PIECES,
-    CMD_MODE_POINTS,
-    CMD_MODE_CURVATURE,
-    CMD_MODE_MEASURE,
-    CMD_MODE_WALK,
-    CMD_WALK_FORWARD,
-    CMD_WALK_BACK,
-    CMD_WALK_REVERSE,
-    CMD_WALK_MIRROR,
-    CMD_TOGGLE_GRID,
-    CMD_TOGGLE_GRID_AUTO,
-    CMD_TOGGLE_RULERS,
-    CMD_TOGGLE_GUIDES,
-    CMD_TOGGLE_NAMES,
-    CMD_TOGGLE_LENGTHS,
-    CMD_TOGGLE_REFERENCE_OUTLINE,
-    CMD_TOGGLE_AUTOPAN,
-    CMD_TOGGLE_LASSO,
-    CMD_TOGGLE_SNAP,
-    CMD_TOGGLE_GRID_SNAP,
-    CMD_TOGGLE_SMART_GUIDES,
-    CMD_TOGGLE_GUIDE_SNAP,
-    CMD_SET_PIECE_STYLE,
-    CMD_SET_GRID_SPACING,
-    CMD_SET_SNAP_STEP,
-    CMD_SET_NUDGE_STEPS,
-    CMD_SET_DISTANCE_DISPLAY,
 ];
 
 /// The command id `text`, one of the constants of this module.
@@ -868,7 +828,7 @@ impl Mod for CanvasMod {
     }
 }
 
-/// The interface mod of the namespace `canvas`: the View menu entries and the canvas view.
+/// The interface mod of the namespace `canvas`: the canvas views.
 pub(crate) struct CanvasUiMod {
     /// What the canvas views share with the commands.
     shared: CanvasShared,
@@ -887,12 +847,6 @@ impl UiMod for CanvasUiMod {
     }
 
     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
-        for id in EDIT_ORDER {
-            registrar.menu_item(Menu::Edit, &command_id(id))?;
-        }
-        for id in MENU_ORDER {
-            registrar.menu_item(Menu::View, &command_id(id))?;
-        }
         let panel =
             PanelId::parse(PANEL_CANVAS).expect("the panel id constant is a qualified name");
         let shared = self.shared.clone();

@@ -8,20 +8,12 @@ use std::path::{Path, PathBuf};
 
 use seamwright_cmd::builtin::{CMD_OPEN, CMD_REDO, CMD_UNDO};
 use seamwright_cmd::{Action, CommandDef, CommandId, ToolDef};
-use seamwright_doc::{Namespace, ParamName, ParamValues, Value};
+use seamwright_doc::{ParamName, ParamValues, Value};
 
+use crate::menu_skeleton::{DynamicList, MENUS, SectionSpec, Slot};
 use crate::panel_context::{PanelEffect, PanelEnv};
 use crate::shell_mod::{CMD_USE_LAYOUT, PARAM_LAYOUT_NAME};
 use crate::{Menu, Text, UiRegistry, labels};
-
-/// The menus of the bar, left to right, each with the text of its title.
-const MENUS: [(Menu, Text); 5] = [
-    (Menu::File, Text::MenuFile),
-    (Menu::Edit, Text::MenuEdit),
-    (Menu::View, Text::MenuView),
-    (Menu::Tools, Text::MenuTools),
-    (Menu::Window, Text::MenuWindow),
-];
 
 /// Draws one menu entry and returns whether it was clicked.
 ///
@@ -72,6 +64,8 @@ pub(crate) enum MenuEntry {
         /// The line's text.
         text: String,
     },
+    /// A line drawn between two sections.
+    Separator,
     /// A submenu.
     Group {
         /// The submenu's text.
@@ -102,10 +96,10 @@ impl MenuBar<'_> {
     pub(crate) fn show(&self, ui: &mut egui::Ui, effects: &mut Vec<PanelEffect>) -> Vec<Action> {
         let mut chosen = Vec::new();
         egui::MenuBar::new().ui(ui, |ui| {
-            for (menu, title) in MENUS {
-                let entries = self.entries(menu);
+            for spec in &MENUS {
+                let entries = self.entries(spec.menu);
                 if !entries.is_empty() {
-                    let title = self.env.strings.text(title);
+                    let title = self.env.strings.text(spec.title);
                     ui.menu_button(title, |ui| draw(ui, &entries, &mut chosen, effects));
                 }
             }
@@ -115,46 +109,80 @@ impl MenuBar<'_> {
 
     /// The entries of `menu`, top to bottom.
     ///
-    /// They are the commands placed in the menu, in the order placed; the file menu has the
-    /// submenu of the recent files after the open command. The view menu then has the submenu
-    /// of the show-or-hide commands and the submenu of the saved layouts. The tools menu lists
-    /// every tool, and then one submenu for each namespace that has commands no mod placed.
+    /// Each section of the menu's skeleton holds the entries mods placed in it, the submenus
+    /// and the lists the shell builds. A section or submenu with no entries is dropped, and one
+    /// separator stands between consecutive sections that hold entries. The tools menu ends
+    /// with one submenu for each namespace that has commands or tools no mod placed.
     pub(crate) fn entries(&self, menu: Menu) -> Vec<MenuEntry> {
+        let Some(spec) = MENUS.iter().find(|spec| spec.menu == menu) else {
+            return Vec::new();
+        };
+        let mut sections = self.section_entries(spec.sections);
+        if menu == Menu::Tools {
+            sections.push(self.unplaced_groups());
+        }
+        join_sections(sections)
+    }
+
+    /// The entries of each of `sections`, one list for each section.
+    fn section_entries(&self, sections: &[SectionSpec]) -> Vec<Vec<MenuEntry>> {
+        sections
+            .iter()
+            .map(|section| self.section(section))
+            .collect()
+    }
+
+    /// The entries of one section, top to bottom.
+    fn section(&self, section: &SectionSpec) -> Vec<MenuEntry> {
         let mut entries = Vec::new();
-        for action in self.placements.menu_items(menu) {
-            match action {
-                Action::Command(id) => {
-                    entries.extend(self.command(id));
-                    if id.to_string() == CMD_OPEN {
-                        entries.push(self.recent_group());
+        for slot in section.slots {
+            match slot {
+                Slot::Placed => {
+                    for id in section.id.iter() {
+                        entries.extend(self.placed(self.placements.menu_items(*id)));
                     }
                 }
-                Action::Tool(id) => {
-                    let tool = self.env.session.registry().tool(id);
-                    entries.extend(tool.map(|tool| self.tool_entry(tool)));
+                Slot::Submenu(sub) => {
+                    let inner = join_sections(self.section_entries(sub.sections));
+                    if !inner.is_empty() {
+                        entries.push(MenuEntry::Group {
+                            label: self.env.strings.text(sub.title).to_owned(),
+                            entries: inner,
+                        });
+                    }
                 }
+                Slot::Dynamic(DynamicList::Recent) => entries.extend(self.recent_entries()),
+                Slot::Dynamic(DynamicList::Panels) => entries.extend(self.panel_entries()),
+                Slot::Dynamic(DynamicList::Layouts) => entries.extend(self.layout_entries()),
             }
         }
-        if menu == Menu::View {
-            entries.push(self.panels_group());
-            entries.push(self.layouts_group());
-        }
-        if menu == Menu::Tools {
-            let registry = self.env.session.registry();
-            entries.extend(registry.tools().map(|tool| self.tool_entry(tool)));
-            let groups = registry.namespaces().filter_map(|name| self.unplaced(name));
-            entries.extend(groups);
+        entries
+    }
+
+    /// The entries of the placed `actions`; an action no registry knows or an internal command
+    /// has none.
+    fn placed(&self, actions: &[Action]) -> Vec<MenuEntry> {
+        let registry = self.env.session.registry();
+        let mut entries = Vec::new();
+        for action in actions {
+            match action {
+                Action::Command(id) => entries.extend(self.command(id)),
+                Action::Tool(id) => {
+                    entries.extend(registry.tool(id).map(|tool| self.tool_entry(tool)));
+                }
+            }
         }
         entries
     }
 
     /// The labels to click to reach the entry that starts `action`: the menu title, the titles of
-    /// the submenus, then the entry. `None` when no menu holds it.
+    /// the submenus, then the entry. `None` when no menu holds it. The use-layout command is
+    /// reached through the first saved layout.
     #[cfg(test)]
     pub(crate) fn path_to(&self, action: &Action) -> Option<Vec<String>> {
-        MENUS.iter().find_map(|(menu, title)| {
-            let mut path = vec![self.env.strings.text(*title).to_owned()];
-            path.extend(Self::find(&self.entries(*menu), action)?);
+        MENUS.iter().find_map(|spec| {
+            let mut path = vec![self.env.strings.text(spec.title).to_owned()];
+            path.extend(Self::find(&self.entries(spec.menu), action)?);
             Some(path)
         })
     }
@@ -168,6 +196,7 @@ impl MenuBar<'_> {
                 text,
                 ..
             } if found == action => Some(vec![text.clone()]),
+            MenuEntry::Layout { name } if is_use_layout(action) => Some(vec![name.clone()]),
             MenuEntry::Group { label, entries } => {
                 let mut path = vec![label.clone()];
                 path.extend(Self::find(entries, action)?);
@@ -177,60 +206,45 @@ impl MenuBar<'_> {
         })
     }
 
-    /// The submenu of the show-or-hide command of every panel that can be hidden, in the order
-    /// the commands registered.
-    fn panels_group(&self) -> MenuEntry {
+    /// The show-or-hide command of every panel that can be hidden, in the order the commands
+    /// registered.
+    fn panel_entries(&self) -> Vec<MenuEntry> {
         let commands = self.env.session.registry().commands();
         let toggles = commands.filter(|def| self.env.toggles.contains_key(&def.id));
-        MenuEntry::Group {
-            label: self.env.strings.text(Text::MenuPanels).to_owned(),
-            entries: toggles.filter_map(|def| self.command(&def.id)).collect(),
-        }
+        toggles.filter_map(|def| self.command(&def.id)).collect()
     }
 
-    /// The submenu of the saved layouts: one entry for each name, or a greyed-out note when
-    /// there are none.
-    fn layouts_group(&self) -> MenuEntry {
-        let entries = if self.layouts.is_empty() {
+    /// One entry for each saved layout, or a greyed-out note when there are none.
+    fn layout_entries(&self) -> Vec<MenuEntry> {
+        if self.layouts.is_empty() {
             let text = self.env.strings.text(Text::MenuNoLayouts).to_owned();
-            vec![MenuEntry::Note { text }]
-        } else {
-            let layouts = self.layouts.iter();
-            layouts
-                .map(|name| MenuEntry::Layout { name: name.clone() })
-                .collect()
-        };
-        MenuEntry::Group {
-            label: self.env.strings.text(Text::MenuLayouts).to_owned(),
-            entries,
+            return vec![MenuEntry::Note { text }];
         }
+        let layouts = self.layouts.iter();
+        layouts
+            .map(|name| MenuEntry::Layout { name: name.clone() })
+            .collect()
     }
 
-    /// The submenu of the recent files: one entry for each, or a greyed-out note when there are
-    /// none.
-    fn recent_group(&self) -> MenuEntry {
+    /// One entry for each recent file, or a greyed-out note when there are none.
+    fn recent_entries(&self) -> Vec<MenuEntry> {
         let strings = self.env.strings;
-        let entries = if self.recent.is_empty() {
+        if self.recent.is_empty() {
             let text = strings.text(Text::MenuNoRecent).to_owned();
-            vec![MenuEntry::Note { text }]
-        } else {
-            self.recent
-                .iter()
-                .map(|path| {
-                    let name = path.file_name().unwrap_or_default().to_string_lossy();
-                    let folder = path.parent().unwrap_or(path).display().to_string();
-                    let args = [("name", name.as_ref()), ("folder", folder.as_str())];
-                    MenuEntry::Recent {
-                        path: path.clone(),
-                        text: strings.format(Text::MenuRecentEntry, &args),
-                    }
-                })
-                .collect()
-        };
-        MenuEntry::Group {
-            label: strings.text(Text::MenuOpenRecent).to_owned(),
-            entries,
+            return vec![MenuEntry::Note { text }];
         }
+        self.recent
+            .iter()
+            .map(|path| {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let folder = path.parent().unwrap_or(path).display().to_string();
+                let args = [("name", name.as_ref()), ("folder", folder.as_str())];
+                MenuEntry::Recent {
+                    path: path.clone(),
+                    text: strings.format(Text::MenuRecentEntry, &args),
+                }
+            })
+            .collect()
     }
 
     /// The first chord that starts `action`, as the platform shows it.
@@ -292,21 +306,52 @@ impl MenuBar<'_> {
         }
     }
 
-    /// The submenu of the commands of `namespace` that sit in no menu: those that are neither
-    /// placed, internal nor the show-or-hide command of a panel. `None` when there are none.
-    fn unplaced(&self, namespace: &Namespace) -> Option<MenuEntry> {
-        let commands = self.env.session.registry().commands();
-        let loose = commands.filter(|def| {
-            def.id.namespace() == namespace
-                && !self.placements.is_placed(&def.id)
-                && !self.env.toggles.contains_key(&def.id)
-        });
-        let entries: Vec<MenuEntry> = loose.filter_map(|def| self.command(&def.id)).collect();
-        (!entries.is_empty()).then(|| MenuEntry::Group {
-            label: self.env.strings.namespace_label(namespace),
-            entries,
-        })
+    /// One submenu for each namespace that has tools or commands no mod placed, in namespace
+    /// order: its unplaced tools, then its unplaced commands, each in registration order. An
+    /// internal command, the show-or-hide command of a panel and the use-layout command are not
+    /// listed: the first has no menu, the others are reached through the lists the skeleton has.
+    fn unplaced_groups(&self) -> Vec<MenuEntry> {
+        let registry = self.env.session.registry();
+        let mut groups = Vec::new();
+        for namespace in registry.namespaces() {
+            let tools = registry.tools().filter(|tool| {
+                tool.id.namespace() == namespace && !self.placements.is_tool_placed(&tool.id)
+            });
+            let commands = registry.commands().filter(|def| {
+                def.id.namespace() == namespace
+                    && !self.placements.is_placed(&def.id)
+                    && !self.env.toggles.contains_key(&def.id)
+                    && !is_use_layout(&Action::Command(def.id.clone()))
+            });
+            let mut entries: Vec<MenuEntry> = tools.map(|tool| self.tool_entry(tool)).collect();
+            entries.extend(commands.filter_map(|def| self.command(&def.id)));
+            if !entries.is_empty() {
+                groups.push(MenuEntry::Group {
+                    label: self.env.strings.namespace_label(namespace),
+                    entries,
+                });
+            }
+        }
+        groups
     }
+}
+
+/// Whether `action` runs the use-layout command.
+fn is_use_layout(action: &Action) -> bool {
+    matches!(action, Action::Command(id) if id.to_string() == CMD_USE_LAYOUT)
+}
+
+/// The entries of `sections` as one list: empty sections are dropped and one separator stands
+/// between consecutive sections.
+fn join_sections(sections: Vec<Vec<MenuEntry>>) -> Vec<MenuEntry> {
+    let mut joined = Vec::new();
+    for section in sections.into_iter().filter(|section| !section.is_empty()) {
+        if !joined.is_empty() {
+            joined.push(MenuEntry::Separator);
+        }
+        joined.extend(section);
+    }
+    joined
 }
 
 /// The effect of a click on the layout `name`: a run of the use-layout command with the name.
@@ -406,6 +451,9 @@ fn draw_column(
             }
             MenuEntry::Note { text } => {
                 entry(ui, text, None, false);
+            }
+            MenuEntry::Separator => {
+                ui.separator();
             }
             MenuEntry::Group { label, entries } => {
                 ui.menu_button(label.as_str(), |ui| draw(ui, entries, chosen, effects));

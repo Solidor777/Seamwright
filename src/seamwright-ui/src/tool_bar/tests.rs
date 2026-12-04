@@ -11,6 +11,7 @@ use crate::fixtures::{Shell, pad_trace_points};
 fn stamp_shell() -> Shell {
     let mut shell = Shell::start();
     shell.click("Tools");
+    shell.click("pad");
     shell.click("Stamp");
     shell
 }
@@ -52,6 +53,7 @@ fn enter_confirms_and_escape_cancels() {
     };
     assert_eq!(notes(&shell), 1);
     shell.click("Tools");
+    shell.click("pad");
     shell.click("Stamp");
     shell.press("Escape");
     assert_eq!(shell.app().session().active_tool(), None);
@@ -79,6 +81,7 @@ fn changing_an_option_restarts_the_tool_and_is_remembered() {
     shell.type_into("Count", "3");
     shell.click("Confirm");
     shell.click("Tools");
+    shell.click("pad");
     shell.click("Stamp");
     shell.click("Confirm");
     let open = shell.app().session().active_document().unwrap();
@@ -129,6 +132,7 @@ fn the_back_button_takes_back_the_last_point() {
 fn a_prompt_without_back_shows_no_back_button() {
     let mut shell = Shell::start();
     shell.click("Tools");
+    shell.click("pad");
     shell.click("Stamp");
     assert!(!shell.has("Undo last point"));
     shell.press("Backspace");
