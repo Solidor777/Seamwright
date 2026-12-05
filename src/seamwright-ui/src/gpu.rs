@@ -73,7 +73,7 @@ pub(crate) fn attach(state: Option<&RenderState>) -> GpuHealth {
     };
     state.renderer.write().callback_resources.insert(GpuTarget {
         format: state.target_format,
-        depth_format: None,
+        depth_format: Some(seamwright_render::view3d::DEPTH_FORMAT),
     });
     let health = GpuHealth::available();
     let on_error = health.clone();

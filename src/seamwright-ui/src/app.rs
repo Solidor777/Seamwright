@@ -49,6 +49,7 @@ use crate::shortcuts::{plain, press_of};
 use crate::status::file_title;
 use crate::tool_bar::ToolBar;
 use crate::unit_overrides::UnitOverrides;
+use crate::view3d::{View3dShared, View3dUiMod};
 use crate::{
     AppDirs, DirsError, FileDialogs, KeymapOverrides, Preferences, StringTable, Strings,
     StringsError, Text, ThemeChoice, UiMod, UiRegistry, UiRegistryError, builtin_tables, labels,
@@ -297,6 +298,9 @@ pub struct ShellApp {
     bus: ShellBus,
     /// What the canvas commands, the canvas views and the shell share.
     canvas: CanvasShared,
+    /// What the 3D view reported in its last frame.
+    #[cfg(test)]
+    view3d: View3dShared,
     /// The file the canvas settings are saved to. It stays untouched when it could not be read.
     canvas_file: SettingsFile,
     /// The panel each show-or-hide command belongs to.
@@ -440,12 +444,14 @@ impl ShellApp {
 
         let bus = ShellBus::default();
         let canvas = CanvasShared::default();
+        let view3d = View3dShared::default();
         let extra: Vec<&dyn Mod> = config.mods.iter().map(|a_mod| a_mod.as_ref()).collect();
         let (registry, toggles) = assemble_registry(&extra, &bus, &canvas)?;
         let registry = Arc::new(registry);
         let mut ui_mods: Vec<Box<dyn UiMod>> = vec![
             Box::new(ShellUiMod),
             Box::new(CanvasUiMod::new(canvas.clone())),
+            Box::new(View3dUiMod::new(view3d.clone())),
         ];
         ui_mods.extend(config.ui_mods);
         let ui_refs: Vec<&dyn UiMod> = ui_mods.iter().map(|a_mod| a_mod.as_ref()).collect();
@@ -521,6 +527,8 @@ impl ShellApp {
             ui_registry,
             bus,
             canvas,
+            #[cfg(test)]
+            view3d,
             canvas_file,
             toggles,
             dock,
@@ -1892,6 +1900,12 @@ impl ShellApp {
         self.canvas.status()
     }
 
+    /// The screen rectangle the 3D view drew in last frame, or `None` before its first frame.
+    #[cfg(test)]
+    pub(crate) fn view3d_rect(&self) -> Option<egui::Rect> {
+        self.view3d.rect()
+    }
+
     /// The canvas settings now.
     #[cfg(test)]
     pub(crate) fn canvas_settings(&self) -> CanvasSettings {
@@ -1967,6 +1981,7 @@ pub fn run(config: ShellConfig) -> Result<(), ShellError> {
         .with_inner_size(WINDOW_SIZE);
     let options = eframe::NativeOptions {
         viewport,
+        depth_buffer: 32,
         ..eframe::NativeOptions::default()
     };
     let create: eframe::AppCreator<'_> = Box::new(move |creation| {

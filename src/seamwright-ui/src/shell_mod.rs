@@ -18,6 +18,7 @@ use seamwright_doc::{
 };
 
 use crate::canvas::{CanvasMod, CanvasShared};
+use crate::view3d::View3dMod;
 
 #[cfg(test)]
 mod tests;
@@ -133,7 +134,7 @@ pub(crate) fn toggle_panel_command(panel: &PanelId) -> CommandId {
 
 /// The registry the program runs on, and the panel each show-or-hide command belongs to.
 ///
-/// The registry holds the built-in mods, the shell mod, the canvas mod and then `extra`. The shell mod can list
+/// The registry holds the built-in mods, the shell mod, the canvas mod, the 3D view mod and then `extra`. The shell mod can list
 /// the panels of the mods after it only once they have registered, so the registry is built
 /// twice: once to read the panels outside the centre, and again with one show-or-hide command
 /// for each.
@@ -148,9 +149,10 @@ pub(crate) fn assemble_registry(
         let before = builtin.iter().map(|a_mod| a_mod.as_ref());
         let shell: &dyn Mod = shell;
         let canvas_mod: &dyn Mod = &canvas_mod;
+        let view3d_mod: &dyn Mod = &View3dMod;
         Registry::from_mods(
             before
-                .chain([shell, canvas_mod])
+                .chain([shell, canvas_mod, view3d_mod])
                 .chain(extra.iter().copied()),
         )
     };
