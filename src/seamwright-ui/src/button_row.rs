@@ -54,8 +54,8 @@ fn name_of(env: PanelEnv<'_>, action: &Action) -> Option<String> {
 ///
 /// The accessible name is the command's or tool's text, and the tooltip is that text with the
 /// first shortcut, when there is one. A command button is greyed out while the command is
-/// disabled. A tool button is greyed out while no document is open and shows as pressed while its
-/// tool runs. A button that gains the keyboard focus scrolls into view.
+/// disabled and shows as pressed while its check mark is on. A tool button is greyed out while no
+/// document is open and shows as pressed while its tool runs. A button that gains the keyboard focus scrolls into view.
 fn draw_button(
     ui: &mut egui::Ui,
     env: PanelEnv<'_>,
@@ -71,7 +71,10 @@ fn draw_button(
         None => name.clone(),
     };
     let (enabled, pressed) = match action {
-        Action::Command(command) => (env.session.is_enabled(command), false),
+        Action::Command(command) => (
+            env.session.is_enabled(command),
+            matches!(env.session.check_state(command), Some((_, true))),
+        ),
         Action::Tool(tool) => (
             env.session.active().is_some(),
             env.session.active_tool() == Some(tool),

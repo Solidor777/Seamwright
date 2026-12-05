@@ -77,6 +77,17 @@ fn the_transform_button_toggles_the_tool() {
     );
 }
 
+/// The Transform Tool button is pressed while the tool is on: G turns it on and Escape turns it off.
+#[test]
+fn the_transform_button_shows_whether_the_tool_is_on() {
+    let mut shell = shell_with_view();
+    assert!(!shell.is_selected("Transform Tool"));
+    shell.press("G");
+    assert!(shell.is_selected("Transform Tool"));
+    shell.press("Escape");
+    assert!(!shell.is_selected("Transform Tool"));
+}
+
 /// The dropdown lists the three modes; choosing one sets that mode and turns the tool on.
 #[test]
 fn the_dropdown_chooses_a_mode_and_turns_the_tool_on() {
