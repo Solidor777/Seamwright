@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Tests of the 3D view: the selection rule of a click and the view in the shell.
+//! Tests of the 3D view: the selection rule of a click, picking and the transform gizmo in the shell.
 
 use seamwright_doc::ObjectId;
 
 use super::after_click;
 
+mod gizmo;
 mod picking;
+mod row;
 
 /// The object with the raw id `raw`.
 fn id(raw: u64) -> ObjectId {

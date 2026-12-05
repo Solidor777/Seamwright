@@ -217,10 +217,13 @@ pub enum UiRegistryError {
     /// The menu section is not one the menus have.
     #[error("the menu section `{0}` does not exist")]
     UnknownSection(String),
-    /// The command or tool already sits in a menu, or the command already has a toolbar button.
-    /// The payload is the id of the command or tool.
+    /// The command or tool already sits in a menu, the command already has a toolbar button, or
+    /// the button already has a dropdown. The payload is the id of the command or tool.
     #[error("`{0}` is placed twice")]
     DuplicatePlacement(String),
+    /// A dropdown was registered for a command that has no toolbar button.
+    #[error("the command `{0}` has no toolbar button to give a dropdown")]
+    NoToolbarButton(CommandId),
 }
 
 /// A unit of interface features: a namespace and what it registers for the window.
@@ -516,10 +519,123 @@ impl UiRegistrar<'_> {
         if self.registry.command(command).is_none() {
             return Err(UiRegistryError::UnknownCommand(command.clone()));
         }
-        if self.ui.toolbar.iter().any(|(placed, _)| placed == command) {
+        if self.ui.has_button(command) {
             return Err(UiRegistryError::DuplicatePlacement(command.to_string()));
         }
         self.ui.toolbar.push((command.clone(), icon));
+        Ok(())
+    }
+
+    /// Adds a button for `command` to the row of icon buttons of `panel`, after the buttons that
+    /// row already holds. The button shows `icon`. The shell draws the row at the top of the
+    /// panel's pane, above its view, and only while that pane is drawn.
+    ///
+    /// The panel must be registered in the engine registry (`UnknownPanel`) and the command too
+    /// (`UnknownCommand`). A command has one toolbar button, in the shared row or in one panel's
+    /// row (`DuplicatePlacement`); it may also sit in a menu. The panel may lie in any
+    /// namespace.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::builtin::{CMD_NEW, builtin_registry};
+    /// use seamwright_cmd::{CommandId, PanelId};
+    /// use seamwright_ui::{Icon, UiMod, UiRegistrar, UiRegistry, UiRegistryError};
+    ///
+    /// struct Row;
+    ///
+    /// impl UiMod for Row {
+    ///     fn namespace(&self) -> &str {
+    ///         "notes"
+    ///     }
+    ///
+    ///     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+    ///         let panel = PanelId::parse("notes.list").unwrap();
+    ///         registrar.panel_toolbar_item(&panel, &CommandId::parse(CMD_NEW).unwrap(), Icon::NEW)
+    ///     }
+    /// }
+    ///
+    /// // The built-in registry has no panel `notes.list`, so the button is refused.
+    /// let registry = builtin_registry().unwrap();
+    /// let error = UiRegistry::build(&registry, &[&Row as &dyn UiMod]).err();
+    /// assert!(matches!(error, Some(UiRegistryError::UnknownPanel(_))));
+    /// ```
+    pub fn panel_toolbar_item(
+        &mut self,
+        panel: &PanelId,
+        command: &CommandId,
+        icon: Icon,
+    ) -> Result<(), UiRegistryError> {
+        if self.registry.panel(panel).is_none() {
+            return Err(UiRegistryError::UnknownPanel(panel.clone()));
+        }
+        if self.registry.command(command).is_none() {
+            return Err(UiRegistryError::UnknownCommand(command.clone()));
+        }
+        if self.ui.has_button(command) {
+            return Err(UiRegistryError::DuplicatePlacement(command.to_string()));
+        }
+        self.ui
+            .panel_toolbars
+            .entry(panel.clone())
+            .or_default()
+            .push((command.clone(), icon));
+        Ok(())
+    }
+
+    /// Gives the toolbar button of `command` a dropdown that lists `choices`, each drawn as a
+    /// menu entry with its mark, shortcut and disabled state. A click on an entry runs its
+    /// command.
+    ///
+    /// The command must already have a button, in the shared row or in a panel's row
+    /// (`NoToolbarButton`), and every choice must be registered in the engine registry
+    /// (`UnknownCommand`). A button has one dropdown (`DuplicatePlacement`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::CommandId;
+    /// use seamwright_cmd::builtin::{CMD_NEW, CMD_OPEN, CMD_SAVE, builtin_registry};
+    /// use seamwright_ui::{Icon, UiMod, UiRegistrar, UiRegistry, UiRegistryError};
+    ///
+    /// struct Bar;
+    ///
+    /// impl UiMod for Bar {
+    ///     fn namespace(&self) -> &str {
+    ///         "seamwright"
+    ///     }
+    ///
+    ///     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+    ///         let new = CommandId::parse(CMD_NEW).unwrap();
+    ///         registrar.toolbar_item(&new, Icon::NEW)?;
+    ///         let choices = [CMD_OPEN, CMD_SAVE].map(|id| CommandId::parse(id).unwrap());
+    ///         registrar.toolbar_dropdown(&new, &choices)
+    ///     }
+    /// }
+    ///
+    /// let registry = builtin_registry().unwrap();
+    /// let ui = UiRegistry::build(&registry, &[&Bar as &dyn UiMod]).unwrap();
+    /// let new = CommandId::parse(CMD_NEW).unwrap();
+    /// assert_eq!(ui.toolbar_choices(&new).len(), 2);
+    /// ```
+    pub fn toolbar_dropdown(
+        &mut self,
+        command: &CommandId,
+        choices: &[CommandId],
+    ) -> Result<(), UiRegistryError> {
+        if !self.ui.has_button(command) {
+            return Err(UiRegistryError::NoToolbarButton(command.clone()));
+        }
+        if let Some(unknown) = choices
+            .iter()
+            .find(|choice| self.registry.command(choice).is_none())
+        {
+            return Err(UiRegistryError::UnknownCommand(unknown.clone()));
+        }
+        if self.ui.dropdowns.contains_key(command) {
+            return Err(UiRegistryError::DuplicatePlacement(command.to_string()));
+        }
+        self.ui.dropdowns.insert(command.clone(), choices.to_vec());
         Ok(())
     }
 }
@@ -570,11 +686,21 @@ pub struct UiRegistry {
     placed: BTreeSet<CommandId>,
     /// Every tool that sits in a section.
     placed_tools: BTreeSet<ToolId>,
-    /// The toolbar buttons, in registration order.
+    /// The buttons of the shared row, in registration order.
     toolbar: Vec<(CommandId, Icon)>,
+    /// The buttons of each panel's row, in registration order.
+    panel_toolbars: BTreeMap<PanelId, Vec<(CommandId, Icon)>>,
+    /// The commands each button's dropdown lists.
+    dropdowns: BTreeMap<CommandId, Vec<CommandId>>,
 }
 
 impl UiRegistry {
+    /// Whether `command` has a button in the shared row or in a panel's row.
+    fn has_button(&self, command: &CommandId) -> bool {
+        let in_row = |row: &Vec<(CommandId, Icon)>| row.iter().any(|(placed, _)| placed == command);
+        in_row(&self.toolbar) || self.panel_toolbars.values().any(in_row)
+    }
+
     /// The interface registry of `mods`, registered in the order given and checked against
     /// `registry`.
     ///
@@ -686,6 +812,39 @@ impl UiRegistry {
     /// ```
     pub fn toolbar_items(&self) -> &[(CommandId, Icon)] {
         &self.toolbar
+    }
+
+    /// The buttons of the row of `panel`, each a command and its icon, in registration order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::PanelId;
+    /// use seamwright_cmd::builtin::builtin_registry;
+    /// use seamwright_ui::UiRegistry;
+    ///
+    /// let ui = UiRegistry::build(&builtin_registry().unwrap(), &[]).unwrap();
+    /// assert!(ui.panel_toolbar_items(&PanelId::parse("notes.list").unwrap()).is_empty());
+    /// ```
+    pub fn panel_toolbar_items(&self, panel: &PanelId) -> &[(CommandId, Icon)] {
+        self.panel_toolbars.get(panel).map_or(&[], Vec::as_slice)
+    }
+
+    /// The commands in the dropdown of the toolbar button of `command`, in registration order;
+    /// empty when the button has no dropdown.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::CommandId;
+    /// use seamwright_cmd::builtin::builtin_registry;
+    /// use seamwright_ui::UiRegistry;
+    ///
+    /// let ui = UiRegistry::build(&builtin_registry().unwrap(), &[]).unwrap();
+    /// assert!(ui.toolbar_choices(&CommandId::parse("seamwright.new").unwrap()).is_empty());
+    /// ```
+    pub fn toolbar_choices(&self, command: &CommandId) -> &[CommandId] {
+        self.dropdowns.get(command).map_or(&[], Vec::as_slice)
     }
 
     /// Whether a mod placed `command` in a section.

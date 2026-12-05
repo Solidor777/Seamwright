@@ -11,6 +11,7 @@ use crate::builtin_tables;
 use crate::canvas::CanvasShared;
 use crate::fixtures::{PadMod, ScratchDir, scratch_dir};
 use crate::shell_mod::{ShellBus, assemble_registry};
+use crate::view3d::View3dShared;
 
 /// A panel `id` labelled `label` on the side `default_dock`, with no content.
 fn empty_panel(id: &str, label: &str, default_dock: DockSide) -> PanelDef {
@@ -55,9 +56,14 @@ impl Mod for CentreMod {
 fn registry_with(extra: &[&dyn Mod]) -> Registry {
     let mut mods: Vec<&dyn Mod> = vec![&PadMod];
     mods.extend(extra);
-    assemble_registry(&mods, &ShellBus::default(), &CanvasShared::default())
-        .unwrap()
-        .0
+    assemble_registry(
+        &mods,
+        &ShellBus::default(),
+        &CanvasShared::default(),
+        &View3dShared::default(),
+    )
+    .unwrap()
+    .0
 }
 
 /// The English strings.

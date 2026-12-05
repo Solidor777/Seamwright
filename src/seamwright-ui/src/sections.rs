@@ -73,6 +73,9 @@ pub const VIEW_MORE: MenuSection = MenuSection::new("view.more");
 /// The modes group of the Tools menu: the canvas modes.
 pub const TOOLS_MODES: MenuSection = MenuSection::new("tools.modes");
 
+/// The commands of the Transform submenu of Tools: the transform tool and its modes.
+pub const TRANSFORM_COMMANDS: MenuSection = MenuSection::new("transform.commands");
+
 /// The drawing group of the Tools menu: tools that draw new pieces.
 pub const TOOLS_DRAW: MenuSection = MenuSection::new("tools.draw");
 
@@ -161,7 +164,7 @@ pub const HELP_PALETTE: MenuSection = MenuSection::new("help.palette");
 pub const HELP_MORE: MenuSection = MenuSection::new("help.more");
 
 /// Every section a registration may name, in menu order.
-pub(crate) const PLACEABLE: [MenuSection; 51] = [
+pub(crate) const PLACEABLE: [MenuSection; 52] = [
     FILE_DOCUMENT,
     FILE_SAVE,
     FILE_EXCHANGE,
@@ -184,6 +187,7 @@ pub(crate) const PLACEABLE: [MenuSection; 51] = [
     VIEW_PANELS,
     VIEW_MORE,
     TOOLS_MODES,
+    TRANSFORM_COMMANDS,
     TOOLS_DRAW,
     TOOLS_INTERNAL,
     TOOLS_MODIFY,

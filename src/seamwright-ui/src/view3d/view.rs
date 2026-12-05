@@ -1,27 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The 3D view panel view: it builds the solids of the active document, draws them, and turns a
-//! click into a selection.
+//! The 3D view panel view: it builds the solids of the active document, draws them with the
+//! transform gizmo, turns a click into a selection and a drag on a gizmo handle into transform
+//! runs.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use egui::{Event, Label, PointerButton, Sense, Ui, UiBuilder};
-use glam::{DVec2, dvec2};
-use seamwright_cmd::Selection;
-use seamwright_doc::ObjectId;
-use seamwright_doc::scene::solid_of;
+use egui::{Event, Key, Label, PointerButton, Sense, Ui, UiBuilder};
+use glam::{DVec2, DVec3, dvec2};
+use seamwright_cmd::builtin::CMD_TRANSFORM;
+use seamwright_cmd::{CommandId, Selection};
+use seamwright_doc::scene::{placement_values, solid_of};
+use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};
 use seamwright_geom::Solid;
-use seamwright_render::view3d::{Camera, SceneSolid, View3dScene, pick};
+use seamwright_render::view3d::{
+    Camera, Gizmo, GizmoMode, GizmoPointer, Handle, SceneSolid, View3dScene, pick, selection_centre,
+};
 
 use super::paint::paint_gpu;
-use super::{View3dShared, after_click};
+use super::{CMD_TRANSFORM_TOOL, View3dShared, after_click};
 use crate::{PanelContext, PanelView, Text};
 
 /// The next generation number. A generation is unique across every scene the process builds,
 /// so a renderer never mistakes a new scene for the one it holds.
 static GENERATION: AtomicU64 = AtomicU64::new(1);
 
-/// What the scene was built from, so a frame rebuilds it only when one of these changed.
+/// What the solids were built from, so a frame rebuilds them only when one of these changed.
 #[derive(PartialEq)]
 struct SceneKey {
     /// The raw handle of the active document.
@@ -32,37 +36,155 @@ struct SceneKey {
     selection: Vec<ObjectId>,
 }
 
-/// The solids and scene built for one key.
-struct Built {
-    /// What they were built from.
-    key: SceneKey,
-    /// Every primitive of the document with its id, in document order.
-    solids: Vec<(ObjectId, Solid)>,
+/// What a scene was drawn from besides the solids, so a frame rebuilds it only when one of these
+/// changed.
+#[derive(PartialEq)]
+struct DrawKey {
+    /// The gizmo shown, or `None` when the selection holds no primitive.
+    gizmo: Option<Gizmo>,
+    /// The handle drawn highlighted.
+    highlight: Option<Handle>,
+    /// The size of the drawn area, in points.
+    size: egui::Vec2,
+}
+
+/// A scene the renderer draws and what it was drawn from.
+struct Drawn {
+    /// What the scene was drawn from.
+    key: DrawKey,
     /// The scene the renderer draws.
     scene: Arc<View3dScene>,
     /// The generation of `scene`.
     generation: u64,
 }
 
+/// The solids built for one key.
+struct Built {
+    /// What they were built from.
+    key: SceneKey,
+    /// Every primitive of the document with its id, in document order.
+    solids: Vec<(ObjectId, Solid)>,
+    /// The selected primitives with their ids, in document order.
+    selected: Vec<(ObjectId, Solid)>,
+    /// The centre of the bounds of the selected primitives, in millimetres, or `None` when
+    /// none is selected.
+    centre: Option<DVec3>,
+    /// The scene of the last frame, or `None` before this frame drew one.
+    drawn: Option<Drawn>,
+}
+
+/// A drag on a gizmo handle.
+struct Drag {
+    /// The handle that was pressed.
+    handle: Handle,
+    /// The gizmo as it was at the press. Its centre stays where it was while the primitives move.
+    gizmo: Gizmo,
+    /// The selected primitives at the press.
+    start: Vec<(ObjectId, Solid)>,
+    /// The press point, in points from the top-left corner of the view.
+    from: DVec2,
+    /// The pointer position and the stepping state of the last step sent, so an unchanged
+    /// pointer sends nothing.
+    last: (DVec2, bool),
+    /// The gesture every step of the drag runs under, so the drag is one undo step.
+    gesture: GestureId,
+}
+
+/// What a frame reads from the pointer and the keyboard.
+struct Input {
+    /// Whether the primary button went down in this frame.
+    pressed: bool,
+    /// Whether the primary button is down.
+    down: bool,
+    /// Where the primary button went down, in screen points.
+    origin: Option<egui::Pos2>,
+    /// The latest pointer position, in screen points.
+    latest: Option<egui::Pos2>,
+    /// Whether Ctrl is held, which snaps a drag to steps.
+    step: bool,
+    /// Whether Escape was pressed in this frame.
+    escape: bool,
+}
+
 /// The view of the panel `view3d.main`.
 pub(super) struct View3dView {
-    /// Where the view reports what it drew.
+    /// What the view shares with the mode commands.
     shared: View3dShared,
-    /// The scene of the last frame, or `None` when no document was active.
+    /// The solids of the last frame, or `None` when no document was active.
     built: Option<Built>,
+    /// The drag that runs, if any.
+    drag: Option<Drag>,
+    /// Whether the primary button went down on a gizmo handle and is still down, so its release
+    /// is not a click.
+    grabbed: bool,
+}
+
+/// The parameter name `text`, one of the constants of this module.
+fn name(text: &str) -> ParamName {
+    ParamName::new(text).expect("the parameter names of this module are valid")
+}
+
+/// The lists of `scene.transform` that a drag of `handle` can change.
+fn lists_of(handle: Handle) -> &'static [&'static str] {
+    match handle {
+        Handle::Arrow(_) | Handle::Plane(_) => &["position"],
+        Handle::Ring(_) => &["position", "rotation"],
+        Handle::ScaleBox(_) => &["radius", "height", "width", "depth"],
+        Handle::ScaleCentre => &["scale"],
+    }
+}
+
+/// The parameters of the transform runs that take the primitives of `drag` to where the pointer
+/// is now: one run for each list that changed, holding the objects whose value in that list
+/// changed.
+fn drag_runs(
+    drag: &Drag,
+    pointer: GizmoPointer,
+    camera: &Camera,
+    viewport: DVec2,
+) -> Vec<ParamValues> {
+    let start: Vec<Solid> = drag.start.iter().map(|(_, solid)| *solid).collect();
+    let moved = drag
+        .gizmo
+        .drag(drag.handle, &start, pointer, camera, viewport);
+    let before: Vec<ParamValues> = start.iter().map(placement_values).collect();
+    let after: Vec<ParamValues> = moved.iter().map(placement_values).collect();
+    lists_of(drag.handle)
+        .iter()
+        .filter_map(|list| {
+            let key = name(list);
+            let (objects, values): (Vec<ObjectId>, Vec<Value>) = drag
+                .start
+                .iter()
+                .zip(before.iter().zip(&after))
+                .filter_map(|((id, _), (was, now))| {
+                    let value = now.get(&key)?;
+                    (was.get(&key) != Some(value)).then(|| (*id, value.clone()))
+                })
+                .unzip();
+            (!objects.is_empty()).then(|| {
+                ParamValues::from([
+                    (name("objects"), Value::RefList(objects)),
+                    (key, Value::List(values)),
+                ])
+            })
+        })
+        .collect()
 }
 
 impl View3dView {
-    /// A view that reports through `shared`.
+    /// A view that shares state through `shared`.
     pub(super) fn new(shared: View3dShared) -> View3dView {
         View3dView {
             shared,
             built: None,
+            drag: None,
+            grabbed: false,
         }
     }
 
-    /// Builds the solids and the scene of the active document when they differ from the last
-    /// frame's, and drops them when no document is active.
+    /// Builds the solids of the active document when they differ from the last frame's, and
+    /// drops them when no document is active.
     fn follow_document(&mut self, cx: &PanelContext<'_>) {
         let session = cx.session();
         let (Some(handle), Some(open)) = (session.active(), session.active_document()) else {
@@ -83,19 +205,121 @@ impl View3dView {
             .objects()
             .filter_map(|object| solid_of(object).map(|solid| (object.id(), solid)))
             .collect();
-        let scene = View3dScene {
-            solids: solids
-                .iter()
-                .map(|(id, solid)| SceneSolid {
-                    solid: *solid,
-                    selected: key.selection.contains(id),
-                })
-                .collect(),
-            ..View3dScene::default()
-        };
+        let selected: Vec<(ObjectId, Solid)> = solids
+            .iter()
+            .filter(|(id, _)| key.selection.contains(id))
+            .copied()
+            .collect();
+        let bodies: Vec<Solid> = selected.iter().map(|(_, solid)| *solid).collect();
         self.built = Some(Built {
             key,
             solids,
+            selected,
+            centre: selection_centre(&bodies),
+            drawn: None,
+        });
+    }
+
+    /// The gizmo of `mode` at the centre of the selected primitives, or `None` while the
+    /// Transform tool is off or no primitive is selected.
+    fn idle_gizmo(&self, mode: GizmoMode) -> Option<Gizmo> {
+        if !self.shared.tool_on() {
+            return None;
+        }
+        let centre = self.built.as_ref()?.centre?;
+        Some(Gizmo { mode, centre })
+    }
+
+    /// Starts a drag when the press at `origin` (in points from the top-left corner of the view)
+    /// is on a handle of the gizmo.
+    fn begin_drag(
+        &mut self,
+        mode: GizmoMode,
+        origin: DVec2,
+        step: bool,
+        camera: &Camera,
+        viewport: DVec2,
+    ) {
+        let (Some(gizmo), Some(built)) = (self.idle_gizmo(mode), &self.built) else {
+            return;
+        };
+        let Some(handle) = gizmo.hit(camera, viewport, origin) else {
+            return;
+        };
+        self.grabbed = true;
+        self.drag = Some(Drag {
+            handle,
+            gizmo,
+            start: built.selected.clone(),
+            from: origin,
+            last: (origin, step),
+            gesture: GestureId::fresh(),
+        });
+    }
+
+    /// Queues the transform runs for the pointer position `now` when it or the stepping state
+    /// changed since the last step.
+    fn step_drag(
+        &mut self,
+        cx: &mut PanelContext<'_>,
+        now: DVec2,
+        step: bool,
+        camera: &Camera,
+        viewport: DVec2,
+    ) {
+        let Some(drag) = &mut self.drag else {
+            return;
+        };
+        if drag.last == (now, step) {
+            return;
+        }
+        drag.last = (now, step);
+        let pointer = GizmoPointer {
+            from: drag.from,
+            to: now,
+            step,
+        };
+        let command = CommandId::parse(CMD_TRANSFORM).expect("the command id is a qualified name");
+        for params in drag_runs(drag, pointer, camera, viewport) {
+            cx.run_command(command.clone(), params, Some(drag.gesture));
+        }
+    }
+
+    /// Builds the scene of the solids and `gizmo` when it differs from the last frame's.
+    fn refresh_scene(
+        &mut self,
+        gizmo: Option<Gizmo>,
+        highlight: Option<Handle>,
+        size: egui::Vec2,
+        camera: &Camera,
+        viewport: DVec2,
+    ) {
+        let Some(built) = &mut self.built else {
+            return;
+        };
+        let key = DrawKey {
+            gizmo,
+            highlight,
+            size,
+        };
+        if built.drawn.as_ref().is_some_and(|drawn| drawn.key == key) {
+            return;
+        }
+        let scene = View3dScene {
+            solids: built
+                .solids
+                .iter()
+                .map(|(id, solid)| SceneSolid {
+                    solid: *solid,
+                    selected: built.key.selection.contains(id),
+                })
+                .collect(),
+            gizmo: gizmo
+                .map(|gizmo| gizmo.drawing(camera, viewport, highlight))
+                .unwrap_or_default(),
+        };
+        built.drawn = Some(Drawn {
+            key,
             scene: Arc::new(scene),
             generation: GENERATION.fetch_add(1, Ordering::Relaxed),
         });
@@ -104,20 +328,70 @@ impl View3dView {
 
 impl PanelView for View3dView {
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
-        let name = cx.strings().text(Text::View3dArea).to_owned();
-        let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click());
-        let response = response.accessible_name(name);
+        let label = cx.strings().text(Text::View3dArea).to_owned();
+        let sense = Sense::click_and_drag();
+        let (rect, response) = ui.allocate_exact_size(ui.available_size(), sense);
+        let response = response.accessible_name(label);
         self.shared.set_rect(rect);
         self.follow_document(cx);
         let camera = Camera::fixed();
         let viewport = dvec2(f64::from(rect.width()), f64::from(rect.height()));
+        let local =
+            |pos: egui::Pos2| dvec2(f64::from(pos.x - rect.min.x), f64::from(pos.y - rect.min.y));
+        let input = ui.input(|input| Input {
+            pressed: input.pointer.primary_pressed(),
+            down: input.pointer.primary_down(),
+            origin: input.pointer.press_origin(),
+            latest: input.pointer.latest_pos(),
+            step: input.modifiers.command,
+            escape: input.key_pressed(Key::Escape),
+        });
+
+        let was_grabbed = self.grabbed;
+        if !input.down {
+            self.drag = None;
+            self.grabbed = false;
+        }
+        if input.escape {
+            match self.drag.take() {
+                Some(drag) => cx.cancel_gesture(drag.gesture),
+                None if self.shared.tool_on() => cx.invoke(
+                    CommandId::parse(CMD_TRANSFORM_TOOL)
+                        .expect("the command id constant is a qualified name"),
+                ),
+                None => {}
+            }
+        }
+        let mode = self.shared.mode();
+        if input.pressed
+            && input.down
+            && self.drag.is_none()
+            && response.is_pointer_button_down_on()
+            && let Some(origin) = input.origin
+        {
+            self.begin_drag(mode, local(origin), input.step, &camera, viewport);
+        }
+        if let Some(now) = input.latest {
+            self.step_drag(cx, local(now), input.step, &camera, viewport);
+        }
+
+        let hovered = match (&self.drag, response.hover_pos(), self.idle_gizmo(mode)) {
+            (None, Some(at), Some(gizmo)) => gizmo.hit(&camera, viewport, local(at)),
+            _ => None,
+        };
+        let highlight = self.drag.as_ref().map(|drag| drag.handle).or(hovered);
+        let gizmo = match &self.drag {
+            Some(drag) => Some(drag.gizmo),
+            None => self.idle_gizmo(mode),
+        };
+        self.refresh_scene(gizmo, highlight, rect.size(), &camera, viewport);
 
         if response.clicked()
+            && !was_grabbed
             && let Some(at) = response.interact_pointer_pos()
             && let Some(built) = &self.built
         {
-            let local = at - rect.min;
-            let ray = camera.ray(DVec2::new(f64::from(local.x), f64::from(local.y)), viewport);
+            let ray = camera.ray(local(at), viewport);
             let hit = pick(&built.solids, &ray);
             let toggle = ui.input(|input| {
                 input.events.iter().any(|event| {
@@ -139,8 +413,10 @@ impl PanelView for View3dView {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, ui.visuals().extreme_bg_color);
         if cx.gpu_available() {
-            if let Some(built) = &self.built {
-                paint_gpu(&painter, rect, &built.scene, built.generation, &camera);
+            if let Some(built) = &self.built
+                && let Some(drawn) = &built.drawn
+            {
+                paint_gpu(&painter, rect, &drawn.scene, drawn.generation, &camera);
             }
         } else {
             let message = cx.strings().text(Text::View3dNoGpu).to_owned();

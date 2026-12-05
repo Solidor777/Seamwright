@@ -130,7 +130,7 @@ fn the_view_menu_is_laid_out_as_designed() {
     assert_eq!(menu_outline(Menu::View), expected);
 }
 
-/// The Tools menu: modes, drawing tools, options, the Walk submenu and each test mod's automatic submenu.
+/// The Tools menu: modes, the Transform submenu, drawing tools, options, the Walk submenu and each test mod's automatic submenu.
 #[test]
 fn the_tools_menu_is_laid_out_as_designed() {
     let expected = [
@@ -139,6 +139,11 @@ fn the_tools_menu_is_laid_out_as_designed() {
         "Edit Curvature [command canvas.mode_curvature]",
         "Measure [command canvas.mode_measure]",
         "Walk Pieces [command canvas.mode_walk]",
+        "Transform >",
+        "  Transform Tool [command view3d.transform_tool]",
+        "  Move Gizmo [command view3d.gizmo_move]",
+        "  Rotate Gizmo [command view3d.gizmo_rotate]",
+        "  Scale Gizmo [command view3d.gizmo_scale]",
         "---",
         "Polygon Piece [tool pattern.polygon]",
         "Rectangle Piece [tool pattern.rectangle]",

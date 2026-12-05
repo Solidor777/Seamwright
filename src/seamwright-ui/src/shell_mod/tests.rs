@@ -11,7 +11,13 @@ use crate::fixtures::PadMod;
 /// shell commands post to.
 fn shell_session() -> (Session, ShellBus) {
     let bus = ShellBus::default();
-    let (registry, _) = assemble_registry(&[], &bus, &CanvasShared::default()).unwrap();
+    let (registry, _) = assemble_registry(
+        &[],
+        &bus,
+        &CanvasShared::default(),
+        &View3dShared::default(),
+    )
+    .unwrap();
     let mut session = Session::new(Arc::new(registry));
     run(&mut session, "seamwright.new");
     (session, bus)
@@ -138,8 +144,13 @@ fn the_preferences_command_posts_its_request_and_leaves_the_document_alone() {
 /// panel's id.
 #[test]
 fn every_non_central_panel_gets_one_stable_toggle_command() {
-    let (registry, toggles) =
-        assemble_registry(&[&PadMod], &ShellBus::default(), &CanvasShared::default()).unwrap();
+    let (registry, toggles) = assemble_registry(
+        &[&PadMod],
+        &ShellBus::default(),
+        &CanvasShared::default(),
+        &View3dShared::default(),
+    )
+    .unwrap();
     let expected: BTreeMap<CommandId, PanelId> = [
         "pad.notes",
         "scene.objects",
@@ -174,7 +185,13 @@ fn every_non_central_panel_gets_one_stable_toggle_command() {
 #[test]
 fn layout_and_focus_commands_post_their_requests() {
     let bus = ShellBus::default();
-    let (registry, toggles) = assemble_registry(&[], &bus, &CanvasShared::default()).unwrap();
+    let (registry, toggles) = assemble_registry(
+        &[],
+        &bus,
+        &CanvasShared::default(),
+        &View3dShared::default(),
+    )
+    .unwrap();
     let mut s = Session::new(Arc::new(registry));
     run(&mut s, "seamwright.new");
     let name =

@@ -16,6 +16,7 @@ use seamwright_cmd::{CommandId, DockSide, PanelId, Registry};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
 
+use crate::button_row;
 use crate::generic_panel::draw_content;
 use crate::panel_context::{PaneFocus, PanelEffect, PanelEnv};
 use crate::settings_file::{SettingsError, SettingsFile, SettingsLoad};
@@ -629,6 +630,13 @@ impl Behavior<Pane> for DockBehavior<'_> {
             requested: focused && std::mem::take(self.focus_requested),
         };
         let factories = self.factories;
+        let row = factories.panel_toolbar_items(&panel);
+        if !row.is_empty() {
+            for command in button_row::show(ui, self.env, row, factories) {
+                self.effects.push(PanelEffect::Invoke(command));
+            }
+            ui.separator();
+        }
         let made = || factories.panel_view(&panel).map(|make| make());
         let view = self.views.entry(pane.panel.clone()).or_insert_with(made);
         let mut context = PanelContext::new(self.env, &panel, focus, self.effects);
