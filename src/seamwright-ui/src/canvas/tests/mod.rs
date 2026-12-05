@@ -3,6 +3,7 @@
 
 use glam::DVec2;
 
+mod at_pointer;
 mod bodice;
 mod checks;
 mod clipboard;

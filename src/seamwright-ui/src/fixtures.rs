@@ -438,6 +438,7 @@ impl Mod for PadMod {
                 .unwrap()
                 .grouped_as_options(),
             values: ParamSchema::empty(),
+            places_at_pointer: false,
             command: cmd("pad.add_note"),
             create: Arc::new(|options| {
                 let count = options.get(&pn("count")).cloned();
@@ -452,6 +453,7 @@ impl Mod for PadMod {
             default_shortcut: None,
             options: ParamSchema::empty(),
             values: ParamSchema::empty(),
+            places_at_pointer: false,
             command: cmd("pad.add_pin"),
             create: Arc::new(|_options| Box::new(TraceTool { points: Vec::new() })),
         })?;
@@ -1687,6 +1689,25 @@ impl Shell {
             false,
             Modifiers::default(),
         );
+        self.harness
+            .event(Event::ModifiersChanged(Modifiers::default()));
+        self.step();
+    }
+
+    /// Moves the held pointer to the screen position `to` and lets go of the primary button there
+    /// in the same frame, with Ctrl held, then runs frames until idle.
+    pub(crate) fn move_and_release_view3d(&mut self, to: egui::Pos2) {
+        let release = Event::PointerButton {
+            pos: to,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::COMMAND,
+        };
+        self.harness
+            .input_mut()
+            .events
+            .extend([Event::PointerMoved(to), release]);
+        self.step();
         self.harness
             .event(Event::ModifiersChanged(Modifiers::default()));
         self.step();

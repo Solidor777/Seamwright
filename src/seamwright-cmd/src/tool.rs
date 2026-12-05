@@ -373,6 +373,7 @@ pub type ToolFactory = Arc<dyn Fn(&ParamValues) -> Box<dyn Tool> + Send + Sync>;
 ///     default_shortcut: None,
 ///     options: ParamSchema::empty(),
 ///     values: ParamSchema::empty(),
+///     places_at_pointer: false,
 ///     command: CommandId::parse("marks.add").unwrap(),
 ///     create: Arc::new(|_options| Box::new(Stamp)),
 /// };
@@ -393,6 +394,9 @@ pub struct ToolDef {
     /// The interface reads a `PickKind::Value` name from the command's parameters first, then
     /// from here.
     pub values: ParamSchema,
+    /// Whether a start from a shortcut with the pointer over the canvas places at the pointer at
+    /// once, as a click there would, instead of waiting for the user to click.
+    pub places_at_pointer: bool,
     /// The command the tool issues when it finishes. Any mod may have registered it.
     pub command: CommandId,
     /// Makes a running tool.

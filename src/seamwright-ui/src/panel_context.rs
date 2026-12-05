@@ -71,6 +71,9 @@ pub(crate) struct PanelEnv<'a> {
     pub(crate) platform: Platform,
     /// Whether panels may draw on the GPU.
     pub(crate) gpu_available: bool,
+    /// Whether a key press goes to something other than a shortcut: a text field has the focus, or
+    /// the parameter prompt, the command palette or a dialog is open.
+    pub(crate) keys_blocked: bool,
 }
 
 /// Draws the menu entry of `command` and returns whether it was clicked. A command no mod
@@ -145,6 +148,8 @@ pub struct PanelContext<'a> {
     platform: Platform,
     /// Whether panels may draw on the GPU.
     gpu_available: bool,
+    /// Whether a key press goes to something other than a shortcut.
+    keys_blocked: bool,
     /// Whether the pane is the one the keyboard chose or the pointer last clicked.
     focused: bool,
     /// Whether the pane received the focus by keyboard and the view has not yet been told.
@@ -171,6 +176,7 @@ impl<'a> PanelContext<'a> {
             toggles: env.toggles,
             platform: env.platform,
             gpu_available: env.gpu_available,
+            keys_blocked: env.keys_blocked,
             focused: focus.focused,
             focus_requested: focus.requested,
             effects,
@@ -340,6 +346,13 @@ impl<'a> PanelContext<'a> {
         self.gpu_available
     }
 
+    /// Whether a key press goes to something other than a shortcut: a text field has the focus,
+    /// or the parameter prompt, the command palette or a dialog is open. A view acts on a key
+    /// press only while this is false.
+    pub(crate) fn keys_blocked(&self) -> bool {
+        self.keys_blocked
+    }
+
     /// Asks the shell to start `tool`, or start it again, with the options the user last gave
     /// it, after the frame. It is the path the Tools menu takes.
     ///
@@ -485,6 +498,7 @@ impl<'a> PanelContext<'a> {
             toggles: self.toggles,
             platform: self.platform,
             gpu_available: self.gpu_available,
+            keys_blocked: self.keys_blocked,
         };
         if command_entry(ui, env, command) {
             self.invoke(command.clone());

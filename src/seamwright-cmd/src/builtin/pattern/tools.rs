@@ -833,6 +833,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
                 .expect("the polygon options have distinct names")
                 .grouped_as_options(),
             values: polygon_values(),
+            places_at_pointer: false,
             command: command_id(command),
             create: Arc::new(move |options| {
                 let closed = options.get(&pn(CLOSED)) != Some(&Value::Bool(false));
@@ -895,6 +896,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
             default_shortcut: shortcut(chord),
             options,
             values: ParamSchema::empty(),
+            places_at_pointer: false,
             command: command_id(command),
             create: Arc::new(move |options| {
                 Box::new(ShapeTool {
@@ -919,6 +921,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         default_shortcut: shortcut("F"),
         options: freehand_options,
         values: ParamSchema::empty(),
+        places_at_pointer: false,
         command: command_id(CMD_CREATE_FREEHAND),
         create: Arc::new(|options| {
             Box::new(FreehandTool {
@@ -932,6 +935,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         default_shortcut: shortcut("Mod+V"),
         options: ParamSchema::empty(),
         values: ParamSchema::empty(),
+        places_at_pointer: true,
         command: command_id(CMD_PASTE),
         create: Arc::new(|_| Box::new(PasteHereTool)),
     })?;
@@ -945,6 +949,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         values: ParamSchema::new(vec![size_def(LENGTH, "Length")])
             .expect("the round corner values have distinct names")
             .grouped_as_options(),
+        places_at_pointer: false,
         command: command_id(CMD_SMOOTH_CORNER),
         create: Arc::new(|options| {
             Box::new(RoundCornerTool {
@@ -959,6 +964,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         default_shortcut: None,
         options: perpendicular_options(),
         values: ParamSchema::empty(),
+        places_at_pointer: false,
         command: command_id(CMD_ADD_PERPENDICULAR_LINE),
         create: Arc::new(|options| {
             Box::new(PerpendicularTool {
