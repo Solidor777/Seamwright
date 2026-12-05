@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Tests of drawing on the canvas: the tool gestures, the Shift constraint and the tool strip.
+//! Tests of drawing on the canvas: the tool gestures and the Shift constraint.
 
 use egui::Modifiers;
 use glam::dvec2;
@@ -76,27 +76,6 @@ fn a_second_typed_edge_length_replaces_the_first() {
     let p = g.point(v[2]).unwrap();
     let q = g.point(v[1]).unwrap();
     assert_close((p - q).length(), 50.0, 1e-6);
-}
-
-/// The strip names each of its buttons.
-#[test]
-fn the_tool_strip_names_its_buttons() {
-    let shell = Shell::start();
-    for label in [
-        "Select Pieces",
-        "Edit Points",
-        "New Circle Piece…",
-        "New Spiral Piece…",
-    ] {
-        assert!(shell.has(label), "{label}");
-    }
-}
-
-/// The strip is one named group.
-#[test]
-fn the_tool_strip_is_a_named_group() {
-    let shell = Shell::start();
-    assert!(shell.has("Drawing tools"));
 }
 
 /// A shape with no height is refused in the status line and no piece or undo step results.

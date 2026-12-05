@@ -10,10 +10,10 @@ use std::sync::Arc;
 
 use glam::DVec2;
 use seamwright_cmd::builtin::pattern::{
-    CMD_ADD_CURVE_POINT, CMD_ADD_POINT, CMD_ADD_POINT_AT_INTERSECTION, CMD_SPLIT_SEGMENT,
-    TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE, TOOL_INTERNAL_POLYGON,
-    TOOL_INTERNAL_RECTANGLE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON, TOOL_RECTANGLE,
-    TOOL_ROUND_CORNER,
+    CMD_ADD_CURVE_POINT, CMD_ADD_POINT, CMD_ADD_POINT_AT_INTERSECTION, CMD_CREATE_CIRCLE,
+    CMD_CREATE_SPIRAL, CMD_SPLIT_SEGMENT, TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE,
+    TOOL_INTERNAL_POLYGON, TOOL_INTERNAL_RECTANGLE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON,
+    TOOL_RECTANGLE, TOOL_ROUND_CORNER,
 };
 use seamwright_cmd::{
     CheckKind, CommandContext, CommandDef, CommandError, CommandId, DockSide, InterfaceSettings,
@@ -29,6 +29,13 @@ use seamwright_doc::{
 use crate::units::display_number;
 use crate::{DisplayUnits, Icon, PanelEdge, Strings, Text, UiMod, UiRegistrar, UiRegistryError};
 
+/// The pick-mode buttons at the top of the canvas's grid. Each shows as pressed while its mode is
+/// on and no tool runs, through the mode command's check mark.
+const GRID_MODES: [(&str, Icon); 2] = [
+    (CMD_MODE_PIECES, Icon::ARROW_POINTER),
+    (CMD_MODE_POINTS, Icon::BEZIER_CURVE),
+];
+
 /// The tool buttons of the canvas's grid, top to bottom.
 const GRID_TOOLS: [(&str, Icon); 9] = [
     (TOOL_POLYGON, Icon::DRAW_POLYGON),
@@ -42,8 +49,11 @@ const GRID_TOOLS: [(&str, Icon); 9] = [
     (TOOL_ROUND_CORNER, Icon::CIRCLE_HALF_STROKE),
 ];
 
-/// The command buttons of the canvas's grid, after the tool buttons.
-const GRID_COMMANDS: [(&str, Icon); 4] = [
+/// The command buttons of the canvas's grid, after the tool buttons: the circle and spiral
+/// pieces, which ask for their parameters, then the point commands.
+const GRID_COMMANDS: [(&str, Icon); 6] = [
+    (CMD_CREATE_CIRCLE, Icon::CIRCLE_DOT),
+    (CMD_CREATE_SPIRAL, Icon::HURRICANE),
     (CMD_ADD_POINT, Icon::LOCATION_DOT),
     (CMD_ADD_CURVE_POINT, Icon::ROUTE),
     (CMD_SPLIT_SEGMENT, Icon::SCISSORS),
@@ -926,6 +936,11 @@ impl UiMod for CanvasUiMod {
         let factory = Arc::new(move || Box::new(CanvasView::new(shared.clone())) as _);
         registrar.panel_view(&panel, factory)?;
         registrar.panel_toolbar_edge(&panel, PanelEdge::Right)?;
+        for (id, icon) in GRID_MODES {
+            let command =
+                CommandId::parse(id).expect("the command id constants are qualified names");
+            registrar.panel_toolbar_item(&panel, &command, icon)?;
+        }
         for (id, icon) in GRID_TOOLS {
             let tool = ToolId::parse(id).expect("the tool id constants are qualified names");
             registrar.panel_tool_item(&panel, &tool, icon)?;

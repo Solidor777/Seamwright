@@ -6,7 +6,9 @@ use glam::dvec2;
 use crate::fixtures::{Shell, pattern_geometry, shell_rect, undo_len};
 
 /// The grid's buttons in the order they are registered.
-const GRID_LABELS: [&str; 13] = [
+const GRID_LABELS: [&str; 17] = [
+    "Select Pieces",
+    "Edit Points",
     "Polygon Piece",
     "Rectangle Piece",
     "Ellipse Piece",
@@ -16,15 +18,18 @@ const GRID_LABELS: [&str; 13] = [
     "Internal Ellipse",
     "Perpendicular Line",
     "Round Corner",
+    "New Circle Piece…",
+    "New Spiral Piece…",
     "Add Point…",
     "Add Curve Point…",
     "Split Segment…",
     "Add Point at Intersection…",
 ];
 
-/// The grid holds the nine tools then the four commands, filled row by row in two columns.
+/// The grid holds the two pick modes, the nine tools, the circle and spiral pieces, then the four
+/// point commands, filled row by row in two columns.
 #[test]
-fn the_grid_holds_the_tools_then_the_commands_in_order() {
+fn the_grid_holds_the_modes_tools_and_commands_in_order() {
     let shell = Shell::start();
     let rects: Vec<_> = GRID_LABELS
         .iter()
@@ -73,6 +78,30 @@ fn a_tool_button_starts_its_tool_and_shows_pressed_while_it_runs() {
     assert_eq!(undo_len(&shell), 0);
     shell.press("Escape");
     assert_eq!(shell.is_checked("Freehand Piece"), Some(false));
+}
+
+/// The pick-mode button of the canvas's mode shows as pressed while no tool runs, a click on the
+/// other one switches the mode, and neither shows pressed while a tool runs.
+#[test]
+fn a_mode_button_shows_pressed_for_the_canvas_mode() {
+    let mut shell = Shell::start();
+    assert_eq!(shell.is_checked("Select Pieces"), Some(true));
+    assert_eq!(shell.is_checked("Edit Points"), Some(false));
+    shell.click("Edit Points");
+    assert_eq!(shell.is_checked("Select Pieces"), Some(false));
+    assert_eq!(shell.is_checked("Edit Points"), Some(true));
+    shell.click("Polygon Piece");
+    assert_eq!(shell.is_checked("Edit Points"), Some(false));
+    assert_eq!(undo_len(&shell), 0);
+}
+
+/// A click on the circle button asks for the circle's parameters through its prompt.
+#[test]
+fn the_circle_button_asks_for_its_parameters() {
+    let mut shell = Shell::start();
+    shell.click("New Circle Piece…");
+    assert!(shell.prompt_open());
+    assert_eq!(undo_len(&shell), 0);
 }
 
 /// A click on a command button runs the command through the one invocation path: Split Segment

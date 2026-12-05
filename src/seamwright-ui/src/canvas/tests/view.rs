@@ -54,20 +54,45 @@ fn drawing_the_first_piece_keeps_the_view() {
     assert_eq!(after.centre, before.centre);
 }
 
-/// Zoom Fit keeps the fitted pieces clear of the tool strip, on the left edge of the canvas.
+/// Zoom Fit keeps the fitted pieces clear of the tool grid, along the right edge of the canvas
+/// pane.
 #[test]
-fn zoom_fit_keeps_pieces_clear_of_the_tool_strip() {
+fn zoom_fit_keeps_pieces_clear_of_the_tool_grid() {
     let mut shell = Shell::start();
     shell.run_pattern(
         "pattern.create_rectangle",
         &[("width", Value::mm(600.0)), ("height", Value::mm(100.0))],
     );
     shell.run_command("canvas.zoom_fit");
-    let left = shell.canvas_screen_of(glam::dvec2(0.0, 50.0)).x;
-    let strip = shell.right_edge_of("Select Pieces");
+    let right = shell.canvas_screen_of(glam::dvec2(600.0, 50.0)).x;
+    let grid = shell.rect_of("Select Pieces").min.x;
     assert!(
-        left >= strip,
-        "piece starts at {left}, strip ends at {strip}"
+        right <= grid,
+        "piece ends at {right}, grid starts at {grid}"
+    );
+}
+
+/// Zoom Fit keeps the fitted pieces clear of the rulers on the left and top edges of the canvas.
+#[test]
+fn zoom_fit_keeps_pieces_clear_of_the_rulers() {
+    let mut shell = Shell::start();
+    shell.run_pattern(
+        "pattern.create_rectangle",
+        &[("width", Value::mm(600.0)), ("height", Value::mm(100.0))],
+    );
+    shell.run_command("canvas.zoom_fit");
+    let view = shell.app().canvas_status().unwrap().view;
+    let corner = view.to_screen(glam::dvec2(0.0, 100.0));
+    let ruler = f64::from(crate::canvas::rulers::RULER_POINTS);
+    assert!(
+        corner.x >= ruler,
+        "piece starts {} points from the left edge",
+        corner.x
+    );
+    assert!(
+        corner.y >= ruler,
+        "piece top {} points from the top edge",
+        corner.y
     );
 }
 

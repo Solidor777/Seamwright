@@ -38,7 +38,6 @@
 
 ## Owner rulings pending
 
-- Rule whether Create Circle, Create Spiral and the two pick-mode buttons move from the strip on the 2D canvas's left edge into its drafting tool grid on the right edge.
 - Whether to add the line saying the project instruction file overrides other instructions back to that file.
 - Approve or reject each entry proposed in `.claude/comment-scan-allowlist.toml`.
 - Rule whether changing the active document ends a running tool; it keeps running today and acts on the newly active document.

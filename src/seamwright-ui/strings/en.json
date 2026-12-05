@@ -75,7 +75,6 @@
     "canvas.area": "Pattern canvas",
     "view3d.area": "3D view",
     "view3d.no_gpu": "The 3D view needs a graphics adapter, and none is available.",
-    "canvas.tool_strip": "Drawing tools",
     "canvas.ruler_corner": "Ruler origin",
     "canvas.unlock_piece": "Unlock Piece",
     "canvas.unlock_contour": "Unlock Contour",
