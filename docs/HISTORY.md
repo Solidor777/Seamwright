@@ -78,3 +78,21 @@
 - Listed panels by name with checks, saved layouts, recent files and, in Window, the open documents (the internal command `shell.activate_document`).
 - `app/tests/menu_size.rs` pins one column for every menu and submenu at 800 by 600 pixels.
 - Wrote `references/menus.md` in the interface skill and updated the command and pattern skills.
+
+## 2026-12-04 — Primitives and the 3D view
+
+- Added exact solids in the geometry crate: cone, cuboid, capsule and sphere placed by position, three rotation angles and a uniform scale, with meshes at a stated tolerance, closed-form ray hits and bounds, and `rotation_matrix` and `rotation_angles` for the world X, Y, Z rotation order.
+- Added the 3D point and rotation values to the document, with their file forms `point3_mm` and `rotation_rad`; the native format version stays 1.
+- Added property groups to parameter schemas (`ParamGroup`, `OPTIONS_GROUP`, `grouped_as_options`); every schema is grouped and the interface draws each group under a heading.
+- Added the components `x`, `y` and `z` to `seamwright.set_param`, so one coordinate of a 3D point or one angle of a rotation changes alone.
+- Replaced the pattern delete with one shared Delete (`seamwright.delete`) that asks the delete rule each kind registered with `Registrar::delete_rule`; a selection of pieces and primitives deletes in one undo step.
+- Added the scene mod: cone, cube, capsule and sphere kinds, the four add commands in an Add Primitive submenu of Piece, the internal `scene.transform`, and the `scene.objects` panel.
+- Added the 3D renderer (`View3dRenderer`: lit solids, a ground grid, a depth buffer shared with the canvas pipelines), a fixed camera, CPU picking and the 3D view panel.
+- Added the Transform tool: a gizmo with move, rotate and scale handles in world axes, shown while the tool is on and the selection holds a primitive; `view3d.transform_tool` and the mode commands on G, T and S; one drag is one undo step and Escape cancels it. The Tools menu holds one Transform submenu.
+- Added arithmetic in every number, length, angle and point field and in the snap step, with refused text kept in the error colour.
+- Added a unit choice per length property (mm, cm, in) kept with the layout, and the layouts file version 2; each settings file carries its own version.
+- Added the object list panel of pieces and primitives, sharing one selection with the 2D canvas and the 3D view.
+- Added a shared row of seven icon buttons under the menu bar and a grid of icon buttons along the outer edge of each view (`UiRegistrar::panel_toolbar_item`, `panel_tool_item`, `panel_toolbar_edge`, `toolbar_dropdown`); the 2D canvas's grid holds the drafting tools and the point-adding commands, the 3D view's the four primitives and the Transform tool with a dropdown of its modes.
+- Made Paste place the copied objects at the pointer through `ToolDef::places_at_pointer`, and kept the paste at the original position as Paste in Place.
+- Added the exit tests: a document with one of each primitive, placed with the gizmo and typed fields, saves and reopens unchanged.
+- Wrote the scene skill and updated the core, geometry, document, command, render, interface and pattern skills; moved text out of the command and interface skills into reference files to keep each under its size limit.

@@ -26,7 +26,7 @@ What other crates call (all re-exported at the crate root unless noted):
 
 What this crate calls: `seamwright-geom` (workspace), `glam` (`DVec2` for points), `serde_json` (JSON trees, built and read by hand), `zip` (the container), `thiserror`, `tracing`.
 
-The module `scene` holds the four primitive kinds (`scene.cone`, `scene.cube`, `scene.capsule`, `scene.sphere`), `solid_of` (object to `Solid`, `None` for another kind or values that make no solid), `default_values` and `placement_values`. Each kind's schema defaults are the values of a new primitive standing on the ground.
+The module `scene` holds the four primitive kinds (`scene.cone`, `scene.cube`, `scene.capsule`, `scene.sphere`), each with the groups `GROUP_TRANSFORM` (`position`, `rotation`, `scale`) and `GROUP_SHAPE` (its sizes), `solid_of` (object to `Solid`, `None` for another kind or values that make no solid), `default_values` (a new primitive standing on the ground) and `placement_values` (a `Solid`'s position, rotation, scale and sizes by parameter name, the inverse of `solid_of`). The scene skill (`seamwright-codebase-scene`) owns it.
 
 The module `pattern` holds the sewing-pattern kinds, typed views, `PatternGeometry` and `pattern::measure` (headless `contour_position`, `length_along`, `internal_distances` and `walk_pose`, which read a document and never change one); `seamwright-codebase-pattern` owns it. Its `PatternGeometry::is_locked` answers whether a kept object, or a piece or contour that owns it, has `locked` set.
 

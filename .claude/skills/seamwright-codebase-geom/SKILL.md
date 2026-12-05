@@ -5,7 +5,7 @@ description: Use before reading, planning, implementing or reviewing code under 
 
 # Seamwright codebase: the geometry crate
 
-`seamwright-geom` is the headless geometry base: errors, boxes, curves, paths, offsets, fitting, reduction and triangulation. Load `seamwright-codebase-core` first for the project-wide rules.
+`seamwright-geom` is the headless geometry base: errors, boxes, curves, paths, offsets, fitting, reduction, triangulation and the 3D solids. Load `seamwright-codebase-core` first for the project-wide rules.
 
 ## Seams
 
@@ -16,6 +16,8 @@ description: Use before reading, planning, implementing or reviewing code under 
 ## Invariants
 
 - Millimetres and radians, both `f64`; pattern space is y up.
+- World space of the solids is right-handed, Y up. A rotation is three angles applied about world X, then Y, then Z: `rotation_matrix(angles)` is `Rz(z) * Ry(y) * Rx(x)`, and `rotation_angles` inverts it (y in [-pi/2, pi/2]; at gimbal lock the x and z split is one of several that give the same matrix).
+- A capsule's `height` is its length end to end; a height under twice the radius is accepted and every query (mesh, ray hit, bounds) treats it as a sphere of that radius (`capsule_half_axis`).
 - Lengths and point-at-length use quadrature on the exact curve, never a polyline.
 - Flattening exists only for drawing, picking and triangulation.
 - No function panics on caller data: no `unwrap`, `expect` or unchecked indexing on it. An index the code derived from the same slice is indexed directly; a `.get` with a silent fallback on such an index is not used, so a broken invariant panics instead of producing wrong output.
@@ -46,6 +48,7 @@ description: Use before reading, planning, implementing or reviewing code under 
 | `simplify` | `simplify_polyline` | Douglas and Peucker 1973 |
 | `reduce` | `ReduceTarget`, `ReducedChain`, `reduce_spline_vias`, `reduce_cubic_chain` | Greedy least-deviation elimination (Visvalingam and Whyatt 1993) |
 | `triangulate` | `Triangulation`, `triangulate` | Ear clipping with hole bridges (Eberly 2008) |
+| `solid` (`solid/mod.rs`, `mesh.rs`, `hit.rs`) | `Solid`, `SolidShape` (cone, cuboid, capsule, sphere), `TriMesh`, `Ray3`, `Aabb3`, `rotation_matrix`, `rotation_angles` | `Solid::ray_hit` is closed form in the local frame (ray and quadric roots; slab test, Kay and Kajiya 1986); `Solid::mesh` cuts each circle into the fewest segments (at least 8) whose deviation is within the tolerance: the chord sagitta for the cone, the circumcentre distance of an equatorial triangle for the sphere and capsule ends (a triangle on a doubly curved surface strays further than its edge sagitta); `Solid::bounds` is exact |
 
 ## Who calls what
 
@@ -54,6 +57,7 @@ description: Use before reading, planning, implementing or reviewing code under 
 - `catmull_rom`: `segment_curves` (spline segments). `fit_cubics`, `offset_curve` and the `archimedean_*` functions: the freehand and spiral creation commands. `reduce_spline_vias` and `reduce_cubic_chain`: `pattern.reduce_points`. `triangulate`: `build_scene` fills.
 - `rotation_about`, `scale_about` and `reflection_across`: the transform commands, paste and the measure walk pose. `rotation_about` is also called by `ops::extent_along` (`ops.rs`) and `reflection_across` by the polygon creation in `create.rs`.
 - `offset_path` and `simplify_polyline` have no caller outside this crate.
+- `Solid::new`: `seamwright_doc::scene::solid_of` (an object to a placed solid) and the gizmo drag in `seamwright-render` (`view3d/gizmo.rs`, which also calls `rotation_matrix` and `rotation_angles`). `Solid::ray_hit`: `view3d::pick`. `Solid::mesh`: `view3d::View3dRenderer` at `MESH_TOLERANCE_MM`. `Solid::bounds`: the gizmo centre and `selection_centre`. The scene skill (`seamwright-codebase-scene`) holds the whole chain.
 
 ## Fitting, reduction and triangulation gotchas
 
