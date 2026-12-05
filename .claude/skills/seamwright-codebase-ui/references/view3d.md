@@ -13,3 +13,6 @@
 - **Fixtures.** `Shell::press_view3d`, `move_view3d`, `release_view3d` and `drag_view3d` (press, moves, release as synthetic pointer events, with Ctrl optional). Tests: `view3d/tests/gizmo.rs` (a `cone_shell` has the tool on), `view3d/tests/row.rs`, and the rows in `app/tests/exit_cases/view3d.rs`.
 - **Not tested.** The hover highlight of a handle: drawing is private and tests run without a GPU.
 
+## The object list
+
+`scene.objects` (left dock) is drawn by `ObjectListView` (`object_list.rs`), registered by `SceneUiMod` (`scene_ui_mod.rs`, after `View3dUiMod`). It lists the pieces, then the primitives, in object id order. A piece row shows its `name`, any other row (or an unnamed piece) shows `Text::ObjectsNumbered` with the kind label and the 1-based position among the objects of that kind. It reads the session selection each frame and queues `set_selection` through `PanelContext`; `after_list_click` is the pure click rule (click, Ctrl-click toggle, Shift-click range from the view's anchor). Tests: `Shell::click_with` clicks a label with modifiers held, `is_selected` reads a selectable label's toggled state.

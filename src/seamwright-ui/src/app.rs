@@ -43,6 +43,7 @@ use crate::recovery_ui::{
     RecoveryDialog, SESSION_FILE, SESSION_TAG, SessionList, recent_from_json, recent_to_json,
     resolve_all, session_from_json, session_to_json, show_dialog,
 };
+use crate::scene_ui_mod::SceneUiMod;
 use crate::settings_file::{SETTINGS_VERSION, SettingsFile, SettingsLoad};
 use crate::shell_mod::{CMD_SAVE_LAYOUT, ShellBus, ShellRequest, assemble_registry};
 use crate::shell_ui_mod::ShellUiMod;
@@ -423,6 +424,7 @@ impl ShellApp {
             Box::new(ShellUiMod),
             Box::new(CanvasUiMod::new(canvas.clone())),
             Box::new(View3dUiMod::new(view3d.clone())),
+            Box::new(SceneUiMod),
         ];
         ui_mods.extend(config.ui_mods);
         let ui_refs: Vec<&dyn UiMod> = ui_mods.iter().map(|a_mod| a_mod.as_ref()).collect();
