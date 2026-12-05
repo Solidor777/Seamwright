@@ -1,6 +1,6 @@
 ---
 name: seamwright-codebase-scene
-description: Use before reading, planning, implementing or reviewing code under src/seamwright-doc/src/scene/, src/seamwright-cmd/src/builtin/scene/, src/seamwright-render/src/view3d/, src/seamwright-ui/src/view3d/ or src/seamwright-ui/src/object_list.rs, or any work on primitives (cone, cube, capsule, sphere), the 3D view, the transform gizmo, the object list or the solids in seamwright-geom. Holds the scene domain's seams across four crates, the invariants every change must keep, the gotchas that are not obvious from the code, and where the tests and fixtures are.
+description: Use before reading, planning, implementing or reviewing code under src/seamwright-doc/src/scene/, src/seamwright-cmd/src/builtin/scene/, src/seamwright-render/src/view3d/, src/seamwright-ui/src/view3d/ or src/seamwright-ui/src/object_list.rs, or any work on primitives (cone, cube, capsule, sphere), the 3D view, the transform gizmo, the object list or the solids in seamwright-geom. Holds the scene domain's seams across five crates, the invariants every change must keep, the gotchas that are not obvious from the code, and where the tests and fixtures are.
 ---
 
 # Seamwright codebase: the scene domain

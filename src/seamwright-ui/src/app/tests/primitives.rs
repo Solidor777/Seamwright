@@ -4,13 +4,13 @@
 
 use std::path::PathBuf;
 
-use glam::{DVec2, DVec3};
-use seamwright_doc::scene::solid_of;
+use glam::DVec3;
 use seamwright_doc::{Object, ObjectId, Value};
-use seamwright_render::view3d::{Camera, selection_centre};
 
 use super::exit_cases::click_menu;
-use crate::fixtures::{FakeDialogs, Shell, undo_len, value_of};
+use crate::fixtures::{
+    FakeDialogs, Shell, centre_and_unit, length, object_ids, triple, undo_len, value_of,
+};
 
 /// The menu command that turns the Transform tool on and off.
 const TRANSFORM_TOOL: &str = "view3d.transform_tool";
@@ -19,38 +19,6 @@ const TRANSFORM_TOOL: &str = "view3d.transform_tool";
 fn objects(shell: &Shell) -> Vec<Object> {
     let open = shell.app().session().active_document().unwrap();
     open.editor().document().objects().cloned().collect()
-}
-
-/// The ids of the objects of the active document, in order.
-fn ids(shell: &Shell) -> Vec<ObjectId> {
-    objects(shell).iter().map(Object::id).collect()
-}
-
-/// The point parameter `name` of the object `id`, in millimetres or radians.
-fn triple(shell: &Shell, id: ObjectId, name: &str) -> DVec3 {
-    match value_of(shell, id, name) {
-        Value::Point3(v) | Value::Rotation(v) => v,
-        other => panic!("{name} is {other:?}"),
-    }
-}
-
-/// The length parameter `name` of the object `id`, in millimetres.
-fn length(shell: &Shell, id: ObjectId, name: &str) -> f64 {
-    match value_of(shell, id, name) {
-        Value::Number { value, .. } => value,
-        other => panic!("{name} is {other:?}"),
-    }
-}
-
-/// The gizmo centre of the object `id` in millimetres and the millimetres one point of the
-/// view stands for there.
-fn centre_and_unit(shell: &Shell, id: ObjectId) -> (DVec3, f64) {
-    let open = shell.app().session().active_document().unwrap();
-    let object = open.editor().document().object(id).unwrap();
-    let centre = selection_centre(&[solid_of(object).unwrap()]).unwrap();
-    let rect = shell.app().view3d_rect().unwrap();
-    let viewport = DVec2::new(f64::from(rect.width()), f64::from(rect.height()));
-    (centre, Camera::fixed().pixel_size_at(centre, viewport))
 }
 
 /// Drags the Move arrow of the object `id` along world X by `distance` millimetres.
@@ -102,7 +70,7 @@ fn save_close_open(shell: &mut Shell, dialogs: &FakeDialogs, name: &str) -> Path
 fn a_cone_from_the_menu_typed_and_moved_saves_and_reopens_the_same() {
     let (mut shell, dialogs) = Shell::start_with_dialogs();
     click_menu(&mut shell, "scene.add_cone");
-    let cone = ids(&shell)[0];
+    let cone = object_ids(&shell)[0];
     shell.enter_value("Height", "300+300");
     assert_eq!(shell.field_number("Height"), Some(600.0));
     assert_eq!(length(&shell, cone, "height"), 600.0);
@@ -148,7 +116,7 @@ fn one_of_each_primitive_placed_with_the_gizmo_and_typed_fields_saves_and_reopen
     }
     shell.show_panel("view3d.main");
     click_menu(&mut shell, TRANSFORM_TOOL);
-    let ids = ids(&shell);
+    let ids = object_ids(&shell);
     let rows = [
         ("Cone 1", -600.0, "Height", "200+100"),
         ("Cube 1", -200.0, "Width", "150*2"),

@@ -5,22 +5,16 @@ use egui::Modifiers;
 use seamwright_doc::{ObjectId, Value};
 
 use super::after_list_click;
-use crate::fixtures::Shell;
+use crate::fixtures::{Shell, object_ids};
 
 /// The object with the raw id `raw`.
 fn id(raw: u64) -> ObjectId {
     ObjectId::from_raw(raw).unwrap()
 }
 
-/// The ids of the active document's objects in id order.
-fn ids(shell: &Shell) -> Vec<ObjectId> {
-    let open = shell.app().session().active_document().unwrap();
-    open.editor().document().objects().map(|o| o.id()).collect()
-}
-
 /// The ids of the two cones, the last two objects of the document.
 fn cones(shell: &Shell) -> Vec<ObjectId> {
-    let all = ids(shell);
+    let all = object_ids(shell);
     all[all.len() - 2..].to_vec()
 }
 
@@ -124,7 +118,7 @@ fn a_selection_made_in_the_3d_view_shows_in_the_list() {
     let mut shell = Shell::start();
     shell.show_panel("view3d.main");
     shell.run_command("scene.add_cube");
-    let cube = ids(&shell)[0];
+    let cube = object_ids(&shell)[0];
     shell.select(&[]);
     assert!(!shell.is_selected("Cube 1"));
     let at = shell.view3d_point(glam::dvec3(0.0, 100.0, 100.0));

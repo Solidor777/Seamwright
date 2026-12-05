@@ -10,6 +10,7 @@
   "src/seamwright-cmd/src/builtin/scene/": "seamwright-codebase-scene",
   "src/seamwright-render/src/view3d/": "seamwright-codebase-scene",
   "src/seamwright-ui/src/view3d/": "seamwright-codebase-scene",
+  "src/seamwright-ui/src/object_list.rs": "seamwright-codebase-scene",
   "src/seamwright-render/": "seamwright-codebase-render",
   "src/seamwright-ui/": "seamwright-codebase-ui",
   "src/seamwright/": "seamwright-codebase-ui",

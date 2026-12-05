@@ -21,10 +21,8 @@ fn the_paste_shortcut_places_the_copy_at_the_pointer() {
     assert_eq!(undo_len(&shell), 1);
     let geometry = pattern_geometry(&shell);
     let centre = piece_bounds(&shell, geometry.pieces()[0].id).centre();
-    // The prompt bar of the running tool changes the canvas height by a few points while the
-    // tool runs, which moves the view's centre vertically, so only x is exact.
-    assert!((centre.x - 120.0).abs() < 1.0, "{centre}");
-    assert!((centre.y - 20.0).abs() < 20.0, "{centre}");
+    assert!((centre.x - 120.0).abs() < 1e-3, "{centre}");
+    assert!((centre.y - 20.0).abs() < 1e-3, "{centre}");
     assert_eq!(shell.app().session().active_tool(), None);
 }
 

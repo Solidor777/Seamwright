@@ -15,7 +15,7 @@ use egui::accesskit::{Role, Toggled};
 use egui::{Event, Key, Modifiers};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 use seamwright_cmd::builtin::pattern::ops::objects_bounds;
 use seamwright_cmd::{
     CommandDef, CommandError, CommandId, DockSide, Key as ChordKey, KeyChord, MessageDef, Mod,
@@ -24,11 +24,13 @@ use seamwright_cmd::{
     ToolStep, ToolView,
 };
 use seamwright_doc::pattern::PatternGeometry;
+use seamwright_doc::scene::solid_of;
 use seamwright_doc::{
     ChoiceOption, Document, KindId, KindSchema, Message, Object, ObjectId, ParamDef, ParamGroup,
     ParamName, ParamSchema, ParamType, ParamValues, QualifiedName, Unit, Value,
 };
 use seamwright_geom::Aabb;
+use seamwright_render::view3d::{Camera, selection_centre};
 
 use seamwright_doc::native;
 
@@ -2018,6 +2020,40 @@ pub(crate) fn value_of(shell: &Shell, id: ObjectId, param: &str) -> Value {
     let open = shell.app().session().active_document().unwrap();
     let object = open.editor().document().object(id).unwrap();
     object.value(&pn(param)).unwrap().clone()
+}
+
+/// The ids of the active document's objects in id order.
+pub(crate) fn object_ids(shell: &Shell) -> Vec<ObjectId> {
+    let open = shell.app().session().active_document().unwrap();
+    open.editor().document().objects().map(|o| o.id()).collect()
+}
+
+/// The point or rotation parameter `name` of the object `id`, in millimetres or radians.
+pub(crate) fn triple(shell: &Shell, id: ObjectId, name: &str) -> DVec3 {
+    match value_of(shell, id, name) {
+        Value::Point3(v) | Value::Rotation(v) => v,
+        other => panic!("{name} is {other:?}"),
+    }
+}
+
+/// The length parameter `name` of the object `id`, in millimetres.
+pub(crate) fn length(shell: &Shell, id: ObjectId, name: &str) -> f64 {
+    match value_of(shell, id, name) {
+        Value::Number { value, .. } => value,
+        other => panic!("{name} is {other:?}"),
+    }
+}
+
+/// The gizmo centre of the primitive `id` in millimetres and the millimetres one point of the
+/// 3D view stands for there. Both come from the camera the view draws with, so a test that aims
+/// at a handle follows a change of camera.
+pub(crate) fn centre_and_unit(shell: &Shell, id: ObjectId) -> (DVec3, f64) {
+    let open = shell.app().session().active_document().unwrap();
+    let object = open.editor().document().object(id).unwrap();
+    let centre = selection_centre(&[solid_of(object).unwrap()]).unwrap();
+    let rect = shell.app().view3d_rect().unwrap();
+    let viewport = DVec2::new(f64::from(rect.width()), f64::from(rect.height()));
+    (centre, Camera::fixed().pixel_size_at(centre, viewport))
 }
 
 /// The number of steps the active document's undo history holds.
