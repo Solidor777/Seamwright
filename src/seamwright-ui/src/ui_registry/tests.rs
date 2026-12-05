@@ -477,7 +477,10 @@ fn panel_rows_and_dropdowns_are_checked() {
     let registry = Registry::from_mods([&PanelAndCommandsMod as &dyn Mod]).unwrap();
     let ui = UiRegistry::build(&registry, &[&PANEL_ROW_UI as &dyn UiMod]).unwrap();
     let second = CommandId::parse("view.second").unwrap();
-    assert_eq!(ui.panel_toolbar_items(&list()), [(wave(), Icon::SAVE)]);
+    assert_eq!(
+        ui.panel_toolbar_items(&list()),
+        [(Action::Command(wave()), Icon::SAVE)]
+    );
     assert!(ui.toolbar_items().is_empty());
     assert_eq!(ui.toolbar_choices(&wave()), [second]);
     assert!(
@@ -504,6 +507,63 @@ fn panel_rows_and_dropdowns_are_checked() {
     assert!(matches!(
         refused(&TWO_DROPDOWNS_UI),
         Some(UiRegistryError::DuplicatePlacement(_))
+    ));
+}
+
+/// A panel with its grid on the right edge.
+const RIGHT_EDGE_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| registrar.panel_toolbar_edge(&list(), PanelEdge::Right),
+};
+
+/// A panel given an edge twice.
+const TWO_EDGES_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        registrar.panel_toolbar_edge(&list(), PanelEdge::Right)?;
+        registrar.panel_toolbar_edge(&list(), PanelEdge::Left)
+    },
+};
+
+/// An edge for a panel no mod registered.
+const GHOST_EDGE_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        let ghost = PanelId::parse("view.ghost").unwrap();
+        registrar.panel_toolbar_edge(&ghost, PanelEdge::Right)
+    },
+};
+
+/// A tool button for a tool no mod registered.
+const GHOST_TOOL_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        let ghost = ToolId::parse("view.ghost").unwrap();
+        registrar.panel_tool_item(&list(), &ghost, Icon::SAVE)
+    },
+};
+
+/// A panel's grid sits on the left edge unless a mod chooses the right, and an edge is refused
+/// for an unregistered panel or a second time; a tool button is refused for an unregistered tool.
+#[test]
+fn a_panel_grid_edge_defaults_to_the_left_and_is_checked() {
+    let registry = Registry::from_mods([&PanelAndCommandsMod as &dyn Mod]).unwrap();
+    let plain = UiRegistry::build(&registry, &[]).unwrap();
+    assert_eq!(plain.panel_toolbar_edge(&list()), PanelEdge::Left);
+    let right = UiRegistry::build(&registry, &[&RIGHT_EDGE_UI as &dyn UiMod]).unwrap();
+    assert_eq!(right.panel_toolbar_edge(&list()), PanelEdge::Right);
+    let refused = |a_mod: &Ui| UiRegistry::build(&registry, &[a_mod as &dyn UiMod]).err();
+    assert!(matches!(
+        refused(&TWO_EDGES_UI),
+        Some(UiRegistryError::DuplicatePlacement(_))
+    ));
+    assert!(matches!(
+        refused(&GHOST_EDGE_UI),
+        Some(UiRegistryError::UnknownPanel(_))
+    ));
+    assert!(matches!(
+        refused(&GHOST_TOOL_UI),
+        Some(UiRegistryError::UnknownTool(_))
     ));
 }
 

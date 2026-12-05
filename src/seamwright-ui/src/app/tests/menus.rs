@@ -281,7 +281,7 @@ fn copy_paste_delete_and_select_all_are_one_level_deep_in_edit() {
     let shell = Shell::start();
     for (id, label) in [
         ("pattern.copy", "Copy"),
-        ("pattern.paste", "Paste"),
+        ("pattern.paste", "Paste in Place"),
         ("pattern.mirror_paste", "Mirror Paste"),
         ("seamwright.delete", "Delete"),
         ("pattern.select_all_pieces", "Select All Pieces"),
@@ -550,17 +550,17 @@ fn the_radio_mark_follows_the_mode_and_the_running_tool() {
     assert_eq!(shell.is_checked("Edit Points"), Some(false));
 }
 
-/// Paste Here takes the radio mark while its tool runs.
+/// Paste takes the radio mark while its tool runs.
 #[test]
-fn paste_here_takes_the_radio_mark_while_it_runs() {
+fn paste_takes_the_radio_mark_while_it_runs() {
     let mut shell = Shell::start();
     let piece = shell_rect(&mut shell, DVec2::ZERO, dvec2(100.0, 50.0));
     shell.select(&[piece]);
     shell.run_command("pattern.copy");
     open(&mut shell, &["Edit"]);
-    shell.click("Paste Here");
+    shell.click("Paste");
     open(&mut shell, &["Edit"]);
-    assert_eq!(shell.is_checked("Paste Here"), Some(true));
+    assert_eq!(shell.is_checked("Paste"), Some(true));
 }
 
 /// A mod's tool started from its automatic submenu carries the radio mark there.

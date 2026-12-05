@@ -80,6 +80,14 @@ impl Icon {
 
     /// A clipboard, for the paste tool.
     pub const PASTE: Icon = Icon('\u{f0ea}');
+    /// A location pin, for the add point command.
+    pub const LOCATION_DOT: Icon = Icon('\u{f3c5}');
+    /// A route with two end marks, for the add curve point command.
+    pub const ROUTE: Icon = Icon('\u{f4d7}');
+    /// A pair of scissors, for the split segment command.
+    pub const SCISSORS: Icon = Icon('\u{f0c4}');
+    /// A crosshair, for the add point at intersection command.
+    pub const CROSSHAIRS: Icon = Icon('\u{f05b}');
 
     /// A caret pointing up, a triangle that reads as a cone seen from the side, for the add cone command.
     pub const CONE: Icon = Icon('\u{f0d8}');
@@ -96,7 +104,7 @@ impl Icon {
     pub const TRANSFORM: Icon = Icon('\u{f0b2}');
 
     /// Every icon the interface ships.
-    pub const ALL: [Icon; 27] = [
+    pub const ALL: [Icon; 31] = [
         Icon::NEW,
         Icon::OPEN,
         Icon::SAVE,
@@ -117,6 +125,10 @@ impl Icon {
         Icon::CIRCLE_PLUS,
         Icon::RULER_COMBINED,
         Icon::PASTE,
+        Icon::LOCATION_DOT,
+        Icon::ROUTE,
+        Icon::SCISSORS,
+        Icon::CROSSHAIRS,
         Icon::CIRCLE_HALF_STROKE,
         Icon::CONE,
         Icon::CUBE,

@@ -70,6 +70,7 @@ fn pasting_fragment_text_from_another_instance_inserts_it() {
     shell.press("Mod+C");
     let text = shell.copied_text().unwrap();
     let mut other = Shell::start();
+    other.canvas_hover(dvec2(50.0, 20.0));
     other.paste_text(&text);
     assert_eq!(piece_count(&other), 1);
 }

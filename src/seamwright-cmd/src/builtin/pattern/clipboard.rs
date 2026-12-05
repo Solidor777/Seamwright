@@ -271,12 +271,11 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         .expect("the paste parameter names are distinct")
         .grouped_as_options();
     registrar.command(
-        CommandDef::new(id(CMD_PASTE), "Paste", |cx, params| {
+        CommandDef::new(id(CMD_PASTE), "Paste in Place", |cx, params| {
             run_paste(cx, params, Reflect::No)
         })
         .with_params(paste)
-        .with_system_clipboard_read()
-        .with_shortcut(chord("Mod+V")),
+        .with_system_clipboard_read(),
     )?;
     let mut defs = paste_defs();
     defs.push(def(

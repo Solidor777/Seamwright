@@ -928,8 +928,8 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
     })?;
     registrar.tool(ToolDef {
         id: tool_id(TOOL_PASTE_HERE),
-        label: "Paste Here".to_owned(),
-        default_shortcut: None,
+        label: "Paste".to_owned(),
+        default_shortcut: shortcut("Mod+V"),
         options: ParamSchema::empty(),
         values: ParamSchema::empty(),
         command: command_id(CMD_PASTE),

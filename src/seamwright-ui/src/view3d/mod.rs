@@ -20,7 +20,7 @@ use seamwright_cmd::{
 use seamwright_doc::ObjectId;
 use seamwright_render::view3d::GizmoMode;
 
-use crate::{Icon, UiMod, UiRegistrar, UiRegistryError};
+use crate::{Icon, PanelEdge, UiMod, UiRegistrar, UiRegistryError};
 
 mod paint;
 mod view;
@@ -232,6 +232,7 @@ impl UiMod for View3dUiMod {
         let shared = self.shared.clone();
         let factory = Arc::new(move || Box::new(View3dView::new(shared.clone())) as _);
         registrar.panel_view(&panel, factory)?;
+        registrar.panel_toolbar_edge(&panel, PanelEdge::Left)?;
         let parse =
             |id: &str| CommandId::parse(id).expect("the command id constants are qualified names");
         for (id, icon) in [

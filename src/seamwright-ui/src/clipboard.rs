@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The bridge between the session's pattern clipboard and the system clipboard.
 
-use seamwright_cmd::{CommandDef, CommandId, Session};
+use seamwright_cmd::{Action, CommandDef, Session};
 use seamwright_doc::Fragment;
 
 #[cfg(test)]
@@ -12,25 +12,27 @@ mod tests;
 /// (the system clipboard held no text) is dropped, so a later paste is not taken for it.
 const REQUEST_FRAMES: u8 = 2;
 
-/// A command that reads the system clipboard, waiting for the text of the system clipboard.
+/// A command, or a tool whose command, reads the system clipboard, waiting for its text.
 #[derive(Debug)]
 struct WaitingPaste {
-    /// The command to run when the text is a pattern fragment.
-    command: CommandId,
+    /// The command or tool to start when the text is a pattern fragment.
+    action: Action,
+    /// Whether a shortcut started it.
+    by_shortcut: bool,
     /// Whether the toolkit has been asked for the clipboard text.
     requested: bool,
     /// The frames left before the request is dropped; counted once `requested` is set.
     frames_left: u8,
 }
 
-/// Tracks which session clipboard change the system clipboard already holds, and the command that
+/// Tracks which session clipboard change the system clipboard already holds, and the action that
 /// reads the system clipboard and waits for the system clipboard's text.
 #[derive(Debug, Default)]
 pub(crate) struct SystemClipboard {
     /// The `Session::clipboard_serial` value whose fragment was last written to, or read from,
     /// the system clipboard.
     synced: u64,
-    /// The command that waits for the text of the system clipboard, if any.
+    /// The action that waits for the text of the system clipboard, if any.
     waiting: Option<WaitingPaste>,
     /// Whether the system clipboard was read for the command now being started.
     checked: bool,
@@ -56,19 +58,22 @@ impl SystemClipboard {
         !self.checked && command.reads_system_clipboard
     }
 
-    /// Holds `command` until the toolkit delivers the system clipboard's text. A command held
-    /// before is replaced.
-    pub(crate) fn wait_for(&mut self, command: CommandId) {
+    /// Holds `action`, started by a shortcut or not, until the toolkit delivers the system
+    /// clipboard's text. An action held before is replaced.
+    pub(crate) fn wait_for(&mut self, action: Action, by_shortcut: bool) {
         self.waiting = Some(WaitingPaste {
-            command,
+            action,
+            by_shortcut,
             requested: false,
             frames_left: REQUEST_FRAMES,
         });
     }
 
-    /// Takes the held command, if any.
-    pub(crate) fn take_waiting(&mut self) -> Option<CommandId> {
-        self.waiting.take().map(|waiting| waiting.command)
+    /// Takes the held action, if any, and whether a shortcut started it.
+    pub(crate) fn take_waiting(&mut self) -> Option<(Action, bool)> {
+        self.waiting
+            .take()
+            .map(|waiting| (waiting.action, waiting.by_shortcut))
     }
 
     /// Sets whether a command started now has had the system clipboard read for it.
