@@ -1157,6 +1157,27 @@ impl Shell {
         self.step();
     }
 
+    /// Clicks the one interactive node with the label `label` while `modifiers` are held, then
+    /// runs frames until idle.
+    pub(crate) fn click_with(&mut self, label: &str, modifiers: Modifiers) {
+        self.harness.event(Event::ModifiersChanged(modifiers));
+        self.interactive(label).click();
+        self.step();
+        self.harness
+            .event(Event::ModifiersChanged(Modifiers::default()));
+        self.step();
+    }
+
+    /// Whether the one interactive node with the label `label` shows as selected.
+    pub(crate) fn is_selected(&self, label: &str) -> bool {
+        self.interactive(label).accesskit_node().toggled() == Some(Toggled::True)
+    }
+
+    /// The top edge in logical pixels of the one node with the label `label`.
+    pub(crate) fn top_of(&self, label: &str) -> f32 {
+        self.harness.get_by_label(label).rect().min.y
+    }
+
     /// Clicks the one interactive node with the label `label` with the secondary button, then
     /// runs frames until idle.
     pub(crate) fn secondary_click(&mut self, label: &str) {

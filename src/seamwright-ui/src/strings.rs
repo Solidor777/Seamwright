@@ -168,6 +168,12 @@ define_texts! {
     PropertiesNothingSelected => "properties.nothing_selected",
     /// The heading of the property panel for several objects. Placeholder: `count`.
     PropertiesObjects => "properties.objects",
+    /// The heading of the object list's pieces.
+    ObjectsPieces => "objects.pieces",
+    /// The heading of the object list's primitives.
+    ObjectsPrimitives => "objects.primitives",
+    /// The name of an object row that has no name. Placeholders: `kind`, `number`.
+    ObjectsNumbered => "objects.numbered",
     /// The entry that sets a property back to its default value.
     PropertiesResetToDefault => "properties.reset_to_default",
     /// The entry of a property's unit list that follows the Units preference.
