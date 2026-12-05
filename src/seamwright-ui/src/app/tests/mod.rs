@@ -9,6 +9,7 @@ mod lifecycle;
 mod menu_size;
 mod menu_tree;
 mod menus;
+mod primitives;
 mod startup;
 mod suggest;
 mod toolbar;
