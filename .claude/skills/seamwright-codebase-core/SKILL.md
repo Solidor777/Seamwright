@@ -36,14 +36,15 @@ The architecture document's crate table is the plan. This table records what exi
 
 | Directory | Crate | State | Owning skill |
 |---|---|---|---|
-| `src/seamwright-geom/` | `seamwright-geom` | curves, paths, offsets, intersection, side starts, fitting, reduction, triangulation | `seamwright-codebase-geom` |
-| `src/seamwright-doc/` | `seamwright-doc` | document model, undo history, schema, messages, native format, fragments, the pattern model and its headless measurement | `seamwright-codebase-doc` |
-| `src/seamwright-cmd/` | `seamwright-cmd` | registries, mod interface, session, clipboard, built-in document mod, pattern mod (creation, internal shapes, point and curve editing, delete, selection and lock, transforms, guides, copy and paste, drawing tools) | `seamwright-codebase-cmd` |
+| `src/seamwright-geom/` | `seamwright-geom` | curves, paths, offsets, intersection, side starts, fitting, reduction, triangulation, the 3D solids (cone, cuboid, capsule, sphere) | `seamwright-codebase-geom` |
+| `src/seamwright-doc/` | `seamwright-doc` | document model, undo history, schema, messages, native format, fragments, the pattern model and its headless measurement, 3D point and rotation values, property groups, the scene module (the four primitive kinds, `solid_of`) | `seamwright-codebase-doc` |
+| `src/seamwright-cmd/` | `seamwright-cmd` | registries, mod interface, session, clipboard, built-in document mod (with the shared delete and its per-kind delete rules), pattern mod (creation, internal shapes, point and curve editing, delete rule, selection and lock, transforms, guides, copy and paste, drawing tools), scene mod (primitives, `scene.transform`) | `seamwright-codebase-cmd` |
 | `src/seamwright-doc/src/pattern/`, `src/seamwright-cmd/src/builtin/pattern/`, `src/seamwright-ui/src/canvas/` | inside `seamwright-doc`, `seamwright-cmd` and `seamwright-ui` | pattern kinds, typed views, `PatternGeometry`, `measure`, every `pattern.*` command and tool, the pattern canvas (modes, selection, drags, snapping, guides, rulers, measure and walk) | `seamwright-codebase-pattern` |
+| `src/seamwright-doc/src/scene/`, `src/seamwright-cmd/src/builtin/scene/`, `src/seamwright-render/src/view3d/`, `src/seamwright-ui/src/view3d/` | inside `seamwright-doc`, `seamwright-cmd`, `seamwright-render` and `seamwright-ui` | the primitive kinds and `solid_of`, the scene mod and `scene.transform`, the 3D camera, picking, gizmo and renderer, the 3D view panel and Transform tool (and the object list, `src/seamwright-ui/src/object_list.rs`) | `seamwright-codebase-scene` |
 | `src/seamwright-io/` | `seamwright-io` | skeleton | this skill |
 | `src/seamwright-sim/` | `seamwright-sim` | skeleton | this skill |
-| `src/seamwright-render/` | `seamwright-render` | canvas scene, picking, snapping, guide lines, overlay, GPU renderer | `seamwright-codebase-render` |
-| `src/seamwright-ui/` | `seamwright-ui` | application shell, property panel, preferences, recovery interface, system clipboard, pattern canvas, transform panel | `seamwright-codebase-ui` |
+| `src/seamwright-render/` | `seamwright-render` | canvas scene, picking, snapping, guide lines, overlay, GPU renderer, the 3D view renderer, camera, picking and gizmo | `seamwright-codebase-render` |
+| `src/seamwright-ui/` | `seamwright-ui` | application shell, property panel with property headings and unit lists, arithmetic in fields, preferences, recovery interface, system clipboard, pattern canvas, transform panel, 3D view, object list, tool grids | `seamwright-codebase-ui` |
 | `src/seamwright/` | `seamwright` | executable | `seamwright-codebase-ui` |
 
 `skill-map.json` beside this file is the machine-readable form of the last column. The path hook reads it.

@@ -12,19 +12,6 @@
 
 - Build in parts; design and plan each part when the part before it ends.
 
-### 3.1 Primitives and the 3D view
-
-- Build the 3D view renderer and its host panel with a fixed camera, lit shapes and a ground grid.
-- Add cone, cube, capsule and sphere primitives as document objects, from a menu and the 3D view's tool grid.
-- Add the Transform tool in the 3D view: a gizmo with move, rotate and scale handles in world axes, shown while the tool is on.
-- Add a tool grid along the outer edge of each view: the 2D canvas holds the drafting tools, the 3D view the primitives and the Transform tool; the shared row under the menu bar holds the file, history, palette and preferences buttons.
-- Add typed position, rotation, scale and shape sizes of primitives in the property panel.
-- Add arithmetic in every number field.
-- Add property groups to parameter schemas, with a unit choice per property kept in the layout.
-- Add the object list panel, sharing one selection with the 2D canvas and the 3D view.
-- Add the shared delete command with a delete rule registered per kind.
-- Exit: a document with one of each primitive, placed with the gizmo and typed fields, saves and reopens unchanged.
-
 ### 3.2 2D transform gizmo
 
 - Add a Transform tool to the 2D canvas: a gizmo that moves, scales and rotates in the flat plane only, with no pitch or pivot rotation, and stays a transform tool while simulating.

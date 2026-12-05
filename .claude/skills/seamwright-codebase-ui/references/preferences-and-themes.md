@@ -8,6 +8,7 @@ Files: `prefs_window` (the window), `theme` (colours), `prefs` (the data and its
 - `PrefsWindow::show` is drawn while the session is borrowed read-only. It returns a `PrefsAnswer` (changes as data, and whether to close). `ShellApp::answer_preferences` applies each `PrefsChange` in order, then syncs the theme, saves `preferences.json` once and requests a repaint (a change made after the draw needs one more frame to show).
 - The file is saved through the `SettingsFile` kept from start. A file found unusable at start has `writable == false`, so `save` writes nothing and the start message stands. A save error is logged only.
 - Keymap changes go to `Session::keymap_mut`; `preferences.keymap` is then `KeymapOverrides::diff(defaults, current)` with `defaults = Keymap::from_registry(registry, Platform::current()).0`. Reset rebuilds the keymap from the same defaults.
+- The Units preference (`DisplayUnits`) is the default of every property's unit list: a property with no pick shows its lengths in the preference's length unit, and the angle unit is never overridden (`references/schema-editors.md`, `references/dock.md`). `preferences.json` stays at settings version 1.
 - `labels::command_name`, `tool_name` and `action_text` name an action; the window and `ShellApp` both use them.
 
 ## Invariants
