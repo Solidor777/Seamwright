@@ -167,7 +167,16 @@ pub(crate) const MENUS: [MenuSpec; 8] = [
         menu: Menu::Tools,
         title: Text::MenuTools,
         sections: &[
-            named(TOOLS_MODES, &[Slot::Placed]),
+            named(
+                TOOLS_MODES,
+                &[
+                    Slot::Placed,
+                    submenu(
+                        Text::MenuTransform,
+                        &[named(TRANSFORM_COMMANDS, &[Slot::Placed])],
+                    ),
+                ],
+            ),
             named(TOOLS_DRAW, &[Slot::Placed]),
             named(TOOLS_INTERNAL, &[Slot::Placed]),
             named(TOOLS_MODIFY, &[Slot::Placed]),

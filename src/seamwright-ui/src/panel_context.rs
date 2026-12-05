@@ -73,6 +73,31 @@ pub(crate) struct PanelEnv<'a> {
     pub(crate) gpu_available: bool,
 }
 
+/// Draws the menu entry of `command` and returns whether it was clicked. A command no mod
+/// registered draws nothing and is never clicked.
+pub(crate) fn command_entry(ui: &mut egui::Ui, env: PanelEnv<'_>, command: &CommandId) -> bool {
+    let registry = env.session.registry();
+    let Some(def) = registry.command(command) else {
+        return false;
+    };
+    let text = labels::command_text(env.strings, registry, env.toggles, def);
+    let action = Action::Command(command.clone());
+    let shortcut = labels::shortcut_text(env.session, &action, env.platform);
+    let reason = env
+        .session
+        .disabled_reason(command)
+        .map(|message| env.strings.message(registry, &message, env.units));
+    let look = menu::EntryLook {
+        text: &text,
+        shortcut: shortcut.as_deref(),
+        enabled: env.session.is_enabled(command),
+        check: env.session.check_state(command),
+        reason: reason.as_deref(),
+        gutter: false,
+    };
+    menu::entry(ui, &look)
+}
+
 /// The focus state of one pane in one frame.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct PaneFocus {
@@ -451,25 +476,17 @@ impl<'a> PanelContext<'a> {
     /// }
     /// ```
     pub fn command_menu_item(&mut self, ui: &mut egui::Ui, command: &CommandId) {
-        let Some(text) = self.command_name(command) else {
-            return;
+        let env = PanelEnv {
+            session: self.session,
+            strings: self.strings,
+            units: self.units,
+            overrides: self.overrides,
+            navigation: self.navigation,
+            toggles: self.toggles,
+            platform: self.platform,
+            gpu_available: self.gpu_available,
         };
-        let action = Action::Command(command.clone());
-        let shortcut = labels::shortcut_text(self.session, &action, self.platform);
-        let enabled = self.session.is_enabled(command);
-        let reason = self.session.disabled_reason(command).map(|message| {
-            let registry = self.session.registry();
-            self.strings.message(registry, &message, self.units)
-        });
-        let look = menu::EntryLook {
-            text: &text,
-            shortcut: shortcut.as_deref(),
-            enabled,
-            check: self.session.check_state(command),
-            reason: reason.as_deref(),
-            gutter: false,
-        };
-        if menu::entry(ui, &look) {
+        if command_entry(ui, env, command) {
             self.invoke(command.clone());
         }
     }

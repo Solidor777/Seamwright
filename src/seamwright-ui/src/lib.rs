@@ -7,6 +7,7 @@
 mod app;
 mod arithmetic;
 mod builtin_tree;
+mod button_row;
 mod canvas;
 mod clipboard;
 mod dirs;

@@ -416,3 +416,111 @@ fn a_placed_tool_is_listed_and_known_as_placed() {
     );
     assert!(ui.is_tool_placed(&polygon()));
 }
+
+/// A button in a panel's row and a dropdown for it.
+const PANEL_ROW_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        let second = CommandId::parse("view.second").unwrap();
+        registrar.panel_toolbar_item(&list(), &wave(), Icon::SAVE)?;
+        registrar.toolbar_dropdown(&wave(), &[second])
+    },
+};
+
+/// A button for a panel no mod registered.
+const GHOST_ROW_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        let ghost = PanelId::parse("view.ghost").unwrap();
+        registrar.panel_toolbar_item(&ghost, &wave(), Icon::SAVE)
+    },
+};
+
+/// A command with a button in the shared row and in a panel's row.
+const BOTH_ROWS_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        registrar.toolbar_item(&wave(), Icon::SAVE)?;
+        registrar.panel_toolbar_item(&list(), &wave(), Icon::OPEN)
+    },
+};
+
+/// A dropdown for a command with no button.
+const NO_BUTTON_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| registrar.toolbar_dropdown(&wave(), &[]),
+};
+
+/// A dropdown that lists a command no mod registered.
+const GHOST_CHOICE_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        registrar.toolbar_item(&wave(), Icon::SAVE)?;
+        registrar.toolbar_dropdown(&wave(), &[CommandId::parse("view.ghost").unwrap()])
+    },
+};
+
+/// Two dropdowns for one button.
+const TWO_DROPDOWNS_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        registrar.toolbar_item(&wave(), Icon::SAVE)?;
+        registrar.toolbar_dropdown(&wave(), &[])?;
+        registrar.toolbar_dropdown(&wave(), &[])
+    },
+};
+
+/// A panel's row keeps its buttons apart from the shared row, a button's dropdown is read back,
+/// and the registrations that name something unregistered or twice are refused.
+#[test]
+fn panel_rows_and_dropdowns_are_checked() {
+    let registry = Registry::from_mods([&PanelAndCommandsMod as &dyn Mod]).unwrap();
+    let ui = UiRegistry::build(&registry, &[&PANEL_ROW_UI as &dyn UiMod]).unwrap();
+    let second = CommandId::parse("view.second").unwrap();
+    assert_eq!(ui.panel_toolbar_items(&list()), [(wave(), Icon::SAVE)]);
+    assert!(ui.toolbar_items().is_empty());
+    assert_eq!(ui.toolbar_choices(&wave()), [second]);
+    assert!(
+        ui.toolbar_choices(&CommandId::parse("view.second").unwrap())
+            .is_empty()
+    );
+    let refused = |a_mod: &Ui| UiRegistry::build(&registry, &[a_mod as &dyn UiMod]).err();
+    assert!(matches!(
+        refused(&GHOST_ROW_UI),
+        Some(UiRegistryError::UnknownPanel(_))
+    ));
+    assert!(matches!(
+        refused(&BOTH_ROWS_UI),
+        Some(UiRegistryError::DuplicatePlacement(_))
+    ));
+    assert!(matches!(
+        refused(&NO_BUTTON_UI),
+        Some(UiRegistryError::NoToolbarButton(_))
+    ));
+    assert!(matches!(
+        refused(&GHOST_CHOICE_UI),
+        Some(UiRegistryError::UnknownCommand(_))
+    ));
+    assert!(matches!(
+        refused(&TWO_DROPDOWNS_UI),
+        Some(UiRegistryError::DuplicatePlacement(_))
+    ));
+}
+
+/// An engine mod with the panel `view.list` and the commands `view.wave` and `view.second`.
+struct PanelAndCommandsMod;
+
+impl Mod for PanelAndCommandsMod {
+    fn namespace(&self) -> &str {
+        "view"
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        ViewMod.register(registrar)?;
+        registrar.command(CommandDef::new(
+            CommandId::parse("view.second").unwrap(),
+            "Second",
+            |_context, _params| Ok(()),
+        ))
+    }
+}

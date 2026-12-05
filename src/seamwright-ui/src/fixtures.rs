@@ -1632,6 +1632,57 @@ impl Shell {
         self.step();
     }
 
+    /// Moves the pointer to the screen position `at` in the 3D view and presses the primary button
+    /// there, with Ctrl held when `ctrl` is set, then runs one frame. The button stays down.
+    pub(crate) fn press_view3d(&mut self, at: egui::Pos2, ctrl: bool) {
+        let modifiers = if ctrl {
+            Modifiers::COMMAND
+        } else {
+            Modifiers::default()
+        };
+        self.harness.hover_at(at);
+        self.harness.step();
+        self.harness.event(Event::ModifiersChanged(modifiers));
+        self.canvas_button(at, egui::PointerButton::Primary, true, modifiers);
+    }
+
+    /// Moves the held pointer to the screen position `to`, then runs one frame.
+    pub(crate) fn move_view3d(&mut self, to: egui::Pos2) {
+        self.harness.hover_at(to);
+        self.harness.step();
+    }
+
+    /// Lets go of the primary button at the screen position `at` and of every modifier, then runs
+    /// frames until idle.
+    pub(crate) fn release_view3d(&mut self, at: egui::Pos2) {
+        self.canvas_button(
+            at,
+            egui::PointerButton::Primary,
+            false,
+            Modifiers::default(),
+        );
+        self.harness
+            .event(Event::ModifiersChanged(Modifiers::default()));
+        self.step();
+    }
+
+    /// Drags the primary button in the 3D view from the screen position `from` to `to` in
+    /// `steps` equal moves with one frame each, with Ctrl held when `ctrl` is set, then releases
+    /// and runs frames until idle.
+    pub(crate) fn drag_view3d(
+        &mut self,
+        from: egui::Pos2,
+        to: egui::Pos2,
+        ctrl: bool,
+        steps: usize,
+    ) {
+        self.press_view3d(from, ctrl);
+        for step in 1..=steps {
+            self.move_view3d(from + (to - from) * (step as f32 / steps as f32));
+        }
+        self.release_view3d(to);
+    }
+
     /// Clicks the primary button twice in a row at the pattern point `at` in millimetres, with both
     /// clicks in one frame so that no frame time separates them, then runs frames until idle.
     pub(crate) fn canvas_double_click(&mut self, at: DVec2) {

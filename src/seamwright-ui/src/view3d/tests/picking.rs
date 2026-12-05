@@ -9,7 +9,7 @@ use crate::fixtures::{Shell, piece_bounds, shell_rect};
 
 /// Adds the primitive of `kind` (`cube`, `sphere`, `cone`), puts it at `position` in millimetres
 /// with the radius `radius` when given, and returns its id.
-fn add(shell: &mut Shell, kind: &str, position: DVec3, radius: Option<f64>) -> ObjectId {
+pub(super) fn add(shell: &mut Shell, kind: &str, position: DVec3, radius: Option<f64>) -> ObjectId {
     shell.run(&format!("scene.add_{kind}"), ParamValues::new());
     let id = shell
         .app()
@@ -39,7 +39,7 @@ fn add(shell: &mut Shell, kind: &str, position: DVec3, radius: Option<f64>) -> O
 }
 
 /// The ids selected in the active document.
-fn selected(shell: &Shell) -> Vec<ObjectId> {
+pub(super) fn selected(shell: &Shell) -> Vec<ObjectId> {
     shell
         .app()
         .session()
@@ -51,7 +51,7 @@ fn selected(shell: &Shell) -> Vec<ObjectId> {
 }
 
 /// A shell whose 3D view is the tab in front.
-fn shell_with_view() -> Shell {
+pub(super) fn shell_with_view() -> Shell {
     let mut shell = Shell::start();
     shell.show_panel("view3d.main");
     shell

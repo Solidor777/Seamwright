@@ -90,8 +90,13 @@ impl Icon {
     /// A globe, for the add sphere command.
     pub const SPHERE: Icon = Icon('\u{f0ac}');
 
+    /// A caret pointing down, for the button that opens the choices of a toolbar button.
+    pub const CARET_DOWN: Icon = Icon('\u{f0d7}');
+    /// Four arrows pointing outwards, for the Transform tool.
+    pub const TRANSFORM: Icon = Icon('\u{f0b2}');
+
     /// Every icon the interface ships.
-    pub const ALL: [Icon; 25] = [
+    pub const ALL: [Icon; 27] = [
         Icon::NEW,
         Icon::OPEN,
         Icon::SAVE,
@@ -117,6 +122,8 @@ impl Icon {
         Icon::CUBE,
         Icon::CAPSULE,
         Icon::SPHERE,
+        Icon::TRANSFORM,
+        Icon::CARET_DOWN,
     ];
 }
 

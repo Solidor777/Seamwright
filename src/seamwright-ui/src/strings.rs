@@ -113,6 +113,8 @@ define_texts! {
     MenuNudge => "menu.nudge",
     /// The submenu of the commands that walk a piece along another.
     MenuWalk => "menu.walk",
+    /// The submenu of the transform tool and its modes.
+    MenuTransform => "menu.transform",
     /// The submenu of the guide commands.
     MenuGuides => "menu.guides",
     /// The undo entry when there is a step to undo. Placeholder: `label`.
@@ -414,6 +416,9 @@ define_texts! {
     /// The tooltip of a toolbar button whose command has a shortcut. Placeholders: `command`,
     /// `shortcut`.
     ToolbarTooltip => "toolbar.tooltip",
+    /// The accessible name and tooltip of the button that opens the choices of a toolbar button.
+    /// Placeholder: `command`.
+    ToolbarChoices => "toolbar.choices",
     /// The one entry of the recent-files submenu when there is no recent file.
     MenuNoRecent => "menu.no_recent",
     /// The palette entry that opens a recent file. Placeholder: `name`.

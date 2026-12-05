@@ -18,7 +18,7 @@ use seamwright_doc::{
 };
 
 use crate::canvas::{CanvasMod, CanvasShared};
-use crate::view3d::View3dMod;
+use crate::view3d::{View3dMod, View3dShared};
 
 #[cfg(test)]
 mod tests;
@@ -142,14 +142,16 @@ pub(crate) fn assemble_registry(
     extra: &[&dyn Mod],
     bus: &ShellBus,
     canvas: &CanvasShared,
+    view3d: &View3dShared,
 ) -> Result<(Registry, BTreeMap<CommandId, PanelId>), RegistryError> {
     let builtin = builtin_mods();
     let canvas_mod = CanvasMod::new(canvas.clone());
+    let view3d_mod = View3dMod::new(view3d.clone());
     let build = |shell: &ShellMod| {
         let before = builtin.iter().map(|a_mod| a_mod.as_ref());
         let shell: &dyn Mod = shell;
         let canvas_mod: &dyn Mod = &canvas_mod;
-        let view3d_mod: &dyn Mod = &View3dMod;
+        let view3d_mod: &dyn Mod = &view3d_mod;
         Registry::from_mods(
             before
                 .chain([shell, canvas_mod, view3d_mod])

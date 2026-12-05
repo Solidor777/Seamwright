@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The shell's own interface mod: the built-in menu tree, the toolbar, and the views of the
+//! The shell's own interface mod: the built-in menu tree, the shared row of icon buttons, and the views of the
 //! shell's panels.
 
 use std::sync::Arc;
 
-use seamwright_cmd::builtin::{
-    CMD_ADD_CAPSULE, CMD_ADD_CONE, CMD_ADD_CUBE, CMD_ADD_SPHERE, CMD_NEW, CMD_OPEN, CMD_REDO,
-    CMD_SAVE, CMD_UNDO,
-};
+use seamwright_cmd::builtin::{CMD_NEW, CMD_OPEN, CMD_REDO, CMD_SAVE, CMD_UNDO};
 use seamwright_cmd::{CommandId, PanelId};
 
 use crate::builtin_tree::register_builtin_tree;
@@ -16,8 +13,8 @@ use crate::properties::PropertiesView;
 use crate::shell_mod::{CMD_COMMAND_PALETTE, CMD_PREFERENCES, PANEL_DOCUMENT, PANEL_PROPERTIES};
 use crate::{Icon, UiMod, UiRegistrar, UiRegistryError};
 
-/// The toolbar buttons, left to right.
-const TOOLBAR: [(&str, Icon); 11] = [
+/// The buttons of the shared row, left to right.
+const TOOLBAR: [(&str, Icon); 7] = [
     (CMD_NEW, Icon::NEW),
     (CMD_OPEN, Icon::OPEN),
     (CMD_SAVE, Icon::SAVE),
@@ -25,10 +22,6 @@ const TOOLBAR: [(&str, Icon); 11] = [
     (CMD_REDO, Icon::REDO),
     (CMD_COMMAND_PALETTE, Icon::PALETTE),
     (CMD_PREFERENCES, Icon::PREFERENCES),
-    (CMD_ADD_CONE, Icon::CONE),
-    (CMD_ADD_CUBE, Icon::CUBE),
-    (CMD_ADD_CAPSULE, Icon::CAPSULE),
-    (CMD_ADD_SPHERE, Icon::SPHERE),
 ];
 
 /// The interface mod of the namespace `shell`.

@@ -21,6 +21,7 @@ use seamwright_cmd::{
 };
 use seamwright_doc::{ParamName, ParamType, ParamValues, Value};
 
+use crate::button_row;
 use crate::canvas::{
     CANVAS_FILE, CANVAS_TAG, CanvasSettings, CanvasShared, CanvasUiMod, interface_settings,
     status_text,
@@ -28,7 +29,7 @@ use crate::canvas::{
 use crate::clipboard::SystemClipboard;
 use crate::dock::{Dock, LAYOUTS_FILE, LayoutProblem};
 use crate::gpu::{self, GpuHealth};
-use crate::icons::{ICON_FAMILY, install_fonts};
+use crate::icons::install_fonts;
 use crate::invoke::{
     PICK_POLL, ParamPrompt, PickInFlight, PromptAnswer, PromptEnv, add_save_extensions, start_pick,
 };
@@ -355,42 +356,12 @@ pub struct ShellApp {
     gpu: GpuHealth,
 }
 
-/// Draws the toolbar buttons of `placements` into `ui` and returns the actions of the buttons
-/// clicked this frame.
-///
-/// A button shows the icon in the icon font family. Its accessible name is the command's text,
-/// and its tooltip is that text with the command's first shortcut, when it has one. It is greyed
-/// out while the command is disabled. The buttons wrap onto further rows when they pass the
-/// window's width, because a mod may add any number of them.
+/// Draws the shared row of icon buttons of `placements` into `ui` and returns the actions of
+/// the buttons clicked this frame.
 fn show_toolbar(ui: &mut egui::Ui, env: PanelEnv<'_>, placements: &UiRegistry) -> Vec<Action> {
-    let mut chosen = Vec::new();
-    let registry = env.session.registry();
-    let family = egui::FontFamily::Name(ICON_FAMILY.into());
-    ui.horizontal_wrapped(|ui| {
-        for (id, icon) in placements.toolbar_items() {
-            let Some(def) = registry.command(id) else {
-                continue;
-            };
-            let name = labels::command_text(env.strings, registry, env.toggles, def);
-            let action = Action::Command(id.clone());
-            let tip = match labels::shortcut_text(env.session, &action, env.platform) {
-                Some(shortcut) => {
-                    let args = [("command", name.as_str()), ("shortcut", shortcut.as_str())];
-                    env.strings.format(Text::ToolbarTooltip, &args)
-                }
-                None => name.clone(),
-            };
-            let glyph = egui::RichText::new(icon.0).family(family.clone());
-            let enabled = env.session.is_enabled(id);
-            let button = ui.add_enabled(enabled, egui::Button::new(glyph));
-            let button = button.accessible_name(&name);
-            let button = button.on_hover_text(&tip).on_disabled_hover_text(&tip);
-            if button.clicked() {
-                chosen.push(action);
-            }
-        }
-    });
-    chosen
+    let items = placements.toolbar_items();
+    let chosen = button_row::show(ui, env, items, placements);
+    chosen.into_iter().map(Action::Command).collect()
 }
 
 /// What one frame's drawing asked for.
@@ -446,7 +417,7 @@ impl ShellApp {
         let canvas = CanvasShared::default();
         let view3d = View3dShared::default();
         let extra: Vec<&dyn Mod> = config.mods.iter().map(|a_mod| a_mod.as_ref()).collect();
-        let (registry, toggles) = assemble_registry(&extra, &bus, &canvas)?;
+        let (registry, toggles) = assemble_registry(&extra, &bus, &canvas, &view3d)?;
         let registry = Arc::new(registry);
         let mut ui_mods: Vec<Box<dyn UiMod>> = vec![
             Box::new(ShellUiMod),

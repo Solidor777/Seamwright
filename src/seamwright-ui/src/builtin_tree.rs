@@ -42,6 +42,7 @@ use crate::shell_mod::{
     CMD_COMMAND_PALETTE, CMD_FOCUS_NEXT_PANEL, CMD_NEXT_DOCUMENT, CMD_PREFERENCES,
     CMD_PREVIOUS_DOCUMENT, CMD_QUIT, CMD_RESET_LAYOUT, CMD_SAVE_LAYOUT,
 };
+use crate::view3d::{CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE, CMD_TRANSFORM_TOOL};
 use crate::{MenuSection, UiRegistrar, UiRegistryError};
 
 /// One entry of a section: the id of a command or a tool.
@@ -149,6 +150,15 @@ const TOOLS: &Rows = &[
             Command(CMD_MODE_CURVATURE),
             Command(CMD_MODE_MEASURE),
             Command(CMD_MODE_WALK),
+        ],
+    ),
+    (
+        TRANSFORM_COMMANDS,
+        &[
+            Command(CMD_TRANSFORM_TOOL),
+            Command(CMD_GIZMO_MOVE),
+            Command(CMD_GIZMO_ROTATE),
+            Command(CMD_GIZMO_SCALE),
         ],
     ),
     (
