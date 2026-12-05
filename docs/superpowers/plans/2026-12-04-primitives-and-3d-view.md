@@ -27,6 +27,14 @@ High-risk signals present: file-format changes (Tasks 2 and 12) and public inter
 - `Gizmo::drag` takes the pointer movement as one `GizmoPointer { from, to, step }` value, so its signature stays within the lint limit of seven arguments without a suppression.
 - The 3D view adds to the selection with Shift-click, matching the 2D canvas; the design's "Ctrl-click ... matching the 2D canvas" names the wrong key, and matching the canvas is its intent. The object list keeps Ctrl-click to add or remove and Shift-click for a range, as the design states.
 
+## Owner rulings during the run
+
+These change Task 14 and the tasks after it. The user's words are in the run's user's-words file, items 11 to 13 of part 1.
+
+- The Tools menu holds one "Transform" submenu, not a gizmo section of three commands, so the menu stays one column at 800 by 600. The submenu holds the Transform Tool toggle, then Move, Rotate and Scale.
+- The transform gizmo is a tool: `view3d.transform_tool` ("Transform Tool", a Check mark that is true while the tool is on, no default shortcut) turns it on and off. The mode commands `view3d.gizmo_move`, `view3d.gizmo_rotate` and `view3d.gizmo_scale` (G, T, S, Choice marks) set the mode and turn the tool on. Escape with no drag running turns it off; Escape during a drag cancels the drag. The gizmo shows only while the tool is on and the selection holds a primitive. Move is the mode at start; the tool is off at start.
+- The shared row of icon buttons under the menu bar holds New, Open, Save, Undo, Redo, Command palette and Preferences only. Each panel can have its own row of icon buttons, drawn by the shell at the top of the panel's pane, above its view. The 3D view's row holds the four Add Primitive buttons, then the Transform Tool button with a dropdown of Move, Rotate and Scale. The 2D canvas has no row yet. `UiRegistrar` gains the registration of a button in a panel's row and of a button's dropdown; the builder names the exact signatures in its report, and mods use the same calls.
+
 ## Global Constraints
 
 Every task carries these. Paths are from the repository root, `C:/Dev/Seamwright`.
