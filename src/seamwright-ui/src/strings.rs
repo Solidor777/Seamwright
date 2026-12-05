@@ -201,6 +201,10 @@ define_texts! {
     DocumentArea => "document.area",
     /// The accessible name of the pattern canvas.
     CanvasArea => "canvas.area",
+    /// The accessible name of the 3D view.
+    View3dArea => "view3d.area",
+    /// The message the 3D view shows instead of drawing when no graphics adapter is available.
+    View3dNoGpu => "view3d.no_gpu",
     /// The accessible name of the strip of drawing tool buttons along the canvas's left edge.
     CanvasToolStrip => "canvas.tool_strip",
     /// The accessible name of the square where the two rulers meet, which sets the ruler origin.

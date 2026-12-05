@@ -120,6 +120,7 @@ fn the_default_layout_orders_panels_left_centre_bottom_right() {
             p("pad.notes"),
             p("extra.tree"),
             p("canvas.pattern"),
+            p("view3d.main"),
             p("extra.log"),
             p("shell.properties"),
             p("canvas.transform")
@@ -296,6 +297,7 @@ fn the_hidden_list_of_a_file_hides_only_side_panels() {
         [
             p("scene.objects"),
             p("canvas.pattern"),
+            p("view3d.main"),
             p("shell.properties"),
             p("canvas.transform")
         ]
@@ -309,7 +311,7 @@ fn focus_moves_through_visible_panels_in_order() {
     let mut dock = fresh_dock(&registry_with(&[]));
     assert_eq!(dock.focused(), None);
     let mut seen = Vec::new();
-    for _ in 0..6 {
+    for _ in 0..7 {
         dock.focus_next();
         seen.push(dock.focused().cloned().unwrap());
     }
@@ -319,6 +321,7 @@ fn focus_moves_through_visible_panels_in_order() {
             p("scene.objects"),
             p("pad.notes"),
             p("canvas.pattern"),
+            p("view3d.main"),
             p("shell.properties"),
             p("canvas.transform"),
             p("scene.objects")
@@ -330,6 +333,8 @@ fn focus_moves_through_visible_panels_in_order() {
     dock.toggle(&p("canvas.transform"));
     dock.focus_next();
     assert_eq!(dock.focused(), Some(&p("canvas.pattern")));
+    dock.focus_next();
+    assert_eq!(dock.focused(), Some(&p("view3d.main")));
     dock.focus_next();
     assert_eq!(dock.focused(), Some(&p("scene.objects")));
 }

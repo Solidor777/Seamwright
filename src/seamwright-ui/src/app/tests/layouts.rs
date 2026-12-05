@@ -65,6 +65,19 @@ fn hiding_a_panel_from_its_tab_menu_runs_its_toggle() {
     assert!(!notes_shown(&shell));
 }
 
+/// The 3D view opens in the tab group of the pattern canvas.
+#[test]
+fn the_3d_view_opens_as_a_tab_beside_the_canvas() {
+    let shell = Shell::start();
+    let panel = |id: &str| PanelId::parse(id).unwrap();
+    assert!(
+        shell
+            .app()
+            .dock
+            .same_tab_group(&panel("view3d.main"), &panel("canvas.pattern"))
+    );
+}
+
 /// The tab menu of a centre panel offers the reset command and no show-or-hide command.
 #[test]
 fn the_tab_menu_of_a_centre_panel_has_no_toggle() {

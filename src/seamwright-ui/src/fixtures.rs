@@ -1604,6 +1604,34 @@ impl Shell {
         self.canvas_click_with(at, Modifiers::default());
     }
 
+    /// The position on screen where the fixed 3D camera puts the world point `world` in
+    /// millimetres, inside the rectangle the 3D view drew in last.
+    pub(crate) fn view3d_point(&self, world: glam::DVec3) -> egui::Pos2 {
+        let rect = self
+            .app()
+            .view3d_rect()
+            .expect("the 3D view has drawn a frame");
+        let viewport = glam::dvec2(f64::from(rect.width()), f64::from(rect.height()));
+        let local = seamwright_render::view3d::Camera::fixed()
+            .project(world, viewport)
+            .expect("the point is in front of the camera");
+        rect.min + egui::vec2(local.x as f32, local.y as f32)
+    }
+
+    /// Clicks the primary button at the screen position `at` in the 3D view, with Shift held
+    /// when `shift` is set, then runs frames until idle.
+    pub(crate) fn click_view3d(&mut self, at: egui::Pos2, shift: bool) {
+        let modifiers = Modifiers {
+            shift,
+            ..Modifiers::default()
+        };
+        self.harness.hover_at(at);
+        self.harness.step();
+        self.canvas_button(at, egui::PointerButton::Primary, true, modifiers);
+        self.canvas_button(at, egui::PointerButton::Primary, false, modifiers);
+        self.step();
+    }
+
     /// Clicks the primary button twice in a row at the pattern point `at` in millimetres, with both
     /// clicks in one frame so that no frame time separates them, then runs frames until idle.
     pub(crate) fn canvas_double_click(&mut self, at: DVec2) {

@@ -18,6 +18,7 @@ description: Use before reading, planning, implementing or reviewing code under 
 | The preferences window, themes, the keymap editor | `references/preferences-and-themes.md` |
 | Autosave, crash recovery, recent files, session restore, closing, quitting | `references/lifecycle.md` |
 | Schema editors and the property panel | `references/schema-editors.md` |
+| The 3D view panel, its drawing and picking | `references/view3d.md` |
 | The end-to-end exit tests | `references/exit-tests.md` |
 | The menus: skeleton, sections, placement, built-in tree, entry drawing, checks, reasons, held-open View, the Window document list | `references/menus.md` |
 | egui, eframe, egui_kittest, egui_tiles signatures | `references/toolkit-notes.md`, then `references/toolkit-changes-since-0.34.md` before using an egui API from memory |

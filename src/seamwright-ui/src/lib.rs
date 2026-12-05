@@ -42,6 +42,7 @@ mod tool_bar;
 mod ui_registry;
 mod unit_overrides;
 mod units;
+mod view3d;
 
 pub use app::{ShellApp, ShellConfig, ShellError, run};
 pub use dirs::{AppDirs, DirsError};
