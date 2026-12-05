@@ -15,8 +15,9 @@
 ### 3.1 Primitives and the 3D view
 
 - Build the 3D view renderer and its host panel with a fixed camera, lit shapes and a ground grid.
-- Add cone, cube, capsule and sphere primitives as document objects, from a menu and the toolbar.
-- Add the transform gizmo: move, rotate and scale handles in world axes.
+- Add cone, cube, capsule and sphere primitives as document objects, from a menu and the 3D view's tool grid.
+- Add the Transform tool in the 3D view: a gizmo with move, rotate and scale handles in world axes, shown while the tool is on.
+- Add a tool grid along the outer edge of each view: the 2D canvas holds the drafting tools, the 3D view the primitives and the Transform tool; the shared row under the menu bar holds the file, history, palette and preferences buttons.
 - Add typed position, rotation, scale and shape sizes of primitives in the property panel.
 - Add arithmetic in every number field.
 - Add property groups to parameter schemas, with a unit choice per property kept in the layout.
@@ -24,35 +25,39 @@
 - Add the shared delete command with a delete rule registered per kind.
 - Exit: a document with one of each primitive, placed with the gizmo and typed fields, saves and reopens unchanged.
 
-### 3.2 Camera controls
+### 3.2 2D transform gizmo
+
+- Add a Transform tool to the 2D canvas: a gizmo that moves, scales and rotates in the flat plane only, with no pitch or pivot rotation, and stays a transform tool while simulating.
+
+### 3.3 Camera controls
 
 - Add orbit, pan, zoom, preset views and focus on selection to the 3D view.
 
-### 3.3 One piece on a cube
+### 3.4 One piece on a cube
 
 - Build piece meshing: constrained triangulation of outlines, internal lines and holes at a set particle distance.
 - Build the CPU reference solver: membrane, bending, gravity, pins, collision with primitives.
-- Add the Simulate switch: the 3D drag grabs cloth while it is on and moves pieces while it is off; a 2D edit turns it off; a preference turns it back on after the edit, off by default.
+- Add the Simulate switch: the 3D Transform tool becomes the grab tool while it is on and moves pieces while it is off; a 2D edit turns it off; a preference turns it back on after the edit, off by default.
 - Add reset of pieces to their placed positions.
 - Add typed 3D position and 3D rotation of a piece, beside its typed 2D position.
 - Add solver checks: energy derivative tests and the standard scenes named in the architecture document.
 - Exit: a square piece drapes over a cube and settles.
 
-### 3.4 Two pieces sewn
+### 3.5 Two pieces sewn
 
 - Add sewing relations: segment to segment and free spans, direction reversal, length mismatch check, seam springs.
 - Exit: two squares sewn at one edge hang over a cube.
 
-### 3.5 Skirt on a cone
+### 3.6 Skirt on a cone
 
 - Keep the 3D mesh in step with 2D edits, carrying the draped shape onto the rebuilt mesh.
 - Exit: two rectangles sewn at the sides drape as a tube skirt on a cone and follow a 2D edit.
 
-### 3.6 Mesh import
+### 3.7 Mesh import
 
 - Import a body mesh from OBJ and glTF with scale and unit handling, colliding like a primitive.
 
-### 3.7 Arrangement points
+### 3.8 Arrangement points
 
 - Add bounding volumes and arrangement points on primitives and imported meshes, and placement of pieces from them.
 

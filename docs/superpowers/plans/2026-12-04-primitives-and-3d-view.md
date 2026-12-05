@@ -34,6 +34,7 @@ These change Task 14 and the tasks after it. The user's words are in the run's u
 - The Tools menu holds one "Transform" submenu, not a gizmo section of three commands, so the menu stays one column at 800 by 600. The submenu holds the Transform Tool toggle, then Move, Rotate and Scale.
 - The transform gizmo is a tool: `view3d.transform_tool` ("Transform Tool", a Check mark that is true while the tool is on, no default shortcut) turns it on and off. The mode commands `view3d.gizmo_move`, `view3d.gizmo_rotate` and `view3d.gizmo_scale` (G, T, S, Choice marks) set the mode and turn the tool on. Escape with no drag running turns it off; Escape during a drag cancels the drag. The gizmo shows only while the tool is on and the selection holds a primitive. Move is the mode at start; the tool is off at start.
 - The shared row of icon buttons under the menu bar holds New, Open, Save, Undo, Redo, Command palette and Preferences only. Each panel can have its own row of icon buttons, drawn by the shell at the top of the panel's pane, above its view. The 3D view's row holds the four Add Primitive buttons, then the Transform Tool button with a dropdown of Move, Rotate and Scale. The 2D canvas has no row yet. `UiRegistrar` gains the registration of a button in a panel's row and of a button's dropdown; the builder names the exact signatures in its report, and mods use the same calls.
+- Later ruling, built by Task 14A on top of Task 14: each panel's buttons sit in a vertical grid of two columns along the panel's outer edge (the 3D view's left edge, the 2D canvas's right edge), not a row across its top. The 2D canvas's grid holds icon buttons for the drafting tools and the point-adding commands.
 
 ## Global Constraints
 
@@ -1480,6 +1481,25 @@ Tests whose bodies are given as comments are written in full by the implementer 
 - [ ] **Step 5: Check the menu size.** Run: `cargo test -p seamwright-ui menu_size`. Expected: pass. If the Tools menu spills into columns at 800 by 600 pixels, stop and report; this stops the lane.
 - [ ] **Step 6: Lint.** Run: `cargo clippy -p seamwright-ui --all-targets -- -D warnings` and `cargo clippy -p seamwright-ui --all-targets -- -D missing-docs -D clippy::missing-docs-in-private-items`. Expected: no warnings.
 - [ ] **Step 7: Commit.** Run `pnpm gate:commit` (expected: every gate passes), then commit with the message "Add the move, rotate and scale gizmo to the 3D view".
+
+---
+
+### Task 14A: Tool grids along each view's edge, and the 2D drafting tools in theirs
+
+The owner asked that the 2D canvas hold the buttons for the drafting tools (drawing polygons, adding points and the like) and the 3D view hold the Transform tool, each in a vertical tool grid along the view's outer edge, as in the reference program's split window. Task 14 builds each panel's buttons as a row across its top; this task turns those rows into grids and fills the 2D canvas's grid.
+
+**Results:**
+1. A panel's buttons sit in a vertical grid of two columns along the panel's outer edge: the 3D view's left edge, the 2D canvas's right edge. Which edge is a property of the panel's registration, so a mod's panel chooses its own edge. The grid takes its width from its buttons, and the view beside it keeps the rest of the pane; picking and drawing in both views still line up with the pointer.
+2. The 2D canvas's grid holds, in this order: the tools Polygon, Rectangle, Ellipse, Freehand, Internal Polygon, Internal Rectangle, Internal Ellipse, Perpendicular Line and Round Corner; then the commands Add Point, Add Curve Point, Split Segment and Add Point at Intersection. A tool button starts its tool and shows as pressed while that tool runs; a command button runs its command through the one invocation path, as the menus do.
+3. Every button has a Font Awesome Free icon (no Pro glyphs, no icons from other programs) and the command's or tool's label as its hover text and accessible name.
+4. The grids fit at 800 by 600: every button is reachable, and no menu spills into columns.
+5. Tests show 1 to 4 through the shell fixture: the button order of each grid, a click on a tool button starting the tool and marking it pressed, a click on a command button running the command, the grid's side, and the small-window reachability.
+
+**Files:** the builder names them; expected `src/seamwright-ui/src/ui_registry.rs` (the panel's edge and tool buttons), the pane drawing in `src/seamwright-ui/src/dock.rs` or beside it, `src/seamwright-ui/src/builtin_tree.rs`, `src/seamwright-ui/src/icons.rs`, `src/seamwright-ui/strings/en.json`, and tests beside them.
+
+**Interfaces:** `UiRegistrar` gains what a panel needs to name its grid's edge and to put a tool (not only a command) in its grid. The builder names the exact signatures in its report; mods use the same calls.
+
+- [ ] Commit with the message "Put each view's tool buttons in a grid along its edge and add the drafting tools to the 2D canvas's grid".
 
 ---
 
