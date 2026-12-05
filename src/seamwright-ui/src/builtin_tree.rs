@@ -74,9 +74,9 @@ const EDIT: &Rows = &[
         EDIT_CLIPBOARD,
         &[
             Command(CMD_COPY),
+            Tool(TOOL_PASTE_HERE),
             Command(CMD_PASTE),
             Command(CMD_MIRROR_PASTE),
-            Tool(TOOL_PASTE_HERE),
         ],
     ),
     (EDIT_DELETE, &[Command(CMD_DELETE)]),

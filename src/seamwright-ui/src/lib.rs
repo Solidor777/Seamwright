@@ -55,7 +55,7 @@ pub use panel_context::PanelContext;
 pub use prefs::{KeymapOverrides, Preferences, ThemeChoice};
 pub use strings::{SchemaOwner, StringTable, Strings, StringsError, Text, builtin_tables};
 pub use ui_registry::{
-    Menu, MenuPlace, MenuSection, PanelView, PanelViewFactory, UiMod, UiRegistrar, UiRegistry,
-    UiRegistryError,
+    Menu, MenuPlace, MenuSection, PanelEdge, PanelView, PanelViewFactory, UiMod, UiRegistrar,
+    UiRegistry, UiRegistryError,
 };
 pub use units::{AngleUnit, DisplayUnits, LengthUnit};

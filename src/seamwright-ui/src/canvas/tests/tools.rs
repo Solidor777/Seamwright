@@ -78,33 +78,18 @@ fn a_second_typed_edge_length_replaces_the_first() {
     assert_close((p - q).length(), 50.0, 1e-6);
 }
 
-/// The strip names every button, and a click on a tool button starts the tool.
+/// The strip names each of its buttons.
 #[test]
-fn the_tool_strip_names_and_starts_its_tools() {
-    let mut shell = Shell::start();
+fn the_tool_strip_names_its_buttons() {
+    let shell = Shell::start();
     for label in [
         "Select Pieces",
         "Edit Points",
-        "Polygon Piece",
-        "Rectangle Piece",
-        "Ellipse Piece",
-        "Freehand Piece",
-        "Internal Polygon",
-        "Internal Rectangle",
-        "Internal Ellipse",
-        "Perpendicular Line",
-        "Paste Here",
         "New Circle Piece…",
         "New Spiral Piece…",
     ] {
         assert!(shell.has(label), "{label}");
     }
-    shell.click("Freehand Piece");
-    assert_eq!(
-        shell.app().session().active_tool().map(ToString::to_string),
-        Some("pattern.freehand".into())
-    );
-    assert_eq!(undo_len(&shell), 0);
 }
 
 /// The strip is one named group.

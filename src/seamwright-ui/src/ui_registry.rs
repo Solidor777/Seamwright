@@ -126,9 +126,30 @@ impl From<MenuSection> for MenuPlace {
     }
 }
 
+/// The edge of a panel's pane that its grid of tool buttons sits along.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_ui::PanelEdge;
+///
+/// assert_ne!(PanelEdge::Left, PanelEdge::Right);
+/// assert_eq!(PanelEdge::default(), PanelEdge::Left);
+/// ```
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PanelEdge {
+    /// The left edge of the pane.
+    #[default]
+    Left,
+    /// The right edge of the pane.
+    Right,
+}
+
 /// Draws one panel.
 ///
-/// The view gets the whole pane: its area is `ui.max_rect()`, and pointer and key input arrive
+/// The view gets the pane except the grid of tool buttons the panel registered, if any: its area is
+/// `ui.max_rect()`, and pointer and key input arrive
 /// through `ui` as for any widget. One view lives per pane while the pane exists, so a view may
 /// keep state between frames.
 ///
@@ -526,13 +547,14 @@ impl UiRegistrar<'_> {
         Ok(())
     }
 
-    /// Adds a button for `command` to the row of icon buttons of `panel`, after the buttons that
-    /// row already holds. The button shows `icon`. The shell draws the row at the top of the
-    /// panel's pane, above its view, and only while that pane is drawn.
+    /// Adds a button for `command` to the grid of tool buttons of `panel`, after the buttons that
+    /// grid already holds. The button shows `icon`. The shell draws the grid, two buttons wide,
+    /// along an edge of the panel's pane (`panel_toolbar_edge`), beside its view, and only while
+    /// that pane is drawn.
     ///
     /// The panel must be registered in the engine registry (`UnknownPanel`) and the command too
     /// (`UnknownCommand`). A command has one toolbar button, in the shared row or in one panel's
-    /// row (`DuplicatePlacement`); it may also sit in a menu. The panel may lie in any
+    /// grid (`DuplicatePlacement`); it may also sit in a menu. The panel may lie in any
     /// namespace.
     ///
     /// # Examples
@@ -579,7 +601,110 @@ impl UiRegistrar<'_> {
             .panel_toolbars
             .entry(panel.clone())
             .or_default()
-            .push((command.clone(), icon));
+            .push((Action::Command(command.clone()), icon));
+        Ok(())
+    }
+
+    /// Adds a button for `tool` to the grid of tool buttons of `panel`, after the buttons that
+    /// grid already holds. The button shows `icon`. A click starts the tool, and the button shows
+    /// as pressed while that tool runs.
+    ///
+    /// The panel must be registered in the engine registry (`UnknownPanel`) and the tool too
+    /// (`UnknownTool`). A tool has one button in a panel's grid (`DuplicatePlacement`); it may
+    /// also sit in a menu.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::builtin::builtin_registry;
+    /// use seamwright_cmd::{PanelId, ToolId};
+    /// use seamwright_ui::{Icon, UiMod, UiRegistrar, UiRegistry, UiRegistryError};
+    ///
+    /// struct Grid;
+    ///
+    /// impl UiMod for Grid {
+    ///     fn namespace(&self) -> &str {
+    ///         "notes"
+    ///     }
+    ///
+    ///     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+    ///         let panel = PanelId::parse("notes.list").unwrap();
+    ///         let tool = ToolId::parse("pattern.polygon").unwrap();
+    ///         registrar.panel_tool_item(&panel, &tool, Icon::DRAW_POLYGON)
+    ///     }
+    /// }
+    ///
+    /// // The built-in registry has no panel `notes.list`, so the button is refused.
+    /// let registry = builtin_registry().unwrap();
+    /// let error = UiRegistry::build(&registry, &[&Grid as &dyn UiMod]).err();
+    /// assert!(matches!(error, Some(UiRegistryError::UnknownPanel(_))));
+    /// ```
+    pub fn panel_tool_item(
+        &mut self,
+        panel: &PanelId,
+        tool: &ToolId,
+        icon: Icon,
+    ) -> Result<(), UiRegistryError> {
+        if self.registry.panel(panel).is_none() {
+            return Err(UiRegistryError::UnknownPanel(panel.clone()));
+        }
+        if self.registry.tool(tool).is_none() {
+            return Err(UiRegistryError::UnknownTool(tool.clone()));
+        }
+        let action = Action::Tool(tool.clone());
+        if self.ui.has_panel_button(&action) {
+            return Err(UiRegistryError::DuplicatePlacement(tool.to_string()));
+        }
+        self.ui
+            .panel_toolbars
+            .entry(panel.clone())
+            .or_default()
+            .push((action, icon));
+        Ok(())
+    }
+
+    /// Sets the edge of `panel`'s pane that its grid of tool buttons sits along. A panel that
+    /// names no edge has its grid on the left.
+    ///
+    /// The panel must be registered in the engine registry (`UnknownPanel`). A panel names its
+    /// edge once (`DuplicatePlacement`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::PanelId;
+    /// use seamwright_cmd::builtin::builtin_registry;
+    /// use seamwright_ui::{PanelEdge, UiMod, UiRegistrar, UiRegistry, UiRegistryError};
+    ///
+    /// struct Edge;
+    ///
+    /// impl UiMod for Edge {
+    ///     fn namespace(&self) -> &str {
+    ///         "notes"
+    ///     }
+    ///
+    ///     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+    ///         let panel = PanelId::parse("notes.list").unwrap();
+    ///         registrar.panel_toolbar_edge(&panel, PanelEdge::Right)
+    ///     }
+    /// }
+    ///
+    /// // The built-in registry has no panel `notes.list`, so the edge is refused.
+    /// let registry = builtin_registry().unwrap();
+    /// let error = UiRegistry::build(&registry, &[&Edge as &dyn UiMod]).err();
+    /// assert!(matches!(error, Some(UiRegistryError::UnknownPanel(_))));
+    /// ```
+    pub fn panel_toolbar_edge(
+        &mut self,
+        panel: &PanelId,
+        edge: PanelEdge,
+    ) -> Result<(), UiRegistryError> {
+        if self.registry.panel(panel).is_none() {
+            return Err(UiRegistryError::UnknownPanel(panel.clone()));
+        }
+        if self.ui.panel_edges.insert(panel.clone(), edge).is_some() {
+            return Err(UiRegistryError::DuplicatePlacement(panel.to_string()));
+        }
         Ok(())
     }
 
@@ -688,8 +813,10 @@ pub struct UiRegistry {
     placed_tools: BTreeSet<ToolId>,
     /// The buttons of the shared row, in registration order.
     toolbar: Vec<(CommandId, Icon)>,
-    /// The buttons of each panel's row, in registration order.
-    panel_toolbars: BTreeMap<PanelId, Vec<(CommandId, Icon)>>,
+    /// The buttons of each panel's grid, in registration order.
+    panel_toolbars: BTreeMap<PanelId, Vec<(Action, Icon)>>,
+    /// The edge each panel that named one puts its grid along.
+    panel_edges: BTreeMap<PanelId, PanelEdge>,
     /// The commands each button's dropdown lists.
     dropdowns: BTreeMap<CommandId, Vec<CommandId>>,
 }
@@ -697,8 +824,15 @@ pub struct UiRegistry {
 impl UiRegistry {
     /// Whether `command` has a button in the shared row or in a panel's row.
     fn has_button(&self, command: &CommandId) -> bool {
-        let in_row = |row: &Vec<(CommandId, Icon)>| row.iter().any(|(placed, _)| placed == command);
-        in_row(&self.toolbar) || self.panel_toolbars.values().any(in_row)
+        let action = Action::Command(command.clone());
+        self.toolbar.iter().any(|(placed, _)| placed == command) || self.has_panel_button(&action)
+    }
+
+    /// Whether `action` has a button in a panel's grid.
+    fn has_panel_button(&self, action: &Action) -> bool {
+        self.panel_toolbars
+            .values()
+            .any(|grid| grid.iter().any(|(placed, _)| placed == action))
     }
 
     /// The interface registry of `mods`, registered in the order given and checked against
@@ -814,7 +948,8 @@ impl UiRegistry {
         &self.toolbar
     }
 
-    /// The buttons of the row of `panel`, each a command and its icon, in registration order.
+    /// The buttons of the grid of `panel`, each a command or a tool and its icon, in registration
+    /// order.
     ///
     /// # Examples
     ///
@@ -826,8 +961,26 @@ impl UiRegistry {
     /// let ui = UiRegistry::build(&builtin_registry().unwrap(), &[]).unwrap();
     /// assert!(ui.panel_toolbar_items(&PanelId::parse("notes.list").unwrap()).is_empty());
     /// ```
-    pub fn panel_toolbar_items(&self, panel: &PanelId) -> &[(CommandId, Icon)] {
+    pub fn panel_toolbar_items(&self, panel: &PanelId) -> &[(Action, Icon)] {
         self.panel_toolbars.get(panel).map_or(&[], Vec::as_slice)
+    }
+
+    /// The edge of `panel`'s pane that its grid of tool buttons sits along: the one the panel
+    /// named, else the left edge.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::PanelId;
+    /// use seamwright_cmd::builtin::builtin_registry;
+    /// use seamwright_ui::{PanelEdge, UiRegistry};
+    ///
+    /// let ui = UiRegistry::build(&builtin_registry().unwrap(), &[]).unwrap();
+    /// let panel = PanelId::parse("notes.list").unwrap();
+    /// assert_eq!(ui.panel_toolbar_edge(&panel), PanelEdge::Left);
+    /// ```
+    pub fn panel_toolbar_edge(&self, panel: &PanelId) -> PanelEdge {
+        self.panel_edges.get(panel).copied().unwrap_or_default()
     }
 
     /// The commands in the dropdown of the toolbar button of `command`, in registration order;

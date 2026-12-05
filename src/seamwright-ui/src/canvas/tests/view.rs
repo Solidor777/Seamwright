@@ -64,7 +64,7 @@ fn zoom_fit_keeps_pieces_clear_of_the_tool_strip() {
     );
     shell.run_command("canvas.zoom_fit");
     let left = shell.canvas_screen_of(glam::dvec2(0.0, 50.0)).x;
-    let strip = shell.right_edge_of("Freehand Piece");
+    let strip = shell.right_edge_of("Select Pieces");
     assert!(
         left >= strip,
         "piece starts at {left}, strip ends at {strip}"

@@ -87,6 +87,8 @@ pub(crate) enum CanvasRequest {
     SelectNext,
     /// Select the previous pickable object before the primary, wrapping at the start.
     SelectPrevious,
+    /// Send a click at the pointer to the running tool, when the pointer is over the canvas.
+    PlaceAtPointer,
     /// Choose what a click picks.
     SetMode(CanvasMode),
     /// Show or hide the grid.

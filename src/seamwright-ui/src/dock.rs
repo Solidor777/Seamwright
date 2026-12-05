@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use egui_tiles::{
     Behavior, Linear, LinearDir, SimplificationOptions, Tile, TileId, Tiles, Tree, UiResponse,
 };
-use seamwright_cmd::{CommandId, DockSide, PanelId, Registry};
+use seamwright_cmd::{Action, CommandId, DockSide, PanelId, Registry};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
 
@@ -22,7 +22,7 @@ use crate::panel_context::{PaneFocus, PanelEffect, PanelEnv};
 use crate::settings_file::{SettingsError, SettingsFile, SettingsLoad};
 use crate::shell_mod::{CMD_RESET_LAYOUT, PANEL_DOCUMENT, toggle_panel_command};
 use crate::unit_overrides::UnitOverrides;
-use crate::{LengthUnit, PanelContext, PanelView, Strings, Text, UiRegistry};
+use crate::{LengthUnit, PanelContext, PanelEdge, PanelView, Strings, Text, UiRegistry};
 
 #[cfg(test)]
 mod tests;
@@ -614,6 +614,44 @@ struct DockBehavior<'a> {
     effects: &'a mut Vec<PanelEffect>,
 }
 
+impl DockBehavior<'_> {
+    /// Draws the registered view of `panel` into `ui`, made once from its factory, or else the
+    /// panel's content.
+    fn draw_view(&mut self, ui: &mut egui::Ui, panel: &PanelId, focus: PaneFocus) {
+        let factories = self.factories;
+        let made = || factories.panel_view(panel).map(|make| make());
+        let view = self.views.entry(panel.to_string()).or_insert_with(made);
+        let mut context = PanelContext::new(self.env, panel, focus, self.effects);
+        match view {
+            Some(view) => view.ui(ui, &mut context),
+            None => {
+                if let Some(content) = self.env.session.panel_content(panel) {
+                    draw_content(ui, &mut context, &content);
+                }
+            }
+        }
+    }
+}
+
+/// Splits the pane area `area` into the strip of `width` points for a panel's grid along `edge`
+/// and the rest for its view.
+fn split_for_grid(area: egui::Rect, width: f32, edge: PanelEdge) -> (egui::Rect, egui::Rect) {
+    match edge {
+        PanelEdge::Right => {
+            let cut = (area.max.x - width).max(area.min.x);
+            let view = egui::Rect::from_min_max(area.min, egui::pos2(cut, area.max.y));
+            let grid = egui::Rect::from_min_max(egui::pos2(cut, area.min.y), area.max);
+            (grid, view)
+        }
+        _ => {
+            let cut = (area.min.x + width).min(area.max.x);
+            let grid = egui::Rect::from_min_max(area.min, egui::pos2(cut, area.max.y));
+            let view = egui::Rect::from_min_max(egui::pos2(cut, area.min.y), area.max);
+            (grid, view)
+        }
+    }
+}
+
 impl Behavior<Pane> for DockBehavior<'_> {
     fn pane_ui(&mut self, ui: &mut egui::Ui, _tile_id: TileId, pane: &mut Pane) -> UiResponse {
         let Ok(panel) = PanelId::parse(&pane.panel) else {
@@ -629,24 +667,45 @@ impl Behavior<Pane> for DockBehavior<'_> {
             focused,
             requested: focused && std::mem::take(self.focus_requested),
         };
-        let factories = self.factories;
-        let row = factories.panel_toolbar_items(&panel);
-        if !row.is_empty() {
-            for command in button_row::show(ui, self.env, row, factories) {
-                self.effects.push(PanelEffect::Invoke(command));
+        let items = self.factories.panel_toolbar_items(&panel);
+        if items.is_empty() {
+            self.draw_view(ui, &panel, focus);
+        } else {
+            let width = button_row::grid_width(ui);
+            let edge = self.factories.panel_toolbar_edge(&panel);
+            let (grid_rect, view_rect) = split_for_grid(area, width, edge);
+            let mut grid = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("tool_grid_area")
+                    .max_rect(button_row::grid_inset(grid_rect)),
+            );
+            let (env, factories) = (self.env, self.factories);
+            let clicked = egui::ScrollArea::vertical()
+                .id_salt("tool_grid_scroll")
+                .auto_shrink([false, false])
+                .show(&mut grid, |ui| {
+                    button_row::show_grid(ui, env, items, factories)
+                })
+                .inner;
+            for action in clicked {
+                self.effects.push(match action {
+                    Action::Command(command) => PanelEffect::Invoke(command),
+                    Action::Tool(tool) => PanelEffect::StartTool(tool),
+                });
             }
-            ui.separator();
-        }
-        let made = || factories.panel_view(&panel).map(|make| make());
-        let view = self.views.entry(pane.panel.clone()).or_insert_with(made);
-        let mut context = PanelContext::new(self.env, &panel, focus, self.effects);
-        match view {
-            Some(view) => view.ui(ui, &mut context),
-            None => {
-                if let Some(content) = self.env.session.panel_content(&panel) {
-                    draw_content(ui, &mut context, &content);
-                }
-            }
+            let edge_x = match edge {
+                PanelEdge::Right => grid_rect.min.x,
+                _ => grid_rect.max.x,
+            };
+            let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
+            ui.painter().vline(edge_x, area.y_range(), stroke);
+            let mut inner = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("view_area")
+                    .max_rect(view_rect),
+            );
+            inner.set_clip_rect(view_rect.intersect(ui.clip_rect()));
+            self.draw_view(&mut inner, &panel, focus);
         }
         if focused {
             let stroke = ui.visuals().widgets.active.bg_stroke;

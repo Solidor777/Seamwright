@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Tests of the row of icon buttons at the top of the 3D view's pane.
+//! Tests of the grid of icon buttons along the left edge of the 3D view's pane.
 
 use seamwright_cmd::{CheckKind, CommandId};
 
@@ -17,6 +17,18 @@ fn check_of(shell: &Shell, id: &str) -> Option<(CheckKind, bool)> {
 fn object_count(shell: &Shell) -> usize {
     let open = shell.app().session().active_document().unwrap();
     open.editor().document().objects().count()
+}
+
+/// The 3D view's grid lies along the left edge of its pane, left of the view's own area.
+#[test]
+fn the_grid_is_on_the_left_edge_of_the_view() {
+    let shell = shell_with_view();
+    let view = shell
+        .app()
+        .view3d_rect()
+        .expect("the 3D view has drawn a frame");
+    let button = shell.rect_of("Add Cube");
+    assert!(button.max.x <= view.min.x, "{button:?} {view:?}");
 }
 
 /// With the 3D view in front its pane shows the four Add Primitive buttons, the Transform Tool

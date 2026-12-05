@@ -1139,6 +1139,11 @@ impl Shell {
         found.remove(0)
     }
 
+    /// The rectangle on screen of the one interactive node with the label `label`, in points.
+    pub(crate) fn rect_of(&self, label: &str) -> egui::Rect {
+        self.interactive(label).rect()
+    }
+
     /// Gives the keyboard focus to the one interactive node with the label `label` by sending an
     /// accessibility focus action, not by pressing Tab, then runs frames until idle.
     pub(crate) fn focus(&mut self, label: &str) {

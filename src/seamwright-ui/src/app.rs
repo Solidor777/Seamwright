@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::task::Poll;
 use std::time::Duration;
 
+use seamwright_cmd::builtin::pattern::TOOL_PASTE_HERE;
 use seamwright_cmd::builtin::{
     CMD_CLOSE, CMD_NEW, CMD_OPEN, CMD_OPEN_RECOVERED, CMD_SAVE, CMD_SAVE_AS,
 };
@@ -23,8 +24,8 @@ use seamwright_doc::{ParamName, ParamType, ParamValues, Value};
 
 use crate::button_row;
 use crate::canvas::{
-    CANVAS_FILE, CANVAS_TAG, CanvasSettings, CanvasShared, CanvasUiMod, interface_settings,
-    status_text,
+    CANVAS_FILE, CANVAS_TAG, CanvasRequest, CanvasSettings, CanvasShared, CanvasUiMod,
+    interface_settings, status_text,
 };
 use crate::clipboard::SystemClipboard;
 use crate::dock::{Dock, LAYOUTS_FILE, LayoutProblem};
@@ -312,6 +313,8 @@ pub struct ShellApp {
     status: Option<String>,
     /// Which session clipboard change the system clipboard holds.
     clipboard: SystemClipboard,
+    /// Whether the action now starting was started by a shortcut.
+    shortcut_start: bool,
     /// Whether the window is to close.
     close: bool,
     /// The system file pickers, when the program has them.
@@ -359,9 +362,12 @@ pub struct ShellApp {
 /// Draws the shared row of icon buttons of `placements` into `ui` and returns the actions of
 /// the buttons clicked this frame.
 fn show_toolbar(ui: &mut egui::Ui, env: PanelEnv<'_>, placements: &UiRegistry) -> Vec<Action> {
-    let items = placements.toolbar_items();
-    let chosen = button_row::show(ui, env, items, placements);
-    chosen.into_iter().map(Action::Command).collect()
+    let items: Vec<(Action, crate::Icon)> = placements
+        .toolbar_items()
+        .iter()
+        .map(|(command, icon)| (Action::Command(command.clone()), *icon))
+        .collect();
+    button_row::show(ui, env, &items, placements)
 }
 
 /// What one frame's drawing asked for.
@@ -511,6 +517,7 @@ impl ShellApp {
             preferences_window: None,
             tool_bar: ToolBar::default(),
             clipboard: SystemClipboard::default(),
+            shortcut_start: false,
             recovery,
             recovery_dialog: (!crashed.is_empty()).then(|| RecoveryDialog::new(crashed)),
             recovered_originals: Vec::new(),
@@ -1044,7 +1051,8 @@ impl ShellApp {
             return;
         };
         if self.clipboard.must_read(def) {
-            self.clipboard.wait_for(command.clone());
+            let held = Action::Command(command.clone());
+            self.clipboard.wait_for(held, self.shortcut_start);
             return;
         }
         if let Some(decide) = def.prompt {
@@ -1272,8 +1280,10 @@ impl ShellApp {
                     used.push(index);
                     continue;
                 }
-                if let Some(command) = waiting {
-                    self.start_after_paste(&Action::Command(command));
+                if let Some((action, by_shortcut)) = waiting {
+                    self.shortcut_start = by_shortcut;
+                    self.start_after_paste(&action);
+                    self.shortcut_start = false;
                     used.push(index);
                     continue;
                 }
@@ -1301,11 +1311,13 @@ impl ShellApp {
                 }
             }
             if let Some(action) = self.session.keymap().lookup(&chord).cloned() {
+                self.shortcut_start = true;
                 if pasted {
                     self.start_after_paste(&action);
                 } else {
                     self.start(&action);
                 }
+                self.shortcut_start = false;
                 used.push(index);
             }
         }
@@ -1330,14 +1342,32 @@ impl ShellApp {
 
     /// Starts `tool` with the options the user last gave it, or its defaults, and reports a
     /// failure in the status bar.
+    ///
+    /// A tool whose command reads the system clipboard (the paste tool) waits for the clipboard's
+    /// text first, as the command does. A shortcut that starts the paste tool also asks the canvas
+    /// to place the copy at the pointer, which it does when the pointer is over the canvas.
     pub(crate) fn start_tool(&mut self, tool: &ToolId) {
-        let options = match self.session.registry().tool(tool) {
+        let registry = self.session.registry();
+        let def = registry.tool(tool);
+        let reads = def
+            .and_then(|def| registry.command(&def.command))
+            .is_some_and(|command| self.clipboard.must_read(command));
+        if reads {
+            self.clipboard
+                .wait_for(Action::Tool(tool.clone()), self.shortcut_start);
+            return;
+        }
+        let options = match def {
             Some(def) => self.tool_bar.options_for(def),
             None => ParamValues::new(),
         };
         self.tool_bar.clear_pending();
-        if let Err(error) = self.session.start_tool(tool, &options) {
-            self.report_tool_failure(&self.tool_name(tool), &error);
+        match self.session.start_tool(tool, &options) {
+            Ok(()) if self.shortcut_start && tool.to_string() == TOOL_PASTE_HERE => {
+                self.canvas.post(CanvasRequest::PlaceAtPointer);
+            }
+            Ok(()) => {}
+            Err(error) => self.report_tool_failure(&self.tool_name(tool), &error),
         }
     }
 

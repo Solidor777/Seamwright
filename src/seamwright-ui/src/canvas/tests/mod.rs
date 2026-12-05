@@ -9,6 +9,7 @@ mod clipboard;
 mod curves;
 mod delete;
 mod exit;
+mod grid;
 mod guides;
 mod measure;
 mod navigation;

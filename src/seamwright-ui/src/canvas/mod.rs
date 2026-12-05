@@ -9,9 +9,16 @@
 use std::sync::Arc;
 
 use glam::DVec2;
+use seamwright_cmd::builtin::pattern::{
+    CMD_ADD_CURVE_POINT, CMD_ADD_POINT, CMD_ADD_POINT_AT_INTERSECTION, CMD_SPLIT_SEGMENT,
+    TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE, TOOL_INTERNAL_POLYGON,
+    TOOL_INTERNAL_RECTANGLE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON, TOOL_RECTANGLE,
+    TOOL_ROUND_CORNER,
+};
 use seamwright_cmd::{
     CheckKind, CommandContext, CommandDef, CommandError, CommandId, DockSide, InterfaceSettings,
     KeyChord, Mod, PanelContent, PanelDef, PanelId, Registrar, RegistryError, Selection, Session,
+    ToolId,
 };
 use seamwright_doc::pattern::measure::DistanceMode;
 use seamwright_doc::{
@@ -20,7 +27,28 @@ use seamwright_doc::{
 };
 
 use crate::units::display_number;
-use crate::{DisplayUnits, Strings, Text, UiMod, UiRegistrar, UiRegistryError};
+use crate::{DisplayUnits, Icon, PanelEdge, Strings, Text, UiMod, UiRegistrar, UiRegistryError};
+
+/// The tool buttons of the canvas's grid, top to bottom.
+const GRID_TOOLS: [(&str, Icon); 9] = [
+    (TOOL_POLYGON, Icon::DRAW_POLYGON),
+    (TOOL_RECTANGLE, Icon::SQUARE_FULL),
+    (TOOL_ELLIPSE, Icon::CIRCLE),
+    (TOOL_FREEHAND, Icon::SIGNATURE),
+    (TOOL_INTERNAL_POLYGON, Icon::PEN_NIB),
+    (TOOL_INTERNAL_RECTANGLE, Icon::SQUARE_PLUS),
+    (TOOL_INTERNAL_ELLIPSE, Icon::CIRCLE_PLUS),
+    (TOOL_PERPENDICULAR_LINE, Icon::RULER_COMBINED),
+    (TOOL_ROUND_CORNER, Icon::CIRCLE_HALF_STROKE),
+];
+
+/// The command buttons of the canvas's grid, after the tool buttons.
+const GRID_COMMANDS: [(&str, Icon); 4] = [
+    (CMD_ADD_POINT, Icon::LOCATION_DOT),
+    (CMD_ADD_CURVE_POINT, Icon::ROUTE),
+    (CMD_SPLIT_SEGMENT, Icon::SCISSORS),
+    (CMD_ADD_POINT_AT_INTERSECTION, Icon::CROSSHAIRS),
+];
 
 mod drag;
 mod guides;
@@ -897,6 +925,16 @@ impl UiMod for CanvasUiMod {
         let shared = self.shared.clone();
         let factory = Arc::new(move || Box::new(CanvasView::new(shared.clone())) as _);
         registrar.panel_view(&panel, factory)?;
+        registrar.panel_toolbar_edge(&panel, PanelEdge::Right)?;
+        for (id, icon) in GRID_TOOLS {
+            let tool = ToolId::parse(id).expect("the tool id constants are qualified names");
+            registrar.panel_tool_item(&panel, &tool, icon)?;
+        }
+        for (id, icon) in GRID_COMMANDS {
+            let command =
+                CommandId::parse(id).expect("the command id constants are qualified names");
+            registrar.panel_toolbar_item(&panel, &command, icon)?;
+        }
         let transform =
             PanelId::parse(PANEL_TRANSFORM).expect("the panel id constant is a qualified name");
         registrar.panel_view(&transform, Arc::new(|| Box::new(TransformPanelView::new())))

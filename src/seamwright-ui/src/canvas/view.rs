@@ -13,11 +13,9 @@ use egui::{
 use glam::{DVec2, dvec2};
 use seamwright_cmd::builtin::pattern::{
     CMD_ADD_CURVE_POINT, CMD_ADD_GUIDE, CMD_ADD_POINT, CMD_CREATE_CIRCLE, CMD_CREATE_SPIRAL,
-    CMD_MOVE, TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE, TOOL_INTERNAL_POLYGON,
-    TOOL_INTERNAL_RECTANGLE, TOOL_PASTE_HERE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON,
-    TOOL_RECTANGLE, TOOL_ROUND_CORNER,
+    CMD_MOVE,
 };
-use seamwright_cmd::{Action, PreviewShape, Selection, ToolId};
+use seamwright_cmd::{Action, PointerInput, PreviewShape, Selection, ToolInput};
 use seamwright_doc::pattern::measure::WalkPose;
 use seamwright_doc::{ObjectId, ParamValues, Unit, Value, pattern::PatternGeometry};
 use seamwright_geom::Aabb;
@@ -82,16 +80,13 @@ const TOOL_BUTTON_POINTS: f32 = 32.0;
 enum StripAction {
     /// Runs the canvas command that sets the pick mode.
     Mode(&'static str, CanvasMode),
-    /// Starts the tool.
-    Tool(&'static str),
     /// Invokes the command, which asks for its parameters.
     Command(&'static str),
 }
 
-/// The tool strip buttons from top to bottom: the two modes, the four piece tools, the three
-/// internal drawing tools, the perpendicular line tool, the round corner tool, the paste tool,
-/// then the circle and spiral commands.
-const TOOL_STRIP: [(StripAction, Icon); 14] = [
+/// The tool strip buttons from top to bottom: the two modes, then the circle and spiral
+/// commands.
+const TOOL_STRIP: [(StripAction, Icon); 4] = [
     (
         StripAction::Mode(CMD_MODE_PIECES, CanvasMode::Pieces),
         Icon::ARROW_POINTER,
@@ -100,25 +95,6 @@ const TOOL_STRIP: [(StripAction, Icon); 14] = [
         StripAction::Mode(CMD_MODE_POINTS, CanvasMode::Points),
         Icon::BEZIER_CURVE,
     ),
-    (StripAction::Tool(TOOL_POLYGON), Icon::DRAW_POLYGON),
-    (StripAction::Tool(TOOL_RECTANGLE), Icon::SQUARE_FULL),
-    (StripAction::Tool(TOOL_ELLIPSE), Icon::CIRCLE),
-    (StripAction::Tool(TOOL_FREEHAND), Icon::SIGNATURE),
-    (StripAction::Tool(TOOL_INTERNAL_POLYGON), Icon::PEN_NIB),
-    (
-        StripAction::Tool(TOOL_INTERNAL_RECTANGLE),
-        Icon::SQUARE_PLUS,
-    ),
-    (StripAction::Tool(TOOL_INTERNAL_ELLIPSE), Icon::CIRCLE_PLUS),
-    (
-        StripAction::Tool(TOOL_PERPENDICULAR_LINE),
-        Icon::RULER_COMBINED,
-    ),
-    (
-        StripAction::Tool(TOOL_ROUND_CORNER),
-        Icon::CIRCLE_HALF_STROKE,
-    ),
-    (StripAction::Tool(TOOL_PASTE_HERE), Icon::PASTE),
     (StripAction::Command(CMD_CREATE_CIRCLE), Icon::CIRCLE_DOT),
     (StripAction::Command(CMD_CREATE_SPIRAL), Icon::HURRICANE),
 ];
@@ -137,11 +113,6 @@ struct StripButton {
     selected: bool,
     /// Whether the button can be used.
     enabled: bool,
-}
-
-/// The tool id `text`, one of the constants of the pattern tools.
-fn tool_id(text: &str) -> ToolId {
-    ToolId::parse(text).expect("the tool id constants are qualified names")
 }
 
 /// The next id of a view, so each view keeps its own renderer.
@@ -364,7 +335,10 @@ impl CanvasView {
     }
 
     /// Applies the requests the commands posted since the last frame.
-    fn apply_requests(&mut self, cx: &mut PanelContext<'_>) {
+    ///
+    /// `CanvasRequest::PlaceAtPointer` sends a click at the pointer to the running tool when the
+    /// pointer is over the canvas; a pointer elsewhere leaves the tool waiting for a click.
+    fn apply_requests(&mut self, ui: &Ui, cx: &mut PanelContext<'_>, rect: Rect) {
         let geometry = self.geometry();
         let centre = self.view.size / 2.0;
         for request in self.shared.take_requests() {
@@ -436,6 +410,15 @@ impl CanvasView {
                         let mut params = ParamValues::new();
                         params.insert(param_name("delta"), Value::Point(direction * step));
                         cx.run_command(command_id(CMD_MOVE), params, None);
+                    }
+                }
+                CanvasRequest::PlaceAtPointer => {
+                    let hover = ui.input(|input| input.pointer.hover_pos());
+                    let over = hover.filter(|pos| self.canvas_area.contains(*pos));
+                    if let Some(pos) = over {
+                        let at = super::select::world_of(&self.view, rect, pos);
+                        let tolerance = super::select::tolerance_mm(&self.view);
+                        cx.tool_input(ToolInput::Pointer(PointerInput::click(at, tolerance)));
                     }
                 }
                 _ => {}
@@ -1127,7 +1110,6 @@ impl CanvasView {
     fn strip_buttons(&self, cx: &PanelContext<'_>) -> Vec<StripButton> {
         let session = cx.session();
         let running = session.active_tool().cloned();
-        let has_document = session.active().is_some();
         let mut buttons = Vec::with_capacity(TOOL_STRIP.len());
         for (strip_action, icon) in TOOL_STRIP {
             let (action, name, selected, enabled) = match strip_action {
@@ -1147,12 +1129,6 @@ impl CanvasView {
                     };
                     let enabled = session.is_enabled(&command);
                     (Action::Command(command), name, false, enabled)
-                }
-                StripAction::Tool(id) => {
-                    let tool = tool_id(id);
-                    let name = labels::tool_name(cx.strings(), session.registry(), &tool);
-                    let selected = running.as_ref() == Some(&tool);
-                    (Action::Tool(tool), name, selected, has_document)
                 }
             };
             let tip = match labels::shortcut_text(session, &action, cx.platform()) {
@@ -1222,7 +1198,6 @@ impl CanvasView {
             Some(StripAction::Mode(id, _) | StripAction::Command(id)) => {
                 cx.invoke(command_id(id));
             }
-            Some(StripAction::Tool(id)) => cx.start_tool(tool_id(id)),
             None => {}
         }
     }
@@ -1277,7 +1252,7 @@ impl PanelView for CanvasView {
         };
         self.follow_document(cx, size);
         let took_requests = self.shared.has_requests();
-        self.apply_requests(cx);
+        self.apply_requests(ui, cx, rect);
         if took_requests {
             ui.ctx().request_repaint();
         }
