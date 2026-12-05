@@ -20,6 +20,7 @@ description: Use before reading, planning, implementing or reviewing code under 
 | Schema editors and the property panel | `references/schema-editors.md` |
 | The 3D view panel, its drawing and picking, the Transform tool and gizmo, the object list | `references/view3d.md` |
 | The end-to-end exit tests | `references/exit-tests.md` |
+| Literal shapes the comment scan refuses | `references/strings-and-comment-scan.md` |
 | The menus: skeleton, sections, placement, built-in tree, entry drawing, checks, reasons, held-open View, the Window document list | `references/menus.md` |
 | egui, eframe, egui_kittest, egui_tiles signatures | `references/toolkit-notes.md`, then `references/toolkit-changes-since-0.34.md` before using an egui API from memory |
 
@@ -37,7 +38,7 @@ Files by subject in `src/seamwright-ui/src/`: `app` (`ShellApp`, `ShellConfig`, 
 - **Schema forms.** `param_field` draws one editor for a `ParamDef` and returns a `ParamChange` only when the user changed the value; the property panel and the parameter prompt draw through the same editors (`show_field`, the crate-private form that also returns the response). Number, int, length, angle and point fields evaluate typed arithmetic (`arithmetic`); text that does not parse stays in the field in the error colour and writes nothing. A `List` is one text field (`list_editor`). The 3D point and rotation editors, the property headings and the list text rules are in `references/schema-editors.md`.
 - **Unit overrides.** A property that holds a length has a unit list in its heading. The pick is a `UnitOverrides` entry (`unit_overrides.rs`) keyed by scope and property id, set by `PanelEffect::SetUnitOverride` (a panel calls `PanelContext::set_unit_override`), read by `PanelContext::property_units`, and kept in each layout object of `layouts.json` (layouts file version 2; every other settings file stays at `SETTINGS_VERSION` 1, each file carrying its own version). Details: `references/schema-editors.md` and `references/dock.md`.
 - **Keep proportions.** The parameter prompt's keep-ratio checkbox is described in `references/invoke-shortcuts-tool-bar.md`.
-- **File pickers.** `FileDialogs` (`pick_open`, `pick_save`) is implemented by the executable. A call returns a `PendingPick` that the shell polls each frame, one at a time (`ShellApp::picking`); `references/executable.md` has the rest.
+- **File pickers.** `FileDialogs` (`pick_open`, `pick_save`) is implemented by the executable. A call returns a `PendingPick` that the shell polls each frame, one at a time (`ShellApp::picking`); `PickReply::send` answers from any thread and a second request sets `Text::StatusPickerOpen` (`references/executable.md`).
 - **System clipboard.** `SystemClipboard` mirrors the session clipboard and answers paste; the rules are in `references/invoke-shortcuts-tool-bar.md`.
 - **The transform panel.** `canvas.transform` (`TransformPanelView`, right dock) is a `PanelView` that reads the selection's bounds and queues `pattern.move`, `scale` or `rotate` through `PanelContext::run_command` with the drag's `GestureId`, and shows its lengths in the unit list of its one property `canvas.transform`; the pattern skill holds its rules.
 - **Exit case tables.** Every new non-internal command needs a row in `app/tests/exit_cases/` (`shell.rs`, `pattern.rs`, `scene.rs`, `view3d.rs` or `canvas.rs`), and a new non-centre panel a toggle command row (`shell.rs`, or `scene.rs` for `scene.objects`); `references/exit-tests.md` has the row builder. The `scene.objects` panel docks left and registers before test mods, so it is the front tab of the left tab group: a test that needs the `pad.notes` panel drawn clicks its "Notes" tab first.
@@ -77,6 +78,7 @@ Files by subject in `src/seamwright-ui/src/`: `app` (`ShellApp`, `ShellConfig`, 
 - **Ctrl and Mod.** On macOS `Ctrl` and `Mod` chords are different keys; on Windows and Linux they are one. Compare chords through the keymap.
 - **The focus outline is `widgets.active.bg_stroke`**, set for both looks by `theme::apply_theme` (2 logical pixels; `theme/tests.rs` asserts a contrast of at least 3 against the panel and window fills). The dock outlines the focused pane with the same stroke.
 - **Layout trees store `hidden` beside the egui_tiles tree**, and visibility on load comes from that list alone (`references/dock.md`).
+- **Banned literal shapes.** The comment scan reads every string literal; what to do with a flagged one is in `references/strings-and-comment-scan.md`.
 
 ## Tests and fixtures
 

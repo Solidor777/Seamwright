@@ -208,6 +208,14 @@ pub(super) struct CanvasView {
     strip: Option<Rect>,
     /// The part of the canvas area inside the rulers, or the whole area while they are hidden.
     canvas_area: Rect,
+    /// The rectangle the canvas took in the last frame.
+    current_rect: Rect,
+    /// The rectangle the canvas took in the frame before the last. A paste placed at the pointer
+    /// reads the pointer through it: the pointer's screen position is where the user saw the
+    /// canvas before the status-bar prompt moved and shrank it, and the viewport keeps its centre
+    /// pattern point at the middle of the canvas, so the moved rectangle maps the same screen
+    /// position to another pattern point.
+    previous_rect: Rect,
     /// The pattern position the rulers count from, in millimetres.
     ruler_origin: DVec2,
     /// The line that previews the guide a ruler drag would place, in millimetres.
@@ -246,6 +254,8 @@ impl CanvasView {
             walk: WalkState::default(),
             strip: None,
             canvas_area: Rect::NOTHING,
+            current_rect: Rect::NOTHING,
+            previous_rect: Rect::NOTHING,
             ruler_origin: DVec2::ZERO,
             ruler_ghost: None,
             strip_clearance: None,
@@ -338,7 +348,7 @@ impl CanvasView {
     ///
     /// `CanvasRequest::PlaceAtPointer` sends a click at the pointer to the running tool when the
     /// pointer is over the canvas; a pointer elsewhere leaves the tool waiting for a click.
-    fn apply_requests(&mut self, ui: &Ui, cx: &mut PanelContext<'_>, rect: Rect) {
+    fn apply_requests(&mut self, ui: &Ui, cx: &mut PanelContext<'_>) {
         let geometry = self.geometry();
         let centre = self.view.size / 2.0;
         for request in self.shared.take_requests() {
@@ -416,7 +426,10 @@ impl CanvasView {
                     let hover = ui.input(|input| input.pointer.hover_pos());
                     let over = hover.filter(|pos| self.canvas_area.contains(*pos));
                     if let Some(pos) = over {
-                        let at = super::select::world_of(&self.view, rect, pos);
+                        let before = self.previous_rect;
+                        let mut seen = self.view;
+                        seen.size = dvec2(f64::from(before.width()), f64::from(before.height()));
+                        let at = super::select::world_of(&seen, before, pos);
                         let tolerance = super::select::tolerance_mm(&self.view);
                         cx.tool_input(ToolInput::Pointer(PointerInput::click(at, tolerance)));
                     }
@@ -1241,6 +1254,8 @@ impl PanelView for CanvasView {
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let response = response.accessible_name(name);
         let size = dvec2(f64::from(rect.width()), f64::from(rect.height()));
+        self.previous_rect = self.current_rect;
+        self.current_rect = rect;
         let dark = ui.visuals().dark_mode;
         let palette = palette_of(dark);
         let settings = self.shared.settings();
@@ -1252,7 +1267,7 @@ impl PanelView for CanvasView {
         };
         self.follow_document(cx, size);
         let took_requests = self.shared.has_requests();
-        self.apply_requests(ui, cx, rect);
+        self.apply_requests(ui, cx);
         if took_requests {
             ui.ctx().request_repaint();
         }
