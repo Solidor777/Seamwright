@@ -88,6 +88,8 @@ struct Drag {
     last: (DVec2, bool),
     /// The gesture every step of the drag runs under, so the drag is one undo step.
     gesture: GestureId,
+    /// Whether a step ran, so a drag that has not left its start changes nothing.
+    sent: bool,
 }
 
 /// What a frame reads from the pointer and the keyboard.
@@ -135,21 +137,23 @@ fn lists_of(handle: Handle) -> &'static [&'static str] {
 }
 
 /// The parameters of the transform runs that take the primitives of `drag` to where the pointer
-/// is now: one run for each list that changed, holding the objects whose value in that list
-/// changed.
+/// is now: one run for each list the handle can change, holding every dragged primitive that has
+/// the list with its value for the pointer position, and whether any value differs from the one
+/// at the press.
 fn drag_runs(
     drag: &Drag,
     pointer: GizmoPointer,
     camera: &Camera,
     viewport: DVec2,
-) -> Vec<ParamValues> {
+) -> (Vec<ParamValues>, bool) {
     let start: Vec<Solid> = drag.start.iter().map(|(_, solid)| *solid).collect();
     let moved = drag
         .gizmo
         .drag(drag.handle, &start, pointer, camera, viewport);
     let before: Vec<ParamValues> = start.iter().map(placement_values).collect();
     let after: Vec<ParamValues> = moved.iter().map(placement_values).collect();
-    lists_of(drag.handle)
+    let mut changed = false;
+    let runs = lists_of(drag.handle)
         .iter()
         .filter_map(|list| {
             let key = name(list);
@@ -159,7 +163,8 @@ fn drag_runs(
                 .zip(before.iter().zip(&after))
                 .filter_map(|((id, _), (was, now))| {
                     let value = now.get(&key)?;
-                    (was.get(&key) != Some(value)).then(|| (*id, value.clone()))
+                    changed |= was.get(&key) != Some(value);
+                    Some((*id, value.clone()))
                 })
                 .unzip();
             (!objects.is_empty()).then(|| {
@@ -169,7 +174,8 @@ fn drag_runs(
                 ])
             })
         })
-        .collect()
+        .collect();
+    (runs, changed)
 }
 
 impl View3dView {
@@ -254,6 +260,7 @@ impl View3dView {
             from: origin,
             last: (origin, step),
             gesture: GestureId::fresh(),
+            sent: false,
         });
     }
 
@@ -279,8 +286,13 @@ impl View3dView {
             to: now,
             step,
         };
+        let (runs, changed) = drag_runs(drag, pointer, camera, viewport);
+        if !changed && !drag.sent {
+            return;
+        }
+        drag.sent = true;
         let command = CommandId::parse(CMD_TRANSFORM).expect("the command id is a qualified name");
-        for params in drag_runs(drag, pointer, camera, viewport) {
+        for params in runs {
             cx.run_command(command.clone(), params, Some(drag.gesture));
         }
     }
@@ -348,11 +360,7 @@ impl PanelView for View3dView {
         });
 
         let was_grabbed = self.grabbed;
-        if !input.down {
-            self.drag = None;
-            self.grabbed = false;
-        }
-        if input.escape {
+        if input.escape && !cx.keys_blocked() {
             match self.drag.take() {
                 Some(drag) => cx.cancel_gesture(drag.gesture),
                 None if self.shared.tool_on() => cx.invoke(
@@ -373,6 +381,10 @@ impl PanelView for View3dView {
         }
         if let Some(now) = input.latest {
             self.step_drag(cx, local(now), input.step, &camera, viewport);
+        }
+        if !input.down {
+            self.drag = None;
+            self.grabbed = false;
         }
 
         let hovered = match (&self.drag, response.hover_pos(), self.idle_gizmo(mode)) {

@@ -43,6 +43,7 @@ fn with_context(
         toggles: &BTreeMap::new(),
         platform: Platform::Windows,
         gpu_available: false,
+        keys_blocked: false,
     };
     let panel = PanelId::parse("shell.document").unwrap();
     let mut context = PanelContext::new(env, &panel, PaneFocus::default(), effects);
@@ -145,6 +146,7 @@ fn the_focus_request_is_taken_once() {
         toggles: &BTreeMap::new(),
         platform: Platform::Linux,
         gpu_available: false,
+        keys_blocked: false,
     };
     let panel = PanelId::parse("shell.document").unwrap();
     let focus = PaneFocus {

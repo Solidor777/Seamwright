@@ -246,3 +246,57 @@ fn escape_during_a_drag_keeps_the_tool_on() {
     assert!(tool_is_on(&shell));
     assert_eq!(position(&shell, cone), DVec3::ZERO);
 }
+
+/// Dragging out one ten-millimetre step and back to the start with Ctrl held leaves the cone where
+/// it started, the document agrees with the gizmo at each frame, and the drag is one undo step.
+#[test]
+fn a_drag_back_to_the_start_returns_the_cone_to_the_start() {
+    let (mut shell, cone) = cone_shell();
+    let (centre, unit) = centre_and_unit(&shell, cone);
+    let steps_before = undo_len(&shell);
+    let from = screen_at(&shell, centre + DVec3::X * 60.0 * unit);
+    let out = screen_at(&shell, centre + DVec3::X * (60.0 * unit + 10.0));
+    shell.press_view3d(from, true);
+    shell.move_view3d(out);
+    assert!((position(&shell, cone).x - 10.0).abs() < 1e-9);
+    shell.move_view3d(from);
+    assert_eq!(position(&shell, cone), DVec3::ZERO);
+    shell.release_view3d(from);
+    assert_eq!(position(&shell, cone), DVec3::ZERO);
+    assert_eq!(undo_len(&shell), steps_before + 1);
+}
+
+/// Escape while a number field has the keyboard focus leaves the Transform tool on.
+#[test]
+fn escape_in_a_text_field_leaves_the_tool_on() {
+    let (mut shell, _) = cone_shell();
+    shell.type_into("Radius", "12");
+    shell.press("Escape");
+    assert!(tool_is_on(&shell));
+}
+
+/// Escape that closes the command palette leaves the Transform tool on.
+#[test]
+fn escape_closing_the_palette_leaves_the_tool_on() {
+    let (mut shell, _) = cone_shell();
+    shell.press("Mod+Shift+P");
+    shell.press("Escape");
+    assert!(shell.app().palette_labels().is_none());
+    assert!(tool_is_on(&shell));
+}
+
+/// A pointer move that arrives in the frame of the release is applied: the cone ends where the
+/// pointer was released.
+#[test]
+fn a_move_in_the_frame_of_the_release_is_applied() {
+    let (mut shell, cone) = cone_shell();
+    let (centre, unit) = centre_and_unit(&shell, cone);
+    let from = screen_at(&shell, centre + DVec3::X * 60.0 * unit);
+    let halfway = screen_at(&shell, centre + DVec3::X * (60.0 * unit + 20.0));
+    let end = screen_at(&shell, centre + DVec3::X * (60.0 * unit + 50.0));
+    shell.press_view3d(from, true);
+    shell.move_view3d(halfway);
+    assert!((position(&shell, cone).x - 20.0).abs() < 1e-9);
+    shell.move_and_release_view3d(end);
+    assert!((position(&shell, cone).x - 50.0).abs() < 1e-9);
+}

@@ -11,7 +11,6 @@ use std::sync::Arc;
 use std::task::Poll;
 use std::time::Duration;
 
-use seamwright_cmd::builtin::pattern::TOOL_PASTE_HERE;
 use seamwright_cmd::builtin::{
     CMD_CLOSE, CMD_NEW, CMD_OPEN, CMD_OPEN_RECOVERED, CMD_SAVE, CMD_SAVE_AS,
 };
@@ -316,6 +315,10 @@ pub struct ShellApp {
     clipboard: SystemClipboard,
     /// Whether the action now starting was started by a shortcut.
     shortcut_start: bool,
+    /// Whether a text field had the keyboard focus at the end of the last frame. Escape takes
+    /// the focus away before the frame's own code runs, so this is what tells that the press
+    /// belonged to the field.
+    text_was_focused: bool,
     /// Whether the window is to close.
     close: bool,
     /// The system file pickers, when the program has them.
@@ -520,6 +523,7 @@ impl ShellApp {
             tool_bar: ToolBar::default(),
             clipboard: SystemClipboard::default(),
             shortcut_start: false,
+            text_was_focused: false,
             recovery,
             recovery_dialog: (!crashed.is_empty()).then(|| RecoveryDialog::new(crashed)),
             recovered_originals: Vec::new(),
@@ -600,6 +604,7 @@ impl ShellApp {
         self.clipboard.publish(&self.session, ui.ctx());
         self.clipboard.request(ui.ctx());
         self.autosave_tick(ui.ctx());
+        self.text_was_focused = ui.ctx().text_edit_focused();
     }
 
     /// Writes the canvas settings when a command changed them, and asks for a frame when a
@@ -717,6 +722,8 @@ impl ShellApp {
     }
 
     /// What every pane reads in one frame, from the parts of the shell it comes from.
+    /// `keys_blocked` is what `shortcuts_blocked` reports, or a text field having had the focus at the
+    /// end of the last frame.
     fn env_of<'a>(
         session: &'a Session,
         strings: &'a Strings,
@@ -724,6 +731,7 @@ impl ShellApp {
         toggles: &'a BTreeMap<CommandId, PanelId>,
         gpu: &GpuHealth,
         overrides: &'a UnitOverrides,
+        keys_blocked: bool,
     ) -> PanelEnv<'a> {
         PanelEnv {
             session,
@@ -734,6 +742,7 @@ impl ShellApp {
             toggles,
             platform: session.keymap().platform(),
             gpu_available: gpu.is_available(),
+            keys_blocked,
         }
     }
 
@@ -750,6 +759,7 @@ impl ShellApp {
             &self.toggles,
             &self.gpu,
             &overrides,
+            self.shortcuts_blocked(ui.ctx()) || self.text_was_focused,
         );
         let layouts = self.dock.names();
         let visible = self.dock.visible_panels();
@@ -1238,6 +1248,21 @@ impl ShellApp {
         }
     }
 
+    /// Whether a key press goes to something other than a shortcut: a text field has the focus, the
+    /// parameter prompt, the command palette or the recovery, quit or close dialog is open, or the
+    /// preferences window waits for a key press to give a shortcut to an action.
+    fn shortcuts_blocked(&self, ctx: &egui::Context) -> bool {
+        let capturing = self
+            .preferences_window
+            .as_ref()
+            .is_some_and(PrefsWindow::is_capturing);
+        self.prompt.is_some()
+            || self.palette.is_some()
+            || self.dialog_open()
+            || capturing
+            || ctx.text_edit_focused()
+    }
+
     /// Starts the actions of the keys pressed this frame.
     ///
     /// Nothing starts while a text field has the focus, while the parameter prompt, the command
@@ -1254,12 +1279,7 @@ impl ShellApp {
     /// reads the system clipboard, started any other way, asks the toolkit for the text first, see
     /// `invoke`). Any other paste text is refused with a status message and starts nothing.
     fn dispatch_shortcuts(&mut self, ctx: &egui::Context) {
-        let capturing = self
-            .preferences_window
-            .as_ref()
-            .is_some_and(PrefsWindow::is_capturing);
-        let blocked = self.prompt.is_some() || self.palette.is_some() || self.dialog_open();
-        if blocked || capturing || ctx.text_edit_focused() {
+        if self.shortcuts_blocked(ctx) {
             self.clipboard.take_waiting();
             return;
         }
@@ -1346,14 +1366,16 @@ impl ShellApp {
     /// failure in the status bar.
     ///
     /// A tool whose command reads the system clipboard (the paste tool) waits for the clipboard's
-    /// text first, as the command does. A shortcut that starts the paste tool also asks the canvas
-    /// to place the copy at the pointer, which it does when the pointer is over the canvas.
+    /// text first, as the command does. A shortcut that starts a tool whose definition sets
+    /// `ToolDef::places_at_pointer` also asks the canvas to click at the pointer, which it does
+    /// when the pointer is over the canvas.
     pub(crate) fn start_tool(&mut self, tool: &ToolId) {
         let registry = self.session.registry();
         let def = registry.tool(tool);
         let reads = def
             .and_then(|def| registry.command(&def.command))
             .is_some_and(|command| self.clipboard.must_read(command));
+        let at_pointer = self.shortcut_start && def.is_some_and(|def| def.places_at_pointer);
         if reads {
             self.clipboard
                 .wait_for(Action::Tool(tool.clone()), self.shortcut_start);
@@ -1365,7 +1387,7 @@ impl ShellApp {
         };
         self.tool_bar.clear_pending();
         match self.session.start_tool(tool, &options) {
-            Ok(()) if self.shortcut_start && tool.to_string() == TOOL_PASTE_HERE => {
+            Ok(()) if at_pointer => {
                 self.canvas.post(CanvasRequest::PlaceAtPointer);
             }
             Ok(()) => {}
@@ -1812,6 +1834,7 @@ impl ShellApp {
             &self.toggles,
             &self.gpu,
             self.dock.unit_overrides(),
+            false,
         );
         let entries = palette::entries(env, &self.dock.names(), self.recent.paths());
         let shown = palette.shown(&entries);
@@ -1853,6 +1876,7 @@ impl ShellApp {
             &self.toggles,
             &self.gpu,
             self.dock.unit_overrides(),
+            false,
         );
         let layouts = self.dock.names();
         let visible = self.dock.visible_panels();
@@ -1878,6 +1902,7 @@ impl ShellApp {
             &self.toggles,
             &self.gpu,
             self.dock.unit_overrides(),
+            false,
         );
         let layouts = self.dock.names();
         let visible = self.dock.visible_panels();
