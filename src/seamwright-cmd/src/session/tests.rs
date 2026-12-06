@@ -595,3 +595,58 @@ fn set_view_state_on_an_unknown_handle_returns_false() {
         .unwrap();
     assert!(!s.set_view_state(handle, ViewState::new()));
 }
+
+/// A mod whose commands set the applied view to the first object, with and without failing.
+struct AppliedProbe;
+
+impl Mod for AppliedProbe {
+    fn namespace(&self) -> &str {
+        "probe"
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        let first = |context: &mut CommandContext<'_>| {
+            let open = context.session().active_document().unwrap();
+            open.editor()
+                .document()
+                .objects()
+                .next()
+                .map(|object| object.id())
+        };
+        registrar.command(CommandDef::new(
+            cmd("probe.apply_first"),
+            "Apply first",
+            move |context, _params| {
+                let id = first(context);
+                context.set_applied_view(id);
+                Ok(())
+            },
+        ))?;
+        registrar.command(CommandDef::new(
+            cmd("probe.apply_and_fail"),
+            "Apply and fail",
+            move |context, _params| {
+                context.set_applied_view(None);
+                Err(CommandError::NoActiveDocument)
+            },
+        ))
+    }
+}
+
+/// The applied view is set by a successful run, kept by a failed one and cleared with its object.
+#[test]
+fn the_applied_view_follows_the_run_and_its_object() {
+    let registry = Registry::from_mods([&DocumentMod as &dyn Mod, &GeoMod, &AppliedProbe]).unwrap();
+    let mut s = Session::new(Arc::new(registry));
+    s.add_document(s.new_editor(), None, Vec::new());
+    let none = ParamValues::new();
+    assert_eq!(s.active_document().unwrap().applied_view(), None);
+    s.run(&cmd("geo.add_note"), &none, None).unwrap();
+    let note = first_object(&s);
+    s.run(&cmd("probe.apply_first"), &none, None).unwrap();
+    assert_eq!(s.active_document().unwrap().applied_view(), Some(note));
+    assert!(s.run(&cmd("probe.apply_and_fail"), &none, None).is_err());
+    assert_eq!(s.active_document().unwrap().applied_view(), Some(note));
+    s.run(&cmd("seamwright.undo"), &none, None).unwrap();
+    assert_eq!(s.active_document().unwrap().applied_view(), None);
+}

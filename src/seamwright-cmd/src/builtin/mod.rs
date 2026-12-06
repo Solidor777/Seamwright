@@ -19,8 +19,8 @@ pub use document::{
     CMD_SET_PARAM, CMD_UNDO, DocumentMod, FORMAT_NATIVE,
 };
 pub use scene::{
-    CMD_ADD_CAPSULE, CMD_ADD_CONE, CMD_ADD_CUBE, CMD_ADD_SPHERE, CMD_TRANSFORM, PANEL_OBJECTS,
-    SceneMod,
+    CMD_ADD_CAPSULE, CMD_ADD_CONE, CMD_ADD_CUBE, CMD_ADD_SPHERE, CMD_DELETE_VIEW, CMD_RENAME_VIEW,
+    CMD_SAVE_VIEW, CMD_TRANSFORM, CMD_UPDATE_VIEW, PANEL_OBJECTS, SceneMod,
 };
 
 /// The built-in mods, in the order they register.

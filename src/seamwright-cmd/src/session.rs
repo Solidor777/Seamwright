@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use glam::DVec2;
 use seamwright_doc::view::ViewState;
-use seamwright_doc::{Editor, Fragment, GestureId, LoadWarning, Message, ParamValues};
+use seamwright_doc::{Editor, Fragment, GestureId, LoadWarning, Message, ObjectId, ParamValues};
 
 use crate::tool::ActiveTool;
 use crate::{
@@ -94,9 +94,28 @@ pub struct OpenDocument {
     /// The cameras and display mode. Not part of the undo history and never marks the document
     /// modified.
     view_state: ViewState,
+    /// The named view applied last. It names an object of the document and is not saved.
+    applied_view: Option<ObjectId>,
 }
 
 impl OpenDocument {
+    /// The named view that was applied last, or `None` when none was or its object is gone.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::{RegistryBuilder, Session};
+    ///
+    /// let mut session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
+    /// session.add_document(session.new_editor(), None, Vec::new());
+    /// assert_eq!(session.active_document().unwrap().applied_view(), None);
+    /// ```
+    pub fn applied_view(&self) -> Option<ObjectId> {
+        self.applied_view
+    }
+
     /// The cameras and display mode of the document.
     ///
     /// # Examples
@@ -132,10 +151,17 @@ impl OpenDocument {
         &self.selection
     }
 
-    /// Drops from the selection every id the document has no object for.
-    fn prune_selection(&mut self) {
+    /// Drops from the selection and from the applied view every id the document has no object
+    /// for.
+    fn prune(&mut self) {
         let document = self.editor.document();
         self.selection.retain(|id| document.object(id).is_some());
+        if self
+            .applied_view
+            .is_some_and(|id| document.object(id).is_none())
+        {
+            self.applied_view = None;
+        }
     }
 
     /// The document and its undo history.
@@ -385,6 +411,7 @@ impl Session {
             load_warnings,
             selection: Selection::new(),
             view_state: ViewState::new(),
+            applied_view: None,
         };
         self.documents.insert(handle, document);
         self.active = Some(handle);
@@ -568,6 +595,7 @@ impl Session {
         let selection = context.take_selection();
         let clipboard = context.take_clipboard();
         let view_state = context.take_view_state();
+        let applied_view = context.take_applied_view();
         if let (Ok(()), Some(fragment)) = (&result, clipboard) {
             self.set_clipboard(fragment);
         }
@@ -581,9 +609,14 @@ impl Session {
         {
             open.view_state = state;
         }
+        if let (Ok(()), Some(view), Some(active)) = (&result, applied_view, self.active)
+            && let Some(open) = self.documents.get_mut(&active)
+        {
+            open.applied_view = view;
+        }
         // A run can remove objects, by an edit or by undo and redo, whether it succeeds or not.
         for open in self.documents.values_mut() {
-            open.prune_selection();
+            open.prune();
         }
         result
     }
@@ -610,7 +643,7 @@ impl Session {
             return false;
         };
         let cancelled = open.editor_mut().cancel_gesture(gesture);
-        open.prune_selection();
+        open.prune();
         cancelled.unwrap_or_else(|error| {
             tracing::warn!(%error, "cancelling a gesture failed");
             false
@@ -640,7 +673,7 @@ impl Session {
             return false;
         };
         open.selection = selection;
-        open.prune_selection();
+        open.prune();
         true
     }
 

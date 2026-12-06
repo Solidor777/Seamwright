@@ -20,8 +20,9 @@ use seamwright_cmd::builtin::pattern::{
     TOOL_POLYGON, TOOL_RECTANGLE, TOOL_ROUND_CORNER,
 };
 use seamwright_cmd::builtin::{
-    CMD_ADD_CAPSULE, CMD_ADD_CONE, CMD_ADD_CUBE, CMD_ADD_SPHERE, CMD_CLOSE, CMD_DELETE, CMD_NEW,
-    CMD_OPEN, CMD_REDO, CMD_SAVE, CMD_SAVE_AS, CMD_UNDO,
+    CMD_ADD_CAPSULE, CMD_ADD_CONE, CMD_ADD_CUBE, CMD_ADD_SPHERE, CMD_CLOSE, CMD_DELETE,
+    CMD_DELETE_VIEW, CMD_NEW, CMD_OPEN, CMD_REDO, CMD_RENAME_VIEW, CMD_SAVE, CMD_SAVE_AS,
+    CMD_SAVE_VIEW, CMD_UNDO, CMD_UPDATE_VIEW,
 };
 use seamwright_cmd::{CommandId, ToolId};
 
@@ -107,7 +108,16 @@ const VIEW: &Rows = &[
             Command(CMD_ZOOM_TO),
         ],
     ),
-    (VIEW_NAVIGATION, &[Command(CMD_TOGGLE_AUTOPAN)]),
+    (
+        VIEW_NAVIGATION,
+        &[
+            Command(CMD_TOGGLE_AUTOPAN),
+            Command(CMD_SAVE_VIEW),
+            Command(CMD_UPDATE_VIEW),
+            Command(CMD_RENAME_VIEW),
+            Command(CMD_DELETE_VIEW),
+        ],
+    ),
     (
         SHOW_LAYERS,
         &[

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The scene mod: the cone, cube, capsule and sphere kinds, the commands that add them and set
-//! their placement and sizes, their delete rule and the object list panel.
+//! their placement and sizes, their delete rule, the named-view kind and its commands, and the
+//! object list panel.
 //!
 //! Every command goes through `CommandContext::edit_active`, so one run is one undo step. The add
 //! commands insert one object with the default values of its kind and select it alone. The
@@ -20,6 +21,10 @@ use crate::{
     CommandContext, CommandDef, CommandError, CommandId, DeleteRule, DockSide, MessageDef, Mod,
     PanelContent, PanelDef, PanelId, Registrar, RegistryError, Selection,
 };
+
+mod views;
+
+pub use views::{CMD_DELETE_VIEW, CMD_RENAME_VIEW, CMD_SAVE_VIEW, CMD_UPDATE_VIEW};
 
 #[cfg(test)]
 mod tests;
@@ -277,6 +282,7 @@ impl Mod for SceneMod {
         ))?;
         let served = SceneKinds::new().all().into_iter().cloned().collect();
         registrar.delete_rule(DeleteRule::new(served, delete))?;
+        views::register(registrar)?;
         registrar.panel(PanelDef {
             id: PanelId::parse(PANEL_OBJECTS).expect("the panel id is a qualified name"),
             label: "Objects".to_owned(),

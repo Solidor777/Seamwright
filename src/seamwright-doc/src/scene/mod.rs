@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The cone, cube, capsule and sphere kinds, and the map between their objects and `Solid`s.
+//! The cone, cube, capsule and sphere kinds, the named-view kind, and the map between the
+//! primitives' objects and `Solid`s.
 
 use glam::DVec3;
 use seamwright_geom::{Solid, SolidShape};
@@ -8,6 +9,10 @@ use crate::{
     KindId, KindSchema, Object, ParamDef, ParamGroup, ParamName, ParamSchema, ParamType,
     ParamValues, QualifiedName, Unit, Value,
 };
+
+mod view;
+
+pub use view::{NamedView, view_of, view_values};
 
 #[cfg(test)]
 mod tests;
@@ -24,11 +29,17 @@ pub const KIND_CAPSULE: &str = "scene.capsule";
 /// The id of the sphere kind.
 pub const KIND_SPHERE: &str = "scene.sphere";
 
+/// The id of the named-view kind.
+pub const KIND_VIEW: &str = "scene.view";
+
 /// The id of the property group that holds position, rotation and scale.
 pub const GROUP_TRANSFORM: &str = "scene.transform";
 
 /// The id of the property group that holds the sizes of the shape.
 pub const GROUP_SHAPE: &str = "scene.shape";
+
+/// The id of the one property group of the named-view kind.
+pub const GROUP_CAMERA: &str = "scene.camera";
 
 /// The smallest length of a size parameter, in millimetres.
 const MIN_LENGTH_MM: f64 = 1.0;
@@ -253,7 +264,8 @@ fn schema(primitive: &PrimitiveDef) -> ParamSchema {
         .expect("the scene parameter tables are valid")
 }
 
-/// The schemas of the four primitive kinds, in the order of [`SceneKinds::all`].
+/// The schemas of the four primitive kinds, in the order of [`SceneKinds::all`], then the schema
+/// of the named-view kind.
 ///
 /// Every length is in millimetres. The capsule height is the length end to end and is meant to
 /// be at least twice the radius; the geometry treats a shorter one as a sphere of the radius.
@@ -263,17 +275,19 @@ fn schema(primitive: &PrimitiveDef) -> ParamSchema {
 /// ```
 /// use seamwright_doc::scene::kind_schemas;
 ///
-/// assert_eq!(kind_schemas().len(), 4);
+/// assert_eq!(kind_schemas().len(), 5);
 /// ```
 pub fn kind_schemas() -> Vec<KindSchema> {
-    PRIMITIVES
+    let mut schemas: Vec<KindSchema> = PRIMITIVES
         .iter()
         .map(|primitive| KindSchema {
             id: kind_id(primitive.id),
             label: primitive.label.to_owned(),
             params: schema(primitive),
         })
-        .collect()
+        .collect();
+    schemas.push(view::schema());
+    schemas
 }
 
 /// The number stored in the parameter `param` of `object`.
