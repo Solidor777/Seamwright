@@ -56,7 +56,7 @@ fn name_of(env: PanelEnv<'_>, action: &Action) -> Option<String> {
 /// first shortcut, when there is one. A command button is greyed out while the command is
 /// disabled and shows as pressed while its check mark is on. A tool button is greyed out while no
 /// document is open and shows as pressed while its tool runs. A button that gains the keyboard focus scrolls into view.
-fn draw_button(
+pub(crate) fn draw_button(
     ui: &mut egui::Ui,
     env: PanelEnv<'_>,
     (action, icon): (&Action, Icon),

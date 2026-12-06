@@ -1524,6 +1524,12 @@ impl Shell {
         self.field(label).accesskit_node().value()
     }
 
+    /// The value text of the one interactive node with the label `label`, such as the entry a
+    /// dropdown button shows.
+    pub(crate) fn control_value(&self, label: &str) -> Option<String> {
+        self.interactive(label).accesskit_node().value()
+    }
+
     /// For each accessibility node of role Menu below the menu bar's own, the number of distinct
     /// left edges (whole points) among the interactive nodes whose nearest Menu ancestor is that
     /// node, in tree order. One column of entries has one left edge.

@@ -13,7 +13,7 @@ use seamwright_doc::{
 
 use super::*;
 use crate::canvas::CanvasShared;
-use crate::fixtures::kind_grouped;
+use crate::fixtures::{Shell, kind_grouped};
 use crate::shell_mod::{CMD_TOGGLE_PANEL_PREFIX, ShellBus, assemble_registry};
 use crate::view3d::View3dShared;
 use crate::{AngleUnit, LengthUnit};
@@ -33,6 +33,13 @@ fn program_registry() -> Registry {
     )
     .unwrap()
     .0
+}
+
+/// The keys of the top bar dropdowns of the interface registry the program starts with.
+fn bar_keys() -> Vec<String> {
+    let shell = Shell::start();
+    let names = shell.app().ui_registry().bar_dropdown_names();
+    names.iter().map(|name| format!("bar.{name}")).collect()
 }
 
 /// The table in `json`.
@@ -295,7 +302,7 @@ fn every_text_key_exists_in_every_table() {
 fn every_builtin_registry_name_has_a_key_in_every_table() {
     let registry = program_registry();
     for t in builtin_tables().unwrap() {
-        for key in registry_keys(&registry) {
+        for key in registry_keys(&registry).into_iter().chain(bar_keys()) {
             assert!(t.get(&key).is_some(), "{} lacks {key}", t.language());
         }
     }
@@ -308,6 +315,7 @@ fn the_english_table_has_no_unused_keys() {
         .iter()
         .map(|t| t.key().to_string())
         .chain(registry_keys(&program_registry()))
+        .chain(bar_keys())
         .collect();
     let en = builtin_tables()
         .unwrap()

@@ -12,7 +12,7 @@ description: Use before reading, planning, implementing or reviewing code under 
 | Subject | Where |
 |---|---|
 | The executable: file pickers, log file, panic hook, release console, its dependencies | `references/executable.md` |
-| The dock, named layouts, `layouts.json` | `references/dock.md` |
+| The dock, top bars, named layouts, `layouts.json` | `references/dock.md` |
 | Command invocation, the parameter prompt, shortcuts, the tool bar, icons, the toolbar, accessibility fixtures | `references/invoke-shortcuts-tool-bar.md` |
 | The command palette and the document area context menu | `references/palette-and-document-area.md` |
 | The preferences window, themes, the keymap editor | `references/preferences-and-themes.md` |

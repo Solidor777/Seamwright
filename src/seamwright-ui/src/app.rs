@@ -16,8 +16,8 @@ use seamwright_cmd::builtin::{
 };
 use seamwright_cmd::recovery::{CrashedRun, RecoveryStore};
 use seamwright_cmd::{
-    Action, CommandDef, CommandError, CommandId, DocumentHandle, Key, Keymap, Mod, PanelId,
-    PickKind, Platform, RegistryError, Session, ToolId, ToolInput,
+    Action, CommandDef, CommandError, CommandId, DocumentHandle, InterfaceSettings, Key, Keymap,
+    Mod, PanelId, PickKind, Platform, RegistryError, Session, ToolId, ToolInput,
 };
 use seamwright_doc::{ParamName, ParamType, ParamValues, Value};
 
@@ -730,19 +730,20 @@ impl ShellApp {
         preferences: &'a Preferences,
         toggles: &'a BTreeMap<CommandId, PanelId>,
         gpu: &GpuHealth,
-        overrides: &'a UnitOverrides,
+        frame: (&'a UnitOverrides, &'a InterfaceSettings),
         keys_blocked: bool,
     ) -> PanelEnv<'a> {
         PanelEnv {
             session,
             strings,
             units: &preferences.units,
-            overrides,
+            overrides: frame.0,
             navigation: &preferences.navigation,
             toggles,
             platform: session.keymap().platform(),
             gpu_available: gpu.is_available(),
             keys_blocked,
+            interface: frame.1,
         }
     }
 
@@ -752,13 +753,14 @@ impl ShellApp {
     fn draw(&mut self, ui: &mut egui::Ui, effects: &mut Vec<PanelEffect>) -> Drawn {
         // The dock is borrowed mutably to draw, so the panes read a copy of its overrides.
         let overrides = self.dock.unit_overrides().clone();
+        let interface = self.interface_settings();
         let env = Self::env_of(
             &self.session,
             &self.strings,
             &self.preferences,
             &self.toggles,
             &self.gpu,
-            &overrides,
+            (&overrides, &interface),
             self.shortcuts_blocked(ui.ctx()) || self.text_was_focused,
         );
         let layouts = self.dock.names();
@@ -1119,13 +1121,19 @@ impl ShellApp {
         self.prompt = Some(prompt);
     }
 
+    /// The interface settings every pane and every start function reads this frame: the canvas
+    /// settings and the display length unit.
+    fn interface_settings(&self) -> InterfaceSettings {
+        interface_settings(&self.canvas.settings(), &self.preferences.units)
+    }
+
     /// Makes the fields of `prompt` open with the values the command's start function
     /// (`CommandDef::start`) proposes from the canvas settings and the display units.
     fn apply_start(&self, def: &CommandDef, prompt: &mut ParamPrompt) {
         let Some(start) = def.start else {
             return;
         };
-        let interface = interface_settings(&self.canvas.settings(), &self.preferences.units);
+        let interface = self.interface_settings();
         for (name, value) in start(&self.session, &interface) {
             prompt.start_with(&name, value);
         }
@@ -1827,13 +1835,14 @@ impl ShellApp {
     #[cfg(test)]
     pub(crate) fn palette_labels(&self) -> Option<Vec<String>> {
         let palette = self.palette.as_ref()?;
+        let interface = self.interface_settings();
         let env = Self::env_of(
             &self.session,
             &self.strings,
             &self.preferences,
             &self.toggles,
             &self.gpu,
-            self.dock.unit_overrides(),
+            (self.dock.unit_overrides(), &interface),
             false,
         );
         let entries = palette::entries(env, &self.dock.names(), self.recent.paths());
@@ -1869,13 +1878,14 @@ impl ShellApp {
     /// bar draws it. Fails the test when no menu holds the command.
     #[cfg(test)]
     pub(crate) fn menu_path(&self, command: &CommandId) -> Vec<String> {
+        let interface = self.interface_settings();
         let env = Self::env_of(
             &self.session,
             &self.strings,
             &self.preferences,
             &self.toggles,
             &self.gpu,
-            self.dock.unit_overrides(),
+            (self.dock.unit_overrides(), &interface),
             false,
         );
         let layouts = self.dock.names();
@@ -1895,13 +1905,14 @@ impl ShellApp {
     /// The entries of `menu` as the menu bar draws them.
     #[cfg(test)]
     pub(crate) fn menu_entries(&self, menu: crate::Menu) -> Vec<crate::menu::MenuEntry> {
+        let interface = self.interface_settings();
         let env = Self::env_of(
             &self.session,
             &self.strings,
             &self.preferences,
             &self.toggles,
             &self.gpu,
-            self.dock.unit_overrides(),
+            (self.dock.unit_overrides(), &interface),
             false,
         );
         let layouts = self.dock.names();
