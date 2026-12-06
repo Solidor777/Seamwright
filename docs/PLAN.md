@@ -12,10 +12,6 @@
 
 - Build in parts; design and plan each part when the part before it ends.
 
-### 3.2 2D transform gizmo
-
-- Add a Transform tool to the 2D canvas: a gizmo that moves, scales and rotates in the flat plane only, with no pitch or pivot rotation, and stays a transform tool while simulating.
-
 ### 3.3 Camera controls
 
 - Add orbit, pan, zoom, preset views and focus on selection to the 3D view.
@@ -25,6 +21,7 @@
 - Build piece meshing: constrained triangulation of outlines, internal lines and holes at a set particle distance.
 - Build the CPU reference solver: membrane, bending, gravity, pins, collision with primitives.
 - Add the Simulate switch: the 3D Transform tool becomes the grab tool while it is on and moves pieces while it is off; a 2D edit turns it off; a preference turns it back on after the edit, off by default.
+- Keep the 2D transform frame moving, scaling and rotating pieces while the Simulate switch is on.
 - Add reset of pieces to their placed positions.
 - Add typed 3D position and 3D rotation of a piece, beside its typed 2D position.
 - Add solver checks: energy derivative tests and the standard scenes named in the architecture document.
