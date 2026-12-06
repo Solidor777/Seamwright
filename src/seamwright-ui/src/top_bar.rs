@@ -154,20 +154,18 @@ impl Listing<'_> {
 /// Draws the items of `start` from the left edge of `ui` and the items of `end` ending at the
 /// right edge, and queues what the user did in `cx`.
 ///
-/// One row holds both groups when it is wide enough. Otherwise the end group moves to the next
-/// row, and a group wider than a row wraps within itself, so no control leaves `ui`. The width
-/// of the end group is the one measured in the frame before; the first frame places it at the
-/// left edge of the row below, and the measure of that row (from the left edge of `ui`) is the
-/// width the next frame uses.
+/// The end group goes on the row of the start group, at the right edge, when its width fits beside
+/// the start group. Otherwise it moves to the next row, and a group wider than a row wraps whole
+/// controls onto further rows, so no control leaves `ui`. The width of the end group is measured in
+/// the same frame by laying it out on one row in an invisible child ui (`end_width`), so the bar
+/// does not depend on where a group landed in an earlier frame.
 pub(crate) fn show(
     ui: &mut egui::Ui,
     cx: &mut PanelContext<'_>,
     start: &[BarItem],
     end: &[BarItem],
 ) {
-    let memory = ui.next_auto_id();
-    let remembered: f32 = ui.data(|data| data.get_temp(memory)).unwrap_or(0.0);
-    let mut measured = remembered;
+    let width = end_width(ui, cx, end);
     ui.horizontal_wrapped(|ui| {
         for item in start {
             draw_item(ui, cx, item);
@@ -176,26 +174,37 @@ pub(crate) fn show(
             return;
         }
         let gap = ui.spacing().item_spacing.x;
-        if ui.available_size_before_wrap().x < remembered + gap {
+        if ui.available_size_before_wrap().x < width + gap {
             ui.end_row();
         }
-        ui.add_space((ui.available_size_before_wrap().x - remembered - gap).max(0.0));
-        let before = ui.cursor().min;
+        ui.add_space((ui.available_size_before_wrap().x - width - gap).max(0.0));
         for item in end {
             draw_item(ui, cx, item);
         }
-        let after = ui.cursor().min;
-        let from = if after.y > before.y {
-            ui.max_rect().min.x
-        } else {
-            before.x
-        };
-        measured = (after.x - from - gap).max(0.0);
     });
-    if (measured - remembered).abs() > 0.5 {
-        ui.data_mut(|data| data.insert_temp(memory, measured));
-        ui.ctx().request_repaint();
+}
+
+/// The width in points of `end` laid out on a single row, measured now: the items are drawn into
+/// an invisible child ui that is not allocated in `ui`, so it takes no room and receives no input.
+fn end_width(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, end: &[BarItem]) -> f32 {
+    if end.is_empty() {
+        return 0.0;
     }
+    let area = egui::Rect::from_min_size(
+        ui.cursor().min,
+        egui::vec2(f32::INFINITY, ui.spacing().interact_size.y),
+    );
+    let builder = egui::UiBuilder::new()
+        .id_salt("end_width")
+        .max_rect(area)
+        .layout(egui::Layout::left_to_right(egui::Align::Center))
+        .sizing_pass()
+        .invisible();
+    let mut probe = ui.new_child(builder);
+    for item in end {
+        draw_item(&mut probe, cx, item);
+    }
+    probe.min_rect().width()
 }
 
 /// Draws one item.

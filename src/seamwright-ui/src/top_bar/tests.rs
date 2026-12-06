@@ -15,6 +15,9 @@ use super::*;
 use crate::fixtures::Shell;
 use crate::{Icon, UiMod, UiRegistrar, UiRegistryError};
 
+/// How many dropdowns the wide end group holds; together they are wider than `SMALL_WINDOW`.
+const WIDE_DROPDOWNS: usize = 12;
+
 /// The window size, in logical pixels, of the small-window run.
 const SMALL_WINDOW: (f32, f32) = (800.0, 600.0);
 
@@ -151,6 +154,8 @@ enum Panes {
     View3d,
     /// The 3D view's start group and one end button.
     Mixed,
+    /// The 3D view's start button and an end group of dropdowns wider than the small window.
+    Wide,
 }
 
 /// The interface mod that puts one item of each kind on the bars.
@@ -208,7 +213,21 @@ impl UiMod for BarUi {
     }
 
     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
-        if matches!(self.panes, Panes::Mixed) {
+        if matches!(self.panes, Panes::Wide) {
+            let panel = PanelId::parse("view3d.main").unwrap();
+            registrar.bar_button(&panel, BarGroup::Start, &command("button"), Icon::NEW)?;
+            for n in 0..WIDE_DROPDOWNS {
+                let name = QualifiedName::parse(&format!("bartest.wide{n}")).unwrap();
+                let fixed = BarEntries::Fixed(vec![command("alpha"), command("beta")]);
+                registrar.bar_dropdown(
+                    &panel,
+                    BarGroup::End,
+                    &name,
+                    &format!("Wide {n}"),
+                    fixed,
+                )?;
+            }
+        } else if matches!(self.panes, Panes::Mixed) {
             let panel = PanelId::parse("view3d.main").unwrap();
             registrar.bar_button(&panel, BarGroup::Start, &command("button"), Icon::NEW)?;
             registrar.bar_button(&panel, BarGroup::End, &command("beta"), Icon::NEW)?;
@@ -428,4 +447,16 @@ fn an_end_only_bar_sits_at_the_right_edge_on_its_first_row() {
         (first.center().y - last.center().y).abs() < first.height(),
         "rows {first:?} {last:?}"
     );
+}
+
+/// An end group wider than the window settles (the frames run until idle) and wraps whole controls
+/// onto further rows, so every control is in reach.
+#[test]
+fn an_end_group_wider_than_the_window_settles_and_stays_in_reach() {
+    let (mut shell, _) = shell_with_bars(Panes::Wide);
+    shell.show_panel("view3d.main");
+    shell.resize(SMALL_WINDOW.0, SMALL_WINDOW.1);
+    let hidden = shell.controls_out_of_reach();
+    assert!(hidden.is_empty(), "{hidden:?}");
+    assert!(shell.has("Wide 0") && shell.has("Wide 11"));
 }
