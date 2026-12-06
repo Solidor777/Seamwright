@@ -3,17 +3,21 @@
 //!
 //! A [`View3dRenderer`] draws a [`View3dScene`] into a render pass its caller supplies, so it runs
 //! inside an egui paint callback or into an offscreen texture. The pass has a depth attachment of
-//! [`DEPTH_FORMAT`] and one sample. Order: lit solids, the ground grid, then the gizmo over both.
+//! [`DEPTH_FORMAT`] and one sample. Order: the solids (lit, shaded or as wireframe edges, by
+//! [`View3dScene::display`]), the ground grid, then the gizmo over both.
 //!
 //! Vertex positions are `f32` world millimetres. The view-projection matrix is
 //! `camera.projection(aspect) * camera.view()` as `f32`. Solid shading is Lambert's cosine law
 //! with the light at the camera: `colour * (0.25 + 0.75 * max(0, dot(n, normalize(eye - p))))`.
+//! Shaded display returns the solid colour with no light term. Wireframe display draws the three
+//! edges of every mesh triangle as lines in the solid colour, with depth testing and no faces.
 //! Byte layouts, native endianness, no padding: a solid vertex is 28 bytes (position and normal
 //! as 3 x f32, colour as 4 x u8); a flat vertex of the grid and the gizmo is 16 bytes (position
 //! as 3 x f32, colour as 4 x u8); the uniform is 80 bytes (16 floats of the matrix in column order, then the
 //! eye in millimetres and one float of padding).
 
 use glam::{DVec2, DVec3};
+use seamwright_doc::view::DisplayMode;
 use seamwright_geom::Solid;
 use wgpu::util::DeviceExt;
 
@@ -82,21 +86,36 @@ pub struct SceneSolid {
     pub selected: bool,
 }
 
-/// Everything the 3D renderer draws: the solids and the gizmo.
+/// Everything the 3D renderer draws: the solids, the gizmo and how the solids are shaded.
 ///
 /// # Examples
 ///
 /// ```
+/// use seamwright_doc::view::DisplayMode;
 /// use seamwright_render::view3d::View3dScene;
 ///
 /// assert!(View3dScene::default().solids.is_empty());
+/// assert_eq!(View3dScene::default().display, DisplayMode::Lit);
 /// ```
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct View3dScene {
     /// The solids, drawn with depth testing.
     pub solids: Vec<SceneSolid>,
     /// The gizmo, drawn over the solids.
     pub gizmo: GizmoDrawing,
+    /// How the solids are drawn.
+    pub display: DisplayMode,
+}
+
+impl Default for View3dScene {
+    /// An empty scene drawn lit.
+    fn default() -> View3dScene {
+        View3dScene {
+            solids: Vec::new(),
+            gizmo: GizmoDrawing::default(),
+            display: DisplayMode::Lit,
+        }
+    }
 }
 
 /// Draws 3D scenes with wgpu.
@@ -113,6 +132,10 @@ pub struct View3dScene {
 pub struct View3dRenderer {
     /// The pipeline for lit solids.
     solid_pipeline: wgpu::RenderPipeline,
+    /// The pipeline for solids drawn with their colour and no light.
+    shaded_pipeline: wgpu::RenderPipeline,
+    /// The pipeline for the triangle edges of wireframe display.
+    wire_pipeline: wgpu::RenderPipeline,
     /// The pipeline for the ground grid lines.
     grid_pipeline: wgpu::RenderPipeline,
     /// The pipeline for gizmo lines.
@@ -125,6 +148,10 @@ pub struct View3dRenderer {
     bind_group: wgpu::BindGroup,
     /// The triangle list of every solid.
     solids: GrowBuffer,
+    /// The edge line list of every solid, filled only for wireframe display.
+    wires: GrowBuffer,
+    /// How the uploaded scene draws its solids.
+    display: DisplayMode,
     /// The grid line list, written once.
     grid: wgpu::Buffer,
     /// How many vertices `grid` holds.
@@ -175,6 +202,27 @@ fn solid_bytes(solids: &[SceneSolid]) -> Vec<u8> {
             push_f32s(&mut bytes, narrow(mesh.positions[i]));
             push_f32s(&mut bytes, narrow(mesh.normals[i]));
             bytes.extend_from_slice(&colour);
+        }
+    }
+    bytes
+}
+
+/// The bytes of a line list of the three edges of every mesh triangle of every solid at
+/// [`MESH_TOLERANCE_MM`], 16 per vertex.
+fn wire_bytes(solids: &[SceneSolid]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for scene_solid in solids {
+        let mesh = scene_solid.solid.mesh(MESH_TOLERANCE_MM);
+        let colour = Rgba(colour_bytes(if scene_solid.selected {
+            SELECTED_COLOUR
+        } else {
+            BODY_COLOUR
+        }));
+        for triangle in mesh.indices.as_chunks::<3>().0 {
+            for (from, to) in [(0, 1), (1, 2), (2, 0)] {
+                push_flat(&mut bytes, mesh.positions[triangle[from] as usize], colour);
+                push_flat(&mut bytes, mesh.positions[triangle[to] as usize], colour);
+            }
         }
     }
     bytes
@@ -312,6 +360,28 @@ impl View3dRenderer {
             tested.clone(),
             None,
         );
+        let shaded_pipeline = make(
+            "view3d shaded solids",
+            "solid_vs",
+            "shaded_fs",
+            SOLID_STRIDE,
+            &SOLID_ATTRIBUTES,
+            wgpu::PrimitiveTopology::TriangleList,
+            Some(wgpu::Face::Back),
+            tested.clone(),
+            None,
+        );
+        let wire_pipeline = make(
+            "view3d wireframe",
+            "flat_vs",
+            "flat_fs",
+            FLAT_STRIDE,
+            &FLAT_ATTRIBUTES,
+            wgpu::PrimitiveTopology::LineList,
+            None,
+            tested.clone(),
+            None,
+        );
         let grid_pipeline = make(
             "view3d grid",
             "flat_vs",
@@ -366,12 +436,16 @@ impl View3dRenderer {
         });
         View3dRenderer {
             solid_pipeline,
+            shaded_pipeline,
+            wire_pipeline,
             grid_pipeline,
             gizmo_line_pipeline,
             gizmo_triangle_pipeline,
             uniform,
             bind_group,
             solids: GrowBuffer::new("view3d solids", SOLID_STRIDE),
+            wires: GrowBuffer::new("view3d wires", FLAT_STRIDE),
+            display: DisplayMode::Lit,
             grid,
             grid_count: (grid_data.len() as u64 / FLAT_STRIDE) as u32,
             gizmo_lines: GrowBuffer::new("view3d gizmo lines", FLAT_STRIDE),
@@ -379,8 +453,9 @@ impl View3dRenderer {
         }
     }
 
-    /// Replaces the buffers with the meshes of the solids and the gizmo of `scene`; a buffer grows
-    /// when the scene needs more room and never shrinks.
+    /// Replaces the buffers with the meshes (the triangle edges for wireframe display) of the
+    /// solids and the gizmo of `scene`; a buffer grows when the scene needs more room and never
+    /// shrinks.
     ///
     /// # Examples
     ///
@@ -392,8 +467,20 @@ impl View3dRenderer {
     /// }
     /// ```
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &View3dScene) {
-        self.solids
-            .write(device, queue, &solid_bytes(&scene.solids));
+        self.display = scene.display;
+        let wireframe = scene.display == DisplayMode::Wireframe;
+        let faces = if wireframe {
+            Vec::new()
+        } else {
+            solid_bytes(&scene.solids)
+        };
+        self.solids.write(device, queue, &faces);
+        let edges = if wireframe {
+            wire_bytes(&scene.solids)
+        } else {
+            Vec::new()
+        };
+        self.wires.write(device, queue, &edges);
         let mut lines = Vec::new();
         for line in &scene.gizmo.lines {
             push_flat(&mut lines, line.from, line.colour);
@@ -450,9 +537,17 @@ impl View3dRenderer {
     pub fn paint(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_bind_group(0, &self.bind_group, &[]);
         if let (Some(buffer), true) = (&self.solids.buffer, self.solids.count > 0) {
-            pass.set_pipeline(&self.solid_pipeline);
+            pass.set_pipeline(match self.display {
+                DisplayMode::Shaded => &self.shaded_pipeline,
+                _ => &self.solid_pipeline,
+            });
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..self.solids.count, 0..1);
+        }
+        if let (Some(buffer), true) = (&self.wires.buffer, self.wires.count > 0) {
+            pass.set_pipeline(&self.wire_pipeline);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..self.wires.count, 0..1);
         }
         pass.set_pipeline(&self.grid_pipeline);
         pass.set_vertex_buffer(0, self.grid.slice(..));
