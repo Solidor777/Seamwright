@@ -8,6 +8,7 @@ use super::after_click;
 mod gizmo;
 mod picking;
 mod row;
+mod views;
 
 /// The object with the raw id `raw`.
 fn id(raw: u64) -> ObjectId {

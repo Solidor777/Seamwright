@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use seamwright_doc::view::ViewState;
 use seamwright_doc::{
-    Document, EditError, Editor, Fragment, GestureId, LoadWarning, Message, ParamSchema,
+    Document, EditError, Editor, Fragment, GestureId, LoadWarning, Message, ObjectId, ParamSchema,
     ParamValues, QualifiedName, ReadError, SchemaError, Transaction, Value, WriteError,
 };
 
@@ -693,6 +693,8 @@ pub struct CommandContext<'a> {
     clipboard: Option<Fragment>,
     /// The view state the run asked for, applied by the session when the run succeeds.
     view_state: Option<ViewState>,
+    /// The applied named view the run asked for, applied by the session when the run succeeds.
+    applied_view: Option<Option<ObjectId>>,
 }
 
 impl<'a> CommandContext<'a> {
@@ -710,6 +712,7 @@ impl<'a> CommandContext<'a> {
             selection: None,
             clipboard: None,
             view_state: None,
+            applied_view: None,
         }
     }
 
@@ -763,6 +766,31 @@ impl<'a> CommandContext<'a> {
     /// ```
     pub fn set_view_state(&mut self, state: ViewState) {
         self.view_state = Some(state);
+    }
+
+    /// Takes the applied view the run asked for, if any.
+    pub(crate) fn take_applied_view(&mut self) -> Option<Option<ObjectId>> {
+        self.applied_view.take()
+    }
+
+    /// Sets the named view the active document counts as applied last, or none, after the run. The
+    /// session applies it only when the run succeeds and records no undo step. A later call
+    /// replaces an earlier one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    ///
+    /// let id = CommandId::parse("notes.forget_view").unwrap();
+    /// let forget = CommandDef::new(id, "Forget view", |context, _params| {
+    ///     context.set_applied_view(None);
+    ///     Ok(())
+    /// });
+    /// assert_eq!(forget.label, "Forget view");
+    /// ```
+    pub fn set_applied_view(&mut self, view: Option<ObjectId>) {
+        self.applied_view = Some(view);
     }
 
     /// Takes the selection the run asked for, if any.

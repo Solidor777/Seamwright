@@ -5,19 +5,72 @@
 use std::sync::Arc;
 
 use glam::DVec3;
-use seamwright_doc::scene::{KIND_CAPSULE, KIND_CONE, KIND_CUBE, KIND_SPHERE, default_values};
-use seamwright_doc::{Document, KindId, Message, ObjectId, ParamName, ParamValues, Value};
+use seamwright_doc::scene::{
+    KIND_CAPSULE, KIND_CONE, KIND_CUBE, KIND_SPHERE, KIND_VIEW, NamedView, default_values, view_of,
+};
+use seamwright_doc::view::{CameraPose, Projection, ViewCamera, ViewState};
+use seamwright_doc::{
+    Document, KindId, Message, ObjectId, ParamDef, ParamName, ParamSchema, ParamType, ParamValues,
+    Value,
+};
 
 use super::{
-    CMD_ADD_CAPSULE, CMD_ADD_CONE, CMD_ADD_CUBE, CMD_ADD_SPHERE, CMD_TRANSFORM, PANEL_OBJECTS,
+    CMD_ADD_CAPSULE, CMD_ADD_CONE, CMD_ADD_CUBE, CMD_ADD_SPHERE, CMD_DELETE_VIEW, CMD_RENAME_VIEW,
+    CMD_SAVE_VIEW, CMD_TRANSFORM, CMD_UPDATE_VIEW, PANEL_OBJECTS,
 };
-use crate::builtin::{CMD_DELETE, CMD_OPEN, CMD_REDO, CMD_SAVE_AS, CMD_UNDO, builtin_registry};
-use crate::fixtures::scratch_dir;
-use crate::{CommandError, CommandId, PanelId, Selection, Session};
+use crate::builtin::{CMD_DELETE, CMD_OPEN, CMD_REDO, CMD_SAVE_AS, CMD_UNDO, builtin_mods};
+use crate::fixtures::{pn, scratch_dir};
+use crate::{
+    CommandDef, CommandError, CommandId, Mod, PanelId, Registrar, Registry, RegistryError,
+    Selection, Session,
+};
 
-/// A session over the built-in registry with one new document active.
+/// A mod with one command that makes the view in its `view` parameter the applied view, as the
+/// interface's apply command does.
+struct ApplyMod;
+
+impl Mod for ApplyMod {
+    fn namespace(&self) -> &str {
+        "probe"
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        let view = ParamDef {
+            name: pn("view"),
+            label: "View".to_owned(),
+            ty: ParamType::Ref {
+                kinds: Vec::new(),
+                optional: false,
+            },
+            default: None,
+        };
+        let params = ParamSchema::new(vec![view]).unwrap().grouped_as_options();
+        registrar.command(
+            CommandDef::new(
+                CommandId::parse("probe.apply").unwrap(),
+                "Apply",
+                |context, params| {
+                    let Some(Value::Ref(id)) = params.get(&pn("view")) else {
+                        panic!("the view parameter is a reference");
+                    };
+                    context.set_applied_view(*id);
+                    Ok(())
+                },
+            )
+            .with_params(params),
+        )
+    }
+}
+
+/// A session over the built-in mods and the apply probe with one new document active.
 fn scene_session() -> Session {
-    let registry = Arc::new(builtin_registry().unwrap());
+    let mods = builtin_mods();
+    let probe = ApplyMod;
+    let all = mods
+        .iter()
+        .map(|a_mod| a_mod.as_ref())
+        .chain([&probe as &dyn Mod]);
+    let registry = Arc::new(Registry::from_mods(all).unwrap());
     let mut session = Session::new(registry);
     let editor = session.new_editor();
     session.add_document(editor, None, Vec::new());
@@ -337,9 +390,247 @@ fn a_document_with_one_of_each_primitive_saves_and_reopens_equal() {
 /// The mod registers its objects panel on the left.
 #[test]
 fn the_objects_panel_docks_left() {
-    let registry = builtin_registry().unwrap();
+    let registry = crate::builtin::builtin_registry().unwrap();
     let panel = registry
         .panel(&PanelId::parse(PANEL_OBJECTS).unwrap())
         .unwrap();
     assert_eq!(panel.default_dock, crate::DockSide::Left);
+}
+
+/// A top camera pose in orthographic projection.
+fn top_pose() -> CameraPose {
+    CameraPose {
+        eye: DVec3::new(0.0, 5000.0, 0.0),
+        target: DVec3::ZERO,
+        up: DVec3::NEG_Z,
+        pivot: DVec3::ZERO,
+        projection: Projection::Orthographic { height: 3000.0 },
+    }
+}
+
+/// A front camera pose in orthographic projection.
+fn front_pose() -> CameraPose {
+    CameraPose {
+        eye: DVec3::new(0.0, 900.0, 5000.0),
+        target: DVec3::new(0.0, 900.0, 0.0),
+        up: DVec3::Y,
+        pivot: DVec3::ZERO,
+        projection: Projection::Orthographic { height: 2400.0 },
+    }
+}
+
+/// A free camera pose in perspective projection.
+fn free_pose() -> CameraPose {
+    CameraPose {
+        eye: DVec3::new(800.0, 600.0, 1200.0),
+        target: DVec3::new(0.0, 300.0, 0.0),
+        up: DVec3::Y,
+        pivot: DVec3::new(0.0, 300.0, 0.0),
+        projection: Projection::Perspective { fov_y: 0.7 },
+    }
+}
+
+/// Makes `camera` at `pose` the active camera of the active document.
+fn activate(session: &mut Session, camera: ViewCamera, pose: CameraPose) {
+    let handle = session.active().unwrap();
+    let mut state = ViewState::new();
+    state.set_active(camera, pose);
+    assert!(session.set_view_state(handle, state));
+}
+
+/// The named views of the active document with their ids, in id order.
+fn views(session: &Session) -> Vec<(ObjectId, NamedView)> {
+    let kind = KindId::parse(KIND_VIEW).unwrap();
+    document(session)
+        .objects_of_kind(&kind)
+        .map(|object| (object.id(), view_of(object).unwrap()))
+        .collect()
+}
+
+/// The names of the named views of the active document, in id order.
+fn view_names(session: &Session) -> Vec<String> {
+    views(session)
+        .into_iter()
+        .map(|(_, view)| view.name)
+        .collect()
+}
+
+/// Makes `view` the applied view of the active document.
+fn apply(session: &mut Session, view: ObjectId) {
+    run(session, "probe.apply", &[("view", Value::Ref(Some(view)))]).unwrap();
+}
+
+/// The applied view of the active document.
+fn applied(session: &Session) -> Option<ObjectId> {
+    session.active_document().unwrap().applied_view()
+}
+
+/// The number of steps the active document can undo.
+fn undo_len(session: &Session) -> usize {
+    session
+        .active_document()
+        .unwrap()
+        .editor()
+        .history()
+        .undo_len()
+}
+
+/// A session with a front view saved and applied, and the free camera active at another pose.
+fn applied_front_view() -> (Session, ObjectId) {
+    let mut session = scene_session();
+    activate(&mut session, ViewCamera::Front, front_pose());
+    run(&mut session, CMD_SAVE_VIEW, &[]).unwrap();
+    let view = views(&session)[0].0;
+    apply(&mut session, view);
+    activate(&mut session, ViewCamera::Free, free_pose());
+    (session, view)
+}
+
+/// Saving stores the active camera and its pose as "View 1" in one undo step.
+#[test]
+fn save_view_adds_view_1_from_the_active_camera() {
+    let mut session = scene_session();
+    activate(&mut session, ViewCamera::Top, top_pose());
+    let steps = undo_len(&session);
+    run(&mut session, CMD_SAVE_VIEW, &[]).unwrap();
+    let saved = views(&session);
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].1.name, "View 1");
+    assert_eq!(
+        (saved[0].1.camera, saved[0].1.pose),
+        (ViewCamera::Top, top_pose())
+    );
+    assert_eq!(undo_len(&session), steps + 1);
+}
+
+/// The new name uses the smallest number no view's name has.
+#[test]
+fn save_view_takes_the_first_free_number() {
+    let mut session = scene_session();
+    for _ in 0..3 {
+        run(&mut session, CMD_SAVE_VIEW, &[]).unwrap();
+    }
+    let second = views(&session)[1].0;
+    apply(&mut session, second);
+    run(&mut session, CMD_DELETE_VIEW, &[]).unwrap();
+    assert_eq!(view_names(&session), ["View 1", "View 3"]);
+    run(&mut session, CMD_SAVE_VIEW, &[]).unwrap();
+    assert_eq!(view_names(&session), ["View 1", "View 3", "View 2"]);
+}
+
+/// Saving changes neither the applied view nor the selection.
+#[test]
+fn save_view_leaves_the_applied_view() {
+    let (mut session, first) = applied_front_view();
+    run(&mut session, CMD_ADD_CUBE, &[]).unwrap();
+    let chosen = selected(&session);
+    run(&mut session, CMD_SAVE_VIEW, &[]).unwrap();
+    assert_eq!(applied(&session), Some(first));
+    assert_eq!(selected(&session), chosen);
+}
+
+/// Update writes the active camera and its pose into the applied view and keeps its name.
+#[test]
+fn update_view_writes_the_active_camera_into_the_applied_view() {
+    let (mut session, view) = applied_front_view();
+    run(&mut session, CMD_UPDATE_VIEW, &[]).unwrap();
+    let (_, updated) = views(&session)
+        .into_iter()
+        .find(|(id, _)| *id == view)
+        .unwrap();
+    assert_eq!(
+        (updated.camera, updated.pose),
+        (ViewCamera::Free, free_pose())
+    );
+    assert_eq!(updated.name, "View 1");
+}
+
+/// Rename gives the applied view the typed name.
+#[test]
+fn rename_view_renames_the_applied_view() {
+    let (mut session, _) = applied_front_view();
+    let name = [("name", Value::Text("Back three quarter".to_owned()))];
+    run(&mut session, CMD_RENAME_VIEW, &name).unwrap();
+    assert_eq!(view_names(&session), ["Back three quarter"]);
+}
+
+/// Delete removes the applied view and clears it.
+#[test]
+fn delete_view_removes_the_applied_view_and_clears_it() {
+    let (mut session, _) = applied_front_view();
+    run(&mut session, CMD_DELETE_VIEW, &[]).unwrap();
+    assert!(views(&session).is_empty());
+    assert_eq!(applied(&session), None);
+}
+
+/// With no applied view the three commands are disabled and say why.
+#[test]
+fn update_rename_and_delete_are_disabled_with_no_applied_view() {
+    let mut session = scene_session();
+    run(&mut session, CMD_SAVE_VIEW, &[]).unwrap();
+    for command in [CMD_UPDATE_VIEW, CMD_RENAME_VIEW, CMD_DELETE_VIEW] {
+        let id = CommandId::parse(command).unwrap();
+        assert!(!session.is_enabled(&id), "{command}");
+        let reason = session.disabled_reason(&id).unwrap();
+        assert_eq!(reason, Message::parse("scene.no_applied_view").unwrap());
+    }
+    let first = views(&session)[0].0;
+    apply(&mut session, first);
+    for command in [CMD_UPDATE_VIEW, CMD_RENAME_VIEW, CMD_DELETE_VIEW] {
+        assert!(
+            session.is_enabled(&CommandId::parse(command).unwrap()),
+            "{command}"
+        );
+    }
+}
+
+/// Undoing the save of the applied view removes it, so nothing is applied and the commands turn
+/// off.
+#[test]
+fn undoing_the_save_of_the_applied_view_clears_the_applied_view() {
+    let mut session = scene_session();
+    run(&mut session, CMD_SAVE_VIEW, &[]).unwrap();
+    let view = views(&session)[0].0;
+    apply(&mut session, view);
+    assert_eq!(applied(&session), Some(view));
+    run(&mut session, CMD_UNDO, &[]).unwrap();
+    assert_eq!(applied(&session), None);
+    assert!(!session.is_enabled(&CommandId::parse(CMD_UPDATE_VIEW).unwrap()));
+}
+
+/// Each command is one undo step, and one undo restores the document.
+#[test]
+fn each_named_view_command_runs_undoes_and_compares() {
+    let rename = [("name", Value::Text("Renamed".to_owned()))];
+    let cases: [(&str, &[(&str, Value)]); 4] = [
+        (CMD_SAVE_VIEW, &[]),
+        (CMD_UPDATE_VIEW, &[]),
+        (CMD_RENAME_VIEW, &rename),
+        (CMD_DELETE_VIEW, &[]),
+    ];
+    for (command, params) in cases {
+        let (mut session, _) = applied_front_view();
+        let before = document(&session).clone();
+        let steps = undo_len(&session);
+        run(&mut session, command, params).unwrap();
+        assert_ne!(document(&session).content(), before.content(), "{command}");
+        assert_eq!(undo_len(&session), steps + 1, "{command}");
+        run(&mut session, CMD_UNDO, &[]).unwrap();
+        assert_eq!(document(&session).content(), before.content(), "{command}");
+    }
+}
+
+/// Two open documents each keep their own applied view.
+#[test]
+fn each_open_document_keeps_its_own_applied_view() {
+    let (mut session, view) = applied_front_view();
+    let first = session.active().unwrap();
+    let editor = session.new_editor();
+    let second = session.add_document(editor, None, Vec::new());
+    assert_eq!(applied(&session), None);
+    assert!(!session.is_enabled(&CommandId::parse(CMD_DELETE_VIEW).unwrap()));
+    session.set_active(first);
+    assert_eq!(applied(&session), Some(view));
+    session.set_active(second);
+    assert_eq!(applied(&session), None);
 }

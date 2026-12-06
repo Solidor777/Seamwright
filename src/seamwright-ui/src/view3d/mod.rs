@@ -14,10 +14,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use seamwright_cmd::builtin::{CMD_ADD_CAPSULE, CMD_ADD_CONE, CMD_ADD_CUBE, CMD_ADD_SPHERE};
 use seamwright_cmd::{
-    CheckKind, CommandDef, CommandId, DockSide, KeyChord, Mod, PanelContent, PanelDef, PanelId,
-    Registrar, RegistryError,
+    CheckKind, CommandContext, CommandDef, CommandError, CommandId, DockSide, KeyChord, MessageDef,
+    Mod, PanelContent, PanelDef, PanelId, Registrar, RegistryError,
 };
-use seamwright_doc::ObjectId;
+use seamwright_doc::scene::{KIND_VIEW, view_of};
+use seamwright_doc::{
+    KindId, Message, ObjectId, ParamDef, ParamName, ParamSchema, ParamType, ParamValues,
+    QualifiedName, Value,
+};
 use seamwright_render::view3d::GizmoMode;
 
 use crate::{Icon, PanelEdge, UiMod, UiRegistrar, UiRegistryError};
@@ -44,6 +48,15 @@ pub(crate) const CMD_GIZMO_ROTATE: &str = "view3d.gizmo_rotate";
 
 /// The id of the command that makes the gizmo resize the selection.
 pub(crate) const CMD_GIZMO_SCALE: &str = "view3d.gizmo_scale";
+
+/// The id of the internal command that makes a named view's camera active at the view's pose.
+pub(crate) const CMD_APPLY_VIEW: &str = "view3d.apply_view";
+
+/// The key of the message for an object that is not a named view.
+const MSG_NOT_A_VIEW: &str = "view3d.not_a_view";
+
+/// The name of the parameter of the apply command that holds the named view.
+const PARAM_VIEW: &str = "view";
 
 /// What the commands and the view of the 3D view share: the screen rectangle the view last drew
 /// in, in points, the gizmo mode and whether the Transform tool is on.
@@ -113,6 +126,50 @@ impl View3dShared {
     }
 }
 
+/// Makes the camera of the named view in the parameter `view` the active camera at the view's pose
+/// and the view the applied view. The document is not edited. A reference to an object that is not
+/// a named view is refused.
+fn apply_view(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<(), CommandError> {
+    let target = match params.get(&ParamName::new(PARAM_VIEW).expect("the parameter name is valid"))
+    {
+        Some(Value::Ref(target)) => *target,
+        _ => None,
+    };
+    let open = context
+        .session()
+        .active_document()
+        .ok_or(CommandError::NoActiveDocument)?;
+    let found = target.and_then(|id| {
+        let view = view_of(open.editor().document().object(id)?)?;
+        Some((id, view))
+    });
+    let Some((id, view)) = found else {
+        let key = QualifiedName::parse(MSG_NOT_A_VIEW).expect("the message key is qualified");
+        return Err(CommandError::Failed(Message::new(key)));
+    };
+    let mut state = open.view_state().clone();
+    state.set_active(view.camera, view.pose);
+    context.set_view_state(state);
+    context.set_applied_view(Some(id));
+    Ok(())
+}
+
+/// The parameter table of the apply command: one reference to a named view.
+fn apply_view_params() -> ParamSchema {
+    let view = KindId::parse(KIND_VIEW).expect("the view kind constant is a qualified name");
+    ParamSchema::new(vec![ParamDef {
+        name: ParamName::new(PARAM_VIEW).expect("the parameter name is valid"),
+        label: "View".to_owned(),
+        ty: ParamType::Ref {
+            kinds: vec![view],
+            optional: false,
+        },
+        default: None,
+    }])
+    .expect("the apply parameters have distinct names")
+    .grouped_as_options()
+}
+
 /// The selection after a click on `hit`, given the selection before it. Without `toggle` the
 /// hit alone is selected, or nothing when the click hit nothing. With `toggle` the hit is
 /// added to the selection or, when it is already selected, removed from it, and a click that
@@ -143,8 +200,8 @@ pub(crate) fn after_click(
     }
 }
 
-/// The engine mod of the namespace `view3d`: the Transform tool and gizmo mode commands and the
-/// 3D view panel.
+/// The engine mod of the namespace `view3d`: the Transform tool and gizmo mode commands, the
+/// internal command that applies a named view, and the 3D view panel.
 #[derive(Debug)]
 pub(crate) struct View3dMod {
     /// The state the mode commands set and the view reads.
@@ -190,6 +247,19 @@ impl Mod for View3dMod {
             })
             .with_checked(CheckKind::Toggle, move |_session| reader.tool_on()),
         )?;
+        let apply =
+            CommandId::parse(CMD_APPLY_VIEW).expect("the command id constants are qualified names");
+        registrar.command(
+            CommandDef::new(apply, "Apply Named View", apply_view)
+                .with_params(apply_view_params())
+                .internal(),
+        )?;
+        let not_a_view =
+            QualifiedName::parse(MSG_NOT_A_VIEW).expect("the message key is qualified");
+        registrar.message(MessageDef::new(
+            not_a_view,
+            "That object is not a named view.",
+        ))?;
         let modes = [
             (CMD_GIZMO_MOVE, "Move Gizmo", "G", GizmoMode::Move),
             (CMD_GIZMO_ROTATE, "Rotate Gizmo", "T", GizmoMode::Rotate),
