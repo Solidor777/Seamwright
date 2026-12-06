@@ -764,12 +764,16 @@ fn stepped(value: f64, step: f64, on: bool) -> f64 {
     }
 }
 
-/// A drag factor kept within 0.01 to 100 and, when `on`, rounded to the nearest multiple of
-/// `step` and at least `step`.
+/// A drag factor kept within 0.01 to 100 and, when `on`, equal to 1 plus a whole number of
+/// `step`s: the change from 1 is rounded to the nearest multiple of `step`, then limited to the
+/// whole numbers of steps that keep the factor within 0.01 to 100.
 fn drag_factor(raw: f64, step: f64, on: bool) -> f64 {
     let factor = raw.clamp(MIN_FACTOR, MAX_FACTOR);
     if on {
-        stepped(factor, step, true).max(step)
+        let fewest = ((MIN_FACTOR - 1.0) / step).ceil();
+        let most = ((MAX_FACTOR - 1.0) / step).floor();
+        let steps = ((factor - 1.0) / step).round().clamp(fewest, most);
+        1.0 + steps * step
     } else {
         factor
     }
