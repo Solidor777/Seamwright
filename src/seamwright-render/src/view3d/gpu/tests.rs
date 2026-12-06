@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests for the 3D renderer: drawing offscreen on a GPU adapter.
 
-use glam::{DVec2, DVec3, dvec2, dvec3};
+use glam::{DMat3, DVec2, DVec3, dvec2, dvec3};
 use seamwright_geom::{Solid, SolidShape};
 
 use super::*;
 use crate::fixtures::{block_on, gpu_device};
-use crate::view3d::{Camera, Gizmo, GizmoMode};
+use crate::view3d::{Camera, Gizmo, GizmoMode, GizmoSnap};
 
 /// The colour a pixel has when nothing is drawn on it.
 const CLEAR: [u8; 4] = [0, 0, 0, 255];
@@ -228,6 +228,8 @@ fn the_gizmo_draws_over_the_solids() {
     let gizmo = Gizmo {
         mode: GizmoMode::Move,
         centre,
+        axes: DMat3::IDENTITY,
+        snap: GizmoSnap::default(),
     };
     let viewport = DVec2::splat(f64::from(size));
     let drawing = gizmo.drawing(&Camera::fixed(), viewport, None);

@@ -2,8 +2,12 @@
 use glam::{DMat3, DVec2, DVec3};
 use seamwright_geom::{Solid, SolidShape, rotation_matrix};
 
-use super::{Axis, Gizmo, GizmoMode, GizmoPointer, Handle};
-use crate::view3d::{Camera, selection_centre};
+use std::f64::consts::{FRAC_PI_4, PI};
+
+use seamwright_doc::view::{Projection, ViewCamera};
+
+use super::{Axis, Gizmo, GizmoMode, GizmoPointer, GizmoSnap, Handle};
+use crate::view3d::{Camera, selection_centre, side_camera};
 
 /// The viewport of every test, in points.
 const VIEWPORT: DVec2 = DVec2::new(800.0, 600.0);
@@ -33,11 +37,11 @@ fn screen(p: DVec3) -> DVec2 {
 }
 
 /// A pointer movement between the screen positions of two world points.
-fn between(from: DVec3, to: DVec3, step: bool) -> GizmoPointer {
+fn between(from: DVec3, to: DVec3, ctrl: bool) -> GizmoPointer {
     GizmoPointer {
         from: screen(from),
         to: screen(to),
-        step,
+        ctrl,
     }
 }
 
@@ -46,6 +50,8 @@ fn gizmo_at(mode: GizmoMode, solids: &[Solid]) -> Gizmo {
     Gizmo {
         mode,
         centre: selection_centre(solids).unwrap(),
+        axes: DMat3::IDENTITY,
+        snap: GizmoSnap::default(),
     }
 }
 
@@ -131,6 +137,8 @@ fn each_handle_is_hit_where_it_is_drawn() {
         let gizmo = Gizmo {
             mode,
             centre: DVec3::ZERO,
+            axes: DMat3::IDENTITY,
+            snap: GizmoSnap::default(),
         };
         let pointer = screen(offset * unit);
         assert_eq!(
@@ -148,6 +156,8 @@ fn a_pointer_far_from_the_gizmo_hits_nothing() {
         let gizmo = Gizmo {
             mode,
             centre: DVec3::ZERO,
+            axes: DMat3::IDENTITY,
+            snap: GizmoSnap::default(),
         };
         let pointer = screen(DVec3::ZERO) + DVec2::new(300.0, 0.0);
         assert_eq!(gizmo.hit(&camera, VIEWPORT, pointer), None);
@@ -161,6 +171,8 @@ fn the_gizmo_keeps_its_screen_size_at_any_distance() {
         let gizmo = Gizmo {
             mode: GizmoMode::Move,
             centre: DVec3::new(0.0, 0.0, z),
+            axes: DMat3::IDENTITY,
+            snap: GizmoSnap::default(),
         };
         let drawing = gizmo.drawing(&camera, VIEWPORT, None);
         let arrow = drawing
@@ -179,6 +191,8 @@ fn the_highlighted_handle_is_drawn_in_the_highlight_colour() {
     let gizmo = Gizmo {
         mode: GizmoMode::Move,
         centre: DVec3::ZERO,
+        axes: DMat3::IDENTITY,
+        snap: GizmoSnap::default(),
     };
     let drawing = gizmo.drawing(&Camera::fixed(), VIEWPORT, Some(Handle::Arrow(Axis::Y)));
     assert!(
@@ -312,7 +326,7 @@ fn the_centre_box_changes_scale_only() {
     let pointer = GizmoPointer {
         from: at + DVec2::new(50.0, 0.0),
         to: at + DVec2::new(100.0, 0.0),
-        step: false,
+        ctrl: false,
     };
     let result = drag(&gizmo, Handle::ScaleCentre, &start, pointer);
     assert_num(result[0].scale(), 2.0);
@@ -327,7 +341,7 @@ fn a_stepped_scale_goes_in_tenths() {
     let pointer = GizmoPointer {
         from: at + DVec2::new(100.0, 0.0),
         to: at + DVec2::new(137.0, 0.0),
-        step: true,
+        ctrl: true,
     };
     let result = drag(&gizmo, Handle::ScaleCentre, &start, pointer);
     assert_num(result[0].scale(), 1.4);
@@ -384,6 +398,8 @@ fn the_x_ring_turns_by_the_pointer_movement_at_any_centre() {
         let gizmo = Gizmo {
             mode: GizmoMode::Rotate,
             centre: c,
+            axes: DMat3::IDENTITY,
+            snap: GizmoSnap::default(),
         };
         let radius = 80.0 * camera.pixel_size_at(c, VIEWPORT);
         let delta = 20.0_f64.to_radians();
@@ -412,6 +428,8 @@ fn an_edge_on_ring_turns_more_for_a_longer_pointer_movement() {
     let gizmo = Gizmo {
         mode: GizmoMode::Rotate,
         centre: c,
+        axes: DMat3::IDENTITY,
+        snap: GizmoSnap::default(),
     };
     let radius = 80.0 * Camera::fixed().pixel_size_at(c, VIEWPORT);
     let turned = |degrees: f64| {
@@ -434,6 +452,8 @@ fn a_plane_square_seen_edge_on_takes_no_press() {
     let gizmo = Gizmo {
         mode: GizmoMode::Move,
         centre: c,
+        axes: DMat3::IDENTITY,
+        snap: GizmoSnap::default(),
     };
     let unit = camera.pixel_size_at(c, VIEWPORT);
     let corners = [
@@ -454,6 +474,8 @@ fn a_plane_square_that_takes_a_press_moves_in_its_plane() {
         let gizmo = Gizmo {
             mode: GizmoMode::Move,
             centre: c,
+            axes: DMat3::IDENTITY,
+            snap: GizmoSnap::default(),
         };
         let unit = camera.pixel_size_at(c, VIEWPORT);
         let inside = c + DVec3::new(0.0, 35.0, 35.0) * unit;
@@ -479,6 +501,8 @@ fn a_press_on_the_visible_part_of_the_y_arrow_drags_along_y() {
         let gizmo = Gizmo {
             mode: GizmoMode::Move,
             centre: c,
+            axes: DMat3::IDENTITY,
+            snap: GizmoSnap::default(),
         };
         let unit = camera.pixel_size_at(c, VIEWPORT);
         let start = [sphere(100.0, c)];
@@ -490,5 +514,277 @@ fn a_press_on_the_visible_part_of_the_y_arrow_drags_along_y() {
             let result = drag(&gizmo, Handle::Arrow(Axis::Y), &start, pointer);
             assert_vec(result[0].position(), c + DVec3::Y * 50.0);
         }
+    }
+}
+
+/// A gizmo of `mode` at `centre` with world axes and the default snap settings.
+fn world_gizmo(mode: GizmoMode, centre: DVec3) -> Gizmo {
+    Gizmo {
+        mode,
+        centre,
+        axes: DMat3::IDENTITY,
+        snap: GizmoSnap::default(),
+    }
+}
+
+/// A gizmo of `mode` at the origin with the given axes and snap settings.
+fn configured_gizmo(mode: GizmoMode, axes: DMat3, snap: GizmoSnap) -> Gizmo {
+    Gizmo {
+        mode,
+        centre: DVec3::ZERO,
+        axes,
+        snap,
+    }
+}
+
+/// A sphere of radius 150 mm at the origin.
+fn ball() -> Solid {
+    sphere(150.0, DVec3::ZERO)
+}
+
+#[test]
+fn relative_axes_follow_a_rotated_primitive() {
+    let camera = Camera::fixed();
+    let axes = rotation_matrix(DVec3::new(0.0, FRAC_PI_4, 0.0));
+    let start = [ball()];
+    let gizmo = configured_gizmo(GizmoMode::Move, axes, GizmoSnap::default());
+    let unit = camera.pixel_size_at(DVec3::ZERO, VIEWPORT);
+    let drawing = gizmo.drawing(&camera, VIEWPORT, None);
+    let arrow = drawing
+        .lines
+        .iter()
+        .find(|line| line.colour == Axis::X.colour())
+        .unwrap();
+    assert_vec(arrow.to, axes.x_axis * 90.0 * unit);
+    let tip = screen(axes.x_axis * 60.0 * unit);
+    assert_eq!(
+        gizmo.hit(&camera, VIEWPORT, tip),
+        Some(Handle::Arrow(Axis::X))
+    );
+    let pointer = between(axes.x_axis * 100.0, axes.x_axis * 200.0, false);
+    let result = drag(&gizmo, Handle::Arrow(Axis::X), &start, pointer);
+    assert_vec(result[0].position(), axes.x_axis * 100.0);
+}
+
+#[test]
+fn relative_turn_turns_about_the_rotated_axis() {
+    let axes = rotation_matrix(DVec3::new(0.4, 0.0, 0.0));
+    let start = [ball()];
+    let gizmo = configured_gizmo(GizmoMode::Rotate, axes, GizmoSnap::default());
+    let turn = DMat3::from_axis_angle(axes.y_axis, 30.0_f64.to_radians());
+    let from = axes.z_axis * 100.0;
+    let pointer = between(from, turn * from, false);
+    let result = drag(&gizmo, Handle::Ring(Axis::Y), &start, pointer);
+    let got = rotation_matrix(result[0].rotation());
+    assert!((got - turn).abs().to_cols_array().iter().all(|d| *d < 1e-9));
+}
+
+#[test]
+fn relative_scale_box_is_drawn_along_the_shapes_own_axis() {
+    let camera = Camera::fixed();
+    let rotation = DVec3::new(0.0, FRAC_PI_4, 0.0);
+    let axes = rotation_matrix(rotation);
+    let cuboid = Solid::new(
+        SolidShape::Cuboid {
+            width: 200.0,
+            height: 300.0,
+            depth: 400.0,
+        },
+        DVec3::ZERO,
+        rotation,
+        1.0,
+    )
+    .unwrap();
+    let gizmo = configured_gizmo(GizmoMode::Scale, axes, GizmoSnap::default());
+    let unit = camera.pixel_size_at(DVec3::ZERO, VIEWPORT);
+    let drawing = gizmo.drawing(&camera, VIEWPORT, None);
+    for (axis, column) in [
+        (Axis::X, axes.x_axis),
+        (Axis::Y, axes.y_axis),
+        (Axis::Z, axes.z_axis),
+    ] {
+        let line = drawing
+            .lines
+            .iter()
+            .find(|line| line.colour == axis.colour())
+            .unwrap();
+        assert_vec(line.to, column * 90.0 * unit);
+    }
+    let pointer = between(axes.x_axis * 100.0, axes.x_axis * 200.0, false);
+    let result = drag(&gizmo, Handle::ScaleBox(Axis::X), &[cuboid], pointer);
+    match result[0].shape() {
+        SolidShape::Cuboid {
+            width,
+            height,
+            depth,
+        } => {
+            assert_num(width, 400.0);
+            assert_num(height, 300.0);
+            assert_num(depth, 400.0);
+        }
+        other => panic!("not a cuboid: {other:?}"),
+    }
+}
+
+#[test]
+fn move_snaps_to_the_step_with_the_toggle_on() {
+    let snap = GizmoSnap {
+        move_on: true,
+        move_step: 25.0,
+        ..GizmoSnap::default()
+    };
+    let gizmo = configured_gizmo(GizmoMode::Move, DMat3::IDENTITY, snap);
+    let pointer = between(DVec3::X * 100.0, DVec3::X * 163.0, false);
+    let result = drag(&gizmo, Handle::Arrow(Axis::X), &[ball()], pointer);
+    assert_vec(result[0].position(), DVec3::new(75.0, 0.0, 0.0));
+}
+
+#[test]
+fn move_snaps_with_ctrl_and_the_toggle_off() {
+    let gizmo = world_gizmo(GizmoMode::Move, DVec3::ZERO);
+    let pointer = between(DVec3::X * 100.0, DVec3::X * 147.0, true);
+    let result = drag(&gizmo, Handle::Arrow(Axis::X), &[ball()], pointer);
+    assert_vec(result[0].position(), DVec3::new(50.0, 0.0, 0.0));
+}
+
+#[test]
+fn turn_snaps_to_a_set_step() {
+    let snap = GizmoSnap {
+        turn_on: true,
+        turn_step: PI / 6.0,
+        ..GizmoSnap::default()
+    };
+    let gizmo = configured_gizmo(GizmoMode::Rotate, DMat3::IDENTITY, snap);
+    let turn = DMat3::from_rotation_y(37.0_f64.to_radians());
+    let pointer = between(DVec3::X * 100.0, turn * (DVec3::X * 100.0), false);
+    let result = drag(&gizmo, Handle::Ring(Axis::Y), &[ball()], pointer);
+    let want = DMat3::from_rotation_y(30.0_f64.to_radians());
+    let got = rotation_matrix(result[0].rotation());
+    assert!((got - want).abs().to_cols_array().iter().all(|d| *d < 1e-9));
+}
+
+#[test]
+fn scale_snaps_to_a_set_step() {
+    let snap = GizmoSnap {
+        scale_on: true,
+        scale_step: 0.25,
+        ..GizmoSnap::default()
+    };
+    let gizmo = configured_gizmo(GizmoMode::Scale, DMat3::IDENTITY, snap);
+    let at = screen(DVec3::ZERO);
+    let pointer = GizmoPointer {
+        from: at + DVec2::new(100.0, 0.0),
+        to: at + DVec2::new(137.0, 0.0),
+        ctrl: false,
+    };
+    let result = drag(&gizmo, Handle::ScaleCentre, &[ball()], pointer);
+    assert_num(result[0].scale(), 1.25);
+}
+
+/// Hits and drags every handle that `camera` sees face on, with the gizmo at `centre`. Handles
+/// seen edge on or along the view direction are skipped, as the gizmo itself skips them.
+fn check_handles(camera: &Camera, centre: DVec3, label: &str) {
+    let forward = (camera.target - camera.eye).normalize();
+    let unit = camera.pixel_size_at(centre, VIEWPORT);
+    let at = |p: DVec3| camera.project(p, VIEWPORT).unwrap();
+    let pointer = |from: DVec3, to: DVec3| GizmoPointer {
+        from: at(from),
+        to: at(to),
+        ctrl: false,
+    };
+    let start = [sphere(150.0, centre)];
+    let run = |gizmo: &Gizmo, handle: Handle, p: GizmoPointer| {
+        gizmo.drag(handle, &start, p, camera, VIEWPORT)
+    };
+    let mut checked = 0;
+    for (axis, d, u, v) in [
+        (Axis::X, DVec3::X, DVec3::Y, DVec3::Z),
+        (Axis::Y, DVec3::Y, DVec3::Z, DVec3::X),
+        (Axis::Z, DVec3::Z, DVec3::X, DVec3::Y),
+    ] {
+        let along = d.dot(forward).abs();
+        let moving = world_gizmo(GizmoMode::Move, centre);
+        let turning = world_gizmo(GizmoMode::Rotate, centre);
+        let scaling = world_gizmo(GizmoMode::Scale, centre);
+        if along < 0.95 {
+            let hit = moving.hit(camera, VIEWPORT, at(centre + d * 60.0 * unit));
+            assert_eq!(hit, Some(Handle::Arrow(axis)), "{label} arrow {axis:?}");
+            let moved = run(
+                &moving,
+                Handle::Arrow(axis),
+                pointer(centre + d * 100.0, centre + d * 150.0),
+            );
+            assert_vec(moved[0].position() - centre, d * 50.0);
+            let hit = scaling.hit(camera, VIEWPORT, at(centre + d * 90.0 * unit));
+            assert_eq!(hit, Some(Handle::ScaleBox(axis)), "{label} box {axis:?}");
+            let grown = run(
+                &scaling,
+                Handle::ScaleBox(axis),
+                pointer(centre + d * 100.0, centre + d * 200.0),
+            );
+            assert_num(sphere_radius(&grown[0]), 300.0);
+            checked += 2;
+        }
+        if along > 0.3 {
+            let inside = centre + (u + v) * 35.0 * unit;
+            let hit = moving.hit(camera, VIEWPORT, at(inside));
+            assert_eq!(hit, Some(Handle::Plane(axis)), "{label} plane {axis:?}");
+            let by = u * 40.0 + v * 20.0;
+            let moved = run(&moving, Handle::Plane(axis), pointer(inside, inside + by));
+            assert_vec(moved[0].position() - centre, by);
+            let on_ring = centre + (u + v).normalize() * 80.0 * unit;
+            let hit = turning.hit(camera, VIEWPORT, at(on_ring));
+            assert_eq!(hit, Some(Handle::Ring(axis)), "{label} ring {axis:?}");
+            let turn = DMat3::from_axis_angle(d, 30.0_f64.to_radians());
+            let from = centre + u * 100.0;
+            let to = centre + turn * (u * 100.0);
+            let turned = run(&turning, Handle::Ring(axis), pointer(from, to));
+            let got = rotation_matrix(turned[0].rotation());
+            assert!(
+                (got - turn).abs().to_cols_array().iter().all(|e| *e < 1e-6),
+                "{label} ring {axis:?}"
+            );
+            checked += 2;
+        }
+    }
+    let scaling = world_gizmo(GizmoMode::Scale, centre);
+    let middle = at(centre);
+    assert_eq!(
+        scaling.hit(camera, VIEWPORT, middle),
+        Some(Handle::ScaleCentre),
+        "{label} centre"
+    );
+    let grow = GizmoPointer {
+        from: middle + DVec2::new(50.0, 0.0),
+        to: middle + DVec2::new(100.0, 0.0),
+        ctrl: false,
+    };
+    let result = run(&scaling, Handle::ScaleCentre, grow);
+    assert_num(result[0].scale(), 2.0);
+    assert!(checked > 0, "{label}: no handle was checked");
+}
+
+#[test]
+fn hit_and_drag_under_an_orthographic_camera() {
+    let camera = Camera {
+        projection: Projection::Orthographic { height: 2000.0 },
+        ..Camera::fixed()
+    };
+    check_handles(&camera, DVec3::ZERO, "orthographic");
+}
+
+#[test]
+fn hit_and_drag_from_each_side_camera() {
+    let centre = DVec3::new(100.0, 150.0, -50.0);
+    for side in [
+        ViewCamera::Front,
+        ViewCamera::Back,
+        ViewCamera::Left,
+        ViewCamera::Right,
+        ViewCamera::Top,
+        ViewCamera::Bottom,
+    ] {
+        let camera = side_camera(side, centre, 400.0, 4.0 / 3.0).unwrap();
+        check_handles(&camera, centre, &format!("{side:?}"));
     }
 }
