@@ -1,48 +1,47 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Tests of the 3D view through the active camera: what it draws, what a click picks and what a
-//! view-state effect does to the document.
+//! Tests of the 3D view through the active camera: what a click picks, where the gizmo is hit and
+//! what a view-state effect does to the document.
 
 use std::sync::Arc;
 
-use glam::dvec3;
+use glam::{DVec3, dvec3};
 use seamwright_cmd::PanelId;
 use seamwright_doc::view::{DisplayMode, ViewCamera, ViewState};
 
 use super::picking::{add, selected, shell_with_view};
-use crate::fixtures::{Shell, undo_len};
-use crate::view3d::{CMD_PROJECTION_ORTHOGRAPHIC, camera_command};
+use crate::fixtures::{Shell, centre_and_unit, triple, undo_len};
+use crate::view3d::{CMD_PROJECTION_ORTHOGRAPHIC, CMD_TRANSFORM_TOOL, camera_command};
 use crate::{PanelContext, PanelView, UiMod, UiRegistrar, UiRegistryError};
 
-/// Choosing the Top camera of an empty scene puts the world origin at the middle of the view.
+/// Under the Top camera a cone away from the origin is dragged along X by its gizmo's arrow, aimed
+/// at where the Top camera shows the arrow. The fixed camera shows that spot elsewhere, so the drag
+/// moves the cone only when the view hits and drags the gizmo through the active camera.
 #[test]
-fn the_view_draws_through_the_active_camera() {
+fn the_gizmo_is_hit_and_dragged_through_the_active_camera() {
     let mut shell = shell_with_view();
+    let cone = add(&mut shell, "cone", dvec3(300.0, 0.0, 200.0), None);
+    shell.run_command(CMD_TRANSFORM_TOOL);
     shell.run_command(camera_command(ViewCamera::Top));
-    let rect = shell.app().view3d_rect().expect("the view drew a frame");
-    let at = shell.view3d_point(glam::DVec3::ZERO);
-    let centre = rect.center();
+    let (centre, unit) = centre_and_unit(&shell, cone);
+    let from = shell.view3d_point(centre + DVec3::X * 60.0 * unit);
+    let to = shell.view3d_point(centre + DVec3::X * (60.0 * unit + 100.0));
+    shell.drag_view3d(from, to, false, 5);
+    let moved = triple(&shell, cone, "position");
     assert!(
-        (at.x - centre.x).abs() < 0.5,
-        "x is {} not {}",
-        at.x,
-        centre.x
-    );
-    assert!(
-        (at.y - centre.y).abs() < 0.5,
-        "y is {} not {}",
-        at.y,
-        centre.y
+        (moved - dvec3(400.0, 0.0, 200.0)).length() < 0.5,
+        "the cone is at {moved}"
     );
 }
 
-/// From above, a click on the top face of a cube selects the cube.
+/// From above, a click on the top face of a cube away from the view centre selects the cube. The
+/// fixed camera's ray through that spot misses the cube.
 #[test]
 fn clicking_a_primitive_from_the_top_camera_selects_it() {
     let mut shell = shell_with_view();
-    let cube = add(&mut shell, "cube", glam::DVec3::ZERO, None);
+    let cube = add(&mut shell, "cube", dvec3(400.0, 0.0, 300.0), None);
     shell.select(&[]);
     shell.run_command(camera_command(ViewCamera::Top));
-    let at = shell.view3d_point(dvec3(0.0, 200.0, 0.0));
+    let at = shell.view3d_point(dvec3(400.0, 200.0, 300.0));
     shell.click_view3d(at, false);
     assert_eq!(selected(&shell), vec![cube]);
 }

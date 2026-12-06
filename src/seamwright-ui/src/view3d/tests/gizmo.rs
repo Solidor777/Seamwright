@@ -11,10 +11,11 @@ use seamwright_doc::{ObjectId, Value};
 
 use super::picking::{add, selected, shell_with_view};
 use crate::fixtures::{Shell, centre_and_unit, length, shell_rect, triple, undo_len};
-use crate::view3d::commands::CMD_SET_MOVE_STEP;
+use crate::view3d::commands::{CMD_SET_MOVE_STEP, CMD_SET_SCALE_STEP, CMD_SET_TURN_STEP};
 use crate::view3d::{
     CMD_AXES_RELATIVE, CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE,
-    CMD_PROJECTION_ORTHOGRAPHIC, CMD_TOGGLE_MOVE_SNAP, CMD_TRANSFORM_TOOL,
+    CMD_PROJECTION_ORTHOGRAPHIC, CMD_TOGGLE_MOVE_SNAP, CMD_TOGGLE_SCALE_SNAP, CMD_TOGGLE_TURN_SNAP,
+    CMD_TRANSFORM_TOOL,
 };
 
 /// The ids of the mode commands the session marks, in menu order.
@@ -331,30 +332,75 @@ fn relative_axes_drag_along_the_last_selected_primitives_x_axis() {
     assert!((moved - along * 100.0).length() < 0.5, "moved by {moved}");
 }
 
-/// With the move snap toggle on and a step of 25 millimetres, a drag of 47 millimetres lands on
-/// a multiple of 25 without Ctrl.
+/// With the move snap toggle on and a step of 30 millimetres, a drag of 47 millimetres lands on
+/// 60 without Ctrl; the default step of 10 millimetres would give 50.
 #[test]
 fn the_move_snap_toggle_snaps_a_drag_to_the_move_step() {
     let (mut shell, cone) = cone_shell();
-    shell.run_pattern(CMD_SET_MOVE_STEP, &[("step", Value::mm(25.0))]);
+    shell.run_pattern(CMD_SET_MOVE_STEP, &[("step", Value::mm(30.0))]);
     shell.run_command(CMD_TOGGLE_MOVE_SNAP);
     let (centre, unit) = centre_and_unit(&shell, cone);
     let from = screen_at(&shell, centre + DVec3::X * 60.0 * unit);
     let to = screen_at(&shell, centre + DVec3::X * (60.0 * unit + 47.0));
     shell.drag_view3d(from, to, false, 5);
     let x = triple(&shell, cone, "position").x;
-    assert!((x - 50.0).abs() < 1e-9, "x is {x}");
+    assert!((x - 60.0).abs() < 1e-9, "x is {x}");
 }
 
-/// With the toggle off, Ctrl snaps a drag to the step the settings hold.
+/// With the toggle off, Ctrl snaps a 47 millimetre drag to 60, the multiple of the stored 30
+/// millimetre step; the default step of 10 millimetres would give 50.
 #[test]
 fn ctrl_snaps_a_drag_with_the_toggle_off() {
     let (mut shell, cone) = cone_shell();
-    shell.run_pattern(CMD_SET_MOVE_STEP, &[("step", Value::mm(25.0))]);
+    shell.run_pattern(CMD_SET_MOVE_STEP, &[("step", Value::mm(30.0))]);
     let (centre, unit) = centre_and_unit(&shell, cone);
     let from = screen_at(&shell, centre + DVec3::X * 60.0 * unit);
     let to = screen_at(&shell, centre + DVec3::X * (60.0 * unit + 47.0));
     shell.drag_view3d(from, to, true, 5);
     let x = triple(&shell, cone, "position").x;
-    assert!((x - 50.0).abs() < 1e-9, "x is {x}");
+    assert!((x - 60.0).abs() < 1e-9, "x is {x}");
+}
+
+/// With the turn snap toggle on and a step of 40 degrees, a 30 degree drag on the Y ring turns the
+/// cone by 40 degrees; the default step of 15 degrees would give 30.
+#[test]
+fn the_turn_snap_toggle_snaps_a_drag_to_the_turn_step() {
+    let (mut shell, cone) = cone_shell();
+    shell.run_command(CMD_GIZMO_ROTATE);
+    shell.run_pattern(
+        CMD_SET_TURN_STEP,
+        &[("step", Value::rad(40.0_f64.to_radians()))],
+    );
+    shell.run_command(CMD_TOGGLE_TURN_SNAP);
+    let (centre, unit) = centre_and_unit(&shell, cone);
+    let on_ring = |angle: f64| {
+        let turn = angle.to_radians();
+        centre + (DVec3::Z * turn.cos() + DVec3::X * turn.sin()) * 80.0 * unit
+    };
+    let from = screen_at(&shell, on_ring(45.0));
+    let to = screen_at(&shell, on_ring(75.0));
+    shell.drag_view3d(from, to, false, 5);
+    let turned = triple(&shell, cone, "rotation");
+    assert!(
+        (turned.y.abs() - 40.0_f64.to_radians()).abs() < 1e-6,
+        "y is {}",
+        turned.y
+    );
+}
+
+/// With the scale snap toggle on and a step of 25 percent, dragging the Y box to 1.3 times its
+/// distance sets the cone's height to 1.25 times 300 millimetres; the default step of 10 percent
+/// would give 1.3 times.
+#[test]
+fn the_scale_snap_toggle_snaps_a_drag_to_the_scale_step() {
+    let (mut shell, cone) = cone_shell();
+    shell.run_command(CMD_GIZMO_SCALE);
+    shell.run_pattern(CMD_SET_SCALE_STEP, &[("step", Value::number(25.0))]);
+    shell.run_command(CMD_TOGGLE_SCALE_SNAP);
+    let (centre, unit) = centre_and_unit(&shell, cone);
+    let from = screen_at(&shell, centre + DVec3::Y * 90.0 * unit);
+    let to = screen_at(&shell, centre + DVec3::Y * 117.0 * unit);
+    shell.drag_view3d(from, to, false, 5);
+    let height = length(&shell, cone, "height");
+    assert!((height - 375.0).abs() < 1.0, "height is {height}");
 }
