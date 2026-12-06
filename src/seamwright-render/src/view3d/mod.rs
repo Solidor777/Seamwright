@@ -8,6 +8,7 @@
 mod camera;
 mod gizmo;
 mod gpu;
+mod navigate;
 mod pick;
 
 pub use camera::Camera;
@@ -15,4 +16,8 @@ pub use gizmo::{
     Axis, Gizmo, GizmoDrawing, GizmoLine, GizmoMode, GizmoPointer, GizmoTriangle, Handle,
 };
 pub use gpu::{DEPTH_FORMAT, MESH_TOLERANCE_MM, SceneSolid, View3dRenderer, View3dScene};
-pub use pick::{pick, selection_centre};
+pub use navigate::{
+    GizmoAxes, ORBIT_RADIANS_PER_POINT, PivotMode, TILT_LIMIT, bounding_sphere, frame, orbit,
+    orbit_pivot, pan, side_camera, zoom,
+};
+pub use pick::{first_hit, pick, selection_centre};

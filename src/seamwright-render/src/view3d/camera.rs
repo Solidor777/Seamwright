@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The fixed perspective camera: matrices, pointer rays and projection to the screen.
+//! The camera: perspective or orthographic matrices, pointer rays and projection to the screen.
 
 use glam::dcamera::rh::{proj::directx, view};
 use glam::{DMat4, DVec2, DVec3};
+use seamwright_doc::view::{CameraPose, Projection};
 use seamwright_geom::Ray3;
 
-/// A perspective camera looking at a target point.
+/// A camera looking at a target point, with a perspective or an orthographic projection.
 ///
 /// # Examples
 ///
@@ -23,8 +24,9 @@ pub struct Camera {
     pub target: DVec3,
     /// Up direction; need not be a unit vector.
     pub up: DVec3,
-    /// Vertical field of view, in radians.
-    pub fov_y: f64,
+    /// How the camera projects the scene: a vertical field of view in radians, or a view height
+    /// in millimetres.
+    pub projection: Projection,
     /// Near plane distance, in millimetres.
     pub near: f64,
     /// Far plane distance, in millimetres.
@@ -48,10 +50,63 @@ impl Camera {
             eye: DVec3::new(0.0, 1000.0, 2000.0),
             target: DVec3::ZERO,
             up: DVec3::Y,
-            fov_y: std::f64::consts::FRAC_PI_4,
+            projection: Projection::Perspective {
+                fov_y: std::f64::consts::FRAC_PI_4,
+            },
             near: 10.0,
             far: 100_000.0,
         }
+    }
+
+    /// The camera of a saved pose, with a near plane of 10 mm and a far plane of 100 000 mm.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_doc::view::CameraPose;
+    /// use seamwright_render::view3d::Camera;
+    ///
+    /// let pose = CameraPose::free_default();
+    /// assert_eq!(Camera::from_pose(&pose).eye, pose.eye);
+    /// ```
+    pub fn from_pose(pose: &CameraPose) -> Camera {
+        Camera {
+            eye: pose.eye,
+            target: pose.target,
+            up: pose.up,
+            projection: pose.projection,
+            near: 10.0,
+            far: 100_000.0,
+        }
+    }
+
+    /// The pose of this camera orbiting `pivot` (millimetres).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glam::DVec3;
+    /// use seamwright_render::view3d::Camera;
+    ///
+    /// let pose = Camera::fixed().to_pose(DVec3::ZERO);
+    /// assert_eq!(pose.target, DVec3::ZERO);
+    /// ```
+    pub fn to_pose(&self, pivot: DVec3) -> CameraPose {
+        CameraPose {
+            eye: self.eye,
+            target: self.target,
+            up: self.up,
+            pivot,
+            projection: self.projection,
+        }
+    }
+
+    /// The unit view direction, the right axis and the up axis perpendicular to both, so the
+    /// three are an orthonormal right-handed frame (right is forward x up).
+    fn axes(&self) -> (DVec3, DVec3, DVec3) {
+        let forward = (self.target - self.eye).normalize();
+        let right = forward.cross(self.up).normalize();
+        (forward, right, right.cross(forward))
     }
 
     /// The world-to-camera matrix of a right-handed look-at.
@@ -71,7 +126,9 @@ impl Camera {
     }
 
     /// The camera-to-clip matrix for a viewport of width over height `aspect`. Clip depth runs
-    /// from 0 at the near plane to 1 at the far plane, as wgpu expects.
+    /// from 0 at the near plane to 1 at the far plane, as wgpu expects. An orthographic view is
+    /// `height` millimetres tall and `height * aspect` wide, centred on the view axis. Source:
+    /// glam's `dcamera::rh::proj::directx` constructors.
     ///
     /// # Examples
     ///
@@ -83,11 +140,29 @@ impl Camera {
     /// assert!(m.x_axis.x < m.y_axis.y);
     /// ```
     pub fn projection(&self, aspect: f64) -> DMat4 {
-        directx::perspective(self.fov_y, aspect, self.near, self.far)
+        match self.projection {
+            Projection::Perspective { fov_y } => {
+                directx::perspective(fov_y, aspect, self.near, self.far)
+            }
+            Projection::Orthographic { height } => {
+                let half_width = height * aspect / 2.0;
+                directx::orthographic(
+                    -half_width,
+                    half_width,
+                    -height / 2.0,
+                    height / 2.0,
+                    self.near,
+                    self.far,
+                )
+            }
+        }
     }
 
     /// The world ray through `pixel`, in points from the top-left corner of a viewport of
-    /// `viewport` points. The ray starts at the eye.
+    /// `viewport` points. Under perspective the ray starts at the eye; under orthographic
+    /// projection every ray has the view direction and starts on the plane through the eye
+    /// perpendicular to it, at `eye + right * x + up * y` with `x` and `y` the pixel's offsets
+    /// from the view centre in millimetres.
     ///
     /// # Examples
     ///
@@ -100,17 +175,25 @@ impl Camera {
     /// assert!(ray.dir.dot(-camera.eye.normalize()) > 0.999_999);
     /// ```
     pub fn ray(&self, pixel: DVec2, viewport: DVec2) -> Ray3 {
-        let half_tan = (self.fov_y / 2.0).tan();
-        let x = (2.0 * pixel.x / viewport.x - 1.0) * half_tan * viewport.x / viewport.y;
-        let y = (1.0 - 2.0 * pixel.y / viewport.y) * half_tan;
-        let dir = self
-            .view()
-            .inverse()
-            .transform_vector3(DVec3::new(x, y, -1.0))
-            .normalize();
-        Ray3 {
-            origin: self.eye,
-            dir,
+        let (forward, right, up) = self.axes();
+        match self.projection {
+            Projection::Perspective { fov_y } => {
+                let half_tan = (fov_y / 2.0).tan();
+                let x = (2.0 * pixel.x / viewport.x - 1.0) * half_tan * viewport.x / viewport.y;
+                let y = (1.0 - 2.0 * pixel.y / viewport.y) * half_tan;
+                Ray3 {
+                    origin: self.eye,
+                    dir: (right * x + up * y + forward).normalize(),
+                }
+            }
+            Projection::Orthographic { height } => {
+                let x = (pixel.x / viewport.x - 0.5) * height * viewport.x / viewport.y;
+                let y = (0.5 - pixel.y / viewport.y) * height;
+                Ray3 {
+                    origin: self.eye + right * x + up * y,
+                    dir: forward,
+                }
+            }
         }
     }
 
@@ -142,7 +225,8 @@ impl Camera {
     }
 
     /// The millimetres one point of the screen spans at the depth of `point` (its distance along
-    /// the view direction).
+    /// the view direction). Under orthographic projection the depth does not matter: the size is
+    /// the view height over the viewport height.
     ///
     /// # Examples
     ///
@@ -157,8 +241,13 @@ impl Camera {
     /// assert!(far > near);
     /// ```
     pub fn pixel_size_at(&self, point: DVec3, viewport: DVec2) -> f64 {
-        let depth = -self.view().transform_point3(point).z;
-        2.0 * depth * (self.fov_y / 2.0).tan() / viewport.y
+        match self.projection {
+            Projection::Perspective { fov_y } => {
+                let depth = -self.view().transform_point3(point).z;
+                2.0 * depth * (fov_y / 2.0).tan() / viewport.y
+            }
+            Projection::Orthographic { height } => height / viewport.y,
+        }
     }
 }
 
