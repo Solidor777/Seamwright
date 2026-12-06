@@ -13,7 +13,7 @@ mod pick;
 
 pub use camera::Camera;
 pub use gizmo::{
-    Axis, Gizmo, GizmoDrawing, GizmoLine, GizmoMode, GizmoPointer, GizmoTriangle, Handle,
+    Axis, Gizmo, GizmoDrawing, GizmoLine, GizmoMode, GizmoPointer, GizmoSnap, GizmoTriangle, Handle,
 };
 pub use gpu::{DEPTH_FORMAT, MESH_TOLERANCE_MM, SceneSolid, View3dRenderer, View3dScene};
 pub use navigate::{

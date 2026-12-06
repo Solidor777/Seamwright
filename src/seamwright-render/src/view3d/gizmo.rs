@@ -36,12 +36,6 @@ const SCALE_BOX_HALF: f64 = 6.0;
 const CENTRE_BOX_HALF: f64 = 8.0;
 /// Distance from a handle within which the pointer hits it, in points.
 const HIT_TOLERANCE: f64 = 8.0;
-/// Move step, in millimetres.
-const MOVE_STEP: f64 = 10.0;
-/// Rotation step, in radians (15 degrees).
-const ROTATE_STEP: f64 = PI / 12.0;
-/// Scale factor step.
-const SCALE_STEP: f64 = 0.1;
 /// Smallest primitive size, in millimetres.
 const MIN_SIZE: f64 = 1.0;
 /// Largest primitive size, in millimetres.
@@ -87,13 +81,14 @@ const RING_MIN_SPEED: f64 = 0.25;
 pub enum GizmoMode {
     /// Arrows and plane squares that translate.
     Move,
-    /// Rings that rotate about a world axis.
+    /// Rings that rotate about a gizmo axis.
     Rotate,
     /// Boxes that resize and a centre box that changes the scale ratio.
     Scale,
 }
 
-/// A world axis.
+/// One of the gizmo's three axes: a column of [Gizmo::axes], which is a world axis when the
+/// columns are the identity.
 ///
 /// # Examples
 ///
@@ -104,30 +99,21 @@ pub enum GizmoMode {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
-    /// World X.
+    /// The first column.
     X,
-    /// World Y, up.
+    /// The second column.
     Y,
-    /// World Z.
+    /// The third column.
     Z,
 }
 
 impl Axis {
-    /// The unit vector of the axis.
-    fn dir(self) -> DVec3 {
+    /// The column of the gizmo's `axes` matrix that the axis names.
+    fn index(self) -> usize {
         match self {
-            Axis::X => DVec3::X,
-            Axis::Y => DVec3::Y,
-            Axis::Z => DVec3::Z,
-        }
-    }
-
-    /// The two other axes, as unit vectors.
-    fn others(self) -> (DVec3, DVec3) {
-        match self {
-            Axis::X => (DVec3::Y, DVec3::Z),
-            Axis::Y => (DVec3::Z, DVec3::X),
-            Axis::Z => (DVec3::X, DVec3::Y),
+            Axis::X => 0,
+            Axis::Y => 1,
+            Axis::Z => 2,
         }
     }
 
@@ -205,15 +191,63 @@ fn highlight_colour() -> Rgba {
     colour(1.0, 0.85, 0.20)
 }
 
-/// The gizmo: a mode and the point, in world millimetres, it is drawn at.
+/// The snap steps of a drag and whether each is on. Ctrl held during a drag snaps to the step of
+/// the handle's kind whether or not its toggle is on.
 ///
 /// # Examples
 ///
 /// ```
-/// use glam::DVec3;
-/// use seamwright_render::view3d::{Gizmo, GizmoMode};
+/// use seamwright_render::view3d::GizmoSnap;
 ///
-/// let gizmo = Gizmo { mode: GizmoMode::Move, centre: DVec3::ZERO };
+/// let snap = GizmoSnap::default();
+/// assert!(!snap.move_on);
+/// assert_eq!(snap.move_step, 10.0);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GizmoSnap {
+    /// Whether a move snaps without Ctrl.
+    pub move_on: bool,
+    /// The move step, in millimetres.
+    pub move_step: f64,
+    /// Whether a turn snaps without Ctrl.
+    pub turn_on: bool,
+    /// The turn step, in radians.
+    pub turn_step: f64,
+    /// Whether a scale snaps without Ctrl.
+    pub scale_on: bool,
+    /// The scale step, as a ratio: 0.1 is 10 percent.
+    pub scale_step: f64,
+}
+
+impl Default for GizmoSnap {
+    /// Every toggle off; a move step of 10 mm, a turn step of 15 degrees and a scale step of 0.1.
+    fn default() -> GizmoSnap {
+        GizmoSnap {
+            move_on: false,
+            move_step: 10.0,
+            turn_on: false,
+            turn_step: PI / 12.0,
+            scale_on: false,
+            scale_step: 0.1,
+        }
+    }
+}
+
+/// The gizmo: a mode, the point, in world millimetres, it is drawn at, its axes and its snap
+/// settings.
+///
+/// # Examples
+///
+/// ```
+/// use glam::{DMat3, DVec3};
+/// use seamwright_render::view3d::{Gizmo, GizmoMode, GizmoSnap};
+///
+/// let gizmo = Gizmo {
+///     mode: GizmoMode::Move,
+///     centre: DVec3::ZERO,
+///     axes: DMat3::IDENTITY,
+///     snap: GizmoSnap::default(),
+/// };
 /// assert_eq!(gizmo.mode, GizmoMode::Move);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -222,6 +256,11 @@ pub struct Gizmo {
     pub mode: GizmoMode,
     /// The gizmo centre, in world millimetres.
     pub centre: DVec3,
+    /// The gizmo's X, Y and Z as the columns of an orthonormal matrix: the identity for world
+    /// axes, a primitive's rotation matrix for relative axes.
+    pub axes: DMat3,
+    /// The snap steps.
+    pub snap: GizmoSnap,
 }
 
 /// A line of the gizmo drawing, in world millimetres.
@@ -287,7 +326,7 @@ pub struct GizmoDrawing {
 }
 
 /// The pointer movement of one drag step: from the press point to the current point, in points
-/// from the top-left corner of the viewport, and whether Ctrl stepping is on.
+/// from the top-left corner of the viewport, and whether Ctrl is held.
 ///
 /// # Examples
 ///
@@ -295,8 +334,8 @@ pub struct GizmoDrawing {
 /// use glam::DVec2;
 /// use seamwright_render::view3d::GizmoPointer;
 ///
-/// let pointer = GizmoPointer { from: DVec2::ZERO, to: DVec2::X, step: false };
-/// assert!(!pointer.step);
+/// let pointer = GizmoPointer { from: DVec2::ZERO, to: DVec2::X, ctrl: false };
+/// assert!(!pointer.ctrl);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GizmoPointer {
@@ -304,8 +343,8 @@ pub struct GizmoPointer {
     pub from: DVec2,
     /// The current point, in points.
     pub to: DVec2,
-    /// Whether the result snaps to steps.
-    pub step: bool,
+    /// Whether Ctrl is held, which snaps the result to its step.
+    pub ctrl: bool,
 }
 
 /// The effect of one drag on every solid.
@@ -313,8 +352,8 @@ pub struct GizmoPointer {
 enum Change {
     /// Translate by a vector, in millimetres.
     Move(DVec3),
-    /// Turn about a world axis through the gizmo centre by an angle, in radians.
-    Turn(Axis, f64),
+    /// Turn about a unit axis through the gizmo centre by an angle, in radians.
+    Turn(DVec3, f64),
     /// Multiply the size along an axis by a factor.
     Resize(Axis, f64),
     /// Multiply the scale ratio by a factor.
@@ -322,6 +361,17 @@ enum Change {
 }
 
 impl Gizmo {
+    /// The unit vector of `axis`, a column of `axes`.
+    fn dir(&self, axis: Axis) -> DVec3 {
+        self.axes.col(axis.index())
+    }
+
+    /// The two other axes of `axis`, as unit vectors, in the order Y Z, Z X, X Y.
+    fn others(&self, axis: Axis) -> (DVec3, DVec3) {
+        let i = axis.index();
+        (self.axes.col((i + 1) % 3), self.axes.col((i + 2) % 3))
+    }
+
     /// The handle under the pointer, or `None`. The pointer is in points from the top-left corner
     /// of a viewport of `viewport` points. The nearest handle within 8 points wins; on equal
     /// distance a plane square wins over an arrow. A plane square seen nearly edge on (the cosine
@@ -330,10 +380,15 @@ impl Gizmo {
     /// # Examples
     ///
     /// ```
-    /// use glam::{DVec2, DVec3};
-    /// use seamwright_render::view3d::{Axis, Camera, Gizmo, GizmoMode, Handle};
+    /// use glam::{DMat3, DVec2, DVec3};
+    /// use seamwright_render::view3d::{Axis, Camera, Gizmo, GizmoMode, GizmoSnap, Handle};
     ///
-    /// let gizmo = Gizmo { mode: GizmoMode::Move, centre: DVec3::ZERO };
+    /// let gizmo = Gizmo {
+    ///     mode: GizmoMode::Move,
+    ///     centre: DVec3::ZERO,
+    ///     axes: DMat3::IDENTITY,
+    ///     snap: GizmoSnap::default(),
+    /// };
     /// let hit = gizmo.hit(&Camera::fixed(), DVec2::new(800.0, 600.0), DVec2::new(460.0, 300.0));
     /// assert_eq!(hit, Some(Handle::Arrow(Axis::X)));
     /// ```
@@ -343,7 +398,7 @@ impl Gizmo {
         let ray = camera.ray(pointer, viewport);
         for handle in self.mode.handles() {
             if let Handle::Plane(a) = handle
-                && a.dir().dot(ray.dir).abs() < PLANE_MIN_COSINE
+                && self.dir(a).dot(ray.dir).abs() < PLANE_MIN_COSINE
             {
                 continue;
             }
@@ -371,11 +426,12 @@ impl Gizmo {
         let c = self.centre;
         match handle {
             Handle::Arrow(a) => {
-                let tip = project(c + a.dir() * ARROW_LENGTH * unit)?;
+                let tip = project(c + self.dir(a) * ARROW_LENGTH * unit)?;
                 Some(segment_distance(pointer, project(c)?, tip))
             }
             Handle::Plane(a) => {
-                let corners = plane_corners(a, c, unit);
+                let (u, v) = self.others(a);
+                let corners = plane_corners(u, v, c, unit);
                 let screen = [
                     project(corners[0])?,
                     project(corners[1])?,
@@ -385,8 +441,11 @@ impl Gizmo {
                 Some(quad_distance(pointer, &screen))
             }
             Handle::Ring(a) => {
-                let ring: Option<Vec<DVec2>> =
-                    ring_points(a, c, unit).into_iter().map(project).collect();
+                let (u, v) = self.others(a);
+                let ring: Option<Vec<DVec2>> = ring_points(u, v, c, unit)
+                    .into_iter()
+                    .map(project)
+                    .collect();
                 let ring = ring?;
                 ring.iter()
                     .zip(ring.iter().cycle().skip(1))
@@ -394,7 +453,7 @@ impl Gizmo {
                     .reduce(f64::min)
             }
             Handle::ScaleBox(a) => {
-                let at = project(c + a.dir() * SCALE_BOX_DISTANCE * unit)?;
+                let at = project(c + self.dir(a) * SCALE_BOX_DISTANCE * unit)?;
                 Some(square_distance(pointer, at, SCALE_BOX_HALF))
             }
             Handle::ScaleCentre => Some(square_distance(pointer, project(c)?, CENTRE_BOX_HALF)),
@@ -407,10 +466,15 @@ impl Gizmo {
     /// # Examples
     ///
     /// ```
-    /// use glam::{DVec2, DVec3};
-    /// use seamwright_render::view3d::{Camera, Gizmo, GizmoMode};
+    /// use glam::{DMat3, DVec2, DVec3};
+    /// use seamwright_render::view3d::{Camera, Gizmo, GizmoMode, GizmoSnap};
     ///
-    /// let gizmo = Gizmo { mode: GizmoMode::Rotate, centre: DVec3::ZERO };
+    /// let gizmo = Gizmo {
+    ///     mode: GizmoMode::Rotate,
+    ///     centre: DVec3::ZERO,
+    ///     axes: DMat3::IDENTITY,
+    ///     snap: GizmoSnap::default(),
+    /// };
     /// let drawing = gizmo.drawing(&Camera::fixed(), DVec2::new(800.0, 600.0), None);
     /// assert_eq!(drawing.lines.len(), 3 * 64);
     /// ```
@@ -431,14 +495,15 @@ impl Gizmo {
             };
             match handle {
                 Handle::Arrow(a) => {
-                    let tip = c + a.dir() * ARROW_LENGTH * unit;
+                    let d = self.dir(a);
+                    let tip = c + d * ARROW_LENGTH * unit;
                     out.lines.push(GizmoLine {
                         from: c,
                         to: tip,
                         colour,
                     });
-                    let (u, v) = a.others();
-                    let base = c + a.dir() * (ARROW_LENGTH - ARROW_HEAD_LENGTH) * unit;
+                    let (u, v) = self.others(a);
+                    let base = c + d * (ARROW_LENGTH - ARROW_HEAD_LENGTH) * unit;
                     let half = ARROW_HEAD_HALF * unit;
                     let ring = [
                         base + (u + v) * half,
@@ -454,9 +519,13 @@ impl Gizmo {
                     }
                     push_quad(&mut out, ring, colour);
                 }
-                Handle::Plane(a) => push_quad(&mut out, plane_corners(a, c, unit), colour),
+                Handle::Plane(a) => {
+                    let (u, v) = self.others(a);
+                    push_quad(&mut out, plane_corners(u, v, c, unit), colour);
+                }
                 Handle::Ring(a) => {
-                    let ring = ring_points(a, c, unit);
+                    let (u, v) = self.others(a);
+                    let ring = ring_points(u, v, c, unit);
                     for (p, q) in ring.iter().zip(ring.iter().cycle().skip(1)) {
                         out.lines.push(GizmoLine {
                             from: *p,
@@ -466,15 +535,17 @@ impl Gizmo {
                     }
                 }
                 Handle::ScaleBox(a) => {
-                    let at = c + a.dir() * SCALE_BOX_DISTANCE * unit;
+                    let at = c + self.dir(a) * SCALE_BOX_DISTANCE * unit;
                     out.lines.push(GizmoLine {
                         from: c,
                         to: at,
                         colour,
                     });
-                    push_cube(&mut out, at, SCALE_BOX_HALF * unit, colour);
+                    push_cube(&mut out, at, SCALE_BOX_HALF * unit, self.axes, colour);
                 }
-                Handle::ScaleCentre => push_cube(&mut out, c, CENTRE_BOX_HALF * unit, colour),
+                Handle::ScaleCentre => {
+                    push_cube(&mut out, c, CENTRE_BOX_HALF * unit, self.axes, colour);
+                }
             }
         }
         out
@@ -488,19 +559,26 @@ impl Gizmo {
     /// # Examples
     ///
     /// ```
-    /// use glam::{DVec2, DVec3};
+    /// use glam::{DMat3, DVec2, DVec3};
     /// use seamwright_geom::{Solid, SolidShape};
-    /// use seamwright_render::view3d::{Axis, Camera, Gizmo, GizmoMode, GizmoPointer, Handle};
+    /// use seamwright_render::view3d::{
+    ///     Axis, Camera, Gizmo, GizmoMode, GizmoPointer, GizmoSnap, Handle,
+    /// };
     ///
     /// let camera = Camera::fixed();
     /// let viewport = DVec2::new(800.0, 600.0);
     /// let ball = Solid::new(SolidShape::Sphere { radius: 50.0 }, DVec3::ZERO, DVec3::ZERO, 1.0)
     ///     .unwrap();
-    /// let gizmo = Gizmo { mode: GizmoMode::Move, centre: DVec3::ZERO };
+    /// let gizmo = Gizmo {
+    ///     mode: GizmoMode::Move,
+    ///     centre: DVec3::ZERO,
+    ///     axes: DMat3::IDENTITY,
+    ///     snap: GizmoSnap::default(),
+    /// };
     /// let pointer = GizmoPointer {
     ///     from: camera.project(DVec3::new(100.0, 0.0, 0.0), viewport).unwrap(),
     ///     to: camera.project(DVec3::new(150.0, 0.0, 0.0), viewport).unwrap(),
-    ///     step: false,
+    ///     ctrl: false,
     /// };
     /// let moved = gizmo.drag(Handle::Arrow(Axis::X), &[ball], pointer, &camera, viewport);
     /// assert!((moved[0].position() - DVec3::new(50.0, 0.0, 0.0)).length() < 1e-6);
@@ -531,37 +609,42 @@ impl Gizmo {
         viewport: DVec2,
     ) -> Option<Change> {
         let c = self.centre;
+        let snap = self.snap;
         let ray_from = camera.ray(pointer.from, viewport);
         let ray_to = camera.ray(pointer.to, viewport);
         match handle {
             Handle::Arrow(a) => {
-                let d = a.dir();
+                let d = self.dir(a);
                 let t = line_parameter(c, d, &ray_to)? - line_parameter(c, d, &ray_from)?;
-                Some(Change::Move(d * stepped(t, MOVE_STEP, pointer.step)))
+                let on = snap.move_on || pointer.ctrl;
+                Some(Change::Move(d * stepped(t, snap.move_step, on)))
             }
             Handle::Plane(a) => {
-                let n = a.dir();
+                let n = self.dir(a);
+                let (u, v) = self.others(a);
                 let delta = plane_hit(c, n, &ray_to)? - plane_hit(c, n, &ray_from)?;
-                Some(Change::Move(DVec3::new(
-                    stepped(delta.x, MOVE_STEP, pointer.step),
-                    stepped(delta.y, MOVE_STEP, pointer.step),
-                    stepped(delta.z, MOVE_STEP, pointer.step),
-                )))
+                let on = snap.move_on || pointer.ctrl;
+                Some(Change::Move(
+                    u * stepped(delta.dot(u), snap.move_step, on)
+                        + v * stepped(delta.dot(v), snap.move_step, on),
+                ))
             }
             Handle::Ring(a) => {
-                let n = a.dir();
+                let n = self.dir(a);
                 let angle = if n.dot(ray_from.dir).abs() < RING_PLANE_MIN_COSINE {
                     let unit = camera.pixel_size_at(c, viewport);
-                    ring_tangent_angle(a, c, unit, camera, viewport, pointer)?
+                    let (u, v) = self.others(a);
+                    ring_tangent_angle(u, v, c, unit, camera, viewport, pointer)?
                 } else {
                     let u = plane_hit(c, n, &ray_from)? - c;
                     let v = plane_hit(c, n, &ray_to)? - c;
                     n.dot(u.cross(v)).atan2(u.dot(v))
                 };
-                Some(Change::Turn(a, stepped(angle, ROTATE_STEP, pointer.step)))
+                let on = snap.turn_on || pointer.ctrl;
+                Some(Change::Turn(n, stepped(angle, snap.turn_step, on)))
             }
             Handle::ScaleBox(a) => {
-                let d = a.dir();
+                let d = self.dir(a);
                 let from = line_parameter(c, d, &ray_from)?;
                 let to = line_parameter(c, d, &ray_to)?;
                 let raw = if from.abs() < PARALLEL {
@@ -569,14 +652,16 @@ impl Gizmo {
                 } else {
                     to / from
                 };
-                Some(Change::Resize(a, drag_factor(raw, pointer.step)))
+                let on = snap.scale_on || pointer.ctrl;
+                Some(Change::Resize(a, drag_factor(raw, snap.scale_step, on)))
             }
             Handle::ScaleCentre => {
                 let at = camera.project(c, viewport)?;
                 let from = (pointer.from - at).length();
                 let to = (pointer.to - at).length();
                 let raw = if from < PARALLEL { 1.0 } else { to / from };
-                Some(Change::Rescale(drag_factor(raw, pointer.step)))
+                let on = snap.scale_on || pointer.ctrl;
+                Some(Change::Rescale(drag_factor(raw, snap.scale_step, on)))
             }
         }
     }
@@ -593,7 +678,7 @@ impl Change {
         match self {
             Change::Move(delta) => position += delta,
             Change::Turn(axis, angle) => {
-                let turn = DMat3::from_axis_angle(axis.dir(), angle);
+                let turn = DMat3::from_axis_angle(axis, angle);
                 position = centre + turn * (position - centre);
                 rotation = rotation_angles(turn * rotation_matrix(rotation));
             }
@@ -679,12 +764,12 @@ fn stepped(value: f64, step: f64, on: bool) -> f64 {
     }
 }
 
-/// A drag factor kept within 0.01 to 100 and, when stepping, rounded to the nearest 0.1 and at
-/// least 0.1.
-fn drag_factor(raw: f64, step: bool) -> f64 {
+/// A drag factor kept within 0.01 to 100 and, when `on`, rounded to the nearest multiple of
+/// `step` and at least `step`.
+fn drag_factor(raw: f64, step: f64, on: bool) -> f64 {
     let factor = raw.clamp(MIN_FACTOR, MAX_FACTOR);
-    if step {
-        stepped(factor, SCALE_STEP, true).max(SCALE_STEP)
+    if on {
+        stepped(factor, step, true).max(step)
     } else {
         factor
     }
@@ -718,14 +803,14 @@ fn plane_hit(point: DVec3, normal: DVec3, ray: &Ray3) -> Option<DVec3> {
 /// projected on `s`, divided by the squared speed. Source: least-squares fit of a one-parameter
 /// motion to a displacement (Golub and Van Loan 2013, ch. 5). `unit` is millimetres per point.
 fn ring_tangent_angle(
-    axis: Axis,
+    u: DVec3,
+    v: DVec3,
     c: DVec3,
     unit: f64,
     camera: &Camera,
     viewport: DVec2,
     pointer: GizmoPointer,
 ) -> Option<f64> {
-    let (u, v) = axis.others();
     let radius = RING_RADIUS * unit;
     let at = |angle: f64| c + (u * angle.cos() + v * angle.sin()) * radius;
     let samples: Vec<(f64, DVec2)> = (0..RING_SEARCH_POINTS)
@@ -754,10 +839,9 @@ fn ring_tangent_angle(
     Some((pointer.to - pointer.from).dot(speed) / divisor)
 }
 
-/// The four corners of the plane square for `axis` around centre `c`, in order around the
-/// square. `unit` is millimetres per point.
-fn plane_corners(axis: Axis, c: DVec3, unit: f64) -> [DVec3; 4] {
-    let (u, v) = axis.others();
+/// The four corners of the plane square spanned by the unit vectors `u` and `v` around centre
+/// `c`, in order around the square. `unit` is millimetres per point.
+fn plane_corners(u: DVec3, v: DVec3, c: DVec3, unit: f64) -> [DVec3; 4] {
     let near = PLANE_OFFSET * unit;
     let far = (PLANE_OFFSET + PLANE_SIDE) * unit;
     [
@@ -768,10 +852,10 @@ fn plane_corners(axis: Axis, c: DVec3, unit: f64) -> [DVec3; 4] {
     ]
 }
 
-/// The points of the ring about `axis` around centre `c`; consecutive points, and the last and
-/// the first, are the ends of a segment. `unit` is millimetres per point.
-fn ring_points(axis: Axis, c: DVec3, unit: f64) -> Vec<DVec3> {
-    let (u, v) = axis.others();
+/// The points of the ring in the plane of the unit vectors `u` and `v` around centre `c`;
+/// consecutive points, and the last and the first, are the ends of a segment. `unit` is
+/// millimetres per point.
+fn ring_points(u: DVec3, v: DVec3, c: DVec3, unit: f64) -> Vec<DVec3> {
     (0..RING_SEGMENTS)
         .map(|i| {
             let angle = 2.0 * PI * i as f64 / RING_SEGMENTS as f64;
@@ -792,14 +876,16 @@ fn push_quad(out: &mut GizmoDrawing, q: [DVec3; 4], colour: Rgba) {
     });
 }
 
-/// Adds the twelve triangles of an axis-aligned cube of half side `half` around `at`.
-fn push_cube(out: &mut GizmoDrawing, at: DVec3, half: f64, colour: Rgba) {
+/// Adds the twelve triangles of a cube of half side `half` around `at` whose edges run along the
+/// columns of `axes`.
+fn push_cube(out: &mut GizmoDrawing, at: DVec3, half: f64, axes: DMat3, colour: Rgba) {
     let corner = |i: usize| {
-        at + DVec3::new(
-            if i & 1 == 0 { -half } else { half },
-            if i & 2 == 0 { -half } else { half },
-            if i & 4 == 0 { -half } else { half },
-        )
+        at + axes
+            * DVec3::new(
+                if i & 1 == 0 { -half } else { half },
+                if i & 2 == 0 { -half } else { half },
+                if i & 4 == 0 { -half } else { half },
+            )
     };
     for face in [
         [0, 1, 3, 2],

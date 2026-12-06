@@ -7,14 +7,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use egui::{Event, Key, Label, PointerButton, Sense, Ui, UiBuilder};
-use glam::{DVec2, DVec3, dvec2};
+use glam::{DMat3, DVec2, DVec3, dvec2};
 use seamwright_cmd::builtin::CMD_TRANSFORM;
 use seamwright_cmd::{CommandId, Selection};
 use seamwright_doc::scene::{placement_values, solid_of};
 use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};
 use seamwright_geom::Solid;
 use seamwright_render::view3d::{
-    Camera, Gizmo, GizmoMode, GizmoPointer, Handle, SceneSolid, View3dScene, pick, selection_centre,
+    Camera, Gizmo, GizmoMode, GizmoPointer, GizmoSnap, Handle, SceneSolid, View3dScene, pick,
+    selection_centre,
 };
 
 use super::paint::paint_gpu;
@@ -233,7 +234,12 @@ impl View3dView {
             return None;
         }
         let centre = self.built.as_ref()?.centre?;
-        Some(Gizmo { mode, centre })
+        Some(Gizmo {
+            mode,
+            centre,
+            axes: DMat3::IDENTITY,
+            snap: GizmoSnap::default(),
+        })
     }
 
     /// Starts a drag when the press at `origin` (in points from the top-left corner of the view)
@@ -284,7 +290,7 @@ impl View3dView {
         let pointer = GizmoPointer {
             from: drag.from,
             to: now,
-            step,
+            ctrl: step,
         };
         let (runs, changed) = drag_runs(drag, pointer, camera, viewport);
         if !changed && !drag.sent {
