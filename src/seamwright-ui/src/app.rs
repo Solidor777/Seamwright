@@ -432,7 +432,7 @@ impl ShellApp {
         let mut ui_mods: Vec<Box<dyn UiMod>> = vec![
             Box::new(ShellUiMod),
             Box::new(CanvasUiMod::new(canvas.clone())),
-            Box::new(View3dUiMod::new(view3d.clone())),
+            Box::new(View3dUiMod::new(view3d.clone(), canvas.clone())),
             Box::new(SceneUiMod),
         ];
         ui_mods.extend(config.ui_mods);
@@ -1430,6 +1430,11 @@ impl ShellApp {
             }
             PanelEffect::CancelGesture(gesture) => {
                 self.session.cancel_gesture(gesture);
+            }
+            PanelEffect::SetViewState(state) => {
+                if let Some(active) = self.session.active() {
+                    self.session.set_view_state(active, state);
+                }
             }
             PanelEffect::SetUnitOverride {
                 scope,

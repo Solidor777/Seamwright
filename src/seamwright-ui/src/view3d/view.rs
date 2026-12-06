@@ -13,14 +13,15 @@ use seamwright_cmd::{CommandId, Selection};
 use seamwright_doc::scene::{placement_values, solid_of};
 use seamwright_doc::view::DisplayMode;
 use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};
-use seamwright_geom::Solid;
+use seamwright_geom::{Solid, rotation_matrix};
 use seamwright_render::view3d::{
-    Camera, Gizmo, GizmoMode, GizmoPointer, GizmoSnap, Handle, SceneSolid, View3dScene, pick,
-    selection_centre,
+    Camera, Gizmo, GizmoAxes, GizmoMode, GizmoPointer, GizmoSnap, Handle, SceneSolid, View3dScene,
+    pick, selection_centre,
 };
 
 use super::paint::paint_gpu;
 use super::{CMD_TRANSFORM_TOOL, View3dShared, after_click};
+use crate::canvas::{CanvasSettings, CanvasShared};
 use crate::{PanelContext, PanelView, Text};
 
 /// The next generation number. A generation is unique across every scene the process builds,
@@ -50,6 +51,8 @@ struct DrawKey {
     highlight: Option<Handle>,
     /// The size of the drawn area, in points.
     size: egui::Vec2,
+    /// The camera the gizmo is drawn through.
+    camera: Camera,
 }
 
 /// A scene the renderer draws and what it was drawn from.
@@ -73,6 +76,9 @@ struct Built {
     /// The centre of the bounds of the selected primitives, in millimetres, or `None` when
     /// none is selected.
     centre: Option<DVec3>,
+    /// The rotation angles of the last primitive in the selection's order, in radians about world
+    /// X, then Y, then Z, or `None` when no primitive is selected.
+    last_rotation: Option<DVec3>,
     /// The scene of the last frame, or `None` before this frame drew one.
     drawn: Option<Drawn>,
 }
@@ -116,6 +122,8 @@ struct Input {
 pub(super) struct View3dView {
     /// What the view shares with the mode commands.
     shared: View3dShared,
+    /// The settings the gizmo's axes and snap steps are read from.
+    canvas: CanvasShared,
     /// The solids of the last frame, or `None` when no document was active.
     built: Option<Built>,
     /// The drag that runs, if any.
@@ -183,10 +191,12 @@ fn drag_runs(
 }
 
 impl View3dView {
-    /// A view that shares state through `shared`.
-    pub(super) fn new(shared: View3dShared) -> View3dView {
+    /// A view that shares state through `shared` and reads the gizmo's axes and snap steps from
+    /// `canvas`.
+    pub(super) fn new(shared: View3dShared, canvas: CanvasShared) -> View3dView {
         View3dView {
             shared,
+            canvas,
             built: None,
             drag: None,
             grabbed: false,
@@ -222,27 +232,44 @@ impl View3dView {
             .copied()
             .collect();
         let bodies: Vec<Solid> = selected.iter().map(|(_, solid)| *solid).collect();
+        let last_rotation = key.selection.iter().rev().find_map(|id| {
+            let (_, solid) = solids.iter().find(|(other, _)| other == id)?;
+            Some(solid.rotation())
+        });
         self.built = Some(Built {
             key,
             solids,
             selected,
             centre: selection_centre(&bodies),
+            last_rotation,
             drawn: None,
         });
     }
 
-    /// The gizmo of `mode` at the centre of the selected primitives, or `None` while the
-    /// Transform tool is off or no primitive is selected.
-    fn idle_gizmo(&self, mode: GizmoMode) -> Option<Gizmo> {
+    /// The gizmo of `mode` at the centre of the selected primitives, with the axes and snap
+    /// steps of `settings`, or `None` while the Transform tool is off or no primitive is selected.
+    /// Relative axes are those of the last primitive in the selection's order.
+    fn idle_gizmo(&self, mode: GizmoMode, settings: &CanvasSettings) -> Option<Gizmo> {
         if !self.shared.tool_on() {
             return None;
         }
-        let centre = self.built.as_ref()?.centre?;
+        let built = self.built.as_ref()?;
+        let axes = match (settings.gizmo_axes, built.last_rotation) {
+            (GizmoAxes::Relative, Some(rotation)) => rotation_matrix(rotation),
+            _ => DMat3::IDENTITY,
+        };
         Some(Gizmo {
             mode,
-            centre,
-            axes: DMat3::IDENTITY,
-            snap: GizmoSnap::default(),
+            centre: built.centre?,
+            axes,
+            snap: GizmoSnap {
+                move_on: settings.move_snap,
+                move_step: settings.move_step,
+                turn_on: settings.turn_snap,
+                turn_step: settings.turn_step,
+                scale_on: settings.scale_snap,
+                scale_step: settings.scale_step / 100.0,
+            },
         })
     }
 
@@ -251,12 +278,13 @@ impl View3dView {
     fn begin_drag(
         &mut self,
         mode: GizmoMode,
+        settings: &CanvasSettings,
         origin: DVec2,
         step: bool,
         camera: &Camera,
         viewport: DVec2,
     ) {
-        let (Some(gizmo), Some(built)) = (self.idle_gizmo(mode), &self.built) else {
+        let (Some(gizmo), Some(built)) = (self.idle_gizmo(mode, settings), &self.built) else {
             return;
         };
         let Some(handle) = gizmo.hit(camera, viewport, origin) else {
@@ -323,6 +351,7 @@ impl View3dView {
             gizmo,
             highlight,
             size,
+            camera: *camera,
         };
         if built.drawn.as_ref().is_some_and(|drawn| drawn.key == key) {
             return;
@@ -357,7 +386,13 @@ impl PanelView for View3dView {
         let response = response.accessible_name(label);
         self.shared.set_rect(rect);
         self.follow_document(cx);
-        let camera = Camera::fixed();
+        let camera = cx
+            .session()
+            .active_document()
+            .map_or_else(Camera::fixed, |open| {
+                Camera::from_pose(open.view_state().active_pose())
+            });
+        let settings = self.canvas.settings();
         let viewport = dvec2(f64::from(rect.width()), f64::from(rect.height()));
         let local =
             |pos: egui::Pos2| dvec2(f64::from(pos.x - rect.min.x), f64::from(pos.y - rect.min.y));
@@ -388,7 +423,14 @@ impl PanelView for View3dView {
             && response.is_pointer_button_down_on()
             && let Some(origin) = input.origin
         {
-            self.begin_drag(mode, local(origin), input.step, &camera, viewport);
+            self.begin_drag(
+                mode,
+                &settings,
+                local(origin),
+                input.step,
+                &camera,
+                viewport,
+            );
         }
         if let Some(now) = input.latest {
             self.step_drag(cx, local(now), input.step, &camera, viewport);
@@ -398,14 +440,15 @@ impl PanelView for View3dView {
             self.grabbed = false;
         }
 
-        let hovered = match (&self.drag, response.hover_pos(), self.idle_gizmo(mode)) {
+        let idle = self.idle_gizmo(mode, &settings);
+        let hovered = match (&self.drag, response.hover_pos(), idle) {
             (None, Some(at), Some(gizmo)) => gizmo.hit(&camera, viewport, local(at)),
             _ => None,
         };
         let highlight = self.drag.as_ref().map(|drag| drag.handle).or(hovered);
         let gizmo = match &self.drag {
             Some(drag) => Some(drag.gizmo),
-            None => self.idle_gizmo(mode),
+            None => idle,
         };
         self.refresh_scene(gizmo, highlight, rect.size(), &camera, viewport);
 
