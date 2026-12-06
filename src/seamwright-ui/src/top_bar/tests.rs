@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use seamwright_cmd::{
-    CheckKind, CommandDef, CommandId, Mod, PanelId, Registrar, RegistryError, Session,
+    CheckKind, CommandDef, CommandId, DockSide, Mod, PanelContent, PanelDef, PanelId, Registrar,
+    RegistryError, Session,
 };
 use seamwright_doc::{
     ParamDef, ParamName, ParamSchema, ParamType, ParamValues, QualifiedName, Unit, Value,
@@ -13,10 +14,29 @@ use seamwright_doc::{
 
 use super::*;
 use crate::fixtures::Shell;
-use crate::{Icon, UiMod, UiRegistrar, UiRegistryError};
+use crate::{Icon, PanelContext, PanelView, UiMod, UiRegistrar, UiRegistryError};
+
+/// A view that fills its pane below the bar with one area, so a test can read where the pane is.
+struct PaneView;
+
+impl PanelView for PaneView {
+    fn ui(&mut self, ui: &mut egui::Ui, _cx: &mut PanelContext<'_>) {
+        let area = ui.allocate_response(ui.available_size(), egui::Sense::click());
+        area.accessible_name(PANE_AREA);
+    }
+}
 
 /// How many dropdowns the wide end group holds; together they are wider than `SMALL_WINDOW`.
-const WIDE_DROPDOWNS: usize = 12;
+const WIDE_DROPDOWNS: usize = 20;
+
+/// The first centre panel of the test mod; the bars of most tests sit on it.
+const FIRST: &str = "bartest.first";
+
+/// The second centre panel of the test mod.
+const SECOND: &str = "bartest.second";
+
+/// The label of the full-width area the test views draw below their bar.
+const PANE_AREA: &str = "Bar pane area";
 
 /// The window size, in logical pixels, of the small-window run.
 const SMALL_WINDOW: (f32, f32) = (800.0, 600.0);
@@ -71,6 +91,14 @@ impl Mod for BarMod {
 
     fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
         registrar.section(1, None)?;
+        for (id, label) in [(FIRST, "Bar First"), (SECOND, "Bar Second")] {
+            registrar.panel(PanelDef {
+                id: PanelId::parse(id).unwrap(),
+                label: label.to_owned(),
+                default_dock: DockSide::Center,
+                build: Arc::new(|_| PanelContent { items: Vec::new() }),
+            })?;
+        }
         let probe = &self.probe;
         let p = Arc::clone(probe);
         registrar.command(CommandDef::new(
@@ -145,16 +173,16 @@ impl Mod for BarMod {
     }
 }
 
-/// The panels the test bars sit on.
+/// The test panels the bars sit on.
 #[derive(Clone, Copy)]
 enum Panes {
-    /// The 3D view's start group and the pattern canvas's end group.
+    /// The first panel's start group and the second panel's end group.
     Both,
-    /// The 3D view's start group only.
-    View3d,
-    /// The 3D view's start group and one end button.
+    /// The first panel's start group only.
+    First,
+    /// The first panel's start group and one end button.
     Mixed,
-    /// The 3D view's start button and an end group of dropdowns wider than the small window.
+    /// The first panel's start button and an end group of dropdowns wider than the small window.
     Wide,
 }
 
@@ -214,7 +242,7 @@ impl UiMod for BarUi {
 
     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
         if matches!(self.panes, Panes::Wide) {
-            let panel = PanelId::parse("view3d.main").unwrap();
+            let panel = PanelId::parse(FIRST).unwrap();
             registrar.bar_button(&panel, BarGroup::Start, &command("button"), Icon::NEW)?;
             for n in 0..WIDE_DROPDOWNS {
                 let name = QualifiedName::parse(&format!("bartest.wide{n}")).unwrap();
@@ -228,14 +256,18 @@ impl UiMod for BarUi {
                 )?;
             }
         } else if matches!(self.panes, Panes::Mixed) {
-            let panel = PanelId::parse("view3d.main").unwrap();
+            let panel = PanelId::parse(FIRST).unwrap();
             registrar.bar_button(&panel, BarGroup::Start, &command("button"), Icon::NEW)?;
             registrar.bar_button(&panel, BarGroup::End, &command("beta"), Icon::NEW)?;
         } else {
-            self.bar(registrar, "view3d.main", BarGroup::Start)?;
+            self.bar(registrar, FIRST, BarGroup::Start)?;
         }
         if matches!(self.panes, Panes::Both) {
-            self.bar(registrar, "canvas.pattern", BarGroup::End)?;
+            self.bar(registrar, SECOND, BarGroup::End)?;
+        }
+        for id in [FIRST, SECOND] {
+            let panel = PanelId::parse(id).unwrap();
+            registrar.panel_view(&panel, Arc::new(|| Box::new(PaneView)))?;
         }
         Ok(())
     }
@@ -253,10 +285,10 @@ fn shell_with_bars(panes: Panes) -> (Shell, Arc<Probe>) {
     (shell, probe)
 }
 
-/// A shell whose 3D view shows the bar of `Panes::View3d`.
-fn shell_in_view3d() -> (Shell, Arc<Probe>) {
-    let (mut shell, probe) = shell_with_bars(Panes::View3d);
-    shell.show_panel("view3d.main");
+/// A shell whose first panel shows the bar of `Panes::First`.
+fn shell_in_first_panel() -> (Shell, Arc<Probe>) {
+    let (mut shell, probe) = shell_with_bars(Panes::First);
+    shell.show_panel(FIRST);
     (shell, probe)
 }
 
@@ -270,12 +302,12 @@ const ITEMS: [&str; 6] = [
     "Bar Width",
 ];
 
-/// Every item is in the 3D view's pane and in the pattern canvas's pane. The two share the centre
+/// Every item is in the first panel's pane and in the second panel's pane. The two share the centre
 /// tab group, so each is shown in turn.
 #[test]
 fn a_mod_adds_an_item_to_each_bar() {
     let (mut shell, _) = shell_with_bars(Panes::Both);
-    for panel in ["view3d.main", "canvas.pattern"] {
+    for panel in [FIRST, SECOND] {
         shell.show_panel(panel);
         for label in ITEMS {
             assert!(shell.has(label), "{label} in {panel}");
@@ -286,7 +318,7 @@ fn a_mod_adds_an_item_to_each_bar() {
 /// A click on a bar button runs its command once.
 #[test]
 fn a_bar_button_runs_its_command() {
-    let (mut shell, probe) = shell_in_view3d();
+    let (mut shell, probe) = shell_in_first_panel();
     shell.click("Bar Button");
     assert_eq!(probe.button_runs.load(Ordering::Relaxed), 1);
 }
@@ -294,7 +326,7 @@ fn a_bar_button_runs_its_command() {
 /// A toggle is drawn pressed exactly while its check is on.
 #[test]
 fn a_bar_toggle_draws_pressed_while_its_check_is_on() {
-    let (mut shell, probe) = shell_in_view3d();
+    let (mut shell, probe) = shell_in_first_panel();
     assert!(!shell.is_selected("Bar Toggle"));
     shell.click("Bar Toggle");
     assert!(probe.toggle_on.load(Ordering::Relaxed));
@@ -305,7 +337,7 @@ fn a_bar_toggle_draws_pressed_while_its_check_is_on() {
 /// changes what the dropdown shows.
 #[test]
 fn a_fixed_dropdown_shows_the_checked_entry_and_runs_a_picked_entry() {
-    let (mut shell, probe) = shell_in_view3d();
+    let (mut shell, probe) = shell_in_first_panel();
     assert_eq!(shell.control_value("Mode").as_deref(), Some("Alpha"));
     shell.click("Mode");
     shell.click("Beta");
@@ -316,7 +348,7 @@ fn a_fixed_dropdown_shows_the_checked_entry_and_runs_a_picked_entry() {
 /// A built dropdown calls its function each time it opens, so a later open lists a new entry.
 #[test]
 fn a_built_dropdown_lists_its_entries_each_time_it_opens() {
-    let (mut shell, probe) = shell_in_view3d();
+    let (mut shell, probe) = shell_in_first_panel();
     shell.click("List");
     assert!(shell.has("Seven"));
     assert!(!shell.has("Extra 0"));
@@ -331,7 +363,7 @@ fn a_built_dropdown_lists_its_entries_each_time_it_opens() {
 /// A built entry runs its command with the parameters the entry holds.
 #[test]
 fn a_built_dropdown_entry_runs_its_command_with_its_parameters() {
-    let (mut shell, probe) = shell_in_view3d();
+    let (mut shell, probe) = shell_in_first_panel();
     shell.click("List");
     shell.click("Seven");
     assert_eq!(*probe.picked.lock().unwrap(), [7]);
@@ -341,7 +373,7 @@ fn a_built_dropdown_entry_runs_its_command_with_its_parameters() {
 /// enabled the same entry runs it.
 #[test]
 fn a_disabled_dropdown_entry_does_not_run() {
-    let (mut shell, probe) = shell_in_view3d();
+    let (mut shell, probe) = shell_in_first_panel();
     shell.click("List");
     assert!(!shell.is_enabled("Locked"));
     shell.click("Locked");
@@ -357,7 +389,7 @@ fn a_disabled_dropdown_entry_does_not_run() {
 /// A dropdown with no enabled entry draws its button disabled; one with an enabled entry does not.
 #[test]
 fn a_dropdown_whose_entries_are_all_disabled_is_disabled() {
-    let (shell, _) = shell_in_view3d();
+    let (shell, _) = shell_in_first_panel();
     assert!(!shell.is_enabled("Off"));
     assert!(shell.is_enabled("Mode"));
 }
@@ -366,7 +398,7 @@ fn a_dropdown_whose_entries_are_all_disabled_is_disabled() {
 /// Enter, runs the command with the result in millimetres.
 #[test]
 fn a_number_field_shows_the_current_value_and_runs_on_commit() {
-    let (mut shell, probe) = shell_in_view3d();
+    let (mut shell, probe) = shell_in_first_panel();
     assert_eq!(shell.field_number("Bar Width"), Some(25.0));
     shell.enter_value("Bar Width", "10+5");
     assert_eq!(*probe.widths.lock().unwrap(), [15.0]);
@@ -375,20 +407,20 @@ fn a_number_field_shows_the_current_value_and_runs_on_commit() {
 /// A number field of a length has the length unit list beside it.
 #[test]
 fn a_number_field_for_a_length_has_a_unit_list() {
-    let (shell, _) = shell_in_view3d();
+    let (shell, _) = shell_in_first_panel();
     assert!(shell.has("Bar Width units"));
     let (field, list) = (shell.rect_of("Bar Width"), shell.rect_of("Bar Width units"));
     assert!((field.center().y - list.center().y).abs() < field.height());
     assert!(field.max.x <= list.min.x);
 }
 
-/// The 3D view starts below every bar control.
+/// The view of a pane starts below every bar control.
 #[test]
 fn the_bar_takes_room_above_the_view() {
-    let (shell, _) = shell_in_view3d();
-    let view = shell.app().view3d_rect().expect("the 3D view drew a frame");
+    let (shell, _) = shell_in_first_panel();
+    let top = shell.top_of(PANE_AREA);
     for label in ITEMS {
-        assert!(shell.rect_of(label).max.y <= view.min.y, "{label}");
+        assert!(shell.rect_of(label).max.y <= top, "{label}");
     }
 }
 
@@ -397,7 +429,7 @@ fn the_bar_takes_room_above_the_view() {
 fn bar_controls_stay_in_reach_in_a_small_window() {
     let (mut shell, _) = shell_with_bars(Panes::Both);
     shell.resize(SMALL_WINDOW.0, SMALL_WINDOW.1);
-    for panel in ["view3d.main", "canvas.pattern"] {
+    for panel in [FIRST, SECOND] {
         shell.show_panel(panel);
         let hidden = shell.controls_out_of_reach();
         assert!(hidden.is_empty(), "{panel}: {hidden:?}");
@@ -412,15 +444,15 @@ const EDGE_SLACK: f32 = 16.0;
 #[test]
 fn the_end_group_sits_at_the_right_edge_on_the_row_of_the_start_group() {
     let (mut shell, _) = shell_with_bars(Panes::Mixed);
-    shell.show_panel("view3d.main");
+    shell.show_panel(FIRST);
     shell.step();
     shell.step();
     shell.step();
-    let view = shell.app().view3d_rect().expect("the 3D view drew a frame");
+    let pane_right = shell.right_edge_of(PANE_AREA);
     let (start, end) = (shell.rect_of("Bar Button"), shell.rect_of("Beta"));
     assert!(
-        view.max.x - end.max.x <= EDGE_SLACK,
-        "end {end:?} in view {view:?}"
+        pane_right - end.max.x <= EDGE_SLACK,
+        "end {end:?} in pane {pane_right}"
     );
     assert!(
         (start.center().y - end.center().y).abs() < start.height(),
@@ -432,9 +464,9 @@ fn the_end_group_sits_at_the_right_edge_on_the_row_of_the_start_group() {
 #[test]
 fn an_end_only_bar_sits_at_the_right_edge_on_its_first_row() {
     let (mut shell, _) = shell_with_bars(Panes::Both);
-    shell.show_panel("canvas.pattern");
+    shell.show_panel(SECOND);
     shell.step();
-    let pane_right = shell.right_edge_of("Pattern canvas");
+    let pane_right = shell.right_edge_of(PANE_AREA);
     let (first, last) = (
         shell.rect_of("Bar Button"),
         shell.rect_of("Bar Width units"),
@@ -454,9 +486,15 @@ fn an_end_only_bar_sits_at_the_right_edge_on_its_first_row() {
 #[test]
 fn an_end_group_wider_than_the_window_settles_and_stays_in_reach() {
     let (mut shell, _) = shell_with_bars(Panes::Wide);
-    shell.show_panel("view3d.main");
+    shell.show_panel(FIRST);
     shell.resize(SMALL_WINDOW.0, SMALL_WINDOW.1);
     let hidden = shell.controls_out_of_reach();
     assert!(hidden.is_empty(), "{hidden:?}");
-    assert!(shell.has("Wide 0") && shell.has("Wide 11"));
+    for n in 0..WIDE_DROPDOWNS {
+        let rect = shell.rect_of(&format!("Wide {n}"));
+        assert!(
+            rect.height() < 2.0 * rect.width().min(30.0),
+            "Wide {n} squeezed: {rect:?}"
+        );
+    }
 }

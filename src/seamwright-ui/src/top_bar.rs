@@ -155,56 +155,81 @@ impl Listing<'_> {
 /// right edge, and queues what the user did in `cx`.
 ///
 /// The end group goes on the row of the start group, at the right edge, when its width fits beside
-/// the start group. Otherwise it moves to the next row, and a group wider than a row wraps whole
-/// controls onto further rows, so no control leaves `ui`. The width of the end group is measured in
-/// the same frame by laying it out on one row in an invisible child ui (`end_width`), so the bar
-/// does not depend on where a group landed in an earlier frame.
+/// the start group. Otherwise it moves to the next row. A control that does not fit the rest of a
+/// row moves whole to the next row, so no control is narrower than its content or leaves `ui`.
+/// The width of every control is measured in the same frame by laying the group out on one row in
+/// an invisible child ui (`measure`), so the bar does not depend on where a control landed in an
+/// earlier frame. Controls are placed by these widths because a dropdown is drawn inside a child
+/// ui that the wrapping layout of `ui` cannot move to the next row by itself.
 pub(crate) fn show(
     ui: &mut egui::Ui,
     cx: &mut PanelContext<'_>,
     start: &[BarItem],
     end: &[BarItem],
 ) {
-    let width = end_width(ui, cx, end);
+    let start_widths = measure(ui, cx, start, "start_width");
+    let end_widths = measure(ui, cx, end, "end_width");
     ui.horizontal_wrapped(|ui| {
-        for item in start {
-            draw_item(ui, cx, item);
-        }
+        draw_group(ui, cx, start, &start_widths);
         if end.is_empty() {
             return;
         }
         let gap = ui.spacing().item_spacing.x;
+        let width = end_widths.iter().sum::<f32>() + gap * (end.len() - 1) as f32;
         if ui.available_size_before_wrap().x < width + gap {
             ui.end_row();
         }
         ui.add_space((ui.available_size_before_wrap().x - width - gap).max(0.0));
-        for item in end {
-            draw_item(ui, cx, item);
-        }
+        draw_group(ui, cx, end, &end_widths);
     });
 }
 
-/// The width in points of `end` laid out on a single row, measured now: the items are drawn into
-/// an invisible child ui that is not allocated in `ui`, so it takes no room and receives no input.
-fn end_width(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, end: &[BarItem]) -> f32 {
-    if end.is_empty() {
-        return 0.0;
+/// Draws `items` left to right, starting a new row before a control whose width in `widths` does
+/// not fit the rest of the row, unless the row holds nothing yet.
+fn draw_group(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, items: &[BarItem], widths: &[f32]) {
+    for (item, width) in items.iter().zip(widths) {
+        let at_row_start = ui.cursor().min.x <= ui.max_rect().min.x;
+        if !at_row_start && ui.available_size_before_wrap().x < *width {
+            ui.end_row();
+        }
+        draw_item(ui, cx, item);
+    }
+}
+
+/// The width in points of each of `items`, laid out together on a single row and measured now:
+/// the items are drawn into an invisible child ui keyed by `salt` that is not allocated in `ui`,
+/// so it takes no room and receives no input.
+fn measure(
+    ui: &mut egui::Ui,
+    cx: &mut PanelContext<'_>,
+    items: &[BarItem],
+    salt: &str,
+) -> Vec<f32> {
+    if items.is_empty() {
+        return Vec::new();
     }
     let area = egui::Rect::from_min_size(
         ui.cursor().min,
         egui::vec2(f32::INFINITY, ui.spacing().interact_size.y),
     );
     let builder = egui::UiBuilder::new()
-        .id_salt("end_width")
+        .id_salt(salt)
         .max_rect(area)
         .layout(egui::Layout::left_to_right(egui::Align::Center))
         .sizing_pass()
         .invisible();
     let mut probe = ui.new_child(builder);
-    for item in end {
+    let gap = ui.spacing().item_spacing.x;
+    let mut right = area.min.x;
+    let mut widths = Vec::with_capacity(items.len());
+    for (n, item) in items.iter().enumerate() {
         draw_item(&mut probe, cx, item);
+        let next = probe.min_rect().max.x;
+        let spacing = if n == 0 { 0.0 } else { gap };
+        widths.push(next - right - spacing);
+        right = next;
     }
-    probe.min_rect().width()
+    widths
 }
 
 /// Draws one item.
