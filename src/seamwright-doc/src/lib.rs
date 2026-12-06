@@ -20,6 +20,7 @@ pub mod pattern;
 pub mod scene;
 mod schema;
 mod value;
+pub mod view;
 
 pub use catalog::{Catalog, CatalogError};
 pub use document::{Document, DocumentContent, OpaqueSection};
