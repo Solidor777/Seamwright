@@ -1998,7 +1998,13 @@ pub(crate) fn broken_and_good_pieces_file() -> Vec<u8> {
     shell.run("seamwright.set_param", params);
     let open = shell.app().session().active_document().unwrap();
     let editor = open.editor();
-    native::write(editor.document(), Some(editor.history()), editor.catalog()).unwrap()
+    native::write(
+        editor.document(),
+        Some(editor.history()),
+        None,
+        editor.catalog(),
+    )
+    .unwrap()
 }
 
 /// The points the running `pad.trace` tool holds, in millimetres, read from its preview polyline.

@@ -18,6 +18,7 @@ mod opaque;
 mod robustness;
 mod round_trip;
 mod versions;
+mod view_state;
 
 /// The id of the tag kind of the `extra` section.
 pub(crate) fn tag() -> KindId {
@@ -126,7 +127,13 @@ pub(crate) fn geo_v2_catalog(migrate: Option<SectionMigration>) -> Arc<Catalog> 
 /// The container of `sample_editor`, written with its history.
 pub(crate) fn sample_bytes() -> Vec<u8> {
     let editor = sample_editor();
-    native::write(editor.document(), Some(editor.history()), &geo_catalog()).unwrap()
+    native::write(
+        editor.document(),
+        Some(editor.history()),
+        None,
+        &geo_catalog(),
+    )
+    .unwrap()
 }
 
 /// An editor on `geo_catalog` holding one note with the text `Front`.

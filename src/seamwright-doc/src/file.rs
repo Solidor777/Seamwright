@@ -6,6 +6,7 @@
 
 use std::fmt;
 
+use crate::view::{ViewState, ViewStateError};
 use crate::{
     Document, History, KindId, Message, NameError, Namespace, ObjectId, ParamName, SchemaError,
 };
@@ -148,7 +149,7 @@ pub enum ReadErrorKind {
     #[error("expected {expected}")]
     Shape {
         /// One of `object`, `array`, `string`, `bool`, `integer`, `unsigned`, `object_id`,
-        /// `number`, `value`, `point`.
+        /// `number`, `value`, `point`, `point3`, `rotation`, `camera`, `display`, `projection`.
         expected: &'static str,
     },
     /// The manifest names another format.
@@ -223,6 +224,9 @@ pub enum ReadErrorKind {
     /// A blob reference names an entry outside the list it may use.
     #[error("the blob is not in the list of blobs it may refer to")]
     BlobOutsideList,
+    /// The view state the file stores is not a usable one.
+    #[error("bad view state: {0}")]
+    BadViewState(ViewStateError),
     /// A format reader refused the file.
     #[error("malformed file: {}", .message.key())]
     Malformed {
@@ -286,7 +290,7 @@ pub enum WriteError {
 /// ```
 /// use seamwright_doc::{Catalog, Document, native};
 ///
-/// let bytes = native::write(&Document::new(), None, &Catalog::new()).unwrap();
+/// let bytes = native::write(&Document::new(), None, None, &Catalog::new()).unwrap();
 /// let loaded = native::read(&bytes, &Catalog::new()).unwrap();
 /// assert!(loaded.document.is_empty());
 /// assert!(loaded.warnings.is_empty());
@@ -297,6 +301,9 @@ pub struct Loaded {
     pub document: Document,
     /// The undo history stored with the document, or an empty one.
     pub history: History,
+    /// The saved camera and display state, or `None` when the file stores none or the stored one
+    /// was dropped with a warning.
+    pub view_state: Option<ViewState>,
     /// What the user should know about the load.
     pub warnings: Vec<LoadWarning>,
 }
@@ -322,6 +329,11 @@ pub enum LoadWarning {
     HistoryDiscarded {
         /// Why the history is dropped.
         reason: HistoryDiscardReason,
+    },
+    /// The stored view state is dropped; the document and its history are loaded.
+    ViewStateDiscarded {
+        /// The located fault.
+        error: ReadError,
     },
 }
 

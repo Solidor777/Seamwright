@@ -15,7 +15,7 @@ fn extra() -> Namespace {
 #[test]
 fn section_from_missing_mod_is_kept_byte_for_byte() {
     let editor = extra_editor();
-    let first = native::write(editor.document(), None, &extra_catalog()).unwrap();
+    let first = native::write(editor.document(), None, None, &extra_catalog()).unwrap();
     let loaded = native::read(&first, &geo_catalog()).unwrap();
     assert!(
         loaded
@@ -31,7 +31,7 @@ fn section_from_missing_mod_is_kept_byte_for_byte() {
         vec!["extra".to_owned()]
     );
     assert_eq!(loaded.document.len(), 1);
-    let second = native::write(&loaded.document, None, &geo_catalog()).unwrap();
+    let second = native::write(&loaded.document, None, None, &geo_catalog()).unwrap();
     let (a, b) = (entries_of(&first), entries_of(&second));
     assert!(a.contains_key("sections/extra.json"));
     assert!(a.contains_key("blobs/extra/0.bin"));
@@ -54,7 +54,13 @@ fn section_from_missing_mod_is_kept_byte_for_byte() {
 #[test]
 fn history_touching_missing_mod_is_discarded_with_warning() {
     let editor = extra_editor();
-    let bytes = native::write(editor.document(), Some(editor.history()), &extra_catalog()).unwrap();
+    let bytes = native::write(
+        editor.document(),
+        Some(editor.history()),
+        None,
+        &extra_catalog(),
+    )
+    .unwrap();
     let loaded = native::read(&bytes, &geo_catalog()).unwrap();
     assert_eq!(loaded.history.undo_len(), 0);
     assert!(loaded.warnings.contains(&LoadWarning::HistoryDiscarded {
@@ -66,10 +72,10 @@ fn history_touching_missing_mod_is_discarded_with_warning() {
 #[test]
 fn known_namespace_held_as_opaque_is_a_write_conflict() {
     let editor = extra_editor();
-    let bytes = native::write(editor.document(), None, &extra_catalog()).unwrap();
+    let bytes = native::write(editor.document(), None, None, &extra_catalog()).unwrap();
     let loaded = native::read(&bytes, &geo_catalog()).unwrap();
     assert_eq!(
-        native::write(&loaded.document, None, &extra_catalog()),
+        native::write(&loaded.document, None, None, &extra_catalog()),
         Err(WriteError::SectionConflict(extra()))
     );
 }

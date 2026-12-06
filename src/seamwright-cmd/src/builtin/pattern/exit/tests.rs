@@ -106,7 +106,11 @@ fn a_bodice_block_round_trips_with_identical_geometry() {
     assert!(g.issues().iter().all(|i| i.severity != Severity::Error));
     let doc = snapshot(&s);
     let catalog = s.registry().catalog().clone();
-    let loaded = native::read(&native::write(&doc, None, &catalog).unwrap(), &catalog).unwrap();
+    let loaded = native::read(
+        &native::write(&doc, None, None, &catalog).unwrap(),
+        &catalog,
+    )
+    .unwrap();
     assert_eq!(loaded.document.content(), doc.content());
     let (a, b) = (
         PatternGeometry::build(&doc),

@@ -3,6 +3,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use seamwright_doc::view::{CameraPose, DisplayMode, Projection, ViewCamera, ViewState};
 use seamwright_doc::{ObjectId, QualifiedName, SchemaError, Value};
 
 use super::*;
@@ -539,4 +540,58 @@ fn a_disabled_command_without_a_reason_gives_none() {
     assert!(!s.is_enabled(&cmd("mark.off")));
     assert_eq!(s.disabled_reason(&cmd("mark.off")), None);
     assert_eq!(s.disabled_reason(&cmd("mark.missing")), None);
+}
+
+/// A state whose active camera is `camera`, an orthographic one, with the display mode `display`.
+fn state_with(camera: ViewCamera, display: DisplayMode) -> ViewState {
+    let mut state = ViewState::new();
+    if camera.is_side() {
+        let pose = CameraPose {
+            projection: Projection::Orthographic { height: 2000.0 },
+            ..CameraPose::free_default()
+        };
+        state.set_active(camera, pose);
+    }
+    state.set_display(display);
+    state
+}
+
+/// A camera change is not an edit: the document stays unmodified and the history stays empty.
+#[test]
+fn a_camera_change_leaves_the_document_unmodified_and_the_history_empty() {
+    let mut s = doc_session();
+    let handle = s.active().unwrap();
+    let state = state_with(ViewCamera::Free, DisplayMode::Shaded);
+    assert!(s.set_view_state(handle, state.clone()));
+    let open = s.active_document().unwrap();
+    assert_eq!(open.view_state(), &state);
+    assert!(!open.editor().is_modified());
+    assert_eq!(open.editor().history().undo_len(), 0);
+}
+
+/// Each open document holds its own view state, whichever is active.
+#[test]
+fn each_open_document_keeps_its_own_view_state() {
+    let mut s = doc_session();
+    let first = s.active().unwrap();
+    let second = s.add_document(s.new_editor(), None, Vec::new());
+    let wireframe = state_with(ViewCamera::Free, DisplayMode::Wireframe);
+    let top = state_with(ViewCamera::Top, DisplayMode::Lit);
+    assert!(s.set_view_state(first, wireframe.clone()));
+    assert!(s.set_view_state(second, top.clone()));
+    for active in [first, second, first] {
+        s.set_active(active);
+        assert_eq!(s.document(first).unwrap().view_state(), &wireframe);
+        assert_eq!(s.document(second).unwrap().view_state(), &top);
+    }
+}
+
+/// A handle no open document has is refused.
+#[test]
+fn set_view_state_on_an_unknown_handle_returns_false() {
+    let mut s = doc_session();
+    let handle = s.active().unwrap();
+    s.run(&cmd("seamwright.close"), &ParamValues::new(), None)
+        .unwrap();
+    assert!(!s.set_view_state(handle, ViewState::new()));
 }
