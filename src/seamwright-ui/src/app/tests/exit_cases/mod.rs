@@ -18,6 +18,7 @@ mod canvas;
 mod pattern;
 mod scene;
 mod shell;
+mod view;
 mod view3d;
 
 /// What a case does to a fresh shell before the command runs.
@@ -144,12 +145,13 @@ impl Case {
 }
 
 /// One case for every command that is not internal: the shell's rows, then the pattern rows,
-/// the scene rows, the 3D view rows and the canvas rows.
+/// the scene rows, the 3D view rows, the view rows and the canvas rows.
 pub(super) fn cases() -> Vec<Case> {
     let mut all = shell::cases();
     all.extend(pattern::cases());
     all.extend(scene::cases());
     all.extend(view3d::cases());
+    all.extend(view::cases());
     all.extend(canvas::cases());
     all
 }

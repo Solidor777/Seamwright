@@ -319,6 +319,9 @@ pub struct ShellApp {
     /// the focus away before the frame's own code runs, so this is what tells that the press
     /// belonged to the field.
     text_was_focused: bool,
+    /// The latest pointer position, in screen points, or `None` while the pointer is outside the
+    /// window.
+    pointer: Option<egui::Pos2>,
     /// Whether the window is to close.
     close: bool,
     /// The system file pickers, when the program has them.
@@ -524,6 +527,7 @@ impl ShellApp {
             clipboard: SystemClipboard::default(),
             shortcut_start: false,
             text_was_focused: false,
+            pointer: None,
             recovery,
             recovery_dialog: (!crashed.is_empty()).then(|| RecoveryDialog::new(crashed)),
             recovered_originals: Vec::new(),
@@ -568,6 +572,11 @@ impl ShellApp {
     pub fn frame(&mut self, ui: &mut egui::Ui) {
         let dialog_was_open = self.dialog_open();
         self.read_close_request(ui.ctx());
+        let ctx = ui.ctx();
+        let layer = ui.layer_id();
+        self.pointer = ctx
+            .input(|input| input.pointer.latest_pos())
+            .filter(|at| ctx.layer_id_at(*at) == Some(layer));
         self.sync_theme(ui.ctx());
         self.dispatch_shortcuts(ui.ctx());
         let mut effects = Vec::new();
@@ -592,6 +601,9 @@ impl ShellApp {
         }
         for request in self.bus.drain() {
             self.handle(&request);
+        }
+        if self.dock.frame_pending() {
+            ui.ctx().request_repaint();
         }
         self.settle_canvas(ui.ctx());
         if self.poll_pick() {
@@ -1481,6 +1493,7 @@ impl ShellApp {
                 self.dock.toggle(panel);
             }
             ShellRequest::FocusNextPanel => self.dock.focus_next(),
+            ShellRequest::FocusView => self.dock.request_frame(self.pointer),
         }
     }
 

@@ -29,6 +29,7 @@ use seamwright_doc::{
 use seamwright_render::view3d::GizmoMode;
 
 use crate::canvas::CanvasShared;
+use crate::view_mod::CMD_FOCUS;
 use crate::{BarEntries, BarEntry, BarGroup, Icon, PanelEdge, UiMod, UiRegistrar, UiRegistryError};
 
 mod commands;
@@ -418,6 +419,7 @@ impl UiMod for View3dUiMod {
             registrar.bar_toggle(&panel, BarGroup::End, &parse(toggle), icon)?;
             registrar.bar_number(&panel, BarGroup::End, &parse(step))?;
         }
+        registrar.bar_button(&panel, BarGroup::End, &parse(CMD_FOCUS), Icon::EXPAND)?;
         Ok(())
     }
 }

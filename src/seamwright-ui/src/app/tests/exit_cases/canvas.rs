@@ -100,13 +100,6 @@ fn rectangle(shell: &mut Shell) {
     shell.run_pattern("pattern.create_rectangle", &size);
 }
 
-/// Creates one rectangle piece and selects it, then makes the view differ from its fit.
-fn selected_rectangle(shell: &mut Shell) {
-    rectangle(shell);
-    shell.select_all();
-    shell.run_command("canvas.zoom_actual");
-}
-
 /// Whether the only piece moved by `offset` millimetres from the origin in one undo step.
 fn nudged(shell: &Shell, before: &Before, offset: glam::DVec2) -> bool {
     let piece = piece_ids(shell)[0];
@@ -156,9 +149,6 @@ pub(super) fn cases() -> Vec<Case> {
                 rectangle(shell);
                 shell.run_command("canvas.zoom_actual");
             })
-            .check(zoom_changed),
-        Case::new("canvas.zoom_selection")
-            .setup(|shell, _| selected_rectangle(shell))
             .check(zoom_changed),
         Case::new("canvas.zoom_actual")
             .setup(|shell, _| rectangle(shell))

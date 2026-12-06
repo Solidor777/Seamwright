@@ -3,6 +3,8 @@
 
 use glam::DVec2;
 use seamwright_cmd::PanelId;
+use seamwright_doc::Value;
+use seamwright_doc::pattern::PatternGeometry;
 use seamwright_render::view3d::{GizmoAxes, PivotMode};
 
 use super::assert_close;
@@ -19,7 +21,8 @@ const SNAP_STEP: &str = "Snap Step…";
 /// A check that the settings show the effect of one request.
 type Shows = fn(&CanvasSettings) -> bool;
 
-/// The bar holds grid snap and the snap step, above the canvas, and nothing in its start group.
+/// The bar holds grid snap, the snap step and the Focus button, above the canvas, and nothing in
+/// its start group.
 #[test]
 fn the_canvas_bar_holds_grid_snap_and_the_snap_step() {
     let shell = Shell::start();
@@ -31,7 +34,7 @@ fn the_canvas_bar_holds_grid_snap_and_the_snap_step() {
     let panel = PanelId::parse(PANEL_CANVAS).unwrap();
     let registry = shell.app().ui_registry();
     assert!(registry.bar_items(&panel, BarGroup::Start).is_empty());
-    assert_eq!(registry.bar_items(&panel, BarGroup::End).len(), 2);
+    assert_eq!(registry.bar_items(&panel, BarGroup::End).len(), 3);
 }
 
 /// Clicking the toggle flips grid snapping, and the toggle follows a change made elsewhere.
@@ -81,4 +84,32 @@ fn view_setting_requests_change_the_settings_at_once() {
         assert!(shared.take_changed_settings().is_some(), "{request:?}");
         assert!(!shared.has_requests(), "{request:?}");
     }
+}
+
+/// The Focus button at the end of the canvas bar frames the selected piece in the canvas.
+#[test]
+fn the_focus_button_on_the_canvas_bar_frames_the_canvas() {
+    let mut shell = Shell::start();
+    shell.run_pattern(
+        "pattern.create_rectangle",
+        &[("width", Value::mm(100.0)), ("height", Value::mm(100.0))],
+    );
+    shell.run_pattern(
+        "pattern.create_rectangle",
+        &[
+            ("width", Value::mm(100.0)),
+            ("height", Value::mm(100.0)),
+            ("corner", Value::Point(DVec2::new(200.0, 0.0))),
+        ],
+    );
+    shell.run_command("canvas.zoom_fit");
+    let open = shell.app().session().active_document().unwrap();
+    let geometry = PatternGeometry::build(open.editor().document());
+    let first = geometry.pieces()[0].id;
+    shell.select(&[first]);
+    let fitted = shell.app().canvas_status().unwrap().view.zoom;
+    shell.click("Focus");
+    let view = shell.app().canvas_status().unwrap().view;
+    assert!(view.zoom > fitted, "{} against {fitted}", view.zoom);
+    assert!(view.visible().max.x < 200.0, "{:?}", view.visible());
 }

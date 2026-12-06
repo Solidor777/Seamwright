@@ -22,3 +22,7 @@ File: `dock` (the docking tree, the named layouts and `layouts.json`).
 ## Fixtures
 
 `dock/tests.rs`: `ExtraMod` (a left and a bottom panel), `CanvasMod` (a centre panel), `registry_with` (built-ins, shell mod, `PadMod`, then the given mods), `fresh_dock`, `write_layouts`, `saved_default` and `a_container_key`. `Dock::is_visible` and `Dock::focused` exist only under `cfg(test)`.
+
+## Focus
+
+`view.focus` (`ViewMod`, namespace `view`, key F, `view_mod.rs`) posts `ShellRequest::FocusView`; `ShellApp::handle` calls `Dock::request_frame` with the pointer (the latest position, dropped when another layer such as a menu is over it). The dock records each pane's rect every frame and picks the pane under the pointer, else the focused pane; that pane sees `PanelContext::take_frame_request` once in the next frame and frames its content (the canvas fits the selection or every piece, the 3D view frames the bounding sphere of the selected primitives or all of them and moves the pivot unless the pivot mode is Origin). A pane that ignores the request drops it. Both top bars end with the Focus button.

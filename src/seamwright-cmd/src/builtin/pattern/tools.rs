@@ -918,7 +918,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
     registrar.tool(ToolDef {
         id: tool_id(TOOL_FREEHAND),
         label: "Freehand Piece".to_owned(),
-        default_shortcut: shortcut("F"),
+        default_shortcut: shortcut("Shift+F"),
         options: freehand_options,
         values: ParamSchema::empty(),
         places_at_pointer: false,

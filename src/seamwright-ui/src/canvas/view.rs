@@ -39,14 +39,13 @@ use super::snapping::{Feedback, Snapper, Source, mod_held, shift_held};
 use super::tool_input::{ToolFrame, ToolState, constrain, pointer_pick};
 use super::transform_frame::{FrameInput, FrameState};
 use super::walk::WalkState;
-use super::{
-    CMD_ZOOM_FIT, CMD_ZOOM_SELECTION, command_id, param_name, zoom_percent_text, zoom_to_params,
-};
+use super::{CMD_ZOOM_FIT, command_id, param_name, zoom_percent_text, zoom_to_params};
 use crate::document_area::show_context_menu_with;
 use crate::menu::plain_entry;
 use crate::navigation::{PointerButton, WheelAction};
 use crate::shortcuts::{key_of, modifiers_of};
 use crate::units::display_number;
+use crate::view_mod::CMD_FOCUS;
 use crate::{PanelContext, PanelView, Text};
 use seamwright_cmd::builtin::pattern::{CMD_LOCK, CMD_UNLOCK};
 use seamwright_render::canvas::PickTarget;
@@ -293,6 +292,19 @@ impl CanvasView {
         };
     }
 
+    /// Fits the selected pieces, lines and points in the canvas, or every piece when nothing
+    /// is selected or the selection has no position.
+    fn frame_selection(&mut self, cx: &PanelContext<'_>) {
+        let geometry = self.geometry();
+        let selected = cx
+            .session()
+            .active_document()
+            .zip(geometry.as_ref())
+            .and_then(|(open, geometry)| selection_bounds(geometry, open.selection().ids()));
+        let bounds = selected.or_else(|| geometry.as_ref().and_then(|geometry| geometry.bounds()));
+        self.fit(bounds);
+    }
+
     /// Applies the requests the commands posted since the last frame.
     ///
     /// `CanvasRequest::PlaceAtPointer` sends a click at the pointer to the running tool when the
@@ -306,18 +318,6 @@ impl CanvasView {
                 CanvasRequest::ZoomOut => self.view.zoom_about(centre, 1.0 / ZOOM_STEP),
                 CanvasRequest::ZoomFit => {
                     let bounds = geometry.as_ref().and_then(|geometry| geometry.bounds());
-                    self.fit(bounds);
-                }
-                CanvasRequest::ZoomSelection => {
-                    let selected = cx
-                        .session()
-                        .active_document()
-                        .zip(geometry.as_ref())
-                        .and_then(|(open, geometry)| {
-                            selection_bounds(geometry, open.selection().ids())
-                        });
-                    let bounds = selected
-                        .or_else(|| geometry.as_ref().and_then(|geometry| geometry.bounds()));
                     self.fit(bounds);
                 }
                 CanvasRequest::ZoomActual => {
@@ -1082,7 +1082,7 @@ impl CanvasView {
                 }
                 let fit_selection = cx.strings().text(Text::CanvasFitSelection).to_owned();
                 if ui.button(fit_selection).clicked() {
-                    cx.invoke(command_id(CMD_ZOOM_SELECTION));
+                    cx.invoke(command_id(CMD_FOCUS));
                 }
                 for percent in ZOOM_CHOICES {
                     let text = zoom_percent_text(cx.strings(), ACTUAL_ZOOM * percent / 100.0);
@@ -1117,6 +1117,9 @@ impl PanelView for CanvasView {
             rect
         };
         self.follow_document(cx, size);
+        if cx.take_frame_request() {
+            self.frame_selection(cx);
+        }
         let took_requests = self.shared.has_requests();
         self.apply_requests(ui, cx);
         if took_requests {

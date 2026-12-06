@@ -78,8 +78,6 @@ pub(crate) enum CanvasRequest {
     ZoomOut,
     /// Fit every piece in the canvas.
     ZoomFit,
-    /// Fit the selected objects in the canvas, or every piece when nothing is selected.
-    ZoomSelection,
     /// Show lengths at their true size.
     ZoomActual,
     /// Set the zoom to this percentage of the true size.

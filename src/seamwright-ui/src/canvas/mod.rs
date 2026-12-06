@@ -27,6 +27,7 @@ use seamwright_doc::{
 };
 
 use crate::units::display_number;
+use crate::view_mod::CMD_FOCUS;
 use crate::{
     BarGroup, DisplayUnits, Icon, PanelEdge, Strings, Text, UiMod, UiRegistrar, UiRegistryError,
 };
@@ -106,9 +107,6 @@ pub(crate) const CMD_ZOOM_OUT: &str = "canvas.zoom_out";
 
 /// The id of the command that fits every piece in the canvas.
 pub(crate) const CMD_ZOOM_FIT: &str = "canvas.zoom_fit";
-
-/// The id of the command that fits the selected objects in the canvas.
-pub(crate) const CMD_ZOOM_SELECTION: &str = "canvas.zoom_selection";
 
 /// The id of the command that shows lengths at their true size.
 pub(crate) const CMD_ZOOM_ACTUAL: &str = "canvas.zoom_actual";
@@ -318,7 +316,7 @@ fn mode_of(id: &str) -> Option<CanvasMode> {
 
 /// The commands that take no parameter. The commands that take a parameter are registered
 /// separately.
-const SIMPLE_COMMANDS: [SimpleCommand; 37] = [
+const SIMPLE_COMMANDS: [SimpleCommand; 36] = [
     (
         CMD_ZOOM_IN,
         "Zoom In",
@@ -336,12 +334,6 @@ const SIMPLE_COMMANDS: [SimpleCommand; 37] = [
         "Zoom to Fit",
         Some("Mod+0"),
         CanvasRequest::ZoomFit,
-    ),
-    (
-        CMD_ZOOM_SELECTION,
-        "Zoom to Selection",
-        Some("Mod+Shift+0"),
-        CanvasRequest::ZoomSelection,
     ),
     (
         CMD_ZOOM_ACTUAL,
@@ -958,6 +950,8 @@ impl UiMod for CanvasUiMod {
         let snap_step = CommandId::parse(CMD_SET_SNAP_STEP)
             .expect("the command id constants are qualified names");
         registrar.bar_number(&panel, BarGroup::End, &snap_step)?;
+        let focus = CommandId::parse(CMD_FOCUS).expect("the command id constant is qualified");
+        registrar.bar_button(&panel, BarGroup::End, &focus, Icon::EXPAND)?;
         registrar.panel_toolbar_edge(&panel, PanelEdge::Right)?;
         for (id, icon) in GRID_MODES {
             let command =

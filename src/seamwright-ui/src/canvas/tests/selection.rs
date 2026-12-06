@@ -381,7 +381,9 @@ fn a_box_dragged_into_the_autopan_band_reaches_an_off_screen_piece() {
         .app_mut()
         .session_mut()
         .set_selection(handle, Selection::from_ids([ids[0]]));
-    shell.run_command("canvas.zoom_selection");
+    let shown = shell.app().canvas_status().unwrap().view.visible();
+    shell.canvas_hover((shown.min + shown.max) / 2.0);
+    shell.run_command("view.focus");
     let view = shell.app().canvas_status().unwrap().view;
     shell.canvas_drag_holding(
         dvec2(view.visible().max.x - 10.0, 30.0),
@@ -497,4 +499,19 @@ fn right_click_on_an_unlocked_piece_offers_lock() {
     let open = shell.app().session().active_document().unwrap();
     assert!(PatternGeometry::build(open.editor().document()).is_locked(a));
     assert_eq!(undo_len(&shell), undo + 1);
+}
+
+/// F with the pointer over the canvas frames the selected piece and leaves the other piece out of
+/// view.
+#[test]
+fn f_frames_the_selected_piece_in_the_canvas_under_the_pointer() {
+    let mut shell = Shell::start();
+    let (a, _) = two_pieces(&mut shell);
+    shell.select(&[a]);
+    let fitted = shell.app().canvas_status().unwrap().view.zoom;
+    shell.canvas_hover(dvec2(50.0, 50.0));
+    shell.press("F");
+    let view = shell.app().canvas_status().unwrap().view;
+    assert!(view.zoom > fitted, "{} against {fitted}", view.zoom);
+    assert!(view.visible().max.x < 200.0, "{:?}", view.visible());
 }

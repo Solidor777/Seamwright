@@ -15,8 +15,8 @@ use seamwright_doc::view::DisplayMode;
 use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};
 use seamwright_geom::{Solid, rotation_matrix};
 use seamwright_render::view3d::{
-    Camera, Gizmo, GizmoAxes, GizmoMode, GizmoPointer, GizmoSnap, Handle, SceneSolid, View3dScene,
-    pick, selection_centre,
+    Camera, Gizmo, GizmoAxes, GizmoMode, GizmoPointer, GizmoSnap, Handle, PivotMode, SceneSolid,
+    View3dScene, bounding_sphere, frame, pick, selection_centre,
 };
 
 use super::paint::paint_gpu;
@@ -246,6 +246,36 @@ impl View3dView {
         });
     }
 
+    /// Moves the active camera of the active document to frame the selected primitives, or every
+    /// primitive when none is selected, keeping its projection. The pivot becomes the middle of
+    /// that sphere unless the pivot mode is Origin. `aspect` is the width over the height of the
+    /// view.
+    fn frame_selection(&self, cx: &mut PanelContext<'_>, aspect: f64) {
+        let (Some(built), Some(open)) = (&self.built, cx.session().active_document()) else {
+            return;
+        };
+        let source = if built.selected.is_empty() {
+            &built.solids
+        } else {
+            &built.selected
+        };
+        let bodies: Vec<Solid> = source.iter().map(|(_, solid)| *solid).collect();
+        let (centre, radius) = bounding_sphere(&bodies);
+        let mut state = open.view_state().clone();
+        let camera = frame(
+            &Camera::from_pose(state.active_pose()),
+            centre,
+            radius,
+            aspect,
+        );
+        let pivot = match self.canvas.settings().pivot_mode {
+            PivotMode::Origin => DVec3::ZERO,
+            PivotMode::Selection | PivotMode::Smart => centre,
+        };
+        state.set_active(state.active(), camera.to_pose(pivot));
+        cx.set_view_state(state);
+    }
+
     /// The gizmo of `mode` at the centre of the selected primitives, with the axes and snap
     /// steps of `settings`, or `None` while the Transform tool is off or no primitive is selected.
     /// Relative axes are those of the last primitive in the selection's order.
@@ -386,6 +416,9 @@ impl PanelView for View3dView {
         let response = response.accessible_name(label);
         self.shared.set_rect(rect);
         self.follow_document(cx);
+        if cx.take_frame_request() {
+            self.frame_selection(cx, f64::from(rect.width() / rect.height()));
+        }
         let camera = cx
             .session()
             .active_document()
