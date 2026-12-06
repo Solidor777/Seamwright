@@ -18,6 +18,15 @@ mod tests;
 const PARALLEL_TOLERANCE: f64 = 1e-9;
 
 /// One of the seven cameras of a view.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_doc::view::ViewCamera;;
+///
+/// assert_eq!(ViewCamera::ALL.len(), 7);
+/// assert!(ViewCamera::Free.id() == "free");
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ViewCamera {
     /// The free camera; perspective or orthographic.
@@ -99,6 +108,15 @@ impl ViewCamera {
 }
 
 /// How a camera projects the scene.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_doc::view::Projection;;
+///
+/// let projection = Projection::Orthographic { height: 2000.0 };
+/// assert!(matches!(projection, Projection::Orthographic { .. }));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Projection {
     /// Perspective projection.
@@ -114,6 +132,16 @@ pub enum Projection {
 }
 
 /// Why a camera pose is not usable.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_doc::view::{CameraPose, PoseFault};;
+///
+/// let mut pose = CameraPose::free_default();
+/// pose.up = glam::DVec3::ZERO;
+/// assert_eq!(pose.check(), Err(PoseFault::BadUp));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum PoseFault {
     /// A coordinate or the projection value is not finite.
@@ -134,6 +162,15 @@ pub enum PoseFault {
 }
 
 /// Where a camera stands and how it projects.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_doc::view::CameraPose;;
+///
+/// let pose = CameraPose::free_default();
+/// assert_eq!(pose.eye, glam::DVec3::new(0.0, 1000.0, 2000.0));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CameraPose {
     /// The eye position, in millimetres.
@@ -217,6 +254,15 @@ impl CameraPose {
 }
 
 /// How the scene is shaded.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_doc::view::DisplayMode;;
+///
+/// assert_eq!(DisplayMode::ALL.len(), 3);
+/// assert_eq!(DisplayMode::Wireframe.id(), "wireframe");
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DisplayMode {
     /// Edges only.
@@ -268,6 +314,16 @@ impl DisplayMode {
 }
 
 /// Why a set of parts is not a view state.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_doc::view::{DisplayMode, ViewCamera, ViewState, ViewStateError};;
+///
+/// let cameras = std::collections::BTreeMap::new();
+/// let result = ViewState::from_parts(ViewCamera::Free, cameras, DisplayMode::Lit);
+/// assert_eq!(result, Err(ViewStateError::MissingCamera(ViewCamera::Free)));
+/// ```
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum ViewStateError {
     /// The free camera, or the active camera, has no pose.
@@ -288,6 +344,15 @@ pub enum ViewStateError {
 
 /// The saved view of a document. It always holds a pose for the free camera and for the active
 /// camera.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_doc::view::ViewState;;
+///
+/// let state = ViewState::new();
+/// assert!(state.pose(state.active()).is_some());
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct ViewState {
     /// The active camera.
