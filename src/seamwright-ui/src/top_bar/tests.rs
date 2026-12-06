@@ -1,0 +1,378 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests for the top bars: each item kind registered by a mod, drawn in a panel's pane.
+
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use seamwright_cmd::{
+    CheckKind, CommandDef, CommandId, Mod, PanelId, Registrar, RegistryError, Session,
+};
+use seamwright_doc::{
+    ParamDef, ParamName, ParamSchema, ParamType, ParamValues, QualifiedName, Unit, Value,
+};
+
+use super::*;
+use crate::fixtures::Shell;
+use crate::{Icon, UiMod, UiRegistrar, UiRegistryError};
+
+/// The window size, in logical pixels, of the small-window run.
+const SMALL_WINDOW: (f32, f32) = (800.0, 600.0);
+
+/// What the commands of the test mod record, and what its dropdowns read.
+#[derive(Default)]
+struct Probe {
+    /// How many times the button command ran.
+    button_runs: AtomicUsize,
+    /// Whether the toggle's check is on.
+    toggle_on: AtomicBool,
+    /// The chosen mode: 0 is Alpha, 1 is Beta.
+    mode: AtomicUsize,
+    /// How many extra entries the built dropdown lists.
+    extra_entries: AtomicUsize,
+    /// The slot of each run of the pick command.
+    picked: Mutex<Vec<i64>>,
+    /// How many times the locked command ran.
+    locked_runs: AtomicUsize,
+    /// Whether the locked command is enabled.
+    unlocked: AtomicBool,
+    /// The width in millimetres of each run of the width command.
+    widths: Mutex<Vec<f64>>,
+}
+
+/// The command `bartest.<name>`.
+fn command(name: &str) -> CommandId {
+    CommandId::parse(&format!("bartest.{name}")).unwrap()
+}
+
+/// The parameter schema of one parameter `name` of type `ty`.
+fn one_param(name: &str, ty: ParamType) -> ParamSchema {
+    let def = ParamDef {
+        name: ParamName::new(name).unwrap(),
+        label: name.to_owned(),
+        ty,
+        default: None,
+    };
+    ParamSchema::new(vec![def]).unwrap().grouped_as_options()
+}
+
+/// The engine mod whose commands the bars run.
+struct BarMod {
+    /// What the commands record.
+    probe: Arc<Probe>,
+}
+
+impl Mod for BarMod {
+    fn namespace(&self) -> &str {
+        "bartest"
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        registrar.section(1, None)?;
+        let probe = &self.probe;
+        let p = Arc::clone(probe);
+        registrar.command(CommandDef::new(
+            command("button"),
+            "Bar Button",
+            move |_, _| {
+                p.button_runs.fetch_add(1, Ordering::Relaxed);
+                Ok(())
+            },
+        ))?;
+        let (run, check) = (Arc::clone(probe), Arc::clone(probe));
+        let toggle = CommandDef::new(command("toggle"), "Bar Toggle", move |_, _| {
+            run.toggle_on.fetch_xor(true, Ordering::Relaxed);
+            Ok(())
+        });
+        registrar.command(toggle.with_checked(CheckKind::Toggle, move |_| {
+            check.toggle_on.load(Ordering::Relaxed)
+        }))?;
+        for (id, label, mode) in [("alpha", "Alpha", 0), ("beta", "Beta", 1)] {
+            let (run, check) = (Arc::clone(probe), Arc::clone(probe));
+            let choice = CommandDef::new(command(id), label, move |_, _| {
+                run.mode.store(mode, Ordering::Relaxed);
+                Ok(())
+            });
+            registrar.command(choice.with_checked(CheckKind::Choice, move |_| {
+                check.mode.load(Ordering::Relaxed) == mode
+            }))?;
+        }
+        let p = Arc::clone(probe);
+        let slot = ParamName::new("slot").unwrap();
+        let pick = CommandDef::new(command("pick"), "Pick", move |_, params| {
+            if let Some(Value::Int(slot)) = params.get(&slot) {
+                p.picked.lock().unwrap().push(*slot);
+            }
+            Ok(())
+        });
+        let ty = ParamType::Int { min: 0, max: 1000 };
+        registrar.command(pick.with_params(one_param("slot", ty)))?;
+        let (run, enabled) = (Arc::clone(probe), Arc::clone(probe));
+        let locked = CommandDef::new(command("locked"), "Locked", move |_, _| {
+            run.locked_runs.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        });
+        registrar
+            .command(locked.with_enabled(move |_| enabled.unlocked.load(Ordering::Relaxed)))?;
+        let gone = CommandDef::new(command("gone"), "Gone", |_, _| Ok(()));
+        registrar.command(
+            gone.with_checked(CheckKind::Choice, |_| false)
+                .with_enabled(|_| false),
+        )?;
+        let p = Arc::clone(probe);
+        let width = ParamName::new("width").unwrap();
+        let set_width = CommandDef::new(command("width"), "Bar Width", move |_, params| {
+            if let Some(Value::Number { value, .. }) = params.get(&width) {
+                p.widths.lock().unwrap().push(*value);
+            }
+            Ok(())
+        });
+        let ty = ParamType::Number {
+            unit: Unit::Millimetre,
+            min: 0.0,
+            max: 1000.0,
+        };
+        let start = |_: &Session, _: &seamwright_cmd::InterfaceSettings| {
+            ParamValues::from([(ParamName::new("width").unwrap(), Value::mm(25.0))])
+        };
+        registrar.command(
+            set_width
+                .with_params(one_param("width", ty))
+                .with_start(start),
+        )
+    }
+}
+
+/// The panels the test bars sit on.
+#[derive(Clone, Copy)]
+enum Panes {
+    /// The 3D view's start group and the pattern canvas's end group.
+    Both,
+    /// The 3D view's start group only.
+    View3d,
+}
+
+/// The interface mod that puts one item of each kind on the bars.
+struct BarUi {
+    /// What the dropdowns read.
+    probe: Arc<Probe>,
+    /// Which panels get a bar.
+    panes: Panes,
+}
+
+impl BarUi {
+    /// Puts one item of each kind in `group` of the bar of `panel`.
+    fn bar(
+        &self,
+        registrar: &mut UiRegistrar<'_>,
+        panel: &str,
+        group: BarGroup,
+    ) -> Result<(), UiRegistryError> {
+        let panel = PanelId::parse(panel).unwrap();
+        registrar.bar_button(&panel, group, &command("button"), Icon::NEW)?;
+        registrar.bar_toggle(&panel, group, &command("toggle"), Icon::NEW)?;
+        let fixed = BarEntries::Fixed(vec![command("alpha"), command("beta")]);
+        let mode = QualifiedName::parse("bartest.mode").unwrap();
+        registrar.bar_dropdown(&panel, group, &mode, "Mode", fixed)?;
+        let probe = Arc::clone(&self.probe);
+        let built: BarEntriesFn = Arc::new(move |_session| {
+            let run = |slot: i64, label: &str| BarEntry::Run {
+                command: command("pick"),
+                params: ParamValues::from([(ParamName::new("slot").unwrap(), Value::Int(slot))]),
+                label: Some(label.to_owned()),
+            };
+            let mut entries = vec![run(7, "Seven"), BarEntry::Separator];
+            entries.push(BarEntry::Run {
+                command: command("locked"),
+                params: ParamValues::new(),
+                label: None,
+            });
+            for n in 0..probe.extra_entries.load(Ordering::Relaxed) {
+                entries.push(run(100 + n as i64, &format!("Extra {n}")));
+            }
+            entries
+        });
+        let list = QualifiedName::parse("bartest.list").unwrap();
+        registrar.bar_dropdown(&panel, group, &list, "List", BarEntries::Built(built))?;
+        let off = QualifiedName::parse("bartest.off").unwrap();
+        let none = BarEntries::Fixed(vec![command("gone")]);
+        registrar.bar_dropdown(&panel, group, &off, "Off", none)?;
+        registrar.bar_number(&panel, group, &command("width"))
+    }
+}
+
+impl UiMod for BarUi {
+    fn namespace(&self) -> &str {
+        "bartest"
+    }
+
+    fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+        self.bar(registrar, "view3d.main", BarGroup::Start)?;
+        if matches!(self.panes, Panes::Both) {
+            self.bar(registrar, "canvas.pattern", BarGroup::End)?;
+        }
+        Ok(())
+    }
+}
+
+/// A shell whose bars hold the test mod's items on `panes`, and the probe the commands record in.
+fn shell_with_bars(panes: Panes) -> (Shell, Arc<Probe>) {
+    let probe = Arc::new(Probe::default());
+    let (engine, ui) = (Arc::clone(&probe), Arc::clone(&probe));
+    let shell = Shell::start_owned(|config| {
+        config
+            .with_mod(Box::new(BarMod { probe: engine }))
+            .with_ui_mod(Box::new(BarUi { probe: ui, panes }))
+    });
+    (shell, probe)
+}
+
+/// A shell whose 3D view shows the bar of `Panes::View3d`.
+fn shell_in_view3d() -> (Shell, Arc<Probe>) {
+    let (mut shell, probe) = shell_with_bars(Panes::View3d);
+    shell.show_panel("view3d.main");
+    (shell, probe)
+}
+
+/// The labels of the six items of one bar.
+const ITEMS: [&str; 6] = [
+    "Bar Button",
+    "Bar Toggle",
+    "Mode",
+    "List",
+    "Off",
+    "Bar Width",
+];
+
+/// Every item is in the 3D view's pane and in the pattern canvas's pane. The two share the centre
+/// tab group, so each is shown in turn.
+#[test]
+fn a_mod_adds_an_item_to_each_bar() {
+    let (mut shell, _) = shell_with_bars(Panes::Both);
+    for panel in ["view3d.main", "canvas.pattern"] {
+        shell.show_panel(panel);
+        for label in ITEMS {
+            assert!(shell.has(label), "{label} in {panel}");
+        }
+    }
+}
+
+/// A click on a bar button runs its command once.
+#[test]
+fn a_bar_button_runs_its_command() {
+    let (mut shell, probe) = shell_in_view3d();
+    shell.click("Bar Button");
+    assert_eq!(probe.button_runs.load(Ordering::Relaxed), 1);
+}
+
+/// A toggle is drawn pressed exactly while its check is on.
+#[test]
+fn a_bar_toggle_draws_pressed_while_its_check_is_on() {
+    let (mut shell, probe) = shell_in_view3d();
+    assert!(!shell.is_selected("Bar Toggle"));
+    shell.click("Bar Toggle");
+    assert!(probe.toggle_on.load(Ordering::Relaxed));
+    assert!(shell.is_selected("Bar Toggle"));
+}
+
+/// A fixed dropdown shows the entry whose check is on, and picking another entry runs it and
+/// changes what the dropdown shows.
+#[test]
+fn a_fixed_dropdown_shows_the_checked_entry_and_runs_a_picked_entry() {
+    let (mut shell, probe) = shell_in_view3d();
+    assert_eq!(shell.control_value("Mode").as_deref(), Some("Alpha"));
+    shell.click("Mode");
+    shell.click("Beta");
+    assert_eq!(probe.mode.load(Ordering::Relaxed), 1);
+    assert_eq!(shell.control_value("Mode").as_deref(), Some("Beta"));
+}
+
+/// A built dropdown calls its function each time it opens, so a later open lists a new entry.
+#[test]
+fn a_built_dropdown_lists_its_entries_each_time_it_opens() {
+    let (mut shell, probe) = shell_in_view3d();
+    shell.click("List");
+    assert!(shell.has("Seven"));
+    assert!(!shell.has("Extra 0"));
+    shell.click("List");
+    assert!(!shell.has("Seven"), "menu not closed");
+    probe.extra_entries.store(1, Ordering::Relaxed);
+    shell.click("List");
+    assert!(shell.has("Seven"), "menu not open");
+    assert!(shell.has("Extra 0"));
+}
+
+/// A built entry runs its command with the parameters the entry holds.
+#[test]
+fn a_built_dropdown_entry_runs_its_command_with_its_parameters() {
+    let (mut shell, probe) = shell_in_view3d();
+    shell.click("List");
+    shell.click("Seven");
+    assert_eq!(*probe.picked.lock().unwrap(), [7]);
+}
+
+/// An entry whose command is disabled is drawn disabled and does not run; once the command is
+/// enabled the same entry runs it.
+#[test]
+fn a_disabled_dropdown_entry_does_not_run() {
+    let (mut shell, probe) = shell_in_view3d();
+    shell.click("List");
+    assert!(!shell.is_enabled("Locked"));
+    shell.click("Locked");
+    assert_eq!(probe.locked_runs.load(Ordering::Relaxed), 0);
+    shell.close_menus();
+    probe.unlocked.store(true, Ordering::Relaxed);
+    shell.click("List");
+    assert!(shell.is_enabled("Locked"));
+    shell.click("Locked");
+    assert_eq!(probe.locked_runs.load(Ordering::Relaxed), 1);
+}
+
+/// A dropdown with no enabled entry draws its button disabled; one with an enabled entry does not.
+#[test]
+fn a_dropdown_whose_entries_are_all_disabled_is_disabled() {
+    let (shell, _) = shell_in_view3d();
+    assert!(!shell.is_enabled("Off"));
+    assert!(shell.is_enabled("Mode"));
+}
+
+/// The number field shows the value the start function gives, and a typed sum, committed with
+/// Enter, runs the command with the result in millimetres.
+#[test]
+fn a_number_field_shows_the_current_value_and_runs_on_commit() {
+    let (mut shell, probe) = shell_in_view3d();
+    assert_eq!(shell.field_number("Bar Width"), Some(25.0));
+    shell.enter_value("Bar Width", "10+5");
+    assert_eq!(*probe.widths.lock().unwrap(), [15.0]);
+}
+
+/// A number field of a length has the length unit list beside it.
+#[test]
+fn a_number_field_for_a_length_has_a_unit_list() {
+    let (shell, _) = shell_in_view3d();
+    assert!(shell.has("Bar Width units"));
+    let (field, list) = (shell.rect_of("Bar Width"), shell.rect_of("Bar Width units"));
+    assert!((field.center().y - list.center().y).abs() < field.height());
+    assert!(field.max.x <= list.min.x);
+}
+
+/// The 3D view starts below every bar control.
+#[test]
+fn the_bar_takes_room_above_the_view() {
+    let (shell, _) = shell_in_view3d();
+    let view = shell.app().view3d_rect().expect("the 3D view drew a frame");
+    for label in ITEMS {
+        assert!(shell.rect_of(label).max.y <= view.min.y, "{label}");
+    }
+}
+
+/// In a small window every bar control can be hit by a click.
+#[test]
+fn bar_controls_stay_in_reach_in_a_small_window() {
+    let (mut shell, _) = shell_with_bars(Panes::Both);
+    shell.resize(SMALL_WINDOW.0, SMALL_WINDOW.1);
+    for panel in ["view3d.main", "canvas.pattern"] {
+        shell.show_panel(panel);
+        let hidden = shell.controls_out_of_reach();
+        assert!(hidden.is_empty(), "{panel}: {hidden:?}");
+    }
+}

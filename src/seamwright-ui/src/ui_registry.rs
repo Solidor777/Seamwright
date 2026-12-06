@@ -8,9 +8,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use seamwright_cmd::{Action, CommandId, PanelId, Registry, ToolId};
-use seamwright_doc::{NameError, Namespace};
+use seamwright_cmd::{Action, CheckKind, CommandDef, CommandId, PanelId, Registry, ToolId};
+use seamwright_doc::{NameError, Namespace, ParamType, QualifiedName};
 
+use crate::top_bar::{BarEntries, BarGroup, BarItem};
 use crate::{Icon, PanelContext, sections};
 
 /// The namespace of the interface mod that registers the built-in menu tree. Its entries come
@@ -245,6 +246,16 @@ pub enum UiRegistryError {
     /// A dropdown was registered for a command that has no toolbar button.
     #[error("the command `{0}` has no toolbar button to give a dropdown")]
     NoToolbarButton(CommandId),
+    /// A top bar toggle was registered for a command whose check is not a toggle.
+    #[error("the command `{0}` has no toggle check")]
+    NotAToggle(CommandId),
+    /// A command of a fixed top bar dropdown has no choice check.
+    #[error("the command `{0}` has no choice check")]
+    NotAChoice(CommandId),
+    /// A top bar number field was registered for a command that has no start function or does not
+    /// take exactly one number parameter.
+    #[error("the command `{0}` has no start function and one number parameter")]
+    NotANumberCommand(CommandId),
 }
 
 /// A unit of interface features: a namespace and what it registers for the window.
@@ -763,6 +774,243 @@ impl UiRegistrar<'_> {
         self.ui.dropdowns.insert(command.clone(), choices.to_vec());
         Ok(())
     }
+
+    /// Adds a button for `command` to the `group` of the top bar of `panel`, after the items that
+    /// group already holds. The button shows `icon`; a click runs the command the way a menu does.
+    ///
+    /// The panel and the command must be registered in the engine registry (`UnknownPanel`,
+    /// `UnknownCommand`). A command has one item in a panel's bar (`DuplicatePlacement`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandId, PanelId};
+    /// use seamwright_cmd::builtin::{CMD_NEW, builtin_registry};
+    /// use seamwright_ui::{BarGroup, Icon, UiMod, UiRegistrar, UiRegistry, UiRegistryError};
+    ///
+    /// struct Bar;
+    ///
+    /// impl UiMod for Bar {
+    ///     fn namespace(&self) -> &str {
+    ///         "notes"
+    ///     }
+    ///
+    ///     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+    ///         let panel = PanelId::parse("notes.list").unwrap();
+    ///         let new = CommandId::parse(CMD_NEW).unwrap();
+    ///         registrar.bar_button(&panel, BarGroup::Start, &new, Icon::NEW)
+    ///     }
+    /// }
+    ///
+    /// // The built-in registry has no panel `notes.list`, so the button is refused.
+    /// let registry = builtin_registry().unwrap();
+    /// let error = UiRegistry::build(&registry, &[&Bar as &dyn UiMod]).err();
+    /// assert!(matches!(error, Some(UiRegistryError::UnknownPanel(_))));
+    /// ```
+    pub fn bar_button(
+        &mut self,
+        panel: &PanelId,
+        group: BarGroup,
+        command: &CommandId,
+        icon: Icon,
+    ) -> Result<(), UiRegistryError> {
+        self.check_bar_command(panel, command)?;
+        let item = BarItem::Button {
+            command: command.clone(),
+            icon,
+        };
+        self.ui.push_bar_item(panel, group, item);
+        Ok(())
+    }
+
+    /// Adds a toggle for `command` to the `group` of the top bar of `panel`, after the items that
+    /// group already holds. The toggle shows `icon`, drawn pressed while the command's check is on;
+    /// a click runs the command the way a menu does.
+    ///
+    /// The panel and the command must be registered in the engine registry (`UnknownPanel`,
+    /// `UnknownCommand`), and the command's check must be a toggle (`NotAToggle`). A command has one
+    /// item in a panel's bar (`DuplicatePlacement`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandId, PanelId};
+    /// use seamwright_cmd::builtin::{CMD_NEW, builtin_registry};
+    /// use seamwright_ui::{BarGroup, Icon, UiMod, UiRegistrar, UiRegistry, UiRegistryError};
+    ///
+    /// struct Bar;
+    ///
+    /// impl UiMod for Bar {
+    ///     fn namespace(&self) -> &str {
+    ///         "notes"
+    ///     }
+    ///
+    ///     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+    ///         let panel = PanelId::parse("notes.list").unwrap();
+    ///         let new = CommandId::parse(CMD_NEW).unwrap();
+    ///         registrar.bar_toggle(&panel, BarGroup::End, &new, Icon::NEW)
+    ///     }
+    /// }
+    ///
+    /// // The built-in registry has no panel `notes.list`, so the toggle is refused.
+    /// let registry = builtin_registry().unwrap();
+    /// let error = UiRegistry::build(&registry, &[&Bar as &dyn UiMod]).err();
+    /// assert!(matches!(error, Some(UiRegistryError::UnknownPanel(_))));
+    /// ```
+    pub fn bar_toggle(
+        &mut self,
+        panel: &PanelId,
+        group: BarGroup,
+        command: &CommandId,
+        icon: Icon,
+    ) -> Result<(), UiRegistryError> {
+        let def = self.check_bar_command(panel, command)?;
+        if !matches!(def.checked, Some((CheckKind::Toggle, _))) {
+            return Err(UiRegistryError::NotAToggle(command.clone()));
+        }
+        let item = BarItem::Toggle {
+            command: command.clone(),
+            icon,
+        };
+        self.ui.push_bar_item(panel, group, item);
+        Ok(())
+    }
+
+    /// Adds a dropdown to the `group` of the top bar of `panel`, after the items that group already
+    /// holds. Its button shows the entry whose check is on, or `label` while none is; the key
+    /// `bar.<name>` in the string tables names the dropdown, and `label` is its English fallback.
+    ///
+    /// The panel must be registered in the engine registry (`UnknownPanel`). Every command of a
+    /// fixed list must be registered (`UnknownCommand`) and have a choice check (`NotAChoice`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::PanelId;
+    /// use seamwright_cmd::builtin::builtin_registry;
+    /// use seamwright_doc::QualifiedName;
+    /// use seamwright_ui::{BarEntries, BarGroup, UiMod, UiRegistrar, UiRegistry, UiRegistryError};
+    ///
+    /// struct Bar;
+    ///
+    /// impl UiMod for Bar {
+    ///     fn namespace(&self) -> &str {
+    ///         "notes"
+    ///     }
+    ///
+    ///     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+    ///         let panel = PanelId::parse("notes.list").unwrap();
+    ///         let name = QualifiedName::parse("notes.mode").unwrap();
+    ///         registrar.bar_dropdown(&panel, BarGroup::Start, &name, "Mode", BarEntries::Fixed(Vec::new()))
+    ///     }
+    /// }
+    ///
+    /// // The built-in registry has no panel `notes.list`, so the dropdown is refused.
+    /// let registry = builtin_registry().unwrap();
+    /// let error = UiRegistry::build(&registry, &[&Bar as &dyn UiMod]).err();
+    /// assert!(matches!(error, Some(UiRegistryError::UnknownPanel(_))));
+    /// ```
+    pub fn bar_dropdown(
+        &mut self,
+        panel: &PanelId,
+        group: BarGroup,
+        name: &QualifiedName,
+        label: &str,
+        entries: BarEntries,
+    ) -> Result<(), UiRegistryError> {
+        if self.registry.panel(panel).is_none() {
+            return Err(UiRegistryError::UnknownPanel(panel.clone()));
+        }
+        if let BarEntries::Fixed(commands) = &entries {
+            for command in commands {
+                let Some(def) = self.registry.command(command) else {
+                    return Err(UiRegistryError::UnknownCommand(command.clone()));
+                };
+                if !matches!(def.checked, Some((CheckKind::Choice, _))) {
+                    return Err(UiRegistryError::NotAChoice(command.clone()));
+                }
+            }
+        }
+        let item = BarItem::Dropdown {
+            name: name.clone(),
+            label: label.to_owned(),
+            entries,
+        };
+        self.ui.push_bar_item(panel, group, item);
+        Ok(())
+    }
+
+    /// Adds a number field for `command` to the `group` of the top bar of `panel`, after the items
+    /// that group already holds. The field shows the value the command's start function gives for
+    /// its one parameter; a committed value runs the command with it.
+    ///
+    /// The panel and the command must be registered in the engine registry (`UnknownPanel`,
+    /// `UnknownCommand`). The command must have a start function and exactly one parameter, a number
+    /// (`NotANumberCommand`). A command has one item in a panel's bar (`DuplicatePlacement`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandId, PanelId};
+    /// use seamwright_cmd::builtin::{CMD_NEW, builtin_registry};
+    /// use seamwright_ui::{BarGroup, UiMod, UiRegistrar, UiRegistry, UiRegistryError};
+    ///
+    /// struct Bar;
+    ///
+    /// impl UiMod for Bar {
+    ///     fn namespace(&self) -> &str {
+    ///         "notes"
+    ///     }
+    ///
+    ///     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+    ///         let panel = PanelId::parse("notes.list").unwrap();
+    ///         let new = CommandId::parse(CMD_NEW).unwrap();
+    ///         registrar.bar_number(&panel, BarGroup::End, &new)
+    ///     }
+    /// }
+    ///
+    /// // The built-in registry has no panel `notes.list`, so the field is refused.
+    /// let registry = builtin_registry().unwrap();
+    /// let error = UiRegistry::build(&registry, &[&Bar as &dyn UiMod]).err();
+    /// assert!(matches!(error, Some(UiRegistryError::UnknownPanel(_))));
+    /// ```
+    pub fn bar_number(
+        &mut self,
+        panel: &PanelId,
+        group: BarGroup,
+        command: &CommandId,
+    ) -> Result<(), UiRegistryError> {
+        let def = self.check_bar_command(panel, command)?;
+        let one_number =
+            matches!(def.params.defs(), [only] if matches!(only.ty, ParamType::Number { .. }));
+        if def.start.is_none() || !one_number {
+            return Err(UiRegistryError::NotANumberCommand(command.clone()));
+        }
+        let item = BarItem::Number {
+            command: command.clone(),
+        };
+        self.ui.push_bar_item(panel, group, item);
+        Ok(())
+    }
+
+    /// The definition of `command`, once `panel` and `command` are known to the engine registry and
+    /// the command has no item in the bar of `panel` yet.
+    fn check_bar_command(
+        &self,
+        panel: &PanelId,
+        command: &CommandId,
+    ) -> Result<&CommandDef, UiRegistryError> {
+        if self.registry.panel(panel).is_none() {
+            return Err(UiRegistryError::UnknownPanel(panel.clone()));
+        }
+        let Some(def) = self.registry.command(command) else {
+            return Err(UiRegistryError::UnknownCommand(command.clone()));
+        };
+        if self.ui.has_bar_command(panel, command) {
+            return Err(UiRegistryError::DuplicatePlacement(command.to_string()));
+        }
+        Ok(def)
+    }
 }
 
 /// The section `place` names, if the menus have it.
@@ -819,9 +1067,46 @@ pub struct UiRegistry {
     panel_edges: BTreeMap<PanelId, PanelEdge>,
     /// The commands each button's dropdown lists.
     dropdowns: BTreeMap<CommandId, Vec<CommandId>>,
+    /// The top bar items of each panel.
+    bars: BTreeMap<PanelId, PanelBar>,
+}
+
+/// The top bar items of one panel, by group, in registration order.
+#[derive(Default)]
+struct PanelBar {
+    /// The items of the start group.
+    start: Vec<BarItem>,
+    /// The items of the end group.
+    end: Vec<BarItem>,
 }
 
 impl UiRegistry {
+    /// Adds `item` after the items of `group` in the bar of `panel`.
+    fn push_bar_item(&mut self, panel: &PanelId, group: BarGroup, item: BarItem) {
+        let bar = self.bars.entry(panel.clone()).or_default();
+        match group {
+            BarGroup::Start => bar.start.push(item),
+            BarGroup::End => bar.end.push(item),
+        }
+    }
+
+    /// Whether a button, toggle or number field of `command` is in the bar of `panel`.
+    fn has_bar_command(&self, panel: &PanelId, command: &CommandId) -> bool {
+        let Some(bar) = self.bars.get(panel) else {
+            return false;
+        };
+        bar.start.iter().chain(&bar.end).any(|item| match item {
+            BarItem::Button {
+                command: placed, ..
+            }
+            | BarItem::Toggle {
+                command: placed, ..
+            }
+            | BarItem::Number { command: placed } => placed == command,
+            BarItem::Dropdown { .. } => false,
+        })
+    }
+
     /// Whether `command` has a button in the shared row or in a panel's row.
     fn has_button(&self, command: &CommandId) -> bool {
         let action = Action::Command(command.clone());
@@ -998,6 +1283,44 @@ impl UiRegistry {
     /// ```
     pub fn toolbar_choices(&self, command: &CommandId) -> &[CommandId] {
         self.dropdowns.get(command).map_or(&[], Vec::as_slice)
+    }
+
+    /// The top bar items of `group` in the bar of `panel`, in registration order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::PanelId;
+    /// use seamwright_cmd::builtin::builtin_registry;
+    /// use seamwright_ui::{BarGroup, UiRegistry};
+    ///
+    /// let ui = UiRegistry::build(&builtin_registry().unwrap(), &[]).unwrap();
+    /// let panel = PanelId::parse("notes.list").unwrap();
+    /// assert!(ui.bar_items(&panel, BarGroup::Start).is_empty());
+    /// ```
+    pub fn bar_items(&self, panel: &PanelId, group: BarGroup) -> &[BarItem] {
+        let Some(bar) = self.bars.get(panel) else {
+            return &[];
+        };
+        match group {
+            BarGroup::Start => &bar.start,
+            BarGroup::End => &bar.end,
+        }
+    }
+
+    /// The names of every dropdown of every top bar.
+    #[cfg(test)]
+    pub(crate) fn bar_dropdown_names(&self) -> Vec<&QualifiedName> {
+        let items = self
+            .bars
+            .values()
+            .flat_map(|bar| bar.start.iter().chain(&bar.end));
+        items
+            .filter_map(|item| match item {
+                BarItem::Dropdown { name, .. } => Some(name),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Whether a mod placed `command` in a section.

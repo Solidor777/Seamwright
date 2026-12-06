@@ -21,6 +21,7 @@ use crate::generic_panel::draw_content;
 use crate::panel_context::{PaneFocus, PanelEffect, PanelEnv};
 use crate::settings_file::{SettingsError, SettingsFile, SettingsLoad};
 use crate::shell_mod::{CMD_RESET_LAYOUT, PANEL_DOCUMENT, toggle_panel_command};
+use crate::top_bar::{self, BarGroup};
 use crate::unit_overrides::UnitOverrides;
 use crate::{LengthUnit, PanelContext, PanelEdge, PanelView, Strings, Text, UiRegistry};
 
@@ -36,6 +37,9 @@ pub(crate) const LAYOUTS_VERSION: u32 = 2;
 
 /// The value of the `format` field of the layouts file.
 pub(crate) const LAYOUTS_TAG: &str = "seamwright-layouts";
+
+/// The empty space between the bottom of a panel's top bar and its view, in points.
+const BAR_MARGIN: f32 = 2.0;
 
 /// The source of the tree's interface id, which is the same in every run.
 const TREE_ID: &str = "seamwright_dock";
@@ -615,6 +619,19 @@ struct DockBehavior<'a> {
 }
 
 impl DockBehavior<'_> {
+    /// Draws the view of `panel` into the part `rect` of `ui`, clipped to it.
+    fn draw_view_in(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        panel: &PanelId,
+        focus: PaneFocus,
+    ) {
+        let mut inner = ui.new_child(egui::UiBuilder::new().id_salt("view_area").max_rect(rect));
+        inner.set_clip_rect(rect.intersect(ui.clip_rect()));
+        self.draw_view(&mut inner, panel, focus);
+    }
+
     /// Draws the registered view of `panel` into `ui`, made once from its factory, or else the
     /// panel's content.
     fn draw_view(&mut self, ui: &mut egui::Ui, panel: &PanelId, focus: PaneFocus) {
@@ -667,13 +684,33 @@ impl Behavior<Pane> for DockBehavior<'_> {
             focused,
             requested: focused && std::mem::take(self.focus_requested),
         };
+        let (start, end) = (
+            self.factories.bar_items(&panel, BarGroup::Start),
+            self.factories.bar_items(&panel, BarGroup::End),
+        );
+        let has_bar = !start.is_empty() || !end.is_empty();
+        let rest = if has_bar {
+            let mut bar = ui.new_child(egui::UiBuilder::new().id_salt("top_bar").max_rect(area));
+            let mut context = PanelContext::new(self.env, &panel, focus, self.effects);
+            top_bar::show(&mut bar, &mut context, start, end);
+            let below = bar.min_rect().max.y + BAR_MARGIN;
+            let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
+            ui.painter().hline(area.x_range(), below, stroke);
+            egui::Rect::from_min_max(egui::pos2(area.min.x, below), area.max)
+        } else {
+            area
+        };
         let items = self.factories.panel_toolbar_items(&panel);
         if items.is_empty() {
-            self.draw_view(ui, &panel, focus);
+            if has_bar {
+                self.draw_view_in(ui, rest, &panel, focus);
+            } else {
+                self.draw_view(ui, &panel, focus);
+            }
         } else {
             let width = button_row::grid_width(ui);
             let edge = self.factories.panel_toolbar_edge(&panel);
-            let (grid_rect, view_rect) = split_for_grid(area, width, edge);
+            let (grid_rect, view_rect) = split_for_grid(rest, width, edge);
             let mut grid = ui.new_child(
                 egui::UiBuilder::new()
                     .id_salt("tool_grid_area")
@@ -698,14 +735,8 @@ impl Behavior<Pane> for DockBehavior<'_> {
                 _ => grid_rect.max.x,
             };
             let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
-            ui.painter().vline(edge_x, area.y_range(), stroke);
-            let mut inner = ui.new_child(
-                egui::UiBuilder::new()
-                    .id_salt("view_area")
-                    .max_rect(view_rect),
-            );
-            inner.set_clip_rect(view_rect.intersect(ui.clip_rect()));
-            self.draw_view(&mut inner, &panel, focus);
+            ui.painter().vline(edge_x, rest.y_range(), stroke);
+            self.draw_view_in(ui, view_rect, &panel, focus);
         }
         if focused {
             let stroke = ui.visuals().widgets.active.bg_stroke;

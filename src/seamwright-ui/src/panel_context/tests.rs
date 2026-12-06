@@ -44,6 +44,7 @@ fn with_context(
         platform: Platform::Windows,
         gpu_available: false,
         keys_blocked: false,
+        interface: &InterfaceSettings::new(1.0),
     };
     let panel = PanelId::parse("shell.document").unwrap();
     let mut context = PanelContext::new(env, &panel, PaneFocus::default(), effects);
@@ -147,6 +148,7 @@ fn the_focus_request_is_taken_once() {
         platform: Platform::Linux,
         gpu_available: false,
         keys_blocked: false,
+        interface: &InterfaceSettings::new(1.0),
     };
     let panel = PanelId::parse("shell.document").unwrap();
     let focus = PaneFocus {

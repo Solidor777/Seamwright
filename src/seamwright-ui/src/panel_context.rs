@@ -7,7 +7,9 @@
 
 use std::collections::BTreeMap;
 
-use seamwright_cmd::{Action, CommandId, PanelId, Platform, Selection, Session, ToolId, ToolInput};
+use seamwright_cmd::{
+    Action, CommandId, InterfaceSettings, PanelId, Platform, Selection, Session, ToolId, ToolInput,
+};
 use seamwright_doc::{GestureId, ParamValues};
 
 use crate::unit_overrides::UnitOverrides;
@@ -74,6 +76,8 @@ pub(crate) struct PanelEnv<'a> {
     /// Whether a key press goes to something other than a shortcut: a text field has the focus, or
     /// the parameter prompt, the command palette or a dialog is open.
     pub(crate) keys_blocked: bool,
+    /// The interface settings a command's start function reads.
+    pub(crate) interface: &'a InterfaceSettings,
 }
 
 /// Draws the menu entry of `command` and returns whether it was clicked. A command no mod
@@ -150,6 +154,8 @@ pub struct PanelContext<'a> {
     gpu_available: bool,
     /// Whether a key press goes to something other than a shortcut.
     keys_blocked: bool,
+    /// The interface settings a command's start function reads.
+    interface: &'a InterfaceSettings,
     /// Whether the pane is the one the keyboard chose or the pointer last clicked.
     focused: bool,
     /// Whether the pane received the focus by keyboard and the view has not yet been told.
@@ -177,6 +183,7 @@ impl<'a> PanelContext<'a> {
             platform: env.platform,
             gpu_available: env.gpu_available,
             keys_blocked: env.keys_blocked,
+            interface: env.interface,
             focused: focus.focused,
             focus_requested: focus.requested,
             effects,
@@ -489,7 +496,14 @@ impl<'a> PanelContext<'a> {
     /// }
     /// ```
     pub fn command_menu_item(&mut self, ui: &mut egui::Ui, command: &CommandId) {
-        let env = PanelEnv {
+        if command_entry(ui, self.env(), command) {
+            self.invoke(command.clone());
+        }
+    }
+
+    /// What every pane of this frame reads, as the context holds it.
+    pub(crate) fn env(&self) -> PanelEnv<'a> {
+        PanelEnv {
             session: self.session,
             strings: self.strings,
             units: self.units,
@@ -499,10 +513,13 @@ impl<'a> PanelContext<'a> {
             platform: self.platform,
             gpu_available: self.gpu_available,
             keys_blocked: self.keys_blocked,
-        };
-        if command_entry(ui, env, command) {
-            self.invoke(command.clone());
+            interface: self.interface,
         }
+    }
+
+    /// The interface settings a command's start function reads, such as the canvas snap step.
+    pub(crate) fn interface(&self) -> &InterfaceSettings {
+        self.interface
     }
 
     /// The name of `command` as menus show it, or `None` for a command no mod registered.

@@ -3,8 +3,10 @@
 
 use seamwright_cmd::builtin::{CMD_CLOSE, CMD_NEW, CMD_OPEN, CMD_SAVE, builtin_registry};
 use seamwright_cmd::{
-    CommandDef, DockSide, Mod, PanelContent, PanelDef, Registrar, Registry, RegistryError,
+    CheckKind, CommandDef, DockSide, Mod, PanelContent, PanelDef, Registrar, Registry,
+    RegistryError,
 };
+use seamwright_doc::{ParamDef, ParamName, ParamSchema, ParamValues};
 
 use super::*;
 
@@ -583,4 +585,229 @@ impl Mod for PanelAndCommandsMod {
             |_context, _params| Ok(()),
         ))
     }
+}
+
+/// A command that takes the parameters `defs`, each a number in millimetres, with a start function
+/// when `start` is true.
+fn number_command(id: &str, count: usize, start: bool) -> CommandDef {
+    let defs = (0..count)
+        .map(|n| ParamDef {
+            name: ParamName::new(&format!("size{n}")).unwrap(),
+            label: "Size".into(),
+            ty: ParamType::Number {
+                unit: seamwright_doc::Unit::Millimetre,
+                min: 0.0,
+                max: 1000.0,
+            },
+            default: None,
+        })
+        .collect();
+    let def = CommandDef::new(
+        CommandId::parse(id).unwrap(),
+        "Size",
+        |_context, _params| Ok(()),
+    )
+    .with_params(ParamSchema::new(defs).unwrap().grouped_as_options());
+    if start {
+        def.with_start(|_session, _interface| ParamValues::new())
+    } else {
+        def
+    }
+}
+
+/// An engine mod whose commands cover each check and each parameter shape a bar item can meet.
+struct BarCommands;
+
+impl Mod for BarCommands {
+    fn namespace(&self) -> &str {
+        "barcmd"
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        registrar.section(1, None)?;
+        let command =
+            |id: &str| CommandDef::new(CommandId::parse(id).unwrap(), "Bar", |_, _| Ok(()));
+        registrar.command(command("barcmd.flag").with_checked(CheckKind::Toggle, |_| false))?;
+        registrar.command(command("barcmd.mode_a").with_checked(CheckKind::Choice, |_| true))?;
+        registrar.command(command("barcmd.mode_b").with_checked(CheckKind::Choice, |_| false))?;
+        registrar.command(number_command("barcmd.size", 1, true))?;
+        registrar.command(number_command("barcmd.pair", 2, true))?;
+        registrar.command(number_command("barcmd.no_start", 1, false))
+    }
+}
+
+/// The command `barcmd.<name>`.
+fn bar_command(name: &str) -> CommandId {
+    CommandId::parse(&format!("barcmd.{name}")).unwrap()
+}
+
+/// The error the interface mod that registers through `register` is refused with, if any.
+fn bar_error(
+    register: fn(&mut UiRegistrar<'_>) -> Result<(), UiRegistryError>,
+) -> Option<UiRegistryError> {
+    let registry = Registry::from_mods([&ViewMod as &dyn Mod, &BarCommands]).unwrap();
+    let ui = Ui {
+        namespace: "view",
+        register,
+    };
+    UiRegistry::build(&registry, &[&ui as &dyn UiMod]).err()
+}
+
+/// Items keep their registration order inside each group, and the groups are separate.
+#[test]
+fn bar_items_keep_their_order_per_group() {
+    let registry = Registry::from_mods([&ViewMod as &dyn Mod, &BarCommands]).unwrap();
+    let register: fn(&mut UiRegistrar<'_>) -> Result<(), UiRegistryError> = |registrar| {
+        registrar.bar_button(&list(), BarGroup::Start, &wave(), Icon::NEW)?;
+        registrar.bar_toggle(&list(), BarGroup::Start, &bar_command("flag"), Icon::NEW)?;
+        registrar.bar_number(&list(), BarGroup::End, &bar_command("size"))?;
+        let name = QualifiedName::parse("view.mode").unwrap();
+        let fixed = BarEntries::Fixed(vec![bar_command("mode_a"), bar_command("mode_b")]);
+        registrar.bar_dropdown(&list(), BarGroup::End, &name, "Mode", fixed)
+    };
+    let ui = Ui {
+        namespace: "view",
+        register,
+    };
+    let ui = UiRegistry::build(&registry, &[&ui as &dyn UiMod]).unwrap();
+    let start = ui.bar_items(&list(), BarGroup::Start);
+    assert!(matches!(&start[0], BarItem::Button { command, .. } if *command == wave()));
+    assert!(
+        matches!(&start[1], BarItem::Toggle { command, .. } if *command == bar_command("flag"))
+    );
+    assert_eq!(start.len(), 2);
+    let end = ui.bar_items(&list(), BarGroup::End);
+    assert!(matches!(&end[0], BarItem::Number { command } if *command == bar_command("size")));
+    assert!(matches!(&end[1], BarItem::Dropdown { label, .. } if label == "Mode"));
+    assert_eq!(end.len(), 2);
+}
+
+/// Every kind of bar item on a panel no mod registered is refused.
+#[test]
+fn a_bar_item_on_an_unknown_panel_is_refused() {
+    let ghost = || PanelId::parse("view.ghost").unwrap();
+    let errors = [
+        bar_error(|r| {
+            r.bar_button(
+                &PanelId::parse("view.ghost").unwrap(),
+                BarGroup::Start,
+                &wave(),
+                Icon::NEW,
+            )
+        }),
+        bar_error(|r| {
+            let panel = PanelId::parse("view.ghost").unwrap();
+            r.bar_toggle(&panel, BarGroup::Start, &bar_command("flag"), Icon::NEW)
+        }),
+        bar_error(|r| {
+            let panel = PanelId::parse("view.ghost").unwrap();
+            let name = QualifiedName::parse("view.mode").unwrap();
+            r.bar_dropdown(
+                &panel,
+                BarGroup::Start,
+                &name,
+                "Mode",
+                BarEntries::Fixed(Vec::new()),
+            )
+        }),
+        bar_error(|r| {
+            let panel = PanelId::parse("view.ghost").unwrap();
+            r.bar_number(&panel, BarGroup::Start, &bar_command("size"))
+        }),
+    ];
+    for error in errors {
+        assert_eq!(error, Some(UiRegistryError::UnknownPanel(ghost())));
+    }
+}
+
+/// A command that no mod registered is refused as an item, and as an entry of a fixed list.
+#[test]
+fn a_bar_item_with_an_unknown_command_is_refused() {
+    let ghost = CommandId::parse("view.ghost").unwrap();
+    let button = bar_error(|r| {
+        let ghost = CommandId::parse("view.ghost").unwrap();
+        r.bar_button(&list(), BarGroup::Start, &ghost, Icon::NEW)
+    });
+    assert_eq!(button, Some(UiRegistryError::UnknownCommand(ghost.clone())));
+    let fixed = bar_error(|r| {
+        let name = QualifiedName::parse("view.mode").unwrap();
+        let ghost = CommandId::parse("view.ghost").unwrap();
+        r.bar_dropdown(
+            &list(),
+            BarGroup::Start,
+            &name,
+            "Mode",
+            BarEntries::Fixed(vec![ghost]),
+        )
+    });
+    assert_eq!(fixed, Some(UiRegistryError::UnknownCommand(ghost)));
+}
+
+/// A toggle needs a command whose check is a toggle: a command with no check or with a choice
+/// check is refused.
+#[test]
+fn a_bar_toggle_needs_a_toggle_command() {
+    let plain = bar_error(|r| r.bar_toggle(&list(), BarGroup::Start, &wave(), Icon::NEW));
+    assert_eq!(plain, Some(UiRegistryError::NotAToggle(wave())));
+    let choice =
+        bar_error(|r| r.bar_toggle(&list(), BarGroup::Start, &bar_command("mode_a"), Icon::NEW));
+    assert_eq!(
+        choice,
+        Some(UiRegistryError::NotAToggle(bar_command("mode_a")))
+    );
+}
+
+/// Every command of a fixed list needs a choice check.
+#[test]
+fn a_fixed_dropdown_entry_needs_a_choice_command() {
+    let toggle = bar_error(|r| {
+        let name = QualifiedName::parse("view.mode").unwrap();
+        let entries = BarEntries::Fixed(vec![bar_command("mode_a"), bar_command("flag")]);
+        r.bar_dropdown(&list(), BarGroup::Start, &name, "Mode", entries)
+    });
+    assert_eq!(
+        toggle,
+        Some(UiRegistryError::NotAChoice(bar_command("flag")))
+    );
+    let plain = bar_error(|r| {
+        let name = QualifiedName::parse("view.mode").unwrap();
+        r.bar_dropdown(
+            &list(),
+            BarGroup::Start,
+            &name,
+            "Mode",
+            BarEntries::Fixed(vec![wave()]),
+        )
+    });
+    assert_eq!(plain, Some(UiRegistryError::NotAChoice(wave())));
+}
+
+/// A number item needs a start function and exactly one number parameter.
+#[test]
+fn a_bar_number_needs_one_number_parameter_and_a_start() {
+    for name in ["pair", "no_start"] {
+        let error = bar_error(match name {
+            "pair" => |r| r.bar_number(&list(), BarGroup::End, &bar_command("pair")),
+            _ => |r| r.bar_number(&list(), BarGroup::End, &bar_command("no_start")),
+        });
+        assert_eq!(
+            error,
+            Some(UiRegistryError::NotANumberCommand(bar_command(name)))
+        );
+    }
+    let none = bar_error(|r| r.bar_number(&list(), BarGroup::End, &wave()));
+    assert_eq!(none, Some(UiRegistryError::NotANumberCommand(wave())));
+}
+
+/// One command has one item in a panel's bar, even across the two groups.
+#[test]
+fn the_same_command_twice_in_one_bar_is_refused() {
+    let error = bar_error(|r| {
+        r.bar_button(&list(), BarGroup::Start, &wave(), Icon::NEW)?;
+        r.bar_button(&list(), BarGroup::End, &wave(), Icon::NEW)
+    });
+    assert_eq!(
+        error,
+        Some(UiRegistryError::DuplicatePlacement("view.wave".to_owned()))
+    );
 }

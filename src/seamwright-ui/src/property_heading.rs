@@ -30,7 +30,7 @@ pub(crate) fn property_heading(
 }
 
 /// The list of the default entry and the length units, named after the property `label`.
-fn unit_list(
+pub(crate) fn unit_list(
     ui: &mut egui::Ui,
     label: &str,
     choice: Option<LengthUnit>,

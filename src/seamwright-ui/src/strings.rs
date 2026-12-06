@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 
 use seamwright_cmd::{CommandDef, CommandId, FormatDef, PanelDef, Registry, ToolDef, ToolId};
 use seamwright_doc::{
-    ChoiceOption, KindId, KindSchema, Message, Namespace, ParamDef, ParamGroup, ParamName, Unit,
-    Value,
+    ChoiceOption, KindId, KindSchema, Message, Namespace, ParamDef, ParamGroup, ParamName,
+    QualifiedName, Unit, Value,
 };
 use serde_json::Value as Json;
 
@@ -797,6 +797,11 @@ impl Strings {
     /// ```
     pub fn command_label(&self, command: &CommandDef) -> String {
         self.label(&format!("command.{}", command.id), &command.label)
+    }
+
+    /// The name of a top bar dropdown: the text of `bar.<name>`, else `label`.
+    pub(crate) fn bar_label(&self, name: &QualifiedName, label: &str) -> String {
+        self.label(&format!("bar.{name}"), label)
     }
 
     /// The name of a tool: the text of `tool.<id>`, else the tool's own label.
