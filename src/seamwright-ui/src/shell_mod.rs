@@ -146,7 +146,7 @@ pub(crate) fn assemble_registry(
 ) -> Result<(Registry, BTreeMap<CommandId, PanelId>), RegistryError> {
     let builtin = builtin_mods();
     let canvas_mod = CanvasMod::new(canvas.clone());
-    let view3d_mod = View3dMod::new(view3d.clone());
+    let view3d_mod = View3dMod::new(view3d.clone(), canvas.clone());
     let build = |shell: &ShellMod| {
         let before = builtin.iter().map(|a_mod| a_mod.as_ref());
         let shell: &dyn Mod = shell;

@@ -12,26 +12,38 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use seamwright_cmd::builtin::{CMD_ADD_CAPSULE, CMD_ADD_CONE, CMD_ADD_CUBE, CMD_ADD_SPHERE};
+use seamwright_cmd::builtin::{
+    CMD_ADD_CAPSULE, CMD_ADD_CONE, CMD_ADD_CUBE, CMD_ADD_SPHERE, CMD_DELETE_VIEW, CMD_RENAME_VIEW,
+    CMD_SAVE_VIEW, CMD_UPDATE_VIEW,
+};
 use seamwright_cmd::{
     CheckKind, CommandContext, CommandDef, CommandError, CommandId, DockSide, KeyChord, MessageDef,
-    Mod, PanelContent, PanelDef, PanelId, Registrar, RegistryError,
+    Mod, PanelContent, PanelDef, PanelId, Registrar, RegistryError, Session,
 };
 use seamwright_doc::scene::{KIND_VIEW, view_of};
+use seamwright_doc::view::ViewCamera;
 use seamwright_doc::{
     KindId, Message, ObjectId, ParamDef, ParamName, ParamSchema, ParamType, ParamValues,
     QualifiedName, Value,
 };
 use seamwright_render::view3d::GizmoMode;
 
-use crate::{Icon, PanelEdge, UiMod, UiRegistrar, UiRegistryError};
+use crate::canvas::CanvasShared;
+use crate::{BarEntries, BarEntry, BarGroup, Icon, PanelEdge, UiMod, UiRegistrar, UiRegistryError};
 
+mod commands;
 mod paint;
 mod view;
 
 #[cfg(test)]
 mod tests;
 
+pub(crate) use commands::{
+    CMD_AXES_RELATIVE, CMD_AXES_WORLD, CMD_DISPLAY_LIT, CMD_DISPLAY_SHADED, CMD_DISPLAY_WIREFRAME,
+    CMD_PIVOT_ORIGIN, CMD_PIVOT_SELECTION, CMD_PIVOT_SMART, CMD_PROJECTION_ORTHOGRAPHIC,
+    CMD_PROJECTION_PERSPECTIVE, CMD_SET_MOVE_STEP, CMD_SET_SCALE_STEP, CMD_SET_TURN_STEP,
+    CMD_TOGGLE_MOVE_SNAP, CMD_TOGGLE_SCALE_SNAP, CMD_TOGGLE_TURN_SNAP, camera_command,
+};
 use view::View3dView;
 
 /// The id of the 3D view panel.
@@ -97,7 +109,6 @@ impl View3dShared {
     }
 
     /// The rectangle of the last frame, or `None` before the first frame.
-    #[cfg(test)]
     pub(crate) fn rect(&self) -> Option<egui::Rect> {
         self.inner().rect
     }
@@ -201,17 +212,21 @@ pub(crate) fn after_click(
 }
 
 /// The engine mod of the namespace `view3d`: the Transform tool and gizmo mode commands, the
-/// internal command that applies a named view, and the 3D view panel.
+/// camera, projection, display, pivot, axes and snap commands, the internal command that applies
+/// a named view, and the 3D view panel.
 #[derive(Debug)]
 pub(crate) struct View3dMod {
     /// The state the mode commands set and the view reads.
     shared: View3dShared,
+    /// Where the pivot, axes and snap commands post their requests.
+    canvas: CanvasShared,
 }
 
 impl View3dMod {
-    /// The mod whose mode commands set the mode in `shared`.
-    pub(crate) fn new(shared: View3dShared) -> View3dMod {
-        View3dMod { shared }
+    /// The mod whose mode commands set the mode in `shared` and whose setting commands post to
+    /// `canvas`.
+    pub(crate) fn new(shared: View3dShared, canvas: CanvasShared) -> View3dMod {
+        View3dMod { shared, canvas }
     }
 
     /// The command `id` labelled `label` with the default shortcut `chord`: it sets the gizmo
@@ -260,6 +275,7 @@ impl Mod for View3dMod {
             not_a_view,
             "That object is not a named view.",
         ))?;
+        commands::register(&self.shared, &self.canvas, registrar)?;
         let modes = [
             (CMD_GIZMO_MOVE, "Move Gizmo", "G", GizmoMode::Move),
             (CMD_GIZMO_ROTATE, "Rotate Gizmo", "T", GizmoMode::Rotate),
@@ -276,6 +292,48 @@ impl Mod for View3dMod {
             build: Arc::new(|_session| PanelContent { items: Vec::new() }),
         })
     }
+}
+
+/// The entries of the camera list: the seven cameras, the named views of the active document and
+/// the four named-view commands. With no named view the views and their separator are left out.
+fn camera_entries(session: &Session) -> Vec<BarEntry> {
+    let run = |command: &str, params: ParamValues, label: Option<String>| BarEntry::Run {
+        command: CommandId::parse(command).expect("the command id constants are qualified names"),
+        params,
+        label,
+    };
+    let mut entries: Vec<BarEntry> = ViewCamera::ALL
+        .into_iter()
+        .map(|camera| run(camera_command(camera), ParamValues::new(), None))
+        .collect();
+    let kind = KindId::parse(KIND_VIEW).expect("the view kind constant is a qualified name");
+    let views: Vec<(ObjectId, String)> = session
+        .active_document()
+        .map(|open| {
+            let document = open.editor().document();
+            let named = document.objects_of_kind(&kind);
+            let named = named.filter_map(|object| Some((object.id(), view_of(object)?.name)));
+            named.collect()
+        })
+        .unwrap_or_default();
+    if !views.is_empty() {
+        entries.push(BarEntry::Separator);
+        let view = ParamName::new(PARAM_VIEW).expect("the parameter name is valid");
+        for (id, name) in views {
+            let params = ParamValues::from([(view.clone(), Value::Ref(Some(id)))]);
+            entries.push(run(CMD_APPLY_VIEW, params, Some(name)));
+        }
+    }
+    entries.push(BarEntry::Separator);
+    for command in [
+        CMD_SAVE_VIEW,
+        CMD_UPDATE_VIEW,
+        CMD_RENAME_VIEW,
+        CMD_DELETE_VIEW,
+    ] {
+        entries.push(run(command, ParamValues::new(), None));
+    }
+    entries
 }
 
 /// The interface mod of the namespace `view3d`: the 3D view.
@@ -316,6 +374,46 @@ impl UiMod for View3dUiMod {
         let tool = parse(CMD_TRANSFORM_TOOL);
         registrar.panel_toolbar_item(&panel, &tool, Icon::TRANSFORM)?;
         let modes = [CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE].map(parse);
-        registrar.toolbar_dropdown(&tool, &modes)
+        registrar.toolbar_dropdown(&tool, &modes)?;
+        let dropdown = |name: &str| QualifiedName::parse(name).expect("the bar name is qualified");
+        let camera = BarEntries::Built(Arc::new(camera_entries));
+        registrar.bar_dropdown(
+            &panel,
+            BarGroup::Start,
+            &dropdown("view3d.camera"),
+            "Camera",
+            camera,
+        )?;
+        let fixed = |ids: &[&str]| BarEntries::Fixed(ids.iter().map(|id| parse(id)).collect());
+        let projection = fixed(&[CMD_PROJECTION_PERSPECTIVE, CMD_PROJECTION_ORTHOGRAPHIC]);
+        let name = dropdown("view3d.projection");
+        registrar.bar_dropdown(&panel, BarGroup::Start, &name, "Projection", projection)?;
+        let display = fixed(&[CMD_DISPLAY_WIREFRAME, CMD_DISPLAY_SHADED, CMD_DISPLAY_LIT]);
+        let name = dropdown("view3d.display");
+        registrar.bar_dropdown(&panel, BarGroup::Start, &name, "Display", display)?;
+        let pivot = fixed(&[CMD_PIVOT_ORIGIN, CMD_PIVOT_SELECTION, CMD_PIVOT_SMART]);
+        let name = dropdown("view3d.pivot");
+        registrar.bar_dropdown(&panel, BarGroup::End, &name, "Pivot", pivot)?;
+        let axes = fixed(&[CMD_AXES_WORLD, CMD_AXES_RELATIVE]);
+        let name = dropdown("view3d.axes");
+        registrar.bar_dropdown(&panel, BarGroup::End, &name, "Axes", axes)?;
+        let snaps = [
+            (
+                CMD_TOGGLE_MOVE_SNAP,
+                Icon::ARROWS_UP_DOWN_LEFT_RIGHT,
+                CMD_SET_MOVE_STEP,
+            ),
+            (CMD_TOGGLE_TURN_SNAP, Icon::ROTATE, CMD_SET_TURN_STEP),
+            (
+                CMD_TOGGLE_SCALE_SNAP,
+                Icon::UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER,
+                CMD_SET_SCALE_STEP,
+            ),
+        ];
+        for (toggle, icon, step) in snaps {
+            registrar.bar_toggle(&panel, BarGroup::End, &parse(toggle), icon)?;
+            registrar.bar_number(&panel, BarGroup::End, &parse(step))?;
+        }
+        Ok(())
     }
 }

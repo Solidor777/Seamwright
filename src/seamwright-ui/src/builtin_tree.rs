@@ -43,8 +43,15 @@ use crate::shell_mod::{
     CMD_COMMAND_PALETTE, CMD_FOCUS_NEXT_PANEL, CMD_NEXT_DOCUMENT, CMD_PREFERENCES,
     CMD_PREVIOUS_DOCUMENT, CMD_QUIT, CMD_RESET_LAYOUT, CMD_SAVE_LAYOUT,
 };
-use crate::view3d::{CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE, CMD_TRANSFORM_TOOL};
+use crate::view3d::{
+    CMD_AXES_RELATIVE, CMD_AXES_WORLD, CMD_DISPLAY_LIT, CMD_DISPLAY_SHADED, CMD_DISPLAY_WIREFRAME,
+    CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE, CMD_PIVOT_ORIGIN, CMD_PIVOT_SELECTION,
+    CMD_PIVOT_SMART, CMD_PROJECTION_ORTHOGRAPHIC, CMD_PROJECTION_PERSPECTIVE, CMD_SET_MOVE_STEP,
+    CMD_SET_SCALE_STEP, CMD_SET_TURN_STEP, CMD_TOGGLE_MOVE_SNAP, CMD_TOGGLE_SCALE_SNAP,
+    CMD_TOGGLE_TURN_SNAP, CMD_TRANSFORM_TOOL, camera_command,
+};
 use crate::{MenuSection, UiRegistrar, UiRegistryError};
+use seamwright_doc::view::ViewCamera;
 
 /// One entry of a section: the id of a command or a tool.
 #[derive(Clone, Copy)]
@@ -108,16 +115,7 @@ const VIEW: &Rows = &[
             Command(CMD_ZOOM_TO),
         ],
     ),
-    (
-        VIEW_NAVIGATION,
-        &[
-            Command(CMD_TOGGLE_AUTOPAN),
-            Command(CMD_SAVE_VIEW),
-            Command(CMD_UPDATE_VIEW),
-            Command(CMD_RENAME_VIEW),
-            Command(CMD_DELETE_VIEW),
-        ],
-    ),
+    (VIEW_NAVIGATION, &[Command(CMD_TOGGLE_AUTOPAN)]),
     (
         SHOW_LAYERS,
         &[
@@ -145,9 +143,64 @@ const VIEW: &Rows = &[
             Command(CMD_TOGGLE_GRID_SNAP),
             Command(CMD_TOGGLE_GUIDE_SNAP),
             Command(CMD_TOGGLE_SMART_GUIDES),
+            Command(CMD_TOGGLE_MOVE_SNAP),
+            Command(CMD_TOGGLE_TURN_SNAP),
+            Command(CMD_TOGGLE_SCALE_SNAP),
         ],
     ),
-    (SNAP_SETTINGS, &[Command(CMD_SET_SNAP_STEP)]),
+    (
+        SNAP_SETTINGS,
+        &[
+            Command(CMD_SET_SNAP_STEP),
+            Command(CMD_SET_MOVE_STEP),
+            Command(CMD_SET_TURN_STEP),
+            Command(CMD_SET_SCALE_STEP),
+        ],
+    ),
+    (
+        CAMERA_CAMERAS,
+        &[
+            Command(camera_command(ViewCamera::Free)),
+            Command(camera_command(ViewCamera::Top)),
+            Command(camera_command(ViewCamera::Bottom)),
+            Command(camera_command(ViewCamera::Front)),
+            Command(camera_command(ViewCamera::Back)),
+            Command(camera_command(ViewCamera::Left)),
+            Command(camera_command(ViewCamera::Right)),
+        ],
+    ),
+    (
+        CAMERA_PROJECTION,
+        &[
+            Command(CMD_PROJECTION_PERSPECTIVE),
+            Command(CMD_PROJECTION_ORTHOGRAPHIC),
+        ],
+    ),
+    (
+        CAMERA_PIVOT,
+        &[
+            Command(CMD_PIVOT_ORIGIN),
+            Command(CMD_PIVOT_SELECTION),
+            Command(CMD_PIVOT_SMART),
+        ],
+    ),
+    (
+        NAMED_VIEW_COMMANDS,
+        &[
+            Command(CMD_SAVE_VIEW),
+            Command(CMD_UPDATE_VIEW),
+            Command(CMD_RENAME_VIEW),
+            Command(CMD_DELETE_VIEW),
+        ],
+    ),
+    (
+        DISPLAY_MODE_COMMANDS,
+        &[
+            Command(CMD_DISPLAY_WIREFRAME),
+            Command(CMD_DISPLAY_SHADED),
+            Command(CMD_DISPLAY_LIT),
+        ],
+    ),
 ];
 
 /// The Tools menu.
@@ -170,6 +223,10 @@ const TOOLS: &Rows = &[
             Command(CMD_GIZMO_ROTATE),
             Command(CMD_GIZMO_SCALE),
         ],
+    ),
+    (
+        TRANSFORM_AXES,
+        &[Command(CMD_AXES_WORLD), Command(CMD_AXES_RELATIVE)],
     ),
     (
         TOOLS_DRAW,
