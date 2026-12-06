@@ -117,6 +117,12 @@ define_texts! {
     MenuTransform => "menu.transform",
     /// The submenu of the guide commands.
     MenuGuides => "menu.guides",
+    /// The submenu of the camera, projection and pivot commands of the 3D view.
+    MenuCamera => "menu.camera",
+    /// The submenu of the commands that save, update, rename and delete named views.
+    MenuNamedViews => "menu.named_views",
+    /// The submenu of the commands that set how the 3D view shades the scene.
+    MenuDisplayMode => "menu.display_mode",
     /// The undo entry when there is a step to undo. Placeholder: `label`.
     MenuUndoNamed => "menu.undo_named",
     /// The redo entry when there is a step to redo. Placeholder: `label`.

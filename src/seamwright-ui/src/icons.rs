@@ -105,9 +105,15 @@ impl Icon {
     pub const CARET_DOWN: Icon = Icon('\u{f0d7}');
     /// Four arrows pointing outwards, for the Transform tool.
     pub const TRANSFORM: Icon = Icon('\u{f0b2}');
+    /// Arrows up, down, left and right, for the move snap toggle.
+    pub const ARROWS_UP_DOWN_LEFT_RIGHT: Icon = Icon('\u{f047}');
+    /// A circular arrow, for the turn snap toggle.
+    pub const ROTATE: Icon = Icon('\u{f2f1}');
+    /// Two arrows pointing to opposite corners, for the scale snap toggle.
+    pub const UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER: Icon = Icon('\u{f424}');
 
     /// Every icon the interface ships.
-    pub const ALL: [Icon; 32] = [
+    pub const ALL: [Icon; 35] = [
         Icon::NEW,
         Icon::OPEN,
         Icon::SAVE,
@@ -140,6 +146,9 @@ impl Icon {
         Icon::TRANSFORM,
         Icon::CARET_DOWN,
         Icon::MAGNET,
+        Icon::ARROWS_UP_DOWN_LEFT_RIGHT,
+        Icon::ROTATE,
+        Icon::UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER,
     ];
 }
 

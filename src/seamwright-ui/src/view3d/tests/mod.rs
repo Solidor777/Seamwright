@@ -5,6 +5,8 @@ use seamwright_doc::ObjectId;
 
 use super::after_click;
 
+mod bar;
+mod commands;
 mod gizmo;
 mod picking;
 mod row;

@@ -396,6 +396,9 @@ fn a_mod_entry_placed_in_a_submenu_section_follows_the_built_ins() {
         "Snap to Grid",
         "Snap to Guides",
         "Smart Guides",
+        "Snap Moves",
+        "Snap Turns",
+        "Snap Scaling",
         "Add Note",
     ];
     assert_eq!(first_section, expected);

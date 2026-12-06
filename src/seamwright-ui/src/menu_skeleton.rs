@@ -150,6 +150,27 @@ pub(crate) const MENUS: [MenuSpec; 8] = [
                 ],
             ),
             named(
+                VIEW_3D,
+                &[
+                    submenu(
+                        Text::MenuCamera,
+                        &[
+                            named(CAMERA_CAMERAS, &[Slot::Placed]),
+                            named(CAMERA_PROJECTION, &[Slot::Placed]),
+                            named(CAMERA_PIVOT, &[Slot::Placed]),
+                        ],
+                    ),
+                    submenu(
+                        Text::MenuNamedViews,
+                        &[named(NAMED_VIEW_COMMANDS, &[Slot::Placed])],
+                    ),
+                    submenu(
+                        Text::MenuDisplayMode,
+                        &[named(DISPLAY_MODE_COMMANDS, &[Slot::Placed])],
+                    ),
+                ],
+            ),
+            named(
                 VIEW_PANELS,
                 &[
                     Slot::Placed,
@@ -173,7 +194,10 @@ pub(crate) const MENUS: [MenuSpec; 8] = [
                     Slot::Placed,
                     submenu(
                         Text::MenuTransform,
-                        &[named(TRANSFORM_COMMANDS, &[Slot::Placed])],
+                        &[
+                            named(TRANSFORM_COMMANDS, &[Slot::Placed]),
+                            named(TRANSFORM_AXES, &[Slot::Placed]),
+                        ],
                     ),
                 ],
             ),

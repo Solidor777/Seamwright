@@ -64,6 +64,24 @@ pub const SNAP_TARGETS: MenuSection = MenuSection::new("snap.targets");
 /// The group of the Snapping submenu of View that sets snapping distances.
 pub const SNAP_SETTINGS: MenuSection = MenuSection::new("snap.settings");
 
+/// The 3D group of the View menu, which holds the Camera, Named Views and Display Mode submenus.
+pub const VIEW_3D: MenuSection = MenuSection::new("view.view3d");
+
+/// The group of the Camera submenu of View that makes a camera active.
+pub const CAMERA_CAMERAS: MenuSection = MenuSection::new("camera.cameras");
+
+/// The group of the Camera submenu of View that sets the projection of the Free camera.
+pub const CAMERA_PROJECTION: MenuSection = MenuSection::new("camera.projection");
+
+/// The group of the Camera submenu of View that sets the pivot mode.
+pub const CAMERA_PIVOT: MenuSection = MenuSection::new("camera.pivot");
+
+/// The commands of the Named Views submenu of View.
+pub const NAMED_VIEW_COMMANDS: MenuSection = MenuSection::new("named_views.commands");
+
+/// The commands of the Display Mode submenu of View.
+pub const DISPLAY_MODE_COMMANDS: MenuSection = MenuSection::new("display_mode.commands");
+
 /// The panels group of the View menu, which holds the Panels submenu.
 pub const VIEW_PANELS: MenuSection = MenuSection::new("view.panels");
 
@@ -75,6 +93,9 @@ pub const TOOLS_MODES: MenuSection = MenuSection::new("tools.modes");
 
 /// The commands of the Transform submenu of Tools: the transform tool and its modes.
 pub const TRANSFORM_COMMANDS: MenuSection = MenuSection::new("transform.commands");
+
+/// The group of the Transform submenu of Tools that chooses the axes of the transform gizmo.
+pub const TRANSFORM_AXES: MenuSection = MenuSection::new("transform.axes");
 
 /// The drawing group of the Tools menu: tools that draw new pieces.
 pub const TOOLS_DRAW: MenuSection = MenuSection::new("tools.draw");
@@ -164,7 +185,7 @@ pub const HELP_PALETTE: MenuSection = MenuSection::new("help.palette");
 pub const HELP_MORE: MenuSection = MenuSection::new("help.more");
 
 /// Every section a registration may name, in menu order.
-pub(crate) const PLACEABLE: [MenuSection; 52] = [
+pub(crate) const PLACEABLE: [MenuSection; 59] = [
     FILE_DOCUMENT,
     FILE_SAVE,
     FILE_EXCHANGE,
@@ -184,10 +205,17 @@ pub(crate) const PLACEABLE: [MenuSection; 52] = [
     SHOW_SETTINGS,
     SNAP_TARGETS,
     SNAP_SETTINGS,
+    VIEW_3D,
+    CAMERA_CAMERAS,
+    CAMERA_PROJECTION,
+    CAMERA_PIVOT,
+    NAMED_VIEW_COMMANDS,
+    DISPLAY_MODE_COMMANDS,
     VIEW_PANELS,
     VIEW_MORE,
     TOOLS_MODES,
     TRANSFORM_COMMANDS,
+    TRANSFORM_AXES,
     TOOLS_DRAW,
     TOOLS_INTERNAL,
     TOOLS_MODIFY,
