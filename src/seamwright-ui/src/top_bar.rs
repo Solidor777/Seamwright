@@ -157,7 +157,8 @@ impl Listing<'_> {
 /// One row holds both groups when it is wide enough. Otherwise the end group moves to the next
 /// row, and a group wider than a row wraps within itself, so no control leaves `ui`. The width
 /// of the end group is the one measured in the frame before; the first frame places it at the
-/// left edge of its row.
+/// left edge of the row below, and the measure of that row (from the left edge of `ui`) is the
+/// width the next frame uses.
 pub(crate) fn show(
     ui: &mut egui::Ui,
     cx: &mut PanelContext<'_>,
@@ -175,15 +176,21 @@ pub(crate) fn show(
             return;
         }
         let gap = ui.spacing().item_spacing.x;
-        if ui.available_width() < remembered + gap {
+        if ui.available_size_before_wrap().x < remembered + gap {
             ui.end_row();
         }
-        ui.add_space((ui.available_width() - remembered).max(0.0));
-        let from = ui.cursor().min.x;
+        ui.add_space((ui.available_size_before_wrap().x - remembered - gap).max(0.0));
+        let before = ui.cursor().min;
         for item in end {
             draw_item(ui, cx, item);
         }
-        measured = (ui.cursor().min.x - from - gap).max(0.0);
+        let after = ui.cursor().min;
+        let from = if after.y > before.y {
+            ui.max_rect().min.x
+        } else {
+            before.x
+        };
+        measured = (after.x - from - gap).max(0.0);
     });
     if (measured - remembered).abs() > 0.5 {
         ui.data_mut(|data| data.insert_temp(memory, measured));

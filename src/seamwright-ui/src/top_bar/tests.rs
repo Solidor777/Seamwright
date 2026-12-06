@@ -149,6 +149,8 @@ enum Panes {
     Both,
     /// The 3D view's start group only.
     View3d,
+    /// The 3D view's start group and one end button.
+    Mixed,
 }
 
 /// The interface mod that puts one item of each kind on the bars.
@@ -206,7 +208,13 @@ impl UiMod for BarUi {
     }
 
     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
-        self.bar(registrar, "view3d.main", BarGroup::Start)?;
+        if matches!(self.panes, Panes::Mixed) {
+            let panel = PanelId::parse("view3d.main").unwrap();
+            registrar.bar_button(&panel, BarGroup::Start, &command("button"), Icon::NEW)?;
+            registrar.bar_button(&panel, BarGroup::End, &command("beta"), Icon::NEW)?;
+        } else {
+            self.bar(registrar, "view3d.main", BarGroup::Start)?;
+        }
         if matches!(self.panes, Panes::Both) {
             self.bar(registrar, "canvas.pattern", BarGroup::End)?;
         }
@@ -375,4 +383,49 @@ fn bar_controls_stay_in_reach_in_a_small_window() {
         let hidden = shell.controls_out_of_reach();
         assert!(hidden.is_empty(), "{panel}: {hidden:?}");
     }
+}
+
+/// How far, in points, the end group's right edge may sit from the right edge of the pane.
+const EDGE_SLACK: f32 = 16.0;
+
+/// In a window wide enough for one row, the end group of a bar with both groups ends at the right
+/// edge of the pane, on the row of the start group.
+#[test]
+fn the_end_group_sits_at_the_right_edge_on_the_row_of_the_start_group() {
+    let (mut shell, _) = shell_with_bars(Panes::Mixed);
+    shell.show_panel("view3d.main");
+    shell.step();
+    shell.step();
+    shell.step();
+    let view = shell.app().view3d_rect().expect("the 3D view drew a frame");
+    let (start, end) = (shell.rect_of("Bar Button"), shell.rect_of("Beta"));
+    assert!(
+        view.max.x - end.max.x <= EDGE_SLACK,
+        "end {end:?} in view {view:?}"
+    );
+    assert!(
+        (start.center().y - end.center().y).abs() < start.height(),
+        "rows {start:?} {end:?}"
+    );
+}
+
+/// A bar with only an end group ends at the right edge of the pane, on its first row.
+#[test]
+fn an_end_only_bar_sits_at_the_right_edge_on_its_first_row() {
+    let (mut shell, _) = shell_with_bars(Panes::Both);
+    shell.show_panel("canvas.pattern");
+    shell.step();
+    let pane_right = shell.right_edge_of("Pattern canvas");
+    let (first, last) = (
+        shell.rect_of("Bar Button"),
+        shell.rect_of("Bar Width units"),
+    );
+    assert!(
+        pane_right - last.max.x <= EDGE_SLACK,
+        "last {last:?} in pane {pane_right}"
+    );
+    assert!(
+        (first.center().y - last.center().y).abs() < first.height(),
+        "rows {first:?} {last:?}"
+    );
 }
