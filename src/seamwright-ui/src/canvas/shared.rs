@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use glam::DVec2;
 use seamwright_doc::pattern::measure::{AlongLengths, DistanceMode, WalkPose};
 use seamwright_render::canvas::{PickTarget, PieceStyle, Viewport};
+use seamwright_render::view3d::{GizmoAxes, PivotMode};
 
 use super::settings::CanvasSettings;
 
@@ -123,6 +124,22 @@ pub(crate) enum CanvasRequest {
     SetGridSpacing(f64),
     /// Make grid snapping land on multiples of this many millimetres.
     SetSnapStep(f64),
+    /// Orbit the 3D view's camera about this pivot.
+    SetPivotMode(PivotMode),
+    /// Orient the 3D view's gizmo by these axes.
+    SetGizmoAxes(GizmoAxes),
+    /// Turn snapping of gizmo moves on or off.
+    ToggleMoveSnap,
+    /// Turn snapping of gizmo turns on or off.
+    ToggleTurnSnap,
+    /// Turn snapping of gizmo scales on or off.
+    ToggleScaleSnap,
+    /// Snap gizmo moves to multiples of this many millimetres.
+    SetMoveStep(f64),
+    /// Snap gizmo turns to multiples of this many radians.
+    SetTurnStep(f64),
+    /// Snap gizmo scales to multiples of this many percent.
+    SetScaleStep(f64),
     /// Move the selection one step along `direction`, a unit vector on the pattern plane; the
     /// large step when `large` is set.
     Nudge {
@@ -201,6 +218,14 @@ impl CanvasShared {
             CanvasRequest::SetPieceStyle(style) => settings.piece_style = style,
             CanvasRequest::SetGridSpacing(spacing) => settings.grid_spacing = spacing,
             CanvasRequest::SetSnapStep(step) => settings.snap_step = step,
+            CanvasRequest::SetPivotMode(mode) => settings.pivot_mode = mode,
+            CanvasRequest::SetGizmoAxes(axes) => settings.gizmo_axes = axes,
+            CanvasRequest::ToggleMoveSnap => settings.move_snap = !settings.move_snap,
+            CanvasRequest::ToggleTurnSnap => settings.turn_snap = !settings.turn_snap,
+            CanvasRequest::ToggleScaleSnap => settings.scale_snap = !settings.scale_snap,
+            CanvasRequest::SetMoveStep(step) => settings.move_step = step,
+            CanvasRequest::SetTurnStep(step) => settings.turn_step = step,
+            CanvasRequest::SetScaleStep(step) => settings.scale_step = step,
             CanvasRequest::SetDistanceDisplay(mode) => settings.distance_display = mode,
             CanvasRequest::SetNudgeSteps { step, large } => {
                 settings.nudge_step = step;

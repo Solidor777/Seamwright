@@ -5,11 +5,15 @@
 //! (millimetres), `grid_auto`, `show_grid`,
 //! `show_rulers`, `show_guides`, `show_names`, `show_lengths`, `show_reference_outline`, `piece_style`, `autopan`,
 //! `lasso`, `nudge_step` and `nudge_large_step` (both millimetres), `snap_geometry`, `snap_grid`,
-//! `smart_guides`, `snap_guides` and `distance_display` (`off`, `outline` or `centre`). A field that is
-//! absent takes its default, so a file written by an older build stays readable.
+//! `smart_guides`, `snap_guides` and `distance_display` (`off`, `outline` or `centre`), and the 3D view's
+//! `pivot_mode` (`origin`, `selection` or `smart`), `gizmo_axes` (`world` or `relative`), `move_snap`,
+//! `turn_snap` and `scale_snap`, with their steps `move_step` (millimetres), `turn_step` (radians) and
+//! `scale_step` (percent). A field that is absent takes its default, so a file written by an older
+//! build stays readable; a 3D view field whose value is not one it allows also takes its default.
 
 use seamwright_doc::pattern::measure::DistanceMode;
 use seamwright_render::canvas::PieceStyle;
+use seamwright_render::view3d::{GizmoAxes, PivotMode};
 use serde_json::{Map, Value as Json, json};
 
 #[cfg(test)]
@@ -112,6 +116,22 @@ pub(crate) struct CanvasSettings {
     /// Which distances from a selected internal contour or point to the outline are drawn, or
     /// `None` for none.
     pub(crate) distance_display: Option<DistanceMode>,
+    /// The point the 3D view's camera orbits about.
+    pub(crate) pivot_mode: PivotMode,
+    /// Whether the 3D view's transform gizmo uses the world axes or the object's own.
+    pub(crate) gizmo_axes: GizmoAxes,
+    /// Whether a gizmo move snaps to `move_step`.
+    pub(crate) move_snap: bool,
+    /// The step a snapped gizmo move lands on, in millimetres.
+    pub(crate) move_step: f64,
+    /// Whether a gizmo turn snaps to `turn_step`.
+    pub(crate) turn_snap: bool,
+    /// The step a snapped gizmo turn lands on, in radians.
+    pub(crate) turn_step: f64,
+    /// Whether a gizmo scale snaps to `scale_step`.
+    pub(crate) scale_snap: bool,
+    /// The step a snapped gizmo scale lands on, in percent.
+    pub(crate) scale_step: f64,
 }
 
 impl Default for CanvasSettings {
@@ -136,6 +156,14 @@ impl Default for CanvasSettings {
             smart_guides: true,
             snap_guides: true,
             distance_display: None,
+            pivot_mode: PivotMode::Origin,
+            gizmo_axes: GizmoAxes::World,
+            move_snap: false,
+            move_step: 10.0,
+            turn_snap: false,
+            turn_step: std::f64::consts::PI / 12.0,
+            scale_snap: false,
+            scale_step: 10.0,
         }
     }
 }
@@ -164,6 +192,20 @@ fn flag(body: &Map<String, Json>, field: &str, default: bool) -> Result<bool, St
     }
 }
 
+/// The positive finite number `field` of `body`, or `default` when the field is absent or holds
+/// anything else.
+fn length_or(body: &Map<String, Json>, field: &str, default: f64) -> f64 {
+    body.get(field)
+        .and_then(Json::as_f64)
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .unwrap_or(default)
+}
+
+/// The flag `field` of `body`, or `default` when the field is absent or holds anything else.
+fn flag_or(body: &Map<String, Json>, field: &str, default: bool) -> bool {
+    body.get(field).and_then(Json::as_bool).unwrap_or(default)
+}
+
 impl CanvasSettings {
     /// The body of a settings file that holds these settings.
     pub(crate) fn to_json(&self) -> Map<String, Json> {
@@ -187,6 +229,14 @@ impl CanvasSettings {
             "smart_guides": self.smart_guides,
             "snap_guides": self.snap_guides,
             "distance_display": distance_id(self.distance_display),
+            "pivot_mode": self.pivot_mode.id(),
+            "gizmo_axes": self.gizmo_axes.id(),
+            "move_snap": self.move_snap,
+            "move_step": self.move_step,
+            "turn_snap": self.turn_snap,
+            "turn_step": self.turn_step,
+            "scale_snap": self.scale_snap,
+            "scale_step": self.scale_step,
         });
         match json {
             Json::Object(body) => body,
@@ -243,6 +293,22 @@ impl CanvasSettings {
             smart_guides: flag(body, "smart_guides", defaults.smart_guides)?,
             snap_guides: flag(body, "snap_guides", defaults.snap_guides)?,
             distance_display,
+            pivot_mode: body
+                .get("pivot_mode")
+                .and_then(Json::as_str)
+                .and_then(PivotMode::from_id)
+                .unwrap_or(defaults.pivot_mode),
+            gizmo_axes: body
+                .get("gizmo_axes")
+                .and_then(Json::as_str)
+                .and_then(GizmoAxes::from_id)
+                .unwrap_or(defaults.gizmo_axes),
+            move_snap: flag_or(body, "move_snap", defaults.move_snap),
+            move_step: length_or(body, "move_step", defaults.move_step),
+            turn_snap: flag_or(body, "turn_snap", defaults.turn_snap),
+            turn_step: length_or(body, "turn_step", defaults.turn_step),
+            scale_snap: flag_or(body, "scale_snap", defaults.scale_snap),
+            scale_step: length_or(body, "scale_step", defaults.scale_step),
         })
     }
 }

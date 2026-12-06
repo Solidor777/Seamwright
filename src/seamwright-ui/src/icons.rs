@@ -98,13 +98,16 @@ impl Icon {
     /// A globe, for the add sphere command.
     pub const SPHERE: Icon = Icon('\u{f0ac}');
 
+    /// A magnet, for the grid snap toggle.
+    pub const MAGNET: Icon = Icon('\u{f076}');
+
     /// A caret pointing down, for the button that opens the choices of a toolbar button.
     pub const CARET_DOWN: Icon = Icon('\u{f0d7}');
     /// Four arrows pointing outwards, for the Transform tool.
     pub const TRANSFORM: Icon = Icon('\u{f0b2}');
 
     /// Every icon the interface ships.
-    pub const ALL: [Icon; 31] = [
+    pub const ALL: [Icon; 32] = [
         Icon::NEW,
         Icon::OPEN,
         Icon::SAVE,
@@ -136,6 +139,7 @@ impl Icon {
         Icon::SPHERE,
         Icon::TRANSFORM,
         Icon::CARET_DOWN,
+        Icon::MAGNET,
     ];
 }
 

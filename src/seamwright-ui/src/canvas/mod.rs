@@ -27,7 +27,9 @@ use seamwright_doc::{
 };
 
 use crate::units::display_number;
-use crate::{DisplayUnits, Icon, PanelEdge, Strings, Text, UiMod, UiRegistrar, UiRegistryError};
+use crate::{
+    BarGroup, DisplayUnits, Icon, PanelEdge, Strings, Text, UiMod, UiRegistrar, UiRegistryError,
+};
 
 /// The pick-mode buttons at the top of the canvas's grid. Each shows as pressed while its mode is
 /// on and no tool runs, through the mode command's check mark.
@@ -827,14 +829,29 @@ impl CanvasMod {
 /// The name, in the interface settings a prompt reads, of the snap step in millimetres.
 const SETTING_SNAP_STEP: &str = "canvas.snap_step";
 
+/// The name, in the interface settings, of the 3D view's move snap step in millimetres.
+pub(crate) const SETTING_MOVE_STEP: &str = "view3d.move_step";
+
+/// The name, in the interface settings, of the 3D view's turn snap step, a number in radians.
+pub(crate) const SETTING_TURN_STEP: &str = "view3d.turn_step";
+
+/// The name, in the interface settings, of the 3D view's scale snap step, a dimensionless number
+/// in percent.
+pub(crate) const SETTING_SCALE_STEP: &str = "view3d.scale_step";
+
 /// The canvas settings as the interface settings a command's prompt reads: the snap step in
-/// millimetres under `canvas.snap_step`, with the length of the display length unit.
+/// millimetres under `canvas.snap_step`, the 3D view's three snap steps under `view3d.move_step`
+/// (millimetres), `view3d.turn_step` (radians) and `view3d.scale_step` (percent), with the length of
+/// the display length unit.
 pub(crate) fn interface_settings(
     settings: &CanvasSettings,
     units: &DisplayUnits,
 ) -> InterfaceSettings {
     InterfaceSettings::new(units.from_display(Unit::Millimetre, 1.0))
         .with(SETTING_SNAP_STEP, Value::mm(settings.snap_step))
+        .with(SETTING_MOVE_STEP, Value::mm(settings.move_step))
+        .with(SETTING_TURN_STEP, Value::rad(settings.turn_step))
+        .with(SETTING_SCALE_STEP, Value::number(settings.scale_step))
 }
 
 /// The values the prompt of `canvas.set_snap_step` opens with: the snap step field shows the
@@ -935,6 +952,12 @@ impl UiMod for CanvasUiMod {
         let shared = self.shared.clone();
         let factory = Arc::new(move || Box::new(CanvasView::new(shared.clone())) as _);
         registrar.panel_view(&panel, factory)?;
+        let grid_snap = CommandId::parse(CMD_TOGGLE_GRID_SNAP)
+            .expect("the command id constants are qualified names");
+        registrar.bar_toggle(&panel, BarGroup::End, &grid_snap, Icon::MAGNET)?;
+        let snap_step = CommandId::parse(CMD_SET_SNAP_STEP)
+            .expect("the command id constants are qualified names");
+        registrar.bar_number(&panel, BarGroup::End, &snap_step)?;
         registrar.panel_toolbar_edge(&panel, PanelEdge::Right)?;
         for (id, icon) in GRID_MODES {
             let command =
