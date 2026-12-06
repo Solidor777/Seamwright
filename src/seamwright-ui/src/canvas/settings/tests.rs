@@ -5,6 +5,8 @@ use serde_json::{Map, Value as Json};
 
 use seamwright_doc::pattern::measure::DistanceMode;
 
+use seamwright_render::view3d::{GizmoAxes, PivotMode};
+
 use super::{CanvasSettings, PIECE_STYLES};
 
 /// The object that the JSON text `text` holds.
@@ -90,6 +92,7 @@ fn settings_round_trip_through_json() {
             smart_guides: false,
             snap_guides: false,
             distance_display: Some(DistanceMode::ToOutline),
+            ..CanvasSettings::default()
         };
         assert_eq!(CanvasSettings::from_json(&settings.to_json()), Ok(settings));
     }
@@ -113,4 +116,71 @@ fn the_distance_display_round_trips_and_refuses_unknown_names() {
     let body = object(r#"{"distance_display": "inside"}"#);
     let refused = CanvasSettings::from_json(&body).unwrap_err();
     assert!(refused.contains("distance_display"), "{refused}");
+}
+
+/// A fresh settings value has the 3D view defaults.
+#[test]
+fn new_settings_have_the_view_defaults() {
+    let settings = CanvasSettings::default();
+    assert_eq!(settings.pivot_mode, PivotMode::Origin);
+    assert_eq!(settings.gizmo_axes, GizmoAxes::World);
+    assert!(!settings.move_snap && !settings.turn_snap && !settings.scale_snap);
+    assert_eq!(settings.move_step, 10.0);
+    assert_eq!(settings.turn_step, std::f64::consts::PI / 12.0);
+    assert_eq!(settings.scale_step, 10.0);
+}
+
+/// Every 3D view field survives a write and a read.
+#[test]
+fn view_settings_round_trip_through_json() {
+    for (pivot_mode, gizmo_axes) in [
+        (PivotMode::Origin, GizmoAxes::World),
+        (PivotMode::Selection, GizmoAxes::Relative),
+        (PivotMode::Smart, GizmoAxes::World),
+    ] {
+        let settings = CanvasSettings {
+            pivot_mode,
+            gizmo_axes,
+            move_snap: true,
+            move_step: 2.5,
+            turn_snap: true,
+            turn_step: 0.125,
+            scale_snap: true,
+            scale_step: 5.0,
+            ..CanvasSettings::default()
+        };
+        assert_eq!(CanvasSettings::from_json(&settings.to_json()), Ok(settings));
+    }
+}
+
+/// A file with none of the 3D view fields reads their defaults.
+#[test]
+fn absent_view_settings_take_their_defaults() {
+    let body = object(r#"{"format": "seamwright-canvas", "version": 1, "show_grid": false}"#);
+    let settings = CanvasSettings::from_json(&body).unwrap();
+    let defaults = CanvasSettings::default();
+    assert_eq!(settings.pivot_mode, defaults.pivot_mode);
+    assert_eq!(settings.gizmo_axes, defaults.gizmo_axes);
+    assert_eq!(settings.move_step, defaults.move_step);
+    assert_eq!(settings.turn_step, defaults.turn_step);
+    assert_eq!(settings.scale_step, defaults.scale_step);
+}
+
+/// A 3D view field with a value it does not allow reads its default, and the other fields keep
+/// what the file holds.
+#[test]
+fn bad_view_settings_take_their_defaults() {
+    let body = object(
+        r#"{"pivot_mode": "corner", "gizmo_axes": 3, "move_step": -1, "turn_step": 0,
+            "scale_step": "ten", "move_snap": "yes", "turn_snap": true, "show_grid": false}"#,
+    );
+    let settings = CanvasSettings::from_json(&body).unwrap();
+    assert_eq!(
+        settings,
+        CanvasSettings {
+            turn_snap: true,
+            show_grid: false,
+            ..CanvasSettings::default()
+        }
+    );
 }

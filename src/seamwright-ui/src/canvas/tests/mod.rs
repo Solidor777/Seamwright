@@ -4,6 +4,7 @@
 use glam::DVec2;
 
 mod at_pointer;
+mod bar;
 mod bodice;
 mod checks;
 mod clipboard;
