@@ -4,6 +4,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use seamwright_doc::view::ViewState;
 use seamwright_doc::{Catalog, Document, History, Loaded, ReadError, WriteError};
 
 use crate::FormatId;
@@ -11,9 +12,13 @@ use crate::FormatId;
 /// Reads a file's bytes into a document.
 pub type ReadFn = Arc<dyn Fn(&[u8], &Catalog) -> Result<Loaded, ReadError> + Send + Sync>;
 
-/// Writes a document, and its undo history if the format keeps one, into a file's bytes.
-pub type WriteFn =
-    Arc<dyn Fn(&Document, Option<&History>, &Catalog) -> Result<Vec<u8>, WriteError> + Send + Sync>;
+/// Writes a document, its undo history and its view state if the format keeps them, into a file's
+/// bytes. A format that keeps no view state ignores the argument.
+pub type WriteFn = Arc<
+    dyn Fn(&Document, Option<&History>, Option<&ViewState>, &Catalog) -> Result<Vec<u8>, WriteError>
+        + Send
+        + Sync,
+>;
 
 /// Whether a file is being read or written.
 ///

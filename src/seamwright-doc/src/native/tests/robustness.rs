@@ -275,7 +275,7 @@ fn discard_reason(bytes: &[u8]) -> Option<HistoryDiscardReason> {
     );
     loaded.warnings.into_iter().find_map(|w| match w {
         LoadWarning::HistoryDiscarded { reason } => Some(reason),
-        LoadWarning::OpaqueSection { .. } => None,
+        LoadWarning::OpaqueSection { .. } | LoadWarning::ViewStateDiscarded { .. } => None,
     })
 }
 

@@ -72,7 +72,13 @@ fn older_section_version_runs_its_migration() {
         Ok(json)
     });
     let editor = sample_editor_notes_only();
-    let bytes = native::write(editor.document(), Some(editor.history()), &geo_catalog()).unwrap();
+    let bytes = native::write(
+        editor.document(),
+        Some(editor.history()),
+        None,
+        &geo_catalog(),
+    )
+    .unwrap();
     let loaded = native::read(&bytes, &geo_v2_catalog(Some(rename))).unwrap();
     let caption = loaded
         .document
@@ -94,7 +100,13 @@ fn older_section_version_runs_its_migration() {
 /// the section's entry.
 #[test]
 fn missing_or_failing_migration_names_the_section() {
-    let bytes = native::write(sample_editor_notes_only().document(), None, &geo_catalog()).unwrap();
+    let bytes = native::write(
+        sample_editor_notes_only().document(),
+        None,
+        None,
+        &geo_catalog(),
+    )
+    .unwrap();
     let err = native::read(&bytes, &geo_v2_catalog(None)).unwrap_err();
     assert_eq!(
         err.kind,

@@ -621,6 +621,7 @@ impl RecoveryStore {
             let written = writer(
                 editor.document(),
                 Some(editor.history()),
+                Some(open.view_state()),
                 registry.catalog(),
             );
             let bytes = written.map_err(|error| RecoveryError::Write {

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests for the recovery store: crashed, live, closed and resolved runs, and what a slot holds.
 
+use seamwright_doc::view::{DisplayMode, ViewState};
 use seamwright_doc::{ParamName, ParamValues, Value};
 
 use super::*;
-use crate::builtin::{CMD_SAVE_AS, builtin_mods};
+use crate::builtin::{CMD_OPEN_RECOVERED, CMD_SAVE_AS, builtin_mods};
 use crate::fixtures::{GeoMod, scratch_dir};
 use crate::{CommandId, Mod, Registry};
 
@@ -258,4 +259,29 @@ fn a_written_slot_holds_no_temporary_files() {
     assert!(names.iter().all(|n| !n.ends_with(".tmp")), "{names:?}");
     assert!(names.contains(&"recovery.json".to_string()));
     assert!(names.contains(&"lock".to_string()));
+}
+
+/// A recovery copy stores the document's view state, and restoring the copy gives it back.
+#[test]
+fn a_recovery_copy_keeps_the_view_state() {
+    let root = scratch_dir();
+    let (mut store, _) = RecoveryStore::open(&root).unwrap();
+    let mut session = modified_session();
+    let handle = session.active().unwrap();
+    let mut state = ViewState::new();
+    state.set_display(DisplayMode::Wireframe);
+    assert!(session.set_view_state(handle, state.clone()));
+    store.write_modified(&session).unwrap();
+    drop(store);
+    let (_store, crashed) = RecoveryStore::open(&root).unwrap();
+    let copy = crashed[0].documents()[0].file.clone();
+    let params = ParamValues::from([(ParamName::new("path").unwrap(), Value::Path(copy))]);
+    session
+        .run(
+            &CommandId::parse(CMD_OPEN_RECOVERED).unwrap(),
+            &params,
+            None,
+        )
+        .unwrap();
+    assert_eq!(session.active_document().unwrap().view_state(), &state);
 }

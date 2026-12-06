@@ -9,6 +9,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use seamwright_doc::view::ViewState;
 use seamwright_doc::{
     Document, EditError, Editor, Fragment, GestureId, LoadWarning, Message, ParamSchema,
     ParamValues, QualifiedName, ReadError, SchemaError, Transaction, Value, WriteError,
@@ -690,6 +691,8 @@ pub struct CommandContext<'a> {
     selection: Option<Selection>,
     /// The clipboard fragment the run asked for, applied by the session when the run succeeds.
     clipboard: Option<Fragment>,
+    /// The view state the run asked for, applied by the session when the run succeeds.
+    view_state: Option<ViewState>,
 }
 
 impl<'a> CommandContext<'a> {
@@ -706,6 +709,7 @@ impl<'a> CommandContext<'a> {
             gesture: gesture.unwrap_or_else(GestureId::fresh),
             selection: None,
             clipboard: None,
+            view_state: None,
         }
     }
 
@@ -733,6 +737,32 @@ impl<'a> CommandContext<'a> {
     /// ```
     pub fn set_clipboard(&mut self, fragment: Fragment) {
         self.clipboard = Some(fragment);
+    }
+
+    /// Takes the view state the run asked for, if any.
+    pub(crate) fn take_view_state(&mut self) -> Option<ViewState> {
+        self.view_state.take()
+    }
+
+    /// Sets the view state of the active document after the run. The session applies it only when
+    /// the run succeeds, records no undo step and does not mark the document modified. A later call
+    /// replaces an earlier one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    /// use seamwright_doc::view::ViewState;
+    ///
+    /// let id = CommandId::parse("notes.reset_view").unwrap();
+    /// let reset = CommandDef::new(id, "Reset view", |context, _params| {
+    ///     context.set_view_state(ViewState::new());
+    ///     Ok(())
+    /// });
+    /// assert_eq!(reset.label, "Reset view");
+    /// ```
+    pub fn set_view_state(&mut self, state: ViewState) {
+        self.view_state = Some(state);
     }
 
     /// Takes the selection the run asked for, if any.

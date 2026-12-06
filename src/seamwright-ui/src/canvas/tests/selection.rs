@@ -263,7 +263,13 @@ fn right_click_on_a_segment_of_a_locked_contour_unlocks_the_contour() {
     editor
         .edit(&label, None, |tx| insert_piece(tx, &desc))
         .unwrap();
-    let bytes = native::write(editor.document(), Some(editor.history()), editor.catalog()).unwrap();
+    let bytes = native::write(
+        editor.document(),
+        Some(editor.history()),
+        None,
+        editor.catalog(),
+    )
+    .unwrap();
     let mut shell = Shell::start_with_document(bytes);
     shell.run_command("canvas.zoom_fit");
     let open = shell.app().session().active_document().unwrap();

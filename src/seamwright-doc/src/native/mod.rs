@@ -8,21 +8,24 @@
 //! 3. `blobs/<namespace>/<n>.bin`: the bytes of each section's blob values;
 //! 4. `history.json`: the undo and redo steps, when a history with at least one step is given;
 //! 5. `history/blobs/<n>.bin`: the bytes of blobs only the history refers to.
+//! 6. `view.json`: the active camera, every camera's pose and the display mode, when a view state
+//!    is given.
 //!
 //! JSON is pretty-printed with sorted keys and every number states its unit, so a file can be
 //! inspected and compared with ordinary zip and text tools. The same document and history always
 //! give the same bytes.
 //!
 //! A section whose mod is not loaded is kept as stored and written back unchanged. The document
-//! is the user's work and the history is not: a fault in a section or in the manifest fails the
-//! read, and a fault in the history drops the history with a warning.
+//! is the user's work and the history and the view state are not: a fault in a section or in the
+//! manifest fails the read, and a fault in the history or the view state drops it with a warning.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 
-use self::manifest::{ListedHistory, ListedSection, Manifest};
+use self::manifest::{ListedHistory, ListedSection, ListedView, Manifest};
 use self::sections::WrittenSection;
 use self::values::{BlobBook, BlobReader, json_bytes, parse_json};
+use crate::view::ViewState;
 use crate::{
     Catalog, DEFAULT_UNDO_LIMIT, Document, History, HistoryDiscardReason, LoadWarning, Loaded,
     Location, Namespace, OpaqueSection, ReadError, ReadErrorKind, WriteError,
@@ -33,6 +36,7 @@ mod history_json;
 mod manifest;
 pub(crate) mod sections;
 pub(crate) mod values;
+mod view_json;
 
 #[cfg(test)]
 mod tests;
@@ -76,25 +80,28 @@ impl Default for ReadLimits {
     }
 }
 
-/// Writes `document`, and `history` when it holds at least one step, as the bytes of a container.
+/// Writes `document`, and `history` when it holds at least one step, and `view` when given, as the
+/// bytes of a container.
 ///
 /// Every object's namespace needs a section in `catalog`. A path that is not valid Unicode and a
 /// number that is not finite cannot be stored, and the error names the object and the parameter.
 /// A section the document holds unread is written back as stored; `catalog` must not define its
-/// namespace.
+/// namespace. A view state with a number that is not finite is left out with a warning in the
+/// log; the save still succeeds.
 ///
 /// # Examples
 ///
 /// ```
 /// use seamwright_doc::{Catalog, Document, native};
 ///
-/// let bytes = native::write(&Document::new(), None, &Catalog::new()).unwrap();
-/// assert_eq!(bytes, native::write(&Document::new(), None, &Catalog::new()).unwrap());
+/// let bytes = native::write(&Document::new(), None, None, &Catalog::new()).unwrap();
+/// assert_eq!(bytes, native::write(&Document::new(), None, None, &Catalog::new()).unwrap());
 /// assert!(native::read(&bytes, &Catalog::new()).unwrap().document.is_empty());
 /// ```
 pub fn write(
     document: &Document,
     history: Option<&History>,
+    view: Option<&ViewState>,
     catalog: &Catalog,
 ) -> Result<Vec<u8>, WriteError> {
     if let Some(known) = document
@@ -126,7 +133,20 @@ pub fn write(
     let listed_history = history
         .as_ref()
         .map(|_| (history_json::ENTRY, book.names_from(history_mark)));
-    let manifest = manifest::to_json(document.next_object_id(), &sections, listed_history);
+    let view = view.and_then(|state| {
+        let written = view_json::to_json(state);
+        if written.is_none() {
+            tracing::warn!("a view state with a number that is not finite is left out of the file");
+        }
+        written
+    });
+    let listed_view = view.as_ref().map(|_| view_json::ENTRY);
+    let manifest = manifest::to_json(
+        document.next_object_id(),
+        &sections,
+        listed_history,
+        listed_view,
+    );
     let [mut section_blobs, history_blobs] = book.into_entries(history_mark);
     section_blobs.extend(opaque_blobs);
     section_blobs.sort_by(|a, b| a.0.cmp(&b.0));
@@ -141,6 +161,9 @@ pub fn write(
         entries.push((history_json::ENTRY.to_owned(), json_bytes(history)?));
     }
     entries.extend(history_blobs);
+    if let Some(view) = &view {
+        entries.push((view_json::ENTRY.to_owned(), json_bytes(view)?));
+    }
     container::pack(&entries)
 }
 
@@ -162,9 +185,11 @@ fn check_entries(
     let section_names = sections.flat_map(|section| section.blobs.iter().chain([&section.entry]));
     let history = manifest.history.iter();
     let history_names = history.flat_map(|history| history.blobs.iter().chain([&history.entry]));
+    let view_names = manifest.view.iter().map(|view| &view.entry);
     let mut listed: BTreeSet<&str> = BTreeSet::from([manifest::ENTRY]);
     listed.extend(section_names.clone().map(String::as_str));
     listed.extend(history_names.map(String::as_str));
+    listed.extend(view_names.map(String::as_str));
     if let Some(unlisted) = entries.keys().find(|name| !listed.contains(name.as_str())) {
         return Err(Location::entry(unlisted).error(ReadErrorKind::UnlistedEntry));
     }
@@ -225,6 +250,15 @@ fn read_history(
     }
 }
 
+/// Reads the stored view state, or says why it is dropped.
+fn read_view(
+    listed: &ListedView,
+    entries: &BTreeMap<String, Vec<u8>>,
+) -> Result<ViewState, ReadError> {
+    let json = parse_json(&listed.entry, entry(entries, &listed.entry)?)?;
+    view_json::from_json(&json)
+}
+
 /// The undo limit of a history that comes from a file.
 fn undo_limit() -> NonZeroUsize {
     NonZeroUsize::new(DEFAULT_UNDO_LIMIT).unwrap_or(NonZeroUsize::MIN)
@@ -241,6 +275,9 @@ fn undo_limit() -> NonZeroUsize {
 /// - A stored history that cannot be read, or that does not fit the loaded document, is dropped
 ///   with a warning that states the reason; the document still loads. The history keeps
 ///   `DEFAULT_UNDO_LIMIT` steps, and is empty when the file stores none.
+/// - A stored view state that cannot be read, or that `ViewState::from_parts` refuses, is dropped
+///   with a warning; the document and history still load. `Loaded::view_state` is `None` when the
+///   file stores none.
 /// - A container with more than `MAX_ENTRIES` entries, an entry above `MAX_ENTRY_BYTES`, or
 ///   entries above `MAX_TOTAL_BYTES` together, is refused.
 ///
@@ -249,7 +286,7 @@ fn undo_limit() -> NonZeroUsize {
 /// ```
 /// use seamwright_doc::{Catalog, Document, ReadErrorKind, native};
 ///
-/// let bytes = native::write(&Document::new(), None, &Catalog::new()).unwrap();
+/// let bytes = native::write(&Document::new(), None, None, &Catalog::new()).unwrap();
 /// let loaded = native::read(&bytes, &Catalog::new()).unwrap();
 /// assert_eq!(loaded.history.undo_len(), 0);
 ///
@@ -329,9 +366,17 @@ pub(crate) fn read_with_limits(
             Err(reason) => warnings.push(LoadWarning::HistoryDiscarded { reason }),
         }
     }
+    let mut view_state = None;
+    if let Some(listed) = &manifest.view {
+        match read_view(listed, &entries) {
+            Ok(stored) => view_state = Some(stored),
+            Err(error) => warnings.push(LoadWarning::ViewStateDiscarded { error }),
+        }
+    }
     Ok(Loaded {
         document,
         history,
+        view_state,
         warnings,
     })
 }

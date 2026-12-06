@@ -391,6 +391,7 @@ fn open(
     let catalog = Arc::clone(registry.catalog());
     let editor = Editor::from_parts(loaded.document, loaded.history, catalog);
     context.add_document(editor, saved_in, loaded.warnings);
+    context.set_view_state(loaded.view_state.unwrap_or_default());
     Ok(())
 }
 
@@ -423,10 +424,14 @@ fn save_to(context: &mut CommandContext<'_>, path: &Path) -> Result<(), CommandE
         .ok_or_else(no_format)?;
     let mut temporary_name = path.file_name().ok_or_else(no_format)?.to_owned();
     temporary_name.push(".tmp");
-    let editor = context.active_editor_mut()?;
+    let open = context
+        .session()
+        .active_document()
+        .ok_or(CommandError::NoActiveDocument)?;
     let written = writer(
-        editor.document(),
-        Some(editor.history()),
+        open.editor().document(),
+        Some(open.editor().history()),
+        Some(open.view_state()),
         registry.catalog(),
     );
     let bytes = written.map_err(|error| CommandError::Write {

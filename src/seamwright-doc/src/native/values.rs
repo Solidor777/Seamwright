@@ -109,7 +109,7 @@ pub(crate) fn as_str<'j>(json: &'j Json, at: &At<'_>) -> Result<&'j str, ReadErr
 }
 
 /// Reads a number as `f64`. JSON holds no NaN or infinity, so the result is finite.
-fn as_f64(json: &Json, at: &At<'_>) -> Result<f64, ReadError> {
+pub(crate) fn as_f64(json: &Json, at: &At<'_>) -> Result<f64, ReadError> {
     json.as_f64().ok_or_else(|| at.shape("number"))
 }
 
@@ -139,7 +139,7 @@ pub(crate) enum Unwritable {
 }
 
 /// A finite number as JSON.
-fn number(value: f64) -> Result<Json, Unwritable> {
+pub(crate) fn number(value: f64) -> Result<Json, Unwritable> {
     Number::from_f64(value)
         .map(Json::Number)
         .ok_or(Unwritable::NonFinite)
@@ -299,7 +299,11 @@ impl<'e> BlobReader<'e> {
 
 /// Reads three numbers from `inner`; a shape error naming `expected` at `at` when it is not an
 /// array of exactly three numbers.
-fn vec3_in(inner: &Json, at: &At<'_>, expected: &'static str) -> Result<DVec3, ReadError> {
+pub(crate) fn vec3_in(
+    inner: &Json,
+    at: &At<'_>,
+    expected: &'static str,
+) -> Result<DVec3, ReadError> {
     match inner.as_array().map(Vec::as_slice) {
         Some([x, y, z]) => match (x.as_f64(), y.as_f64(), z.as_f64()) {
             (Some(x), Some(y), Some(z)) => Ok(DVec3::new(x, y, z)),

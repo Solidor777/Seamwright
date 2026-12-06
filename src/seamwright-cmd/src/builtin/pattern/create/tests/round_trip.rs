@@ -76,7 +76,7 @@ fn created_pieces_round_trip_through_the_native_format() {
     .unwrap();
     let doc = s.active_document().unwrap().editor().document().clone();
     let catalog = s.registry().catalog().clone();
-    let bytes = native::write(&doc, None, &catalog).unwrap();
+    let bytes = native::write(&doc, None, None, &catalog).unwrap();
     let loaded = native::read(&bytes, &catalog).unwrap();
     assert_eq!(loaded.document.content(), doc.content());
     let (a, b) = (

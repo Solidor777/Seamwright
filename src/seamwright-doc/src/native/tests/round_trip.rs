@@ -15,7 +15,7 @@ use crate::{
 /// An empty document is one manifest entry and loads as an empty document.
 #[test]
 fn empty_document_round_trips() {
-    let bytes = native::write(&Document::new(), None, &geo_catalog()).unwrap();
+    let bytes = native::write(&Document::new(), None, None, &geo_catalog()).unwrap();
     let loaded = native::read(&bytes, &geo_catalog()).unwrap();
     assert_eq!(loaded.document.content(), Document::new().content());
     assert_eq!(loaded.history.undo_len(), 0);
@@ -30,7 +30,7 @@ fn empty_document_round_trips() {
 #[test]
 fn objects_and_every_value_kind_round_trip() {
     let editor = sample_editor();
-    let bytes = native::write(editor.document(), None, &geo_catalog()).unwrap();
+    let bytes = native::write(editor.document(), None, None, &geo_catalog()).unwrap();
     let loaded = native::read(&bytes, &geo_catalog()).unwrap();
     assert_eq!(loaded.document.content(), editor.document().content());
 }
@@ -40,7 +40,7 @@ fn objects_and_every_value_kind_round_trip() {
 #[test]
 fn list_values_round_trip_through_the_native_format() {
     let editor = sample_editor();
-    let bytes = native::write(editor.document(), None, &geo_catalog()).unwrap();
+    let bytes = native::write(editor.document(), None, None, &geo_catalog()).unwrap();
     let section = json_of(&entries_of(&bytes)["sections/geo.json"]);
     assert_eq!(
         section["objects"][1]["values"]["vertices"],
@@ -58,7 +58,13 @@ fn list_values_round_trip_through_the_native_format() {
 #[test]
 fn history_round_trips_and_undo_works_after_load() {
     let editor = sample_editor();
-    let bytes = native::write(editor.document(), Some(editor.history()), &geo_catalog()).unwrap();
+    let bytes = native::write(
+        editor.document(),
+        Some(editor.history()),
+        None,
+        &geo_catalog(),
+    )
+    .unwrap();
     let loaded = native::read(&bytes, &geo_catalog()).unwrap();
     assert_eq!(loaded.history.undo_len(), editor.history().undo_len());
     assert_eq!(loaded.history.redo_len(), editor.history().redo_len());
@@ -79,8 +85,20 @@ fn history_round_trips_and_undo_works_after_load() {
 #[test]
 fn writing_twice_gives_identical_bytes() {
     let editor = sample_editor();
-    let a = native::write(editor.document(), Some(editor.history()), &geo_catalog()).unwrap();
-    let b = native::write(editor.document(), Some(editor.history()), &geo_catalog()).unwrap();
+    let a = native::write(
+        editor.document(),
+        Some(editor.history()),
+        None,
+        &geo_catalog(),
+    )
+    .unwrap();
+    let b = native::write(
+        editor.document(),
+        Some(editor.history()),
+        None,
+        &geo_catalog(),
+    )
+    .unwrap();
     assert_eq!(a, b);
 }
 
@@ -89,7 +107,7 @@ fn writing_twice_gives_identical_bytes() {
 fn next_object_id_survives_round_trip() {
     let editor = sample_editor();
     let highest = editor.document().next_object_id();
-    let bytes = native::write(editor.document(), None, &geo_catalog()).unwrap();
+    let bytes = native::write(editor.document(), None, None, &geo_catalog()).unwrap();
     let loaded = native::read(&bytes, &geo_catalog()).unwrap();
     let mut reopened = Editor::from_parts(loaded.document, loaded.history, geo_catalog());
     let id = reopened
@@ -105,7 +123,13 @@ fn next_object_id_survives_round_trip() {
 #[test]
 fn container_layout_is_inspectable() {
     let editor = sample_editor();
-    let bytes = native::write(editor.document(), Some(editor.history()), &geo_catalog()).unwrap();
+    let bytes = native::write(
+        editor.document(),
+        Some(editor.history()),
+        None,
+        &geo_catalog(),
+    )
+    .unwrap();
     let entries = entries_of(&bytes);
     assert!(entries.contains_key("sections/geo.json"));
     assert!(entries.contains_key("blobs/geo/0.bin"));
@@ -178,7 +202,13 @@ fn blob_held_only_by_the_history_gets_a_history_entry() {
     editor
         .edit(&msg("geo.delete"), None, |tx| tx.remove(shape_id))
         .unwrap();
-    let bytes = native::write(editor.document(), Some(editor.history()), &geo_catalog()).unwrap();
+    let bytes = native::write(
+        editor.document(),
+        Some(editor.history()),
+        None,
+        &geo_catalog(),
+    )
+    .unwrap();
     let entries = entries_of(&bytes);
     assert_eq!(
         entries.get("history/blobs/0.bin").map(Vec::as_slice),
@@ -205,7 +235,13 @@ fn label_arguments_the_file_cannot_hold_are_left_out() {
     editor
         .edit(&label, None, |tx| tx.insert(&note(), ParamValues::new()))
         .unwrap();
-    let bytes = native::write(editor.document(), Some(editor.history()), &geo_catalog()).unwrap();
+    let bytes = native::write(
+        editor.document(),
+        Some(editor.history()),
+        None,
+        &geo_catalog(),
+    )
+    .unwrap();
     let loaded = native::read(&bytes, &geo_catalog()).unwrap();
     assert_eq!(
         loaded.history.undo_label(),
@@ -237,7 +273,7 @@ fn unicode_text_and_paths_round_trip() {
             )
         })
         .unwrap();
-    let bytes = native::write(editor.document(), None, &geo_catalog()).unwrap();
+    let bytes = native::write(editor.document(), None, None, &geo_catalog()).unwrap();
     assert_eq!(
         native::read(&bytes, &geo_catalog())
             .unwrap()
@@ -260,7 +296,7 @@ fn write_rejects_non_utf8_path() {
         })
         .unwrap();
     assert_eq!(
-        native::write(editor.document(), None, &geo_catalog()),
+        native::write(editor.document(), None, None, &geo_catalog()),
         Err(WriteError::NonUtf8Path {
             object: id,
             param: p("source")
@@ -274,7 +310,7 @@ fn write_needs_a_section_for_every_object() {
     let editor = sample_editor();
     let empty = Catalog::new();
     assert!(matches!(
-        native::write(editor.document(), None, &empty),
+        native::write(editor.document(), None, None, &empty),
         Err(WriteError::UnknownSection(_))
     ));
 }
@@ -342,7 +378,7 @@ fn point3_and_rotation_values_round_trip() {
     editor
         .edit(&msg("geo.add"), None, |tx| tx.insert(&body(), values))
         .unwrap();
-    let bytes = native::write(editor.document(), None, &body_catalog()).unwrap();
+    let bytes = native::write(editor.document(), None, None, &body_catalog()).unwrap();
     let section = json_of(&entries_of(&bytes)["sections/geo.json"]);
     assert_eq!(
         section["objects"][0]["values"]["at"],

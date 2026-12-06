@@ -20,7 +20,7 @@ What other crates call (all re-exported at the crate root unless noted):
 | User-visible text | `Message` (a key plus named arguments) |
 | Move objects between documents | `Fragment`, `FragmentObject`, `Transaction::insert_fragment`, `FRAGMENT_FORMAT_TAG`, `FRAGMENT_FORMAT_VERSION`, `MAX_FRAGMENT_BYTES` |
 | Files, any format | `Loaded`, `LoadWarning`, `HistoryDiscardReason`, `ReadError`, `ReadErrorKind`, `Location`, `WriteError` |
-| The native format | module `native`: `read`, `write`, `FILE_EXTENSION`, `FORMAT_TAG`, `FORMAT_VERSION`, `MAX_ENTRIES`, `MAX_ENTRY_BYTES`, `MAX_TOTAL_BYTES` |
+| The native format | module `native`: `read`, `write` (document, history, view state, catalog), `FILE_EXTENSION`, `FORMAT_TAG`, `FORMAT_VERSION`, `MAX_ENTRIES`, `MAX_ENTRY_BYTES`, `MAX_TOTAL_BYTES` |
 
 `seamwright-cmd` is the caller today. The exchange-format crate and the interface crate come later and use the same seam.
 
@@ -39,6 +39,7 @@ The module `pattern` holds the sewing-pattern kinds, typed views, `PatternGeomet
 - Values state their units in the file. Lengths are millimetres and angles radians, both `f64`.
 - A section whose mod is not loaded is kept as an `OpaqueSection` and written back as stored.
 - A broken history is discarded with `LoadWarning::HistoryDiscarded` and a `HistoryDiscardReason`. It does not fail the read. A fault in the manifest or in a section does.
+- The saved view (`view.json`, listed by the manifest member `view`; `Loaded::view_state`) is optional like the history: a missing member gives `None` with no warning, and an unreadable or refused entry gives `None` and `LoadWarning::ViewStateDiscarded` located in `view.json` (`ReadErrorKind::BadViewState` wraps a `ViewStateError`). A manifest `view` member naming another entry fails the read.
 - Readers return a `ReadError` for bad input and do not panic. A `ReadError` carries a `Location` (entry, JSON pointer, line and column where known).
 - The writer gives the same bytes for the same document and history.
 - No user-visible text is composed in English. Labels and mod-supplied failure text are `Message` values. `&'static str` fields of errors hold tokens from closed lists. The file stores label keys and arguments.

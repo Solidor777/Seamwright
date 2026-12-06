@@ -2,6 +2,7 @@
 //! Tests for the document commands: each runs, is undone, and the document is compared.
 
 use glam::{DVec2, DVec3};
+use seamwright_doc::view::{CameraPose, DisplayMode, Projection, ViewCamera, ViewState};
 use seamwright_doc::{Document, GestureId, KindId, KindSchema, Namespace, ObjectId, QualifiedName};
 
 use super::*;
@@ -848,4 +849,51 @@ fn one_component_edit_over_two_objects_is_one_undo_step() {
     assert_eq!(undo_len(&s), steps + 1);
     run(&mut s, CMD_UNDO, ParamValues::new()).unwrap();
     assert_eq!(content(&s).content(), before.content());
+}
+
+/// A state with the right camera active and shaded display.
+fn right_shaded() -> ViewState {
+    let mut state = ViewState::new();
+    let pose = CameraPose {
+        projection: Projection::Orthographic { height: 2000.0 },
+        ..CameraPose::free_default()
+    };
+    state.set_active(ViewCamera::Right, pose);
+    state.set_display(DisplayMode::Shaded);
+    state
+}
+
+/// The view state is written with the file, and opening the file gives it back with no warning.
+#[test]
+fn saving_writes_the_view_state_and_opening_restores_it() {
+    let (mut s, _, _) = session_with_note();
+    let handle = s.active().unwrap();
+    assert!(s.set_view_state(handle, right_shaded()));
+    let scratch = scratch_dir();
+    let path = scratch.join("front.seamwright");
+    run(&mut s, CMD_SAVE_AS, path_param(&path)).unwrap();
+    run(&mut s, CMD_OPEN, path_param(&path)).unwrap();
+    let opened = s.active_document().unwrap();
+    assert_eq!(opened.view_state(), &right_shaded());
+    assert!(opened.load_warnings().is_empty());
+    assert!(!opened.editor().is_modified());
+}
+
+/// A file that stores no view state opens with the default one.
+#[test]
+fn opening_a_file_without_a_view_state_gives_the_default_state() {
+    let (mut s, _, _) = session_with_note();
+    let scratch = scratch_dir();
+    let path = scratch.join("front.seamwright");
+    let editor = s.active_document().unwrap().editor();
+    let bytes = seamwright_doc::native::write(
+        editor.document(),
+        Some(editor.history()),
+        None,
+        s.registry().catalog(),
+    )
+    .unwrap();
+    fs::write(&path, bytes).unwrap();
+    run(&mut s, CMD_OPEN, path_param(&path)).unwrap();
+    assert_eq!(s.active_document().unwrap().view_state(), &ViewState::new());
 }

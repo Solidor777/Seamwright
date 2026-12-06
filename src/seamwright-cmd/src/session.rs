@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glam::DVec2;
+use seamwright_doc::view::ViewState;
 use seamwright_doc::{Editor, Fragment, GestureId, LoadWarning, Message, ParamValues};
 
 use crate::tool::ActiveTool;
@@ -90,9 +91,30 @@ pub struct OpenDocument {
     /// The selected objects. Every id names an object of the document. Not part of the undo
     /// history.
     selection: Selection,
+    /// The cameras and display mode. Not part of the undo history and never marks the document
+    /// modified.
+    view_state: ViewState,
 }
 
 impl OpenDocument {
+    /// The cameras and display mode of the document.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::{RegistryBuilder, Session};
+    /// use seamwright_doc::view::ViewState;
+    ///
+    /// let mut session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
+    /// session.add_document(session.new_editor(), None, Vec::new());
+    /// assert_eq!(session.active_document().unwrap().view_state(), &ViewState::new());
+    /// ```
+    pub fn view_state(&self) -> &ViewState {
+        &self.view_state
+    }
+
     /// The selected objects of the document.
     ///
     /// # Examples
@@ -362,6 +384,7 @@ impl Session {
             path,
             load_warnings,
             selection: Selection::new(),
+            view_state: ViewState::new(),
         };
         self.documents.insert(handle, document);
         self.active = Some(handle);
@@ -544,6 +567,7 @@ impl Session {
         let result = run(&mut context, &params);
         let selection = context.take_selection();
         let clipboard = context.take_clipboard();
+        let view_state = context.take_view_state();
         if let (Ok(()), Some(fragment)) = (&result, clipboard) {
             self.set_clipboard(fragment);
         }
@@ -551,6 +575,11 @@ impl Session {
             && let Some(open) = self.documents.get_mut(&active)
         {
             open.selection = selection;
+        }
+        if let (Ok(()), Some(state), Some(active)) = (&result, view_state, self.active)
+            && let Some(open) = self.documents.get_mut(&active)
+        {
+            open.view_state = state;
         }
         // A run can remove objects, by an edit or by undo and redo, whether it succeeds or not.
         for open in self.documents.values_mut() {
@@ -612,6 +641,33 @@ impl Session {
         };
         open.selection = selection;
         open.prune_selection();
+        true
+    }
+
+    /// Replaces the view state of the document `document`. Returns false, and changes nothing,
+    /// when no open document has the handle. Records no undo step and does not mark the document
+    /// modified.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::{RegistryBuilder, Session};
+    /// use seamwright_doc::view::{DisplayMode, ViewState};
+    ///
+    /// let mut session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
+    /// let handle = session.add_document(session.new_editor(), None, Vec::new());
+    /// let mut state = ViewState::new();
+    /// state.set_display(DisplayMode::Wireframe);
+    /// assert!(session.set_view_state(handle, state.clone()));
+    /// assert_eq!(session.document(handle).unwrap().view_state(), &state);
+    /// ```
+    pub fn set_view_state(&mut self, document: DocumentHandle, state: ViewState) -> bool {
+        let Some(open) = self.documents.get_mut(&document) else {
+            return false;
+        };
+        open.view_state = state;
         true
     }
 
