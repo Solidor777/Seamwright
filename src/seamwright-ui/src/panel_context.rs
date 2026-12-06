@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use seamwright_cmd::{
     Action, CommandId, InterfaceSettings, PanelId, Platform, Selection, Session, ToolId, ToolInput,
 };
+use seamwright_doc::view::ViewState;
 use seamwright_doc::{GestureId, ParamValues};
 
 use crate::unit_overrides::UnitOverrides;
@@ -43,6 +44,9 @@ pub(crate) enum PanelEffect {
     CancelTool,
     /// Cancel a gesture: restore the document as it was before the gesture's first run.
     CancelGesture(GestureId),
+    /// Make this the view state of the active document. It is no document edit: no undo step and
+    /// no modified mark.
+    SetViewState(ViewState),
     /// Keep `unit` as the length unit of `property` in `scope`, or remove the choice for `None`.
     SetUnitOverride {
         /// The panel, command prompt or tool that shows the property.
@@ -283,6 +287,12 @@ impl<'a> PanelContext<'a> {
     /// ```
     pub fn unit_override(&self, property: &str) -> Option<LengthUnit> {
         self.overrides.get(&self.panel.to_string(), property)
+    }
+
+    /// Asks the shell to make `state` the view state of the active document, after the frame. A
+    /// camera move is not a command: it adds no undo step and does not mark the document modified.
+    pub(crate) fn set_view_state(&mut self, state: ViewState) {
+        self.effects.push(PanelEffect::SetViewState(state));
     }
 
     /// Asks the shell to keep `unit` as the length unit of the property `property` in this

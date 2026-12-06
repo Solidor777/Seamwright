@@ -1640,15 +1640,23 @@ impl Shell {
         self.canvas_click_with(at, Modifiers::default());
     }
 
-    /// The position on screen where the fixed 3D camera puts the world point `world` in
-    /// millimetres, inside the rectangle the 3D view drew in last.
+    /// The position on screen where the active document's active camera puts the world point
+    /// `world` in millimetres, inside the rectangle the 3D view drew in last.
     pub(crate) fn view3d_point(&self, world: glam::DVec3) -> egui::Pos2 {
         let rect = self
             .app()
             .view3d_rect()
             .expect("the 3D view has drawn a frame");
         let viewport = glam::dvec2(f64::from(rect.width()), f64::from(rect.height()));
-        let local = seamwright_render::view3d::Camera::fixed()
+        let camera = seamwright_render::view3d::Camera::from_pose(
+            self.app()
+                .session()
+                .active_document()
+                .expect("a document is active")
+                .view_state()
+                .active_pose(),
+        );
+        let local = camera
             .project(world, viewport)
             .expect("the point is in front of the camera");
         rect.min + egui::vec2(local.x as f32, local.y as f32)
@@ -2065,7 +2073,8 @@ pub(crate) fn centre_and_unit(shell: &Shell, id: ObjectId) -> (DVec3, f64) {
     let centre = selection_centre(&[solid_of(object).unwrap()]).unwrap();
     let rect = shell.app().view3d_rect().unwrap();
     let viewport = DVec2::new(f64::from(rect.width()), f64::from(rect.height()));
-    (centre, Camera::fixed().pixel_size_at(centre, viewport))
+    let camera = Camera::from_pose(open.view_state().active_pose());
+    (centre, camera.pixel_size_at(centre, viewport))
 }
 
 /// The number of steps the active document's undo history holds.

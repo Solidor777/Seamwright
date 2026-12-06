@@ -2,13 +2,20 @@
 //! Tests of the transform gizmo in the 3D view: the mode commands and what a drag on each
 //! handle does to a primitive.
 
+use std::f64::consts::FRAC_PI_4;
+
 use glam::{DVec2, DVec3, dvec3};
 use seamwright_cmd::{CheckKind, CommandId};
-use seamwright_doc::ObjectId;
+use seamwright_doc::view::Projection;
+use seamwright_doc::{ObjectId, Value};
 
 use super::picking::{add, selected, shell_with_view};
 use crate::fixtures::{Shell, centre_and_unit, length, shell_rect, triple, undo_len};
-use crate::view3d::{CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE, CMD_TRANSFORM_TOOL};
+use crate::view3d::commands::CMD_SET_MOVE_STEP;
+use crate::view3d::{
+    CMD_AXES_RELATIVE, CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE,
+    CMD_PROJECTION_ORTHOGRAPHIC, CMD_TOGGLE_MOVE_SNAP, CMD_TRANSFORM_TOOL,
+};
 
 /// The ids of the mode commands the session marks, in menu order.
 fn marked(shell: &Shell) -> Vec<&'static str> {
@@ -262,4 +269,92 @@ fn a_move_in_the_frame_of_the_release_is_applied() {
     assert!((triple(&shell, cone, "position").x - 20.0).abs() < 1e-9);
     shell.move_and_release_view3d(end);
     assert!((triple(&shell, cone, "position").x - 50.0).abs() < 1e-9);
+}
+
+/// Under an orthographic camera, a drag of 100 points on the X arrow moves the cone by 100 times
+/// the view height over the height of the view in points, in millimetres.
+#[test]
+fn dragging_the_x_arrow_under_an_orthographic_camera_moves_by_the_pointer_travel() {
+    let (mut shell, cone) = cone_shell();
+    shell.run_command(CMD_PROJECTION_ORTHOGRAPHIC);
+    let height = match shell
+        .app()
+        .session()
+        .active_document()
+        .unwrap()
+        .view_state()
+        .active_pose()
+        .projection
+    {
+        Projection::Orthographic { height } => height,
+        other => panic!("the projection is {other:?}"),
+    };
+    let rect = shell.app().view3d_rect().unwrap();
+    let from = screen_at(&shell, dvec3(0.0, 150.0, 0.0)) + egui::vec2(60.0, 0.0);
+    let to = from + egui::vec2(100.0, 0.0);
+    shell.drag_view3d(from, to, false, 5);
+    let travel = f64::from((to.x - rect.min.x) - (from.x - rect.min.x));
+    let expected = travel * height / f64::from(rect.height());
+    let moved = triple(&shell, cone, "position");
+    assert!(
+        (moved.x - expected).abs() < 1e-6,
+        "x is {} not {expected}",
+        moved.x
+    );
+    assert!(moved.y.abs() < 1e-9 && moved.z.abs() < 1e-9);
+}
+
+/// With Relative Axes and a cube turned a quarter pi about Y, the X arrow drags along the cube's
+/// own X axis.
+#[test]
+fn relative_axes_drag_along_the_last_selected_primitives_x_axis() {
+    let mut shell = shell_with_view();
+    let cube = add(&mut shell, "cube", DVec3::ZERO, None);
+    shell.run_pattern(
+        "scene.transform",
+        &[
+            ("objects", Value::RefList(vec![cube])),
+            (
+                "rotation",
+                Value::List(vec![Value::Rotation(dvec3(0.0, FRAC_PI_4, 0.0))]),
+            ),
+        ],
+    );
+    shell.run_command(CMD_TRANSFORM_TOOL);
+    shell.run_command(CMD_AXES_RELATIVE);
+    let (centre, unit) = centre_and_unit(&shell, cube);
+    let along = dvec3(FRAC_PI_4.cos(), 0.0, -FRAC_PI_4.sin());
+    let from = screen_at(&shell, centre + along * 60.0 * unit);
+    let to = screen_at(&shell, centre + along * (60.0 * unit + 100.0));
+    shell.drag_view3d(from, to, false, 5);
+    let moved = triple(&shell, cube, "position");
+    assert!((moved - along * 100.0).length() < 0.5, "moved by {moved}");
+}
+
+/// With the move snap toggle on and a step of 25 millimetres, a drag of 47 millimetres lands on
+/// a multiple of 25 without Ctrl.
+#[test]
+fn the_move_snap_toggle_snaps_a_drag_to_the_move_step() {
+    let (mut shell, cone) = cone_shell();
+    shell.run_pattern(CMD_SET_MOVE_STEP, &[("step", Value::mm(25.0))]);
+    shell.run_command(CMD_TOGGLE_MOVE_SNAP);
+    let (centre, unit) = centre_and_unit(&shell, cone);
+    let from = screen_at(&shell, centre + DVec3::X * 60.0 * unit);
+    let to = screen_at(&shell, centre + DVec3::X * (60.0 * unit + 47.0));
+    shell.drag_view3d(from, to, false, 5);
+    let x = triple(&shell, cone, "position").x;
+    assert!((x - 50.0).abs() < 1e-9, "x is {x}");
+}
+
+/// With the toggle off, Ctrl snaps a drag to the step the settings hold.
+#[test]
+fn ctrl_snaps_a_drag_with_the_toggle_off() {
+    let (mut shell, cone) = cone_shell();
+    shell.run_pattern(CMD_SET_MOVE_STEP, &[("step", Value::mm(25.0))]);
+    let (centre, unit) = centre_and_unit(&shell, cone);
+    let from = screen_at(&shell, centre + DVec3::X * 60.0 * unit);
+    let to = screen_at(&shell, centre + DVec3::X * (60.0 * unit + 47.0));
+    shell.drag_view3d(from, to, true, 5);
+    let x = triple(&shell, cone, "position").x;
+    assert!((x - 50.0).abs() < 1e-9, "x is {x}");
 }

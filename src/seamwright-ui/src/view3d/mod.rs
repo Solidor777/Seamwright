@@ -340,12 +340,15 @@ fn camera_entries(session: &Session) -> Vec<BarEntry> {
 pub(crate) struct View3dUiMod {
     /// Where the views report what they drew.
     shared: View3dShared,
+    /// The settings the views read the gizmo's axes and snap steps from.
+    canvas: CanvasShared,
 }
 
 impl View3dUiMod {
-    /// The interface mod whose views report through `shared`.
-    pub(crate) fn new(shared: View3dShared) -> View3dUiMod {
-        View3dUiMod { shared }
+    /// The interface mod whose views report through `shared` and read their settings from
+    /// `canvas`.
+    pub(crate) fn new(shared: View3dShared, canvas: CanvasShared) -> View3dUiMod {
+        View3dUiMod { shared, canvas }
     }
 }
 
@@ -357,8 +360,9 @@ impl UiMod for View3dUiMod {
     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
         let panel =
             PanelId::parse(PANEL_VIEW3D).expect("the panel id constant is a qualified name");
-        let shared = self.shared.clone();
-        let factory = Arc::new(move || Box::new(View3dView::new(shared.clone())) as _);
+        let (shared, canvas) = (self.shared.clone(), self.canvas.clone());
+        let factory =
+            Arc::new(move || Box::new(View3dView::new(shared.clone(), canvas.clone())) as _);
         registrar.panel_view(&panel, factory)?;
         registrar.panel_toolbar_edge(&panel, PanelEdge::Left)?;
         let parse =
