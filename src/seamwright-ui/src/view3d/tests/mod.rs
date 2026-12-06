@@ -8,6 +8,7 @@ use super::after_click;
 mod bar;
 mod camera;
 mod commands;
+mod focus;
 mod gizmo;
 mod picking;
 mod row;

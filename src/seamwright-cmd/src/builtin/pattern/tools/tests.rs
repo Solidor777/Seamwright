@@ -11,7 +11,9 @@ use crate::builtin::pattern::fixtures::{
     geometry, internal_bounds, last_internal, outline_segment, pattern_session, piece_200x100,
     point_at, run, set_selected, vertex,
 };
-use crate::{Modifiers, PointerInput, Session, ToolError, ToolId, ToolInput, ToolProgress};
+use crate::{
+    KeyChord, Modifiers, PointerInput, Session, ToolError, ToolId, ToolInput, ToolProgress,
+};
 
 /// The pick distance of every gesture these tests send, in millimetres.
 const TOLERANCE_MM: f64 = 1.0;
@@ -576,5 +578,17 @@ fn the_round_corner_tool_uses_the_typed_length() {
     assert_eq!(
         geometry(&s).piece(piece).unwrap().outline.vertices().len(),
         6
+    );
+}
+
+/// The Freehand Piece tool's default shortcut is Shift+F, so that F is free for the view focus
+/// command.
+#[test]
+fn freehand_piece_is_on_shift_f() {
+    let session = pattern_session();
+    let def = session.registry().tool(&tool(TOOL_FREEHAND)).unwrap();
+    assert_eq!(
+        def.default_shortcut,
+        Some(KeyChord::parse("Shift+F").unwrap())
     );
 }

@@ -47,6 +47,7 @@ mod ui_registry;
 mod unit_overrides;
 mod units;
 mod view3d;
+mod view_mod;
 
 pub use app::{ShellApp, ShellConfig, ShellError, run};
 pub use dirs::{AppDirs, DirsError};

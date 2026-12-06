@@ -41,7 +41,7 @@ fn view_ids(shell: &Shell) -> Vec<ObjectId> {
 }
 
 /// The start group holds the camera, projection and display lists, and the end group the pivot and
-/// axes lists and the three snap toggles with their steps.
+/// axes lists the three snap toggles with their steps and the Focus button last.
 #[test]
 fn the_3d_bar_holds_its_items_in_order() {
     let shell = shell_with_view();
@@ -60,6 +60,7 @@ fn the_3d_bar_holds_its_items_in_order() {
         "number view3d.set_turn_step",
         "toggle view3d.toggle_scale_snap",
         "number view3d.set_scale_step",
+        "button view.focus",
     ];
     assert_eq!(items(&shell, BarGroup::End), end);
 }

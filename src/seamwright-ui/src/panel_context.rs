@@ -116,6 +116,8 @@ pub(crate) struct PaneFocus {
     pub(crate) focused: bool,
     /// Whether the pane received the focus by keyboard since the frame before.
     pub(crate) requested: bool,
+    /// Whether the pane is asked to frame its content in this frame.
+    pub(crate) frame: bool,
 }
 
 /// What a panel view can read and do while it draws.
@@ -164,6 +166,9 @@ pub struct PanelContext<'a> {
     focused: bool,
     /// Whether the pane received the focus by keyboard and the view has not yet been told.
     focus_requested: bool,
+    /// Whether the pane is asked to frame its content in this frame and the view has not yet been
+    /// told.
+    frame_request: bool,
     /// Where the view's requests are queued.
     effects: &'a mut Vec<PanelEffect>,
 }
@@ -190,6 +195,7 @@ impl<'a> PanelContext<'a> {
             interface: env.interface,
             focused: focus.focused,
             focus_requested: focus.requested,
+            frame_request: focus.frame,
             effects,
         }
     }
@@ -577,5 +583,11 @@ impl<'a> PanelContext<'a> {
     /// ```
     pub fn take_focus_request(&mut self) -> bool {
         std::mem::take(&mut self.focus_requested)
+    }
+
+    /// Whether the pane is asked to frame its content, the selection or else everything, in this
+    /// frame. It is true once: the view that reads it moves its camera.
+    pub(crate) fn take_frame_request(&mut self) -> bool {
+        std::mem::take(&mut self.frame_request)
     }
 }

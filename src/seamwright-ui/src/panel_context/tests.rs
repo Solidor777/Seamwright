@@ -154,6 +154,7 @@ fn the_focus_request_is_taken_once() {
     let focus = PaneFocus {
         focused: true,
         requested: true,
+        frame: false,
     };
     let mut effects = Vec::new();
     let mut context = PanelContext::new(env, &panel, focus, &mut effects);

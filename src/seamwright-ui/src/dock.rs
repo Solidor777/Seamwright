@@ -327,6 +327,10 @@ pub(crate) struct Dock {
     focused: Option<PanelId>,
     /// Whether the focused pane has yet to be told that the keyboard chose it.
     focus_requested: bool,
+    /// The panel asked to frame its content in the next frame.
+    frame_request: Option<PanelId>,
+    /// The rectangle each pane was drawn in during the last frame, in screen points.
+    rects: Vec<(PanelId, egui::Rect)>,
     /// The view of each panel drawn so far, by the panel's id text. `None` for a panel with no
     /// registered view.
     views: BTreeMap<String, Option<Box<dyn PanelView>>>,
@@ -357,6 +361,8 @@ impl Dock {
             side: slots.side(),
             focused: None,
             focus_requested: false,
+            frame_request: None,
+            rects: Vec::new(),
             views: BTreeMap::new(),
         };
         let mut messages = Vec::new();
@@ -545,6 +551,22 @@ impl Dock {
         self.focus_requested = true;
     }
 
+    /// Asks one pane to frame its content in the next frame: the pane drawn under `pointer` in the
+    /// last frame, else the pane that has the panel focus. The request lasts one frame whether or
+    /// not the pane reads it.
+    pub(crate) fn request_frame(&mut self, pointer: Option<egui::Pos2>) {
+        let under = pointer.and_then(|at| {
+            let found = self.rects.iter().find(|(_, rect)| rect.contains(at));
+            found.map(|(panel, _)| panel.clone())
+        });
+        self.frame_request = under.or_else(|| self.focused.clone());
+    }
+
+    /// Whether a pane has been asked to frame its content and has not yet been drawn.
+    pub(crate) fn frame_pending(&self) -> bool {
+        self.frame_request.is_some()
+    }
+
     /// The panel that has the panel focus.
     #[cfg(test)]
     pub(crate) fn focused(&self) -> Option<&PanelId> {
@@ -587,6 +609,8 @@ impl Dock {
         views: &UiRegistry,
         effects: &mut Vec<PanelEffect>,
     ) {
+        let frame_for = self.frame_request.take();
+        self.rects.clear();
         let mut behavior = DockBehavior {
             env,
             factories: views,
@@ -594,6 +618,8 @@ impl Dock {
             side: &self.side,
             focused: &mut self.focused,
             focus_requested: &mut self.focus_requested,
+            frame_for,
+            rects: &mut self.rects,
             effects,
         };
         self.tree.ui(&mut behavior, ui);
@@ -614,6 +640,10 @@ struct DockBehavior<'a> {
     focused: &'a mut Option<PanelId>,
     /// Whether the focused pane has yet to be told that the keyboard chose it.
     focus_requested: &'a mut bool,
+    /// The panel asked to frame its content in this frame.
+    frame_for: Option<PanelId>,
+    /// Where each pane's rectangle is recorded.
+    rects: &'a mut Vec<(PanelId, egui::Rect)>,
     /// Where the panes queue what they ask for.
     effects: &'a mut Vec<PanelEffect>,
 }
@@ -675,6 +705,7 @@ impl Behavior<Pane> for DockBehavior<'_> {
             return UiResponse::None;
         };
         let area = ui.max_rect();
+        self.rects.push((panel.clone(), area));
         let pressed = ui.input(|input| input.pointer.primary_pressed());
         if pressed && ui.rect_contains_pointer(area) {
             *self.focused = Some(panel.clone());
@@ -683,6 +714,7 @@ impl Behavior<Pane> for DockBehavior<'_> {
         let focus = PaneFocus {
             focused,
             requested: focused && std::mem::take(self.focus_requested),
+            frame: self.frame_for.as_ref() == Some(&panel),
         };
         let (start, end) = (
             self.factories.bar_items(&panel, BarGroup::Start),

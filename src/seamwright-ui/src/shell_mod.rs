@@ -18,6 +18,7 @@ use seamwright_doc::{
 };
 
 use crate::canvas::{CanvasMod, CanvasShared};
+use crate::view_mod::ViewMod;
 use crate::view3d::{View3dMod, View3dShared};
 
 #[cfg(test)]
@@ -103,6 +104,8 @@ pub(crate) enum ShellRequest {
     TogglePanel(PanelId),
     /// Give the panel focus to the next visible panel.
     FocusNextPanel,
+    /// Ask the view under the pointer, else the focused pane, to frame the selection.
+    FocusView,
 }
 
 /// The 64-bit hash of `bytes` by the algorithm of Fowler, Noll and Vo, variant 1a.
@@ -134,7 +137,7 @@ pub(crate) fn toggle_panel_command(panel: &PanelId) -> CommandId {
 
 /// The registry the program runs on, and the panel each show-or-hide command belongs to.
 ///
-/// The registry holds the built-in mods, the shell mod, the canvas mod, the 3D view mod and then `extra`. The shell mod can list
+/// The registry holds the built-in mods, the shell mod, the canvas mod, the 3D view mod, the view mod and then `extra`. The shell mod can list
 /// the panels of the mods after it only once they have registered, so the registry is built
 /// twice: once to read the panels outside the centre, and again with one show-or-hide command
 /// for each.
@@ -147,14 +150,16 @@ pub(crate) fn assemble_registry(
     let builtin = builtin_mods();
     let canvas_mod = CanvasMod::new(canvas.clone());
     let view3d_mod = View3dMod::new(view3d.clone(), canvas.clone());
+    let view_mod = ViewMod::new(bus.clone());
     let build = |shell: &ShellMod| {
         let before = builtin.iter().map(|a_mod| a_mod.as_ref());
         let shell: &dyn Mod = shell;
         let canvas_mod: &dyn Mod = &canvas_mod;
         let view3d_mod: &dyn Mod = &view3d_mod;
+        let view_mod: &dyn Mod = &view_mod;
         Registry::from_mods(
             before
-                .chain([shell, canvas_mod, view3d_mod])
+                .chain([shell, canvas_mod, view3d_mod, view_mod])
                 .chain(extra.iter().copied()),
         )
     };

@@ -95,7 +95,7 @@ fn the_view_menu_is_laid_out_as_designed() {
         "Zoom In [command canvas.zoom_in]",
         "Zoom Out [command canvas.zoom_out]",
         "Zoom to Fit [command canvas.zoom_fit]",
-        "Zoom to Selection [command canvas.zoom_selection]",
+        "Focus [command view.focus]",
         "Actual Size [command canvas.zoom_actual]",
         "Zoom To… [command canvas.zoom_to]",
         "---",

@@ -111,9 +111,11 @@ impl Icon {
     pub const ROTATE: Icon = Icon('\u{f2f1}');
     /// Two arrows pointing to opposite corners, for the scale snap toggle.
     pub const UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER: Icon = Icon('\u{f424}');
+    /// Four arrows pointing outwards to the corners, for the Focus button.
+    pub const EXPAND: Icon = Icon('\u{f065}');
 
     /// Every icon the interface ships.
-    pub const ALL: [Icon; 35] = [
+    pub const ALL: [Icon; 36] = [
         Icon::NEW,
         Icon::OPEN,
         Icon::SAVE,
@@ -149,6 +151,7 @@ impl Icon {
         Icon::ARROWS_UP_DOWN_LEFT_RIGHT,
         Icon::ROTATE,
         Icon::UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER,
+        Icon::EXPAND,
     ];
 }
 
