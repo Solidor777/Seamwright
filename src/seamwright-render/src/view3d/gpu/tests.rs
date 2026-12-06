@@ -2,6 +2,7 @@
 //! Tests for the 3D renderer: drawing offscreen on a GPU adapter.
 
 use glam::{DMat3, DVec2, DVec3, dvec2, dvec3};
+use seamwright_doc::view::DisplayMode;
 use seamwright_geom::{Solid, SolidShape};
 
 use super::*;
@@ -33,11 +34,17 @@ fn sphere(centre: DVec3, radius: f64, selected: bool) -> SceneSolid {
     }
 }
 
-/// A scene of `solids` with no gizmo.
+/// A scene of `solids` with no gizmo, drawn lit.
 fn scene_of(solids: Vec<SceneSolid>) -> View3dScene {
+    scene_in(DisplayMode::Lit, solids)
+}
+
+/// A scene of `solids` with no gizmo, drawn in `display`.
+fn scene_in(display: DisplayMode, solids: Vec<SceneSolid>) -> View3dScene {
     View3dScene {
         solids,
         gizmo: GizmoDrawing::default(),
+        display,
     }
 }
 
@@ -45,12 +52,32 @@ fn scene_of(solids: Vec<SceneSolid>) -> View3dScene {
 /// cleared to opaque black, with a depth texture cleared to 1, and returns the pixels as rows of
 /// RGBA bytes.
 fn render_scene(scene: &View3dScene, size: u32) -> Vec<u8> {
+    render_scenes(std::slice::from_ref(scene), size).remove(0)
+}
+
+/// Draws each of `scenes` as `render_scene` does, on one device, and returns the pixels of each.
+fn render_scenes(scenes: &[View3dScene], size: u32) -> Vec<Vec<u8>> {
     let (device, queue) = gpu_device();
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let mut renderer = View3dRenderer::new(&device, format, DEPTH_FORMAT);
-    renderer.upload(&device, &queue, scene);
+    scenes
+        .iter()
+        .map(|scene| render_on(&device, &queue, &mut renderer, scene, size))
+        .collect()
+}
+
+/// Draws `scene` with `renderer` into a fresh target and returns the pixels.
+fn render_on(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    renderer: &mut View3dRenderer,
+    scene: &View3dScene,
+    size: u32,
+) -> Vec<u8> {
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    renderer.upload(device, queue, scene);
     renderer.set_camera(
-        &queue,
+        queue,
         &Camera::fixed(),
         dvec2(f64::from(size), f64::from(size)),
     );
@@ -209,21 +236,24 @@ fn the_ground_grid_draws_outside_the_shapes() {
 fn a_nearer_solid_hides_a_farther_one() {
     let size = 256;
     let behind = sphere(dvec3(0.0, 100.0, -600.0), 400.0, true);
-    let both = render_scene(&scene_of(vec![cube(false), behind]), size);
-    let covered = pixel_at(&both, size, dvec3(0.0, 100.0, 100.0));
+    let [both, alone] = &render_scenes(
+        &[scene_of(vec![cube(false), behind]), scene_of(vec![behind])],
+        size,
+    )[..] else {
+        unreachable!("two scenes give two images");
+    };
+    let covered = pixel_at(both, size, dvec3(0.0, 100.0, 100.0));
     assert!(
         u32::from(covered[0]) < u32::from(covered[1]) + 20,
         "{covered:?}"
     );
-    let alone = render_scene(&scene_of(vec![behind]), size);
-    let shown = pixel_at(&alone, size, behind.solid.position());
+    let shown = pixel_at(alone, size, behind.solid.position());
     assert!(u32::from(shown[0]) > u32::from(shown[2]) + 60, "{shown:?}");
 }
 
-/// The gizmo draws over a solid that is nearer the camera than the gizmo lines.
-#[test]
-fn the_gizmo_draws_over_the_solids() {
-    let size = 256;
+/// The Move gizmo at (0, 100, 100) mm for a `size` pixel square view, and the middle of its X
+/// arrow in millimetres.
+fn move_gizmo(size: u32) -> (GizmoDrawing, DVec3) {
     let centre = dvec3(0.0, 100.0, 100.0);
     let gizmo = Gizmo {
         mode: GizmoMode::Move,
@@ -242,11 +272,127 @@ fn the_gizmo_draws_over_the_solids() {
         })
         .expect("the move gizmo has an arrow along X");
     let middle = (arrow.from + arrow.to) / 2.0;
+    (drawing, middle)
+}
+
+/// The gizmo draws over a solid that is nearer the camera than the gizmo lines.
+#[test]
+fn the_gizmo_draws_over_the_solids() {
+    let size = 256;
+    let (drawing, middle) = move_gizmo(size);
     let scene = View3dScene {
         solids: vec![cube(false)],
         gizmo: drawing,
+        display: DisplayMode::Lit,
     };
     let pixels = render_scene(&scene, size);
     let shown = pixel_at(&pixels, size, middle);
     assert!(u32::from(shown[0]) > u32::from(shown[1]) + 60, "{shown:?}");
+}
+
+/// Wireframe display draws the edges of the cube and leaves the faces as background.
+#[test]
+fn wireframe_draws_edges_and_leaves_faces_empty() {
+    let size = 256;
+    let pixels = render_scene(&scene_in(DisplayMode::Wireframe, vec![cube(false)]), size);
+    let face = pixel_at(&pixels, size, dvec3(30.0, 150.0, 100.0));
+    assert_eq!(face, CLEAR);
+    let edge = pixel_at(&pixels, size, dvec3(0.0, 200.0, 100.0));
+    assert_ne!(edge, CLEAR);
+}
+
+/// Shaded display gives the front and top faces one colour; lit display gives them two.
+#[test]
+fn shaded_faces_have_one_colour_without_light() {
+    let size = 256;
+    let front_at = dvec3(0.0, 175.0, 100.0);
+    let top_at = dvec3(0.0, 200.0, -50.0);
+    let [shaded, lit] = &render_scenes(
+        &[
+            scene_in(DisplayMode::Shaded, vec![cube(false)]),
+            scene_in(DisplayMode::Lit, vec![cube(false)]),
+        ],
+        size,
+    )[..] else {
+        unreachable!("two scenes give two images");
+    };
+    let front = pixel_at(shaded, size, front_at);
+    assert_ne!(front, CLEAR);
+    assert_eq!(front, pixel_at(shaded, size, top_at));
+    assert_ne!(pixel_at(lit, size, front_at), pixel_at(lit, size, top_at));
+}
+
+/// Lit display shades the front face with the light at the eye: the front face is neither the
+/// background nor its unlit colour.
+#[test]
+fn lit_draws_as_before() {
+    let size = 256;
+    let [lit, shaded] = &render_scenes(
+        &[
+            scene_in(DisplayMode::Lit, vec![cube(false)]),
+            scene_in(DisplayMode::Shaded, vec![cube(false)]),
+        ],
+        size,
+    )[..] else {
+        unreachable!("two scenes give two images");
+    };
+    let front = pixel_at(lit, size, dvec3(0.0, 100.0, 100.0));
+    assert!(brightness(front) > brightness(CLEAR) + 60, "{front:?}");
+    assert!(
+        brightness(front) < brightness(pixel_at(shaded, size, dvec3(0.0, 100.0, 100.0))),
+        "{front:?}"
+    );
+}
+
+/// A selected cube draws in the selection colour (red above blue) in every mode, and an
+/// unselected one in the body colour (blue above red).
+#[test]
+fn the_selection_colour_shows_in_every_mode() {
+    let size = 256;
+    let modes = [
+        (DisplayMode::Wireframe, dvec3(0.0, 200.0, 100.0)),
+        (DisplayMode::Shaded, dvec3(0.0, 175.0, 100.0)),
+        (DisplayMode::Lit, dvec3(0.0, 175.0, 100.0)),
+    ];
+    let scenes: Vec<View3dScene> = modes
+        .iter()
+        .flat_map(|(display, _)| {
+            [true, false].map(|selected| scene_in(*display, vec![cube(selected)]))
+        })
+        .collect();
+    let images = render_scenes(&scenes, size);
+    for (i, (display, at)) in modes.into_iter().enumerate() {
+        let picked = pixel_at(&images[2 * i], size, at);
+        assert!(
+            u32::from(picked[0]) > u32::from(picked[2]) + 40,
+            "{display:?} {picked:?}"
+        );
+        let plain = pixel_at(&images[2 * i + 1], size, at);
+        assert!(
+            u32::from(plain[2]) > u32::from(plain[0]),
+            "{display:?} {plain:?}"
+        );
+    }
+}
+
+/// The ground grid and the gizmo draw over the background in every mode.
+#[test]
+fn the_grid_and_gizmo_draw_in_every_mode() {
+    let size = 256;
+    let (drawing, middle) = move_gizmo(size);
+    let scenes: Vec<View3dScene> = DisplayMode::ALL
+        .iter()
+        .map(|display| View3dScene {
+            solids: vec![cube(false)],
+            gizmo: drawing.clone(),
+            display: *display,
+        })
+        .collect();
+    let images = render_scenes(&scenes, size);
+    for (display, pixels) in DisplayMode::ALL.into_iter().zip(&images) {
+        let grid = pixel_at(pixels, size, dvec3(500.0, 0.0, 250.0));
+        assert_ne!(grid, CLEAR, "{display:?} grid");
+        let arrow = pixel_at(pixels, size, middle);
+        assert_ne!(arrow, CLEAR, "{display:?} gizmo");
+    }
 }

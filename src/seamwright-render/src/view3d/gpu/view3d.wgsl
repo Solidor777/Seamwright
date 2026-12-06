@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// 3D view shaders: lit solids and unlit coloured vertices. Positions are world millimetres.
+// 3D view shaders: lit and shaded solids and unlit coloured vertices. Positions are world millimetres.
 
 struct View {
     view_proj: mat4x4<f32>,
@@ -37,6 +37,12 @@ fn solid_fs(in: SolidVertex) -> @location(0) vec4<f32> {
     let to_eye = normalize(view.eye.xyz - in.world);
     let shade = 0.25 + 0.75 * max(0.0, dot(normalize(in.normal), to_eye));
     return vec4<f32>(in.colour.rgb * shade, in.colour.a);
+}
+
+// Shaded fragment stage: the colour of the solid with no light term.
+@fragment
+fn shaded_fs(in: SolidVertex) -> @location(0) vec4<f32> {
+    return in.colour;
 }
 
 struct FlatVertex {

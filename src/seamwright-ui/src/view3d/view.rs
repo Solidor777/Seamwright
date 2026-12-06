@@ -11,6 +11,7 @@ use glam::{DMat3, DVec2, DVec3, dvec2};
 use seamwright_cmd::builtin::CMD_TRANSFORM;
 use seamwright_cmd::{CommandId, Selection};
 use seamwright_doc::scene::{placement_values, solid_of};
+use seamwright_doc::view::DisplayMode;
 use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};
 use seamwright_geom::Solid;
 use seamwright_render::view3d::{
@@ -35,6 +36,8 @@ struct SceneKey {
     revision: u64,
     /// The selected objects.
     selection: Vec<ObjectId>,
+    /// How the document draws its solids.
+    display: DisplayMode,
 }
 
 /// What a scene was drawn from besides the solids, so a frame rebuilds it only when one of these
@@ -202,6 +205,7 @@ impl View3dView {
             handle: handle.raw(),
             revision: open.editor().document().revision(),
             selection: open.selection().ids().to_vec(),
+            display: open.view_state().display(),
         };
         if self.built.as_ref().is_some_and(|built| built.key == key) {
             return;
@@ -335,6 +339,7 @@ impl View3dView {
             gizmo: gizmo
                 .map(|gizmo| gizmo.drawing(camera, viewport, highlight))
                 .unwrap_or_default(),
+            display: built.key.display,
         };
         built.drawn = Some(Drawn {
             key,

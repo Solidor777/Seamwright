@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::future::Future;
 use std::pin::pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll, Waker};
 
 use glam::{DVec2, dvec2};
@@ -25,9 +25,20 @@ thread_local! {
     static POLLED_DEVICE: RefCell<Option<wgpu::Device>> = const { RefCell::new(None) };
 }
 
+/// The device and queue every test shares; requesting one per test stalls the test process when
+/// many are requested at once.
+static DEVICE: OnceLock<(wgpu::Device, wgpu::Queue)> = OnceLock::new();
+
 /// Requests a device from the first adapter wgpu offers, then from the fallback (software)
-/// adapter; remembers the device for `block_on` on this thread.
+/// adapter, once per process; remembers it for `block_on` on this thread.
 pub(crate) fn gpu_device() -> (wgpu::Device, wgpu::Queue) {
+    let (device, queue) = DEVICE.get_or_init(request_device);
+    POLLED_DEVICE.with(|d| *d.borrow_mut() = Some(device.clone()));
+    (device.clone(), queue.clone())
+}
+
+/// Requests a device from the first adapter wgpu offers, then from the fallback adapter.
+fn request_device() -> (wgpu::Device, wgpu::Queue) {
     let instance = wgpu::Instance::default();
     for force_fallback_adapter in [false, true] {
         let options = wgpu::RequestAdapterOptions {
@@ -37,11 +48,8 @@ pub(crate) fn gpu_device() -> (wgpu::Device, wgpu::Queue) {
         let Ok(adapter) = block_on(instance.request_adapter(&options)) else {
             continue;
         };
-        if let Ok((device, queue)) =
-            block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-        {
-            POLLED_DEVICE.with(|d| *d.borrow_mut() = Some(device.clone()));
-            return (device, queue);
+        if let Ok(pair) = block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())) {
+            return pair;
         }
     }
     panic!("no GPU adapter; on Linux install the Mesa software Vulkan driver");
