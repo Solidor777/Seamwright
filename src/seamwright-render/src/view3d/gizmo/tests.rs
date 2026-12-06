@@ -681,6 +681,28 @@ fn scale_snaps_to_a_set_step() {
     assert_num(result[0].scale(), 1.25);
 }
 
+#[test]
+fn scale_snap_counts_whole_steps_from_one_for_a_step_that_does_not_divide_one() {
+    let snap = GizmoSnap {
+        scale_on: true,
+        scale_step: 0.3,
+        ..GizmoSnap::default()
+    };
+    let gizmo = configured_gizmo(GizmoMode::Scale, DMat3::IDENTITY, snap);
+    let at = screen(DVec3::ZERO);
+    let scaled = |pixels: f64| {
+        let pointer = GizmoPointer {
+            from: at + DVec2::new(100.0, 0.0),
+            to: at + DVec2::new(100.0 + pixels, 0.0),
+            ctrl: false,
+        };
+        drag(&gizmo, Handle::ScaleCentre, &[ball()], pointer)[0].scale()
+    };
+    assert_num(scaled(37.0), 1.3);
+    assert_num(scaled(10.0), 1.0);
+    assert_num(scaled(-20.0), 1.0 - 0.3);
+}
+
 /// Hits and drags every handle that `camera` sees face on, with the gizmo at `centre`. Handles
 /// seen edge on or along the view direction are skipped, as the gizmo itself skips them.
 fn check_handles(camera: &Camera, centre: DVec3, label: &str) {
