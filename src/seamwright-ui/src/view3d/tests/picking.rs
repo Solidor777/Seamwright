@@ -114,6 +114,47 @@ fn the_nearer_primitive_wins_a_click() {
     assert_eq!(selected(&shell), vec![sphere]);
 }
 
+/// Locks the primitive `id` through `pattern.lock`.
+fn lock(shell: &mut Shell, id: ObjectId) {
+    shell.run_pattern("pattern.lock", &[("objects", Value::RefList(vec![id]))]);
+}
+
+/// A click on a locked primitive selects nothing and clears the selection.
+#[test]
+fn a_click_on_a_locked_primitive_selects_nothing() {
+    let mut shell = shell_with_view();
+    let cube = add(&mut shell, "cube", DVec3::ZERO, None);
+    let sphere = add(&mut shell, "sphere", dvec3(500.0, 150.0, 0.0), None);
+    lock(&mut shell, cube);
+    shell.select(&[sphere]);
+    click_at(&mut shell, dvec3(0.0, 100.0, 100.0), false);
+    assert!(selected(&shell).is_empty());
+}
+
+/// A click on a locked primitive picks the unlocked one behind it.
+#[test]
+fn a_click_picks_an_unlocked_primitive_behind_a_locked_one() {
+    let mut shell = shell_with_view();
+    let front = dvec3(0.0, 100.0, 400.0);
+    let cube = add(&mut shell, "cube", dvec3(0.0, 0.0, 400.0), None);
+    let eye = shell
+        .app()
+        .session()
+        .active_document()
+        .unwrap()
+        .view_state()
+        .active_pose()
+        .eye;
+    let behind = eye + (front - eye) * ((eye.z + 400.0) / (eye.z - 400.0));
+    let sphere = add(&mut shell, "sphere", behind, None);
+    let (a, b) = (shell.view3d_point(front), shell.view3d_point(behind));
+    assert!((a - b).length() < 2.0, "{a:?} against {b:?}");
+    lock(&mut shell, cube);
+    shell.select(&[]);
+    shell.click_view3d(a, false);
+    assert_eq!(selected(&shell), vec![sphere]);
+}
+
 /// The test shell has no graphics adapter, so the view says so.
 #[test]
 fn without_a_gpu_the_view_shows_its_message() {

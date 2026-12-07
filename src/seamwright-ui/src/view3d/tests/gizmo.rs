@@ -91,6 +91,21 @@ fn a_ctrl_drag_moves_in_ten_millimetre_steps() {
     assert!((x - 50.0).abs() < 1e-9, "x is {x}");
 }
 
+/// A drag on the X arrow of a selected locked primitive moves nothing.
+#[test]
+fn the_gizmo_does_not_move_a_locked_primitive() {
+    let (mut shell, cone) = cone_shell();
+    shell.run_pattern("pattern.lock", &[("objects", Value::RefList(vec![cone]))]);
+    shell.select(&[cone]);
+    let (centre, unit) = centre_and_unit(&shell, cone);
+    let steps_before = undo_len(&shell);
+    let from = screen_at(&shell, centre + DVec3::X * 60.0 * unit);
+    let to = from + egui::vec2(60.0, 0.0);
+    shell.drag_view3d(from, to, false, 5);
+    assert_eq!(triple(&shell, cone, "position"), DVec3::ZERO);
+    assert_eq!(undo_len(&shell), steps_before);
+}
+
 /// Escape before the release puts the cone back and leaves the undo list as it was before the
 /// drag.
 #[test]

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The 3D view panel view: it builds the solids of the active document, draws them with the
 //! transform gizmo, turns a click into a selection and a drag on a gizmo handle into transform
-//! runs.
+//! runs. A secondary click that stays within `CLICK_SLOP_POINTS` opens a context menu on the
+//! primitive under it; locked primitives are skipped by primary clicks and by the gizmo.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -9,8 +10,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use egui::{Event, Key, Label, MouseWheelUnit, PointerButton, Pos2, Sense, Ui, UiBuilder};
 use glam::{DMat3, DVec2, DVec3, dvec2};
 use seamwright_cmd::builtin::CMD_TRANSFORM;
+use seamwright_cmd::builtin::pattern::CMD_UNLOCK;
 use seamwright_cmd::{CommandId, Selection};
-use seamwright_doc::scene::{placement_values, solid_of};
+use seamwright_doc::scene::{is_locked, placement_values, solid_of};
 use seamwright_doc::view::{DisplayMode, ViewCamera, ViewState};
 use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};
 use seamwright_geom::{Solid, rotation_matrix};
@@ -23,6 +25,9 @@ use seamwright_render::view3d::{
 use super::paint::paint_gpu;
 use super::{CMD_TRANSFORM_TOOL, View3dShared, after_click};
 use crate::canvas::{CLICK_SLOP_POINTS, CanvasSettings, CanvasShared, wheel_factor};
+use crate::document_area::{paste_entry, selection_entries, show_context_menu_opened};
+use crate::menu::plain_entry;
+use crate::view_mod::CMD_FOCUS;
 use crate::{DragGesture, PanelContext, PanelView, Text};
 
 /// The next generation number. A generation is unique across every scene the process builds,
@@ -72,16 +77,33 @@ struct Built {
     key: SceneKey,
     /// Every primitive of the document with its id, in document order.
     solids: Vec<(ObjectId, Solid)>,
+    /// The primitives of `solids` that are not locked: the ones a click can pick.
+    pickable: Vec<(ObjectId, Solid)>,
+    /// The ids of the locked primitives.
+    locked: Vec<ObjectId>,
     /// The selected primitives with their ids, in document order.
     selected: Vec<(ObjectId, Solid)>,
-    /// The centre of the bounds of the selected primitives, in millimetres, or `None` when
-    /// none is selected.
+    /// The selected primitives that are not locked, in the selection's order: what the gizmo
+    /// moves.
+    targets: Vec<(ObjectId, Solid)>,
+    /// The centre of the bounds of the `targets`, in millimetres, or `None` when there are none.
     centre: Option<DVec3>,
-    /// The rotation angles of the last primitive in the selection's order, in radians about world
-    /// X, then Y, then Z, or `None` when no primitive is selected.
+    /// The rotation angles of the last of the `targets`, in radians about world X, then Y, then
+    /// Z, or `None` when there are none.
     last_rotation: Option<DVec3>,
     /// The scene of the last frame, or `None` before this frame drew one.
     drawn: Option<Drawn>,
+}
+
+/// What the context menu of the view is on, from the last time it opened.
+#[derive(Clone, Copy)]
+enum MenuOn {
+    /// Empty space.
+    Space,
+    /// An unlocked primitive.
+    Primitive,
+    /// A locked primitive.
+    Locked(ObjectId),
 }
 
 /// A drag on a gizmo handle.
@@ -168,6 +190,10 @@ pub(super) struct View3dView {
     grabbed: bool,
     /// The orbit or pan drag that runs, if any.
     nav: Option<NavDrag>,
+    /// Where the secondary button went down on the view, in screen points, while it is down.
+    menu_press: Option<Pos2>,
+    /// What the context menu is on.
+    menu: MenuOn,
 }
 
 /// The view state after a drag moved the pointer to `pos` (screen points), computed from the state
@@ -307,6 +333,90 @@ impl View3dView {
             drag: None,
             grabbed: false,
             nav: None,
+            menu_press: None,
+            menu: MenuOn::Space,
+        }
+    }
+
+    /// The open command for the context menu this frame: `Some(true)` when a secondary release
+    /// lands less than `CLICK_SLOP_POINTS` from a secondary press that landed on the view itself
+    /// (not on a popup above it), `Some(false)` after a primary click on the view, else `None`. An
+    /// opening picks over every primitive at `rect`-local `camera` ray, keeps what is under the
+    /// pointer in `menu` and selects an unlocked primitive that the selection does not hold.
+    fn menu_command(
+        &mut self,
+        ui: &Ui,
+        cx: &mut PanelContext<'_>,
+        rect: egui::Rect,
+        response: &egui::Response,
+        (camera, viewport): (&Camera, DVec2),
+    ) -> Option<bool> {
+        let mut open = response.clicked().then_some(false);
+        let events = ui.input(|input| input.events.clone());
+        for event in events {
+            let Event::PointerButton {
+                pos,
+                button: PointerButton::Secondary,
+                pressed,
+                ..
+            } = event
+            else {
+                continue;
+            };
+            if pressed {
+                let on_view =
+                    rect.contains(pos) && ui.ctx().layer_id_at(pos) == Some(ui.layer_id());
+                self.menu_press = on_view.then_some(pos);
+            } else if let Some(from) = self.menu_press.take()
+                && (pos - from).length() < CLICK_SLOP_POINTS
+            {
+                let at = dvec2(f64::from(pos.x - rect.min.x), f64::from(pos.y - rect.min.y));
+                self.menu = self.open_menu_on(cx, camera.ray(at, viewport));
+                open = Some(true);
+            }
+        }
+        open
+    }
+
+    /// What lies under `ray` among every primitive, locked ones included. An unlocked primitive
+    /// that the selection does not hold becomes the whole selection.
+    fn open_menu_on(&self, cx: &mut PanelContext<'_>, ray: seamwright_geom::Ray3) -> MenuOn {
+        let Some(built) = &self.built else {
+            return MenuOn::Space;
+        };
+        match pick(&built.solids, &ray) {
+            None => MenuOn::Space,
+            Some(id) if built.locked.contains(&id) => MenuOn::Locked(id),
+            Some(id) => {
+                if !built.key.selection.contains(&id) {
+                    cx.set_selection(Selection::from_ids([id]));
+                }
+                MenuOn::Primitive
+            }
+        }
+    }
+
+    /// The entries of the context menu for what it is on, above the shared ones.
+    fn menu_entries(on: MenuOn, ui: &mut Ui, cx: &mut PanelContext<'_>) {
+        match on {
+            MenuOn::Space => paste_entry(ui, cx),
+            MenuOn::Primitive => {
+                selection_entries(ui, cx);
+                let focus =
+                    CommandId::parse(CMD_FOCUS).expect("the command id constant is qualified");
+                cx.command_menu_item(ui, &focus);
+            }
+            MenuOn::Locked(id) => {
+                paste_entry(ui, cx);
+                let unlock =
+                    CommandId::parse(CMD_UNLOCK).expect("the command id constant is qualified");
+                if let Some(label) = cx.command_name(&unlock)
+                    && plain_entry(ui, &label, true, false)
+                {
+                    let params = ParamValues::from([(name("objects"), Value::RefList(vec![id]))]);
+                    cx.run_command(unlock, params, None);
+                }
+            }
         }
     }
 
@@ -420,26 +530,41 @@ impl View3dView {
         if self.built.as_ref().is_some_and(|built| built.key == key) {
             return;
         }
-        let solids: Vec<(ObjectId, Solid)> = open
-            .editor()
-            .document()
-            .objects()
-            .filter_map(|object| solid_of(object).map(|solid| (object.id(), solid)))
+        let mut solids: Vec<(ObjectId, Solid)> = Vec::new();
+        let mut locked: Vec<ObjectId> = Vec::new();
+        for object in open.editor().document().objects() {
+            if let Some(solid) = solid_of(object) {
+                solids.push((object.id(), solid));
+                if is_locked(object) {
+                    locked.push(object.id());
+                }
+            }
+        }
+        let pickable: Vec<(ObjectId, Solid)> = solids
+            .iter()
+            .filter(|(id, _)| !locked.contains(id))
+            .copied()
             .collect();
         let selected: Vec<(ObjectId, Solid)> = solids
             .iter()
             .filter(|(id, _)| key.selection.contains(id))
             .copied()
             .collect();
-        let bodies: Vec<Solid> = selected.iter().map(|(_, solid)| *solid).collect();
-        let last_rotation = key.selection.iter().rev().find_map(|id| {
-            let (_, solid) = solids.iter().find(|(other, _)| other == id)?;
-            Some(solid.rotation())
-        });
+        let targets: Vec<(ObjectId, Solid)> = key
+            .selection
+            .iter()
+            .filter_map(|id| pickable.iter().find(|(other, _)| other == id))
+            .copied()
+            .collect();
+        let bodies: Vec<Solid> = targets.iter().map(|(_, solid)| *solid).collect();
+        let last_rotation = targets.last().map(|(_, solid)| solid.rotation());
         self.built = Some(Built {
             key,
             solids,
+            pickable,
+            locked,
             selected,
+            targets,
             centre: selection_centre(&bodies),
             last_rotation,
             drawn: None,
@@ -524,7 +649,7 @@ impl View3dView {
         self.drag = Some(Drag {
             handle,
             gizmo,
-            start: built.selected.clone(),
+            start: built.targets.clone(),
             from: origin,
             last: (origin, step),
             gesture: GestureId::fresh(),
@@ -639,6 +764,7 @@ impl PanelView for View3dView {
         });
 
         self.navigate(ui, cx, rect, &response, &settings);
+        let menu_open = self.menu_command(ui, cx, rect, &response, (&camera, viewport));
         let was_grabbed = self.grabbed;
         if input.escape && !cx.keys_blocked() {
             match self.drag.take() {
@@ -692,7 +818,7 @@ impl PanelView for View3dView {
             && let Some(built) = &self.built
         {
             let ray = camera.ray(local(at), viewport);
-            let hit = pick(&built.solids, &ray);
+            let hit = pick(&built.pickable, &ray);
             let toggle = ui.input(|input| {
                 input.events.iter().any(|event| {
                     matches!(
@@ -709,6 +835,11 @@ impl PanelView for View3dView {
             let selection = after_click(&built.key.selection, hit, toggle);
             cx.set_selection(Selection::from_ids(selection));
         }
+
+        let on = self.menu;
+        show_context_menu_opened(&response, menu_open, cx, |ui, cx| {
+            Self::menu_entries(on, ui, cx);
+        });
 
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, ui.visuals().extreme_bg_color);

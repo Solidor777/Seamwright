@@ -706,7 +706,10 @@ impl Behavior<Pane> for DockBehavior<'_> {
         };
         let area = ui.max_rect();
         self.rects.push((panel.clone(), area));
-        let pressed = ui.input(|input| input.pointer.primary_pressed());
+        let pressed = ui.input(|input| {
+            input.pointer.primary_pressed()
+                || input.pointer.button_pressed(egui::PointerButton::Secondary)
+        });
         if pressed && ui.rect_contains_pointer(area) {
             *self.focused = Some(panel.clone());
         }
