@@ -96,3 +96,18 @@
 - Made Paste place the copied objects at the pointer through `ToolDef::places_at_pointer`, and kept the paste at the original position as Paste in Place.
 - Added the exit tests: a document with one of each primitive, placed with the gizmo and typed fields, saves and reopens unchanged.
 - Wrote the scene skill and updated the core, geometry, document, command, render, interface and pattern skills; moved text out of the command and interface skills into reference files to keep each under its size limit.
+
+## 2026-12-06 — Camera controls and view bars
+
+- Added the view-state types to the document crate (`ViewState`, `CameraPose`, `ViewCamera`, `DisplayMode`) and a `view.json` entry of the project file, listed by the manifest member `view`; `Loaded::view_state`, `LoadWarning::ViewStateDiscarded`, a view argument on `native::write` and `WriteFn`, and a view state in each open document that no undo step or modified mark touches.
+- Added named views: the kind `scene.view`, the commands `scene.save_view`, `update_view`, `rename_view` and `delete_view`, the internal `view3d.apply_view` and the last-applied view of each open document.
+- Added the camera maths: orthographic projection, `Camera::from_pose`, `pixel_size_at` under both projections, `first_hit`, and the navigation functions `orbit`, `pan`, `zoom`, `frame`, `side_camera` and `orbit_pivot` with the Origin, Selection and Smart pivots.
+- Added world and relative gizmo axes and settable move, turn and scale snap steps (`GizmoAxes`, `GizmoSnap`), kept in the canvas settings file with the pivot mode.
+- Added the wireframe, shaded and lit display modes to the 3D renderer, saved with the view state.
+- Added registered top bars: four item kinds (button, toggle, dropdown, number field) registered through `UiRegistrar`, every item backed by a command, laid out whole-control by whole-control with the end group at the right edge when it fits; the 2D canvas bar holds grid snap, the snap step and Focus.
+- Added the 3D view's cameras, projection, display, pivot, axes and snap-step commands, its bar, the View submenus (Camera, Named Views, Display Mode) and the Snapping and Transform menu entries, with the digit keys choosing the cameras.
+- Drew, picked and dragged the gizmo through the active camera instead of the fixed one.
+- Added the Focus command on F, which frames the selection in the pane under the pointer (the 2D canvas or the 3D view), in place of `canvas.zoom_selection`, and moved the Freehand Piece shortcut to Shift+F.
+- Added mouse navigation in the 3D view (right drag orbits, middle drag pans, the wheel zooms; a right press that moves less than the click distance is a click) and the preference that lets an orbit in a side camera hand over to the Free camera.
+- Added the interface test of the camera controls (`app/tests/camera_controls.rs`) and the exit check (`app/tests/views_exit.rs`): a scene seen from every camera, a named view saved and applied, and the project reopened on the same view.
+- Updated the scene, document, command, render, interface, pattern and core skills, with a new scene reference for the cameras and a command reference for the view state.

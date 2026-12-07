@@ -12,15 +12,6 @@
 
 - Build in parts; design and plan each part when the part before it ends.
 
-### 3.3 Camera controls and view bars
-
-- Add orbit, pan and zoom to the 3D view, with seven cameras (Free and six orthographic side cameras) and Origin, Selection and Smart orbit pivots.
-- Save the active camera, every camera position and the display mode in the project, and add named views.
-- Add wireframe, shaded and lit display modes.
-- Add world and relative gizmo axes and settable gizmo snap steps.
-- Add a Focus command on F that frames the selection in the 2D canvas and the 3D view.
-- Add registered top bars to the 2D canvas and the 3D view.
-
 ### 3.4 One piece on a cube
 
 - Build piece meshing: constrained triangulation of outlines, internal lines and holes at a set particle distance.
