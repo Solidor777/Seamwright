@@ -22,7 +22,7 @@ const PARALLEL_TOLERANCE: f64 = 1e-9;
 /// # Examples
 ///
 /// ```
-/// use seamwright_doc::view::ViewCamera;;
+/// use seamwright_doc::view::ViewCamera;
 ///
 /// assert_eq!(ViewCamera::ALL.len(), 7);
 /// assert!(ViewCamera::Free.id() == "free");
@@ -112,7 +112,7 @@ impl ViewCamera {
 /// # Examples
 ///
 /// ```
-/// use seamwright_doc::view::Projection;;
+/// use seamwright_doc::view::Projection;
 ///
 /// let projection = Projection::Orthographic { height: 2000.0 };
 /// assert!(matches!(projection, Projection::Orthographic { .. }));
@@ -136,7 +136,7 @@ pub enum Projection {
 /// # Examples
 ///
 /// ```
-/// use seamwright_doc::view::{CameraPose, PoseFault};;
+/// use seamwright_doc::view::{CameraPose, PoseFault};
 ///
 /// let mut pose = CameraPose::free_default();
 /// pose.up = glam::DVec3::ZERO;
@@ -166,7 +166,7 @@ pub enum PoseFault {
 /// # Examples
 ///
 /// ```
-/// use seamwright_doc::view::CameraPose;;
+/// use seamwright_doc::view::CameraPose;
 ///
 /// let pose = CameraPose::free_default();
 /// assert_eq!(pose.eye, glam::DVec3::new(0.0, 1000.0, 2000.0));
@@ -258,7 +258,7 @@ impl CameraPose {
 /// # Examples
 ///
 /// ```
-/// use seamwright_doc::view::DisplayMode;;
+/// use seamwright_doc::view::DisplayMode;
 ///
 /// assert_eq!(DisplayMode::ALL.len(), 3);
 /// assert_eq!(DisplayMode::Wireframe.id(), "wireframe");
@@ -318,7 +318,7 @@ impl DisplayMode {
 /// # Examples
 ///
 /// ```
-/// use seamwright_doc::view::{DisplayMode, ViewCamera, ViewState, ViewStateError};;
+/// use seamwright_doc::view::{DisplayMode, ViewCamera, ViewState, ViewStateError};
 ///
 /// let cameras = std::collections::BTreeMap::new();
 /// let result = ViewState::from_parts(ViewCamera::Free, cameras, DisplayMode::Lit);
@@ -348,7 +348,7 @@ pub enum ViewStateError {
 /// # Examples
 ///
 /// ```
-/// use seamwright_doc::view::ViewState;;
+/// use seamwright_doc::view::ViewState;
 ///
 /// let state = ViewState::new();
 /// assert!(state.pose(state.active()).is_some());
