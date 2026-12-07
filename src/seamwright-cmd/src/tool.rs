@@ -12,7 +12,7 @@ use seamwright_doc::{
     Document, KindId, Message, ObjectId, ParamName, ParamSchema, ParamValues, SchemaError, Value,
 };
 
-use crate::{CommandError, CommandId, KeyChord, Modifiers, Selection, ToolId};
+use crate::{CommandError, CommandId, KeyChord, Modifiers, Selection, Session, ToolId};
 
 #[cfg(test)]
 mod tests;
@@ -337,6 +337,9 @@ pub trait Tool: Send {
 /// Makes a running tool from its resolved options.
 pub type ToolFactory = Arc<dyn Fn(&ParamValues) -> Box<dyn Tool> + Send + Sync>;
 
+/// Whether a tool can finish without a click right now, read from the session.
+pub type FinishesWithoutClickFn = fn(&Session) -> bool;
+
 /// The definition of one tool.
 ///
 /// # Examples
@@ -374,6 +377,7 @@ pub type ToolFactory = Arc<dyn Fn(&ParamValues) -> Box<dyn Tool> + Send + Sync>;
 ///     options: ParamSchema::empty(),
 ///     values: ParamSchema::empty(),
 ///     places_at_pointer: false,
+///     finishes_without_click: |_| false,
 ///     command: CommandId::parse("marks.add").unwrap(),
 ///     create: Arc::new(|_options| Box::new(Stamp)),
 /// };
@@ -397,6 +401,10 @@ pub struct ToolDef {
     /// Whether a start from a shortcut with the pointer over the canvas places at the pointer at
     /// once, as a click there would, instead of waiting for the user to click.
     pub places_at_pointer: bool,
+    /// Whether the tool can finish without a click now, computed from the session by the tool's
+    /// registrant. When it holds, the interface runs the tool's command at once instead of
+    /// starting the tool.
+    pub finishes_without_click: FinishesWithoutClickFn,
     /// The command the tool issues when it finishes. Any mod may have registered it.
     pub command: CommandId,
     /// Makes a running tool.

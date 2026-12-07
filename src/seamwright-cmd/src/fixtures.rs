@@ -351,6 +351,7 @@ impl Mod for GeoMod {
             options: ParamSchema::new(vec![closed]).unwrap().grouped_as_options(),
             values: ParamSchema::empty(),
             places_at_pointer: false,
+            finishes_without_click: |_| false,
             command: cmd("geo.add_segment"),
             create: Arc::new(|_options| Box::new(SegmentTool { first: None })),
         })?;
@@ -486,6 +487,7 @@ impl Mod for GeoMod {
             options: ParamSchema::empty(),
             values: ParamSchema::empty(),
             places_at_pointer: false,
+            finishes_without_click: |_| false,
             command: cmd("geo.add_marker"),
             create: Arc::new(|_options| Box::new(TraceTool { points: Vec::new() })),
         })

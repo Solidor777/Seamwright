@@ -18,7 +18,7 @@ use seamwright_doc::{
 };
 use seamwright_geom::LENGTH_TOLERANCE;
 
-use crate::builtin::pattern::clipboard::CMD_PASTE;
+use crate::builtin::pattern::clipboard::{self, CMD_PASTE};
 use crate::builtin::pattern::create::{
     CENTRE, CMD_CREATE_ELLIPSE, CMD_CREATE_FREEHAND, CMD_CREATE_POLYGON, CMD_CREATE_RECTANGLE,
     CORNER, HANDLES, HEIGHT, KIND_BEZIER, KIND_CORNER, KIND_CURVE, KINDS, SAMPLES, VERTICES, WIDTH,
@@ -834,6 +834,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
                 .grouped_as_options(),
             values: polygon_values(),
             places_at_pointer: false,
+            finishes_without_click: |_| false,
             command: command_id(command),
             create: Arc::new(move |options| {
                 let closed = options.get(&pn(CLOSED)) != Some(&Value::Bool(false));
@@ -897,6 +898,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
             options,
             values: ParamSchema::empty(),
             places_at_pointer: false,
+            finishes_without_click: |_| false,
             command: command_id(command),
             create: Arc::new(move |options| {
                 Box::new(ShapeTool {
@@ -922,6 +924,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         options: freehand_options,
         values: ParamSchema::empty(),
         places_at_pointer: false,
+        finishes_without_click: |_| false,
         command: command_id(CMD_CREATE_FREEHAND),
         create: Arc::new(|options| {
             Box::new(FreehandTool {
@@ -936,6 +939,11 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         options: ParamSchema::empty(),
         values: ParamSchema::empty(),
         places_at_pointer: true,
+        finishes_without_click: |session| {
+            session
+                .clipboard()
+                .is_some_and(clipboard::holds_only_primitives)
+        },
         command: command_id(CMD_PASTE),
         create: Arc::new(|_| Box::new(PasteHereTool)),
     })?;
@@ -950,6 +958,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
             .expect("the round corner values have distinct names")
             .grouped_as_options(),
         places_at_pointer: false,
+        finishes_without_click: |_| false,
         command: command_id(CMD_SMOOTH_CORNER),
         create: Arc::new(|options| {
             Box::new(RoundCornerTool {
@@ -965,6 +974,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         options: perpendicular_options(),
         values: ParamSchema::empty(),
         places_at_pointer: false,
+        finishes_without_click: |_| false,
         command: command_id(CMD_ADD_PERPENDICULAR_LINE),
         create: Arc::new(|options| {
             Box::new(PerpendicularTool {
