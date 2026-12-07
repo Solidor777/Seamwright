@@ -14,3 +14,4 @@ mod primitives;
 mod startup;
 mod suggest;
 mod toolbar;
+mod views_exit;
