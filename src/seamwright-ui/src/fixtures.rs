@@ -1926,6 +1926,24 @@ impl Shell {
         self.step();
     }
 
+    /// Drags the secondary button from the pattern point `from` to `to` in millimetres in
+    /// `steps` equal moves with one frame each, then releases and runs frames until idle.
+    pub(crate) fn canvas_right_drag(&mut self, from: DVec2, to: DVec2, steps: usize) {
+        let start = self.canvas_screen_of(from);
+        let end = self.canvas_screen_of(to);
+        let modifiers = Modifiers::default();
+        self.harness.hover_at(start);
+        self.harness.step();
+        self.canvas_button(start, egui::PointerButton::Secondary, true, modifiers);
+        for step in 1..=steps {
+            self.harness
+                .hover_at(start + (end - start) * (step as f32 / steps as f32));
+            self.harness.step();
+        }
+        self.canvas_button(end, egui::PointerButton::Secondary, false, modifiers);
+        self.step();
+    }
+
     /// Makes `ids` the selection of the active document, then runs frames until idle. Fails the
     /// test when no document is active.
     pub(crate) fn select(&mut self, ids: &[ObjectId]) {

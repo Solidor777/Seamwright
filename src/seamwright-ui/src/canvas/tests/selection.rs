@@ -355,6 +355,29 @@ fn a_right_click_on_an_unselected_piece_selects_it_alone() {
     assert_eq!(undo_len(&shell), undo + 1);
 }
 
+/// A secondary drag that starts on an unselected piece and moves beyond the click distance is
+/// not a right-click: the selection stays as it was.
+#[test]
+fn a_right_drag_from_an_unselected_piece_keeps_the_selection() {
+    let mut shell = Shell::start();
+    let (_, b) = two_pieces(&mut shell);
+    shell.select(&[b]);
+    shell.canvas_right_drag(dvec2(50.0, 50.0), dvec2(50.0, 20.0), 5);
+    assert_eq!(selection(&shell), vec![b]);
+}
+
+/// A right-click on an unselected piece while a drawing tool runs leaves the selection as it was.
+#[test]
+fn a_right_click_while_a_tool_runs_keeps_the_selection() {
+    let mut shell = Shell::start();
+    let (_, b) = two_pieces(&mut shell);
+    shell.select(&[b]);
+    shell.press("R");
+    assert!(shell.app().session().active_tool().is_some());
+    shell.canvas_right_click(dvec2(50.0, 50.0));
+    assert_eq!(selection(&shell), vec![b]);
+}
+
 /// A right-click on a selected piece keeps the selection, and Lock Selected locks all of it in
 /// one undo step.
 #[test]
