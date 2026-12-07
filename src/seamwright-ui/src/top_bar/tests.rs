@@ -221,6 +221,10 @@ impl BarUi {
                 params: ParamValues::new(),
                 label: None,
             });
+            entries.push(BarEntry::Invoke {
+                command: command("pick"),
+                label: Some("Ask".to_owned()),
+            });
             for n in 0..probe.extra_entries.load(Ordering::Relaxed) {
                 entries.push(run(100 + n as i64, &format!("Extra {n}")));
             }
@@ -367,6 +371,19 @@ fn a_built_dropdown_entry_runs_its_command_with_its_parameters() {
     shell.click("List");
     shell.click("Seven");
     assert_eq!(*probe.picked.lock().unwrap(), [7]);
+}
+
+/// An entry that names a command without parameters runs the way a menu entry does: the prompt
+/// opens for the parameter it lacks, and the command runs once the prompt is answered.
+#[test]
+fn an_invoke_entry_opens_the_prompt_for_a_missing_parameter() {
+    let (mut shell, probe) = shell_in_first_panel();
+    shell.click("List");
+    shell.click("Ask");
+    assert!(shell.prompt_open());
+    assert!(probe.picked.lock().unwrap().is_empty());
+    shell.answer_prompt(&[("slot", "42")]);
+    assert_eq!(*probe.picked.lock().unwrap(), [42]);
 }
 
 /// An entry whose command is disabled is drawn disabled and does not run; once the command is
