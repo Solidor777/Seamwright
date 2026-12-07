@@ -29,7 +29,7 @@ Pure functions of the camera as it was at the start of the gesture, so repeated 
 
 ## Mouse rules (`View3dView::navigate`)
 
-The drag buttons come from `NavigationMap` (default: secondary button orbits, middle button pans, the wheel zooms toward the pointer). A press is a click until the pointer is `CLICK_SLOP_POINTS` (4 points) from it: a right press that moves less never changes the camera, a longer one orbits. The orbit pivot is chosen once, when the drag leaves the click distance. In a side camera an orbit does nothing unless the preference `orbit_side_switches_free` is on; then Free takes the side camera's pose and orthographic height, becomes active and carries the orbit. The 3D view has no right-click menu; the 2D canvas has one.
+The drag buttons come from `NavigationMap` (default: secondary button orbits, middle button pans, the wheel zooms toward the pointer). A press is a click until the pointer is `CLICK_SLOP_POINTS` (4 points) from it: a right press that moves less never changes the camera, a longer one orbits. The orbit pivot is chosen once, when the drag leaves the click distance. In a side camera an orbit does nothing unless the preference `orbit_side_switches_free` is on; then Free takes the side camera's pose and orthographic height, becomes active and carries the orbit. A right press that moves less than that opens the 3D view's context menu; its rules are in the ui skill's `references/view3d.md`.
 
 ## Focus in 3D
 
