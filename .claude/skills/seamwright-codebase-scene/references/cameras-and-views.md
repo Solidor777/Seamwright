@@ -1,6 +1,6 @@
 # Cameras, view state and named views
 
-Detail for the scene skill. Load when working on the 3D camera, navigation, display modes, the saved view or named views. Camera moves are never commands: they replace the active document's `ViewState` through `CommandContext::set_view_state` or `PanelContext::set_view_state`, record no undo step and never mark the document modified.
+Detail for the scene skill. Load when working on the 3D camera, navigation, display modes, the saved view or named views. A camera move records no undo step and never marks the document modified: it replaces the active document's `ViewState` through `CommandContext::set_view_state` or `PanelContext::set_view_state`, whether a command or a gesture makes it.
 
 ## The seven cameras
 
@@ -25,7 +25,7 @@ Detail for the scene skill. Load when working on the 3D camera, navigation, disp
 
 ## Navigation (`seamwright_render::view3d::navigate`)
 
-Pure functions of the camera as it was at the start of the gesture, so repeated steps never accumulate error: `orbit(start, pivot, moved)` (`ORBIT_RADIANS_PER_POINT` 0.01; elevation held within `TILT_LIMIT`, 89 degrees; up becomes +Y), `pan(start, from, to, viewport)`, `zoom(camera, pixel, viewport, factor, hit)` (perspective moves the eye toward the point under the pixel and never nearer than the near plane; orthographic divides the height), `frame(camera, centre, radius, aspect)`, `bounding_sphere(solids)` (no solids give the origin and 500 mm), `orbit_pivot(mode, camera, viewport, selected, solids)` and the enums `PivotMode` (`Origin`, `Selection`, `Smart`; Smart is the first hit of `first_hit` along the ray through the viewport centre, the origin on a miss) and `GizmoAxes` (`World`, `Relative`). `pick::first_hit(solids, ray)` returns the nearest hit point.
+Pure functions of the camera as it was at the start of the gesture, so repeated steps never accumulate error: `orbit(start, pivot, moved)` (`ORBIT_RADIANS_PER_POINT` 0.01; elevation held within `TILT_LIMIT`, 89 degrees; up becomes +Y), `pan(start, from, to, viewport)`, `zoom(camera, pixel, viewport, factor, hit)` (perspective moves the eye toward the point under the pixel and never nearer than the near plane; orthographic divides the height), `frame(camera, centre, radius, aspect)`, `bounding_sphere(solids)` (no solids give the origin and 500 mm), `orbit_pivot(mode, camera, viewport, solids, selected)` and the enums `PivotMode` (`Origin`, `Selection`, `Smart`; Smart is the first hit of `first_hit` along the ray through the viewport centre, the origin on a miss) and `GizmoAxes` (`World`, `Relative`). `pick::first_hit(solids, ray)` returns the nearest hit point.
 
 ## Mouse rules (`View3dView::navigate`)
 
@@ -33,7 +33,7 @@ The drag buttons come from `NavigationMap` (default: secondary button orbits, mi
 
 ## Focus in 3D
 
-`view.focus` (key F) asks the pane under the pointer to frame its content. The 3D view moves the active camera to frame the bounding sphere of the selected primitives, or of every primitive when none is selected, keeping its projection; the pivot becomes the middle of that sphere, or the origin under the Origin pivot mode.
+`view.focus` (key F) asks the pane under the pointer, else the focused pane, to frame its content. The 3D view moves the active camera to frame the bounding sphere of the selected primitives, or of every primitive when none is selected, keeping its projection; the pivot becomes the middle of that sphere, or the origin under the Origin pivot mode.
 
 ## View state per document
 

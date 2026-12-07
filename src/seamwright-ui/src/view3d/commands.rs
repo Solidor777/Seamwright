@@ -258,13 +258,11 @@ fn free_is_active(session: &Session) -> bool {
 fn projection_def(id: &str, label: &str, perspective: bool) -> CommandDef {
     let reason = QualifiedName::parse(MSG_FREE_ONLY).expect("the message key is qualified");
     CommandDef::new(command_id(id), label, move |context, _params| {
-        let Some(open) = context.session().active_document() else {
-            return Ok(());
-        };
+        let open = context
+            .session()
+            .active_document()
+            .expect("the command is enabled only while the Free camera of a document is active");
         let mut state = open.view_state().clone();
-        if state.active() != ViewCamera::Free {
-            return Ok(());
-        }
         let pose = with_projection(*state.active_pose(), perspective);
         state.set_pose(ViewCamera::Free, pose);
         context.set_view_state(state);
