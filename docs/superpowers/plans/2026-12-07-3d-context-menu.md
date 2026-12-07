@@ -12,15 +12,15 @@
 
 Execution method: parallel
 
-## Open questions for the owner
+## Rulings on the open questions
 
-The design leaves these open, and each changes what gets built. The plan is written to the recommended answer of each; each item says which tasks change for the other answer. The controller takes all three to the owner before launch.
+The design left these open. The controller ruled each from the owner's walkthrough answers ("locked means the same in 3D as in 2D"; both menus match); the owner may overturn a ruling, which stops everything.
 
 1. **What a right-click on an object that is not selected does to the selection.** The design says the menu acts on the clicked object, or on the whole selection when the clicked object is selected, and that every entry runs through the shell's invoke path. The invoke path runs a command on the selection; it cannot pass "this one object".
    - (a) **Recommended, and planned:** a right-click on an unlocked object that is not selected selects it alone, in 2D and 3D, then the menu opens. Every entry is the same command the Edit and Piece menus run, with the same prompts and status-line messages. A right-click on a selected object keeps the selection. Today a 2D right-click never changes the selection; under (a) it does.
    - (b) The selection never changes on a right-click. This needs a new public way for a panel to invoke a command with preset parameters (a `PanelContext` method and a shell effect), an `objects` parameter on `pattern.copy`, and a change to how `seamwright.delete` decides its prompt. Tasks 3, 4 and 5 change, and a new interface task is added.
-2. **Does a right-click on empty 2D canvas open a menu?** The design says both menus match and that empty 3D space shows Paste and the shared entries; today empty 2D canvas opens no menu. **Recommended, and planned:** yes, empty 2D canvas shows Paste in Place and the shared entries. If no, Task 4 keeps its early return and its empty-canvas test.
-3. **Does Delete refuse a locked primitive?** In 2D, Delete refuses a locked piece. The design's lock rule for primitives lists only "a click does not select it and the gizmo does not move it", and a locked primitive can still be selected from the object list and deleted with the Delete key. **The plan builds the design's list only.** If the owner says yes, Task 2 also writes `src/seamwright-cmd/src/builtin/scene/mod.rs` and `src/seamwright-cmd/src/builtin/scene/tests.rs`: the scene delete rule refuses the whole run before removing anything when any target's `locked` is true, with a new message `scene.locked` ("This object is locked."), its `en.json` line, and one test.
+2. **Does a right-click on empty 2D canvas open a menu?** The design says both menus match and that empty 3D space shows Paste and the shared entries; today empty 2D canvas opens no menu. **Ruled (a), as planned.** Then question 2: **ruled yes, as planned:** empty 2D canvas shows Paste in Place and the shared entries. If no, Task 4 keeps its early return and its empty-canvas test.
+3. **Does Delete refuse a locked primitive?** In 2D, Delete refuses a locked piece. The design's lock rule for primitives lists only "a click does not select it and the gizmo does not move it", and a locked primitive can still be selected from the object list and deleted with the Delete key. **Ruled yes,** because the owner said a locked 3D object works as a locked piece does in 2D, and 2D Delete refuses a locked piece. So Task 2 also writes `src/seamwright-cmd/src/builtin/scene/mod.rs` and `src/seamwright-cmd/src/builtin/scene/tests.rs`: the scene delete rule refuses the whole run before removing anything when any target's `locked` is true, with a new message `scene.locked` ("This object is locked."), its `en.json` line, and one test.
 
 ## Spec gaps noted for the owner (the plan does not change the design for them)
 
@@ -230,7 +230,9 @@ The owner asked for Lock, Unlock, Lock All and Unlock All to cover 3D objects, k
 - Modify: `src/seamwright-cmd/src/builtin/pattern/select.rs` (the object list of `pattern.lock`, the `primitives` category, the module and function docs that say "pattern objects")
 - Modify: `src/seamwright-cmd/src/builtin/pattern/lock.rs` (the object list of `pattern.unlock`, its docs)
 - Test: `src/seamwright-cmd/src/builtin/pattern/select/tests.rs`, `src/seamwright-cmd/src/builtin/pattern/lock/tests.rs`
-- Modify: `src/seamwright-ui/strings/en.json` (two lines)
+- Modify: `src/seamwright-ui/strings/en.json` (three lines)
+- Modify: `src/seamwright-cmd/src/builtin/scene/mod.rs` (the delete rule refuses a locked primitive; the `scene.locked` message)
+- Test: `src/seamwright-cmd/src/builtin/scene/tests.rs`
 
 **Interfaces:**
 - Consumes: Task 1's `locked` parameter on the four primitive kinds and `seamwright_doc::scene::{SceneKinds, is_locked}`; the existing `ensure_unlocked`, `set_locked`, `category_objects`.
@@ -238,7 +240,8 @@ The owner asked for Lock, Unlock, Lock All and Unlock All to cover 3D objects, k
   - `pattern.lock` and `pattern.unlock` accept `objects` holding any of the five pattern kinds and the four primitive kinds (the `RefList` kinds list gains `SceneKinds::new().all()`).
   - `pattern.lock_selection` locks selected primitives (it already sets the flag through `set_locked`; `ensure_unlocked` refuses an already locked primitive with `PatternError::Locked`).
   - `pattern.lock_all` category choices: `pieces`, `internals`, `guides`, `primitives`. `pattern.unlock_all`: `all` (default), `pieces`, `internals`, `guides`, `points`, `primitives`. `primitives` is every object of the four primitive kinds in id order (private constant `PRIMITIVES: &str = "primitives"`).
-- `en.json` gains `"choice.command.pattern.lock_all.category.primitives": "Primitives"` and `"choice.command.pattern.unlock_all.category.primitives": "Primitives"`.
+- `en.json` gains `"choice.command.pattern.lock_all.category.primitives": "Primitives"`, `"choice.command.pattern.unlock_all.category.primitives": "Primitives"` and the `scene.locked` message text "This object is locked." under the key the scene mod's other messages use.
+- `seamwright.delete` with a locked primitive among its targets refuses the whole run before removing anything, with the message `scene.locked`.
 
 - [ ] **Step 1: Write the failing tests.** Use the fixtures in `src/seamwright-cmd/src/builtin/pattern/fixtures.rs` (`pattern_session` runs the whole built-in registry, so `run(&mut session, "scene.add_cube", &[])` adds a selected cube; `undo_len`, `selected`, `set_selected_unchecked`, `document`, `undo`, `piece_200x100`). In `select/tests.rs`:
 
@@ -269,6 +272,16 @@ fn unlock_all_primitives_and_all_unlock_primitives() {
 }
 ```
 
+In `scene/tests.rs`:
+
+```rust
+#[test]
+fn delete_refuses_a_locked_primitive_and_removes_nothing() {
+    // add a cube and a sphere; lock the cube; select both; seamwright.delete is Err with the
+    // scene.locked message; both objects still exist; undo_len unchanged.
+}
+```
+
 In `lock/tests.rs`:
 
 ```rust
@@ -290,7 +303,7 @@ Let the lock commands lock and unlock primitives
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ```
 
-Done looks like: Lock Selected, the internal Lock and Unlock, Lock All and Unlock All act on primitives, with a Primitives category, and every test passes.
+Done looks like: Lock Selected, the internal Lock and Unlock, Lock All and Unlock All act on primitives, with a Primitives category; Delete refuses a locked primitive; and every test passes.
 
 ### Task 3: Copy and paste carry primitives
 

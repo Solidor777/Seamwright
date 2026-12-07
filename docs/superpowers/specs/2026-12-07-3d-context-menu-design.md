@@ -25,7 +25,7 @@ The owner wants the right click in the 3D view to do what it does in the 2D view
 - A menu over named views (they are not drawn in the 3D view).
 
 ## Constraints
-- Lock and copy for primitives are document edits: each is one undo step.
+- Lock and paste for primitives are document edits: each is one undo step. Copy changes no document.
 - A right drag still orbits; nothing about navigation changes.
 - Project rules in `.claude/CLAUDE.md` hold (registries, tests in sibling files, gates).
 
