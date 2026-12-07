@@ -213,6 +213,59 @@ fn the_2d_menu_copies_pastes_deletes_and_locks_through_the_window() {
     assert!(!pattern_geometry(&shell).is_locked(first));
 }
 
+/// A locked cube selected from the object list stays when Delete is pressed or chosen from the
+/// Edit menu, the status line says it is locked, and no undo step is added.
+#[test]
+fn delete_refuses_a_locked_cube_selected_from_the_object_list() {
+    let mut shell = Shell::start();
+    click_menu(&mut shell, "scene.add_cube");
+    shell.show_panel("view3d.main");
+    let cube = object_ids(&shell)[0];
+    let at = on_cubes(&shell);
+    shell.right_click_view3d(at);
+    shell.click("Lock Selected");
+    assert!(locked(&shell, cube));
+
+    shell.click("Cube 1");
+    assert_eq!(selected(&shell), vec![cube]);
+    let undo = undo_len(&shell);
+    shell.press("Delete");
+    assert_eq!(object_ids(&shell), vec![cube]);
+    assert_eq!(shell.status(), "Delete failed: This object is locked.");
+    assert_eq!(undo_len(&shell), undo);
+
+    click_menu(&mut shell, "seamwright.delete");
+    assert_eq!(object_ids(&shell), vec![cube]);
+    assert_eq!(shell.status(), "Delete failed: This object is locked.");
+    assert_eq!(undo_len(&shell), undo);
+}
+
+/// A locked piece selected from the object list stays when Delete is pressed or chosen from the
+/// Edit menu, the status line says it is locked, and no undo step is added.
+#[test]
+fn delete_refuses_a_locked_piece_selected_from_the_object_list() {
+    let mut shell = Shell::start();
+    let piece = draw_rectangle(&mut shell);
+    shell.show_panel("canvas.pattern");
+    let bounds = piece_bounds(&shell, piece);
+    shell.canvas_right_click((bounds.min + bounds.max) / 2.0);
+    shell.click("Lock Selected");
+    assert!(pattern_geometry(&shell).is_locked(piece));
+
+    shell.click("Piece 1");
+    assert_eq!(selected(&shell), vec![piece]);
+    let undo = undo_len(&shell);
+    shell.press("Delete");
+    assert_eq!(piece_ids(&shell), vec![piece]);
+    assert_eq!(shell.status(), "Delete failed: This object is locked.");
+    assert_eq!(undo_len(&shell), undo);
+
+    click_menu(&mut shell, "seamwright.delete");
+    assert_eq!(piece_ids(&shell), vec![piece]);
+    assert_eq!(shell.status(), "Delete failed: This object is locked.");
+    assert_eq!(undo_len(&shell), undo);
+}
+
 /// A piece and a cube copied together paste as a piece moved by the offset and a cube on its
 /// original, and one undo removes both.
 #[test]
