@@ -186,6 +186,16 @@ fn right_click_on_a_locked_piece_offers_unlock() {
     let undo = undo_len(&shell);
     shell.canvas_right_click(dvec2(50.0, 50.0));
     assert_eq!(selection(&shell), vec![b]);
+    assert_eq!(
+        shell.menu_labels(),
+        [
+            "Paste in Place",
+            "Unlock",
+            "New",
+            "Open…",
+            "Command Palette…"
+        ]
+    );
     shell.click("Unlock");
     let open = shell.app().session().active_document().unwrap();
     let geometry = PatternGeometry::build(open.editor().document());
@@ -296,13 +306,101 @@ fn right_click_on_an_unlocked_piece_has_no_unlock_entry() {
     assert!(!shell.has_in_menu("Unlock"));
 }
 
-/// A right-click on empty canvas opens no menu.
+/// A right-click on empty canvas offers Paste in Place and the shared entries, and leaves the
+/// selection alone.
 #[test]
-fn right_click_on_empty_canvas_opens_no_menu() {
+fn right_click_on_empty_canvas_offers_paste_and_the_shared_entries() {
+    let mut shell = Shell::start();
+    let (_, b) = two_pieces(&mut shell);
+    shell.select(&[b]);
+    shell.canvas_right_click(dvec2(150.0, 50.0));
+    assert_eq!(
+        shell.menu_labels(),
+        ["Paste in Place", "New", "Open…", "Command Palette…"]
+    );
+    assert_eq!(selection(&shell), vec![b]);
+}
+
+/// A right-click on an unlocked piece offers Copy, Paste in Place, Delete and Lock Selected.
+#[test]
+fn a_right_click_on_an_unlocked_piece_offers_copy_paste_delete_and_lock() {
     let mut shell = Shell::start();
     two_pieces(&mut shell);
+    shell.canvas_right_click(dvec2(50.0, 50.0));
+    assert_eq!(
+        shell.menu_labels(),
+        [
+            "Copy",
+            "Paste in Place",
+            "Delete",
+            "Lock Selected",
+            "New",
+            "Open…",
+            "Command Palette…"
+        ]
+    );
+}
+
+/// A right-click on a piece outside the selection selects it alone, and Delete removes only it.
+#[test]
+fn a_right_click_on_an_unselected_piece_selects_it_alone() {
+    let mut shell = Shell::start();
+    let (a, b) = two_pieces(&mut shell);
+    shell.select(&[b]);
+    let undo = undo_len(&shell);
+    shell.canvas_right_click(dvec2(50.0, 50.0));
+    assert_eq!(selection(&shell), vec![a]);
+    shell.click("Delete");
+    assert_eq!(pieces(&shell), vec![b]);
+    assert_eq!(undo_len(&shell), undo + 1);
+}
+
+/// A right-click on a selected piece keeps the selection, and Lock Selected locks all of it in
+/// one undo step.
+#[test]
+fn a_right_click_on_a_selected_piece_keeps_the_selection() {
+    let mut shell = Shell::start();
+    let (a, b) = two_pieces(&mut shell);
+    shell.canvas_click(dvec2(50.0, 50.0));
+    shell.canvas_click_with(dvec2(250.0, 50.0), Modifiers::SHIFT);
+    assert_eq!(selection(&shell), vec![a, b]);
+    let undo = undo_len(&shell);
+    shell.canvas_right_click(dvec2(50.0, 50.0));
+    assert_eq!(selection(&shell), vec![a, b]);
+    shell.click("Lock Selected");
+    let open = shell.app().session().active_document().unwrap();
+    let geometry = PatternGeometry::build(open.editor().document());
+    assert!(geometry.is_locked(a) && geometry.is_locked(b));
+    assert!(selection(&shell).is_empty());
+    assert_eq!(undo_len(&shell), undo + 1);
+}
+
+/// Copy from the menu of one piece and Paste in Place from the menu of empty canvas add a piece
+/// moved 10 mm right and 10 mm down, and select it.
+#[test]
+fn copy_then_paste_from_the_canvas_menu_adds_an_offset_piece() {
+    let mut shell = Shell::start();
+    let (a, _) = two_pieces(&mut shell);
+    shell.canvas_right_click(dvec2(50.0, 50.0));
+    shell.click("Copy");
     shell.canvas_right_click(dvec2(150.0, 50.0));
-    assert!(!shell.has_in_menu("New"));
+    shell.click("Paste in Place");
+    let all = pieces(&shell);
+    assert_eq!(all.len(), 3);
+    let open = shell.app().session().active_document().unwrap();
+    let geometry = PatternGeometry::build(open.editor().document());
+    let added = *all.iter().find(|id| ![a, all[1]].contains(id)).unwrap();
+    let old = geometry.piece(a).unwrap().bounds;
+    let new = geometry.piece(added).unwrap().bounds;
+    assert!(
+        (new.min.x - old.min.x - 10.0).abs() < 1e-6,
+        "{old:?} {new:?}"
+    );
+    assert!(
+        (new.min.y - old.min.y + 10.0).abs() < 1e-6,
+        "{old:?} {new:?}"
+    );
+    assert_eq!(selection(&shell), vec![added]);
 }
 
 /// Select next and select previous step through the pieces, wrap, and record no undo step.
@@ -343,10 +441,10 @@ fn select_next_in_points_mode_stays_in_the_primary_piece() {
     }
 }
 
-/// A right-click on empty canvas opens no menu while a tool runs, even after an earlier
-/// right-click on a piece.
+/// A right-click on empty canvas while a tool runs offers only Paste in Place and the shared
+/// entries, even after an earlier right-click on a piece.
 #[test]
-fn right_click_on_empty_canvas_while_a_tool_runs_opens_no_menu() {
+fn right_click_on_empty_canvas_while_a_tool_runs_offers_only_paste_and_the_shared_entries() {
     let mut shell = Shell::start();
     two_pieces(&mut shell);
     shell.canvas_right_click(dvec2(50.0, 50.0));
@@ -356,7 +454,10 @@ fn right_click_on_empty_canvas_while_a_tool_runs_opens_no_menu() {
     shell.press("R");
     assert!(shell.app().session().active_tool().is_some());
     shell.canvas_right_click(dvec2(150.0, 50.0));
-    assert!(!shell.has_in_menu("New"));
+    assert_eq!(
+        shell.menu_labels(),
+        ["Paste in Place", "New", "Open…", "Command Palette…"]
+    );
 }
 
 /// A box that starts on empty canvas keeps its start at the pressed pattern point while the drag
@@ -495,7 +596,7 @@ fn right_click_on_an_unlocked_piece_offers_lock() {
     let (a, _) = two_pieces(&mut shell);
     let undo = undo_len(&shell);
     shell.canvas_right_click(dvec2(50.0, 50.0));
-    shell.click("Lock");
+    shell.click("Lock Selected");
     let open = shell.app().session().active_document().unwrap();
     assert!(PatternGeometry::build(open.editor().document()).is_locked(a));
     assert_eq!(undo_len(&shell), undo + 1);
