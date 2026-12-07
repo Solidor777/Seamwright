@@ -6,13 +6,13 @@ use seamwright_doc::pattern::PatternError;
 use seamwright_doc::scene::SceneKinds;
 use seamwright_doc::{ObjectId, Value};
 
-use crate::CommandError;
 use crate::builtin::pattern::fixtures::piece_200x100;
 use crate::builtin::pattern::fixtures::{
     assert_close, assert_point_close, bezier_triangle, bounds, first_segment, handle_start,
     internals_len, lock, pattern_session, rect, run, selected, set_selected,
     set_selected_unchecked, snapshot, undo, undo_len,
 };
+use crate::{CommandError, Session, ToolId};
 
 /// Copying then pasting puts an offset copy of the piece in the selection.
 #[test]
@@ -366,4 +366,30 @@ fn mirror_paste_of_a_cube_is_refused() {
     assert_eq!(error, CommandError::Failed(wrong.message()));
     assert_eq!(snapshot(&s).content(), before.content());
     assert_eq!(undo_len(&s), steps);
+}
+
+/// Whether the paste tool says it can finish without a click for the session's clipboard.
+fn paste_finishes_without_click(s: &Session) -> bool {
+    let id = ToolId::parse("pattern.paste_here").unwrap();
+    let def = s.registry().tool(&id).unwrap();
+    (def.finishes_without_click)(s)
+}
+
+/// The paste tool finishes without a click for a clipboard of only primitives, and waits for one
+/// for an empty clipboard, a piece, or a piece and a cube together.
+#[test]
+fn the_paste_tool_finishes_without_a_click_only_for_a_clipboard_of_primitives() {
+    let mut s = pattern_session();
+    assert!(!paste_finishes_without_click(&s));
+    let piece = piece_200x100(&mut s);
+    let cube = placed_cube(&mut s);
+    set_selected(&mut s, &[cube]);
+    run(&mut s, "pattern.copy", &[]).unwrap();
+    assert!(paste_finishes_without_click(&s));
+    set_selected(&mut s, &[piece]);
+    run(&mut s, "pattern.copy", &[]).unwrap();
+    assert!(!paste_finishes_without_click(&s));
+    set_selected(&mut s, &[piece, cube]);
+    run(&mut s, "pattern.copy", &[]).unwrap();
+    assert!(!paste_finishes_without_click(&s));
 }

@@ -69,6 +69,7 @@ impl Mod for MarkerMod {
             options: ParamSchema::empty(),
             values: ParamSchema::empty(),
             places_at_pointer: self.at_pointer,
+            finishes_without_click: |_| false,
             command,
             create: Arc::new(move |_| {
                 Box::new(MarkTool {

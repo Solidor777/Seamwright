@@ -386,3 +386,28 @@ fn mod_v_pastes_a_copied_cube_at_once_with_the_3d_view_in_front() {
     shell.press("Mod+Z");
     assert_eq!(cube_ids(&shell), vec![first]);
 }
+
+/// Mod+V with a piece and a cube on the clipboard still starts the placing step: no cube is added
+/// until the next canvas click, which places the piece and the cube in one undo step.
+#[test]
+fn mod_v_with_a_piece_and_a_cube_waits_for_the_placing_click() {
+    let mut shell = Shell::start();
+    draw_rectangle(&mut shell);
+    click_menu(&mut shell, "scene.add_cube");
+    shell.click("Piece 1");
+    shell.click_with("Cube 1", Modifiers::COMMAND);
+    assert_eq!(selected(&shell).len(), 2);
+    shell.press("Mod+C");
+
+    let undo = undo_len(&shell);
+    shell.press("Mod+V");
+    assert!(shell.app().session().active_tool().is_some());
+    assert_eq!(piece_count(&shell), 1);
+    assert_eq!(cube_ids(&shell).len(), 1);
+    assert_eq!(undo_len(&shell), undo);
+
+    shell.canvas_click(dvec2(120.0, 20.0));
+    assert_eq!(piece_count(&shell), 2);
+    assert_eq!(cube_ids(&shell).len(), 2);
+    assert_eq!(undo_len(&shell), undo + 1);
+}

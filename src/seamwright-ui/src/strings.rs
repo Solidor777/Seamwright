@@ -847,6 +847,7 @@ impl Strings {
     ///     options: ParamSchema::empty(),
     ///     values: ParamSchema::empty(),
     ///     places_at_pointer: false,
+    ///     finishes_without_click: |_| false,
     ///     command: CommandId::parse("marks.add").unwrap(),
     ///     create: Arc::new(|_options| Box::new(Stamp)),
     /// };

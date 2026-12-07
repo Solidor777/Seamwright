@@ -572,6 +572,7 @@ impl Registrar<'_> {
     ///             options: ParamSchema::empty(),
     ///             values: ParamSchema::empty(),
     ///             places_at_pointer: false,
+    ///             finishes_without_click: |_| false,
     ///             command: add.clone(),
     ///             create: Arc::new(|_options| Box::new(Stamp)),
     ///         })?;

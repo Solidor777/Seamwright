@@ -439,6 +439,7 @@ impl Mod for SchemaMod {
                     options: schema,
                     values: ParamSchema::empty(),
                     places_at_pointer: false,
+                    finishes_without_click: |_| false,
                     command: cmd("ug.act"),
                     create: Arc::new(|_options| Box::new(IdleTool)),
                 })

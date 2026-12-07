@@ -50,6 +50,7 @@ impl Mod for OrphanToolMod {
             options: ParamSchema::empty(),
             values: ParamSchema::empty(),
             places_at_pointer: false,
+            finishes_without_click: |_| false,
             command: cmd("orphan.none"),
             create: Arc::new(|_options| Box::new(IdleTool)),
         })

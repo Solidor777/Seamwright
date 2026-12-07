@@ -441,6 +441,7 @@ impl Mod for PadMod {
                 .grouped_as_options(),
             values: ParamSchema::empty(),
             places_at_pointer: false,
+            finishes_without_click: |_| false,
             command: cmd("pad.add_note"),
             create: Arc::new(|options| {
                 let count = options.get(&pn("count")).cloned();
@@ -456,6 +457,7 @@ impl Mod for PadMod {
             options: ParamSchema::empty(),
             values: ParamSchema::empty(),
             places_at_pointer: false,
+            finishes_without_click: |_| false,
             command: cmd("pad.add_pin"),
             create: Arc::new(|_options| Box::new(TraceTool { points: Vec::new() })),
         })?;

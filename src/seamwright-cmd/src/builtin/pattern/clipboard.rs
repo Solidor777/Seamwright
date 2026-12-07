@@ -150,6 +150,26 @@ fn base_offset(params: &ParamValues, bounds: &Aabb) -> Result<DVec2, CommandErro
     }
 }
 
+/// Whether the root `root` of `fragment` is a primitive.
+fn is_primitive_root(fragment: &Fragment, root: ObjectId) -> bool {
+    let scene = SceneKinds::new();
+    fragment
+        .objects()
+        .iter()
+        .find(|object| object.id == root)
+        .is_some_and(|object| scene.contains(&object.kind))
+}
+
+/// Whether `fragment` has at least one root and every root is a primitive. A pasted primitive
+/// keeps the values it was copied with, so such a paste needs no click to place it.
+pub(super) fn holds_only_primitives(fragment: &Fragment) -> bool {
+    !fragment.roots().is_empty()
+        && fragment
+            .roots()
+            .iter()
+            .all(|&root| is_primitive_root(fragment, root))
+}
+
 /// Inserts the clipboard `count` times, moves each insertion, and selects what was inserted.
 fn run_paste(
     cx: &mut CommandContext<'_>,
@@ -162,7 +182,6 @@ fn run_paste(
         .cloned()
         .ok_or(PatternError::ClipboardEmpty)?;
     let kinds = PatternKinds::new();
-    let scene = SceneKinds::new();
     let kind_of = |root: ObjectId| {
         fragment
             .objects()
@@ -178,11 +197,9 @@ fn run_paste(
         return Err(PatternError::ClipboardEmpty.into());
     }
     if !contours {
-        let is_primitive = |root: ObjectId| kind_of(root).is_some_and(|kind| scene.contains(&kind));
-        let wrong = fragment
-            .roots()
-            .iter()
-            .find(|&&root| kind_of(root).as_ref() != Some(&kinds.piece) && !is_primitive(root));
+        let wrong = fragment.roots().iter().find(|&&root| {
+            kind_of(root).as_ref() != Some(&kinds.piece) && !is_primitive_root(&fragment, root)
+        });
         if let Some(&object) = wrong {
             return Err(PatternError::WrongKind {
                 object,
@@ -195,7 +212,7 @@ fn run_paste(
         let primitive = fragment
             .roots()
             .iter()
-            .find(|&&root| kind_of(root).is_some_and(|kind| scene.contains(&kind)));
+            .find(|&&root| is_primitive_root(&fragment, root));
         if let Some(&object) = primitive {
             return Err(PatternError::WrongKind {
                 object,
