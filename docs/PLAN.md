@@ -168,7 +168,7 @@
 ## Milestone 13: Rendering and output
 
 - Add lights, image-based lighting, shadows and backgrounds.
-- Add scene cameras, saved views and a physical camera model.
+- Add scene cameras and a physical camera model.
 - Add a quality render mode with image output at a user-set resolution.
 - Add turntable and animation video output.
 - Add 3D snapshots, multi-view sheets and a technical drawing render.
