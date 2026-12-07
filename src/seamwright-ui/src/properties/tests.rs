@@ -200,6 +200,7 @@ fn the_panel_shows_each_property_under_its_heading() {
                 "scene.shape".to_owned(),
                 vec!["radius".to_owned(), "height".to_owned()]
             ),
+            ("scene.lock".to_owned(), vec!["locked".to_owned()]),
         ]
     );
 }
