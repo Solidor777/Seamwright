@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests for the copy, paste and mirror paste commands.
 
-use glam::{DVec2, dvec2};
-use seamwright_doc::Value;
+use glam::{DVec2, DVec3, dvec2};
 use seamwright_doc::pattern::PatternError;
+use seamwright_doc::scene::SceneKinds;
+use seamwright_doc::{ObjectId, Value};
 
 use crate::CommandError;
+use crate::builtin::pattern::fixtures::piece_200x100;
 use crate::builtin::pattern::fixtures::{
     assert_close, assert_point_close, bezier_triangle, bounds, first_segment, handle_start,
     internals_len, lock, pattern_session, rect, run, selected, set_selected,
@@ -203,4 +205,165 @@ fn pasting_internal_shapes_into_a_locked_piece_is_refused() {
         CommandError::Failed(PatternError::Locked(a).message())
     );
     assert_eq!(snapshot(&s).content(), before.content());
+}
+
+/// Adds a cube placed at (300, 100, -50) mm, rotated 0.4 rad about y, and returns it.
+fn placed_cube(s: &mut crate::Session) -> ObjectId {
+    run(s, "scene.add_cube", &[]).unwrap();
+    let cube = s.active_document().unwrap().selection().primary().unwrap();
+    let params = [
+        ("objects", Value::RefList(vec![cube])),
+        (
+            "position",
+            Value::List(vec![Value::Point3(DVec3::new(300.0, 100.0, -50.0))]),
+        ),
+        (
+            "rotation",
+            Value::List(vec![Value::Rotation(DVec3::new(0.0, 0.4, 0.0))]),
+        ),
+    ];
+    run(s, "scene.transform", &params).unwrap();
+    cube
+}
+
+/// Every cube of the active document except those in `skip`.
+fn other_cubes(s: &crate::Session, skip: &[ObjectId]) -> Vec<ObjectId> {
+    let cube = SceneKinds::new().cube;
+    let mut found: Vec<ObjectId> = s
+        .active_document()
+        .unwrap()
+        .editor()
+        .document()
+        .objects()
+        .filter(|object| *object.kind() == cube && !skip.contains(&object.id()))
+        .map(|object| object.id())
+        .collect();
+    found.sort();
+    found
+}
+
+/// The parameter values of the object `id`.
+fn values_of(s: &crate::Session, id: ObjectId) -> seamwright_doc::ParamValues {
+    s.active_document()
+        .unwrap()
+        .editor()
+        .document()
+        .object(id)
+        .unwrap()
+        .values()
+        .clone()
+}
+
+/// A pasted cube has the values of its original and is the selection.
+#[test]
+fn a_pasted_cube_lands_on_its_original_and_is_selected() {
+    let mut s = pattern_session();
+    let cube = placed_cube(&mut s);
+    set_selected(&mut s, &[cube]);
+    run(&mut s, "pattern.copy", &[]).unwrap();
+    let steps = undo_len(&s);
+    run(&mut s, "pattern.paste", &[]).unwrap();
+    assert_eq!(undo_len(&s), steps + 1);
+    let copies = other_cubes(&s, &[cube]);
+    assert_eq!(copies.len(), 1);
+    assert_eq!(values_of(&s, copies[0]), values_of(&s, cube));
+    assert_eq!(selected(&s), copies);
+}
+
+/// A piece moves 10 mm right and 10 mm down while the cube stays on its original, in one step.
+#[test]
+fn a_piece_and_a_cube_paste_together_in_one_undo_step() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    let cube = placed_cube(&mut s);
+    set_selected(&mut s, &[piece, cube]);
+    run(&mut s, "pattern.copy", &[]).unwrap();
+    let before = snapshot(&s);
+    let steps = undo_len(&s);
+    run(&mut s, "pattern.paste", &[]).unwrap();
+    assert_eq!(undo_len(&s), steps + 1);
+    let chosen = selected(&s);
+    assert_eq!(chosen.len(), 2);
+    let copy_cube = other_cubes(&s, &[cube])[0];
+    assert_eq!(values_of(&s, copy_cube), values_of(&s, cube));
+    let copy_piece = *chosen.iter().find(|&&id| id != copy_cube).unwrap();
+    assert_point_close(
+        bounds(&s, copy_piece).min,
+        bounds(&s, piece).min + dvec2(10.0, -10.0),
+        1e-9,
+    );
+    undo(&mut s);
+    assert_eq!(snapshot(&s).content(), before.content());
+}
+
+/// Count, interval and angle never move a primitive.
+#[test]
+fn every_copy_of_a_primitive_lands_on_its_original() {
+    let mut s = pattern_session();
+    let cube = placed_cube(&mut s);
+    set_selected(&mut s, &[cube]);
+    run(&mut s, "pattern.copy", &[]).unwrap();
+    let params = [
+        ("count", Value::Int(3)),
+        ("interval", Value::mm(50.0)),
+        ("angle", Value::rad(0.0)),
+    ];
+    run(&mut s, "pattern.paste", &params).unwrap();
+    let copies = other_cubes(&s, &[cube]);
+    assert_eq!(copies.len(), 3);
+    for copy in copies {
+        assert_eq!(
+            values_of(&s, copy).get(&seamwright_doc::ParamName::new("position").unwrap()),
+            Some(&Value::Point3(DVec3::new(300.0, 100.0, -50.0)))
+        );
+    }
+}
+
+/// A selected primitive takes the place of selected internal contours in a copy.
+#[test]
+fn copy_takes_primitives_before_internal_contours() {
+    let mut s = pattern_session();
+    let a = rect(&mut s, DVec2::ZERO, dvec2(200.0, 100.0));
+    let circle = [("size", Value::mm(10.0)), ("piece", Value::Ref(Some(a)))];
+    run(&mut s, "pattern.add_internal_circle", &circle).unwrap();
+    let internal = selected(&s)[0];
+    let cube = placed_cube(&mut s);
+    set_selected(&mut s, &[internal, cube]);
+    run(&mut s, "pattern.copy", &[]).unwrap();
+    assert_eq!(s.clipboard().unwrap().roots(), [cube]);
+}
+
+/// A locked cube pastes locked.
+#[test]
+fn a_locked_cube_pastes_locked() {
+    let mut s = pattern_session();
+    let cube = placed_cube(&mut s);
+    lock(&mut s, cube);
+    set_selected_unchecked(&mut s, &[cube]);
+    run(&mut s, "pattern.copy", &[]).unwrap();
+    run(&mut s, "pattern.paste", &[]).unwrap();
+    let copy = other_cubes(&s, &[cube])[0];
+    assert_eq!(
+        values_of(&s, copy).get(&seamwright_doc::ParamName::new("locked").unwrap()),
+        Some(&Value::Bool(true))
+    );
+}
+
+/// A mirror paste of a cube is refused and changes nothing.
+#[test]
+fn mirror_paste_of_a_cube_is_refused() {
+    let mut s = pattern_session();
+    let cube = placed_cube(&mut s);
+    set_selected(&mut s, &[cube]);
+    run(&mut s, "pattern.copy", &[]).unwrap();
+    let before = snapshot(&s);
+    let steps = undo_len(&s);
+    let error = run(&mut s, "pattern.mirror_paste", &[]).unwrap_err();
+    let wrong = PatternError::WrongKind {
+        object: cube,
+        expected: "piece",
+    };
+    assert_eq!(error, CommandError::Failed(wrong.message()));
+    assert_eq!(snapshot(&s).content(), before.content());
+    assert_eq!(undo_len(&s), steps);
 }
