@@ -42,8 +42,7 @@ use super::walk::WalkState;
 use super::{CMD_ZOOM_FIT, command_id, param_name, zoom_percent_text, zoom_to_params};
 use crate::document_area::show_context_menu_with;
 use crate::menu::plain_entry;
-use crate::navigation::{PointerButton, WheelAction};
-use crate::shortcuts::{key_of, modifiers_of};
+use crate::navigation::{WheelAction, nav_button};
 use crate::units::display_number;
 use crate::view_mod::CMD_FOCUS;
 use crate::{PanelContext, PanelView, Text};
@@ -410,11 +409,7 @@ impl CanvasView {
                     modifiers,
                 } if rect.contains(pos) => {
                     let wanted = navigation.pan.is_some_and(|gesture| {
-                        gesture.button == nav_button(button)
-                            && gesture.modifiers == modifiers_of(modifiers, platform)
-                            && gesture.held_key.is_none_or(|key| {
-                                held.iter().any(|down| key_of(*down) == Some(key))
-                            })
+                        gesture.is_pressed_by(button, modifiers, platform, &held)
                     });
                     if wanted {
                         self.pan_from = Some(pos);
@@ -1248,16 +1243,6 @@ fn palette_of(dark: bool) -> CanvasPalette {
         CanvasPalette::dark()
     } else {
         CanvasPalette::light()
-    }
-}
-
-/// The gesture button that `button` of the toolkit is, or `Primary` for a button the gestures
-/// do not name.
-fn nav_button(button: EguiButton) -> PointerButton {
-    match button {
-        EguiButton::Middle => PointerButton::Middle,
-        EguiButton::Secondary => PointerButton::Secondary,
-        _ => PointerButton::Primary,
     }
 }
 

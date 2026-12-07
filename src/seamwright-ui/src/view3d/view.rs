@@ -23,7 +23,6 @@ use seamwright_render::view3d::{
 use super::paint::paint_gpu;
 use super::{CMD_TRANSFORM_TOOL, View3dShared, after_click};
 use crate::canvas::{CLICK_SLOP_POINTS, CanvasSettings, CanvasShared, wheel_factor};
-use crate::shortcuts::{key_of, modifiers_of};
 use crate::{DragGesture, PanelContext, PanelView, Text};
 
 /// The next generation number. A generation is unique across every scene the process builds,
@@ -138,15 +137,6 @@ struct NavDrag {
     motion: Motion,
 }
 
-/// The pointer button of the navigation mapping that `button` is.
-fn nav_button(button: PointerButton) -> crate::PointerButton {
-    match button {
-        PointerButton::Middle => crate::PointerButton::Middle,
-        PointerButton::Secondary => crate::PointerButton::Secondary,
-        _ => crate::PointerButton::Primary,
-    }
-}
-
 /// What a frame reads from the pointer and the keyboard.
 struct Input {
     /// Whether the primary button went down in this frame.
@@ -184,7 +174,7 @@ pub(super) struct View3dView {
 /// at the press, or `None` when the drag moves nothing yet or at all.
 ///
 /// A drag past `CLICK_SLOP_POINTS` from the press pans or orbits. The orbit pivot is chosen once,
-/// when the drag leaves the click distance, by `settings.0` from `solids` and `selected`. In a side
+/// when the drag leaves the click distance, by `pivot_mode` from `solids` and `selected`. In a side
 /// camera an orbit does nothing unless `switches_free`; then the Free camera takes the side
 /// camera's pose and projection, becomes active and carries the orbit. `origin` is the top-left
 /// corner of the view in screen points.
@@ -355,11 +345,7 @@ impl View3dView {
                 } if rect.contains(pos) && self.nav.is_none() => {
                     let wanted = |gesture: Option<DragGesture>| {
                         gesture.is_some_and(|gesture| {
-                            gesture.button == nav_button(button)
-                                && gesture.modifiers == modifiers_of(modifiers, platform)
-                                && gesture.held_key.is_none_or(|key| {
-                                    held.iter().any(|down| key_of(*down) == Some(key))
-                                })
+                            gesture.is_pressed_by(button, modifiers, platform, &held)
                         })
                     };
                     let orbits = wanted(navigation.orbit);
