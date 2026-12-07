@@ -185,6 +185,9 @@ pub(super) struct SelectState {
     pub(super) hover: Option<PickTarget>,
     /// The object the last right-click was on, or `None` after a right-click on empty canvas.
     pub(super) context: Option<PickTarget>,
+    /// Where the held secondary button went down, on screen. Its release within the click slop
+    /// is a right-click.
+    secondary_start: Option<Pos2>,
     /// Where and when the last click that could start a double-click happened.
     last_click: Option<(Pos2, f64)>,
     /// The overlap list an Alt-click opened, until a choice or Escape closes it.
@@ -228,9 +231,10 @@ impl SelectState {
     ///
     /// A press that lands on an object and moves does nothing. A press on empty canvas that moves
     /// draws a box, and its release selects what the box encloses; Shift adds to the selection.
-    /// A secondary press records the object under it. When that object is unlocked and not in the
-    /// selection, the press also selects it alone; a locked or selected object, or empty canvas,
-    /// leaves the selection as it is.
+    /// A secondary press records the object under it. When no tool runs and the secondary button
+    /// is released within `CLICK_SLOP_POINTS` of the press, a recorded object that is unlocked
+    /// and not in the selection becomes the whole selection; a locked or selected object, empty
+    /// canvas, a drag or a running tool leaves the selection as it is.
     pub(super) fn update(&mut self, frame: &Frame<'_>) -> Option<Vec<ObjectId>> {
         let mut result = None;
         let filter = filter_for(frame.mode);
@@ -283,16 +287,27 @@ impl SelectState {
                             self.context = frame.geometry.and_then(|geometry| {
                                 pick_any(geometry, at, tolerance, &filter, &[])
                             });
-                            if let Some(target) = self.context
-                                && let Some(geometry) = frame.geometry
-                            {
-                                let id = target_id(target);
-                                if !geometry.is_locked(id) && !frame.selection.contains(&id) {
-                                    result = Some(vec![id]);
-                                }
-                            }
+                            self.secondary_start = Some(*pos);
                         }
                         _ => {}
+                    }
+                }
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Secondary,
+                    pressed: false,
+                    ..
+                } => {
+                    let start = self.secondary_start.take();
+                    if !frame.tool_running
+                        && start.is_some_and(|start| (*pos - start).length() < CLICK_SLOP_POINTS)
+                        && let Some(target) = self.context
+                        && let Some(geometry) = frame.geometry
+                    {
+                        let id = target_id(target);
+                        if !geometry.is_locked(id) && !frame.selection.contains(&id) {
+                            result = Some(vec![id]);
+                        }
                     }
                 }
                 Event::PointerMoved(pos) => {

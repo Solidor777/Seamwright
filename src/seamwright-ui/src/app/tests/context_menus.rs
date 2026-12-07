@@ -298,3 +298,28 @@ fn a_piece_and_a_cube_copied_together_paste_the_piece_offset_and_the_cube_in_pla
     assert_eq!(cube_ids(&shell), vec![cube]);
     assert_eq!(object_ids(&shell).len(), objects);
 }
+
+/// Mod+V with only a cube on the clipboard pastes at once from the 3D view in front: a second
+/// cube lands on the original in one undo step and no paste tool waits for a click.
+#[test]
+fn mod_v_pastes_a_copied_cube_at_once_with_the_3d_view_in_front() {
+    let mut shell = Shell::start();
+    click_menu(&mut shell, "scene.add_cube");
+    shell.show_panel("view3d.main");
+    let first = object_ids(&shell)[0];
+    let at = on_cubes(&shell);
+    shell.click_view3d(at, false);
+    assert_eq!(selected(&shell), vec![first]);
+    shell.press("Mod+C");
+
+    let undo = undo_len(&shell);
+    shell.press("Mod+V");
+
+    assert!(shell.app().session().active_tool().is_none());
+    let cubes = cube_ids(&shell);
+    assert_eq!(cubes.len(), 2);
+    assert_eq!(cube_values(&shell, cubes[1]), cube_values(&shell, first));
+    assert_eq!(undo_len(&shell), undo + 1);
+    shell.press("Mod+Z");
+    assert_eq!(cube_ids(&shell), vec![first]);
+}

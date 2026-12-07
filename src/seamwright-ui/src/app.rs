@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::task::Poll;
 use std::time::Duration;
 
+use seamwright_cmd::builtin::pattern::CMD_PASTE;
 use seamwright_cmd::builtin::{
     CMD_CLOSE, CMD_NEW, CMD_OPEN, CMD_OPEN_RECOVERED, CMD_SAVE, CMD_SAVE_AS,
 };
@@ -19,6 +20,7 @@ use seamwright_cmd::{
     Action, CommandDef, CommandError, CommandId, DocumentHandle, InterfaceSettings, Key, Keymap,
     Mod, PanelId, PickKind, Platform, RegistryError, Session, ToolId, ToolInput,
 };
+use seamwright_doc::scene::SceneKinds;
 use seamwright_doc::{ParamName, ParamType, ParamValues, Value};
 
 use crate::button_row;
@@ -1388,7 +1390,8 @@ impl ShellApp {
     /// A tool whose command reads the system clipboard (the paste tool) waits for the clipboard's
     /// text first, as the command does. A shortcut that starts a tool whose definition sets
     /// `ToolDef::places_at_pointer` also asks the canvas to click at the pointer, which it does
-    /// when the pointer is over the canvas.
+    /// when the pointer is over the canvas. The paste tool with only primitives on the clipboard
+    /// runs its command at once instead, since a pasted primitive needs no click to place it.
     pub(crate) fn start_tool(&mut self, tool: &ToolId) {
         let registry = self.session.registry();
         let def = registry.tool(tool);
@@ -1399,6 +1402,14 @@ impl ShellApp {
         if reads {
             self.clipboard
                 .wait_for(Action::Tool(tool.clone()), self.shortcut_start);
+            return;
+        }
+        if let Some(command) = def
+            .map(|def| def.command.clone())
+            .filter(|command| command.to_string() == CMD_PASTE)
+            .filter(|_| self.clipboard_holds_only_primitives())
+        {
+            self.invoke(&command);
             return;
         }
         let options = match def {
@@ -1413,6 +1424,23 @@ impl ShellApp {
             Ok(()) => {}
             Err(error) => self.report_tool_failure(&self.tool_name(tool), &error),
         }
+    }
+
+    /// Whether the session clipboard holds a fragment whose roots are all primitives. A pasted
+    /// primitive keeps the values it was copied with, so such a paste needs no click to place it.
+    fn clipboard_holds_only_primitives(&self) -> bool {
+        let Some(fragment) = self.session.clipboard() else {
+            return false;
+        };
+        let scene = SceneKinds::new();
+        !fragment.roots().is_empty()
+            && fragment.roots().iter().all(|root| {
+                fragment
+                    .objects()
+                    .iter()
+                    .find(|object| object.id == *root)
+                    .is_some_and(|object| scene.contains(&object.kind))
+            })
     }
 
     /// Does one thing a panel view asked for. A failure is reported in the status bar.
