@@ -3,10 +3,15 @@
 
 use std::sync::Arc;
 
-use super::{geo_v2_catalog, manifest_patched, sample_bytes, sample_editor_notes_only};
-use crate::fixtures::{geo_catalog, msg, p};
+use super::{
+    entries_of, geo_v2_catalog, manifest_patched, sample_bytes, sample_editor_notes_only,
+    section_patched,
+};
+use crate::fixtures::{geo_catalog, label, msg, p};
+use crate::scene::{SceneKinds, default_values, is_locked, kind_schemas};
 use crate::{
-    HistoryDiscardReason, LoadWarning, Namespace, ReadErrorKind, SectionMigration, Value, native,
+    Catalog, EditError, Editor, HistoryDiscardReason, LoadWarning, Namespace, ReadErrorKind,
+    SectionMigration, SectionSchema, Value, native,
 };
 
 /// A container at a format version above the one this build writes is refused.
@@ -125,4 +130,38 @@ fn missing_or_failing_migration_names_the_section() {
         }
     );
     assert_eq!(err.location.entry.as_deref(), Some("sections/geo.json"));
+}
+
+/// A primitive stored without a locked member opens unlocked with its history intact.
+#[test]
+fn a_primitive_saved_without_its_locked_flag_opens_unlocked() {
+    let mut catalog = Catalog::new();
+    catalog
+        .add_section(SectionSchema::new(Namespace::new("scene").unwrap(), 1))
+        .unwrap();
+    for kind in kind_schemas() {
+        catalog.add_kind(kind).unwrap();
+    }
+    let catalog = Arc::new(catalog);
+    let cube = SceneKinds::new().cube;
+    let mut editor = Editor::new(Arc::clone(&catalog));
+    let id = editor
+        .edit(&label(), None, |tx| {
+            Ok::<_, EditError>(tx.insert(&cube, default_values(&cube).unwrap()).unwrap())
+        })
+        .unwrap();
+    let bytes = native::write(editor.document(), Some(editor.history()), None, &catalog).unwrap();
+    let patched = section_patched(&bytes, "sections/scene.json", |section| {
+        for object in section["objects"].as_array_mut().unwrap() {
+            object["values"].as_object_mut().unwrap().remove("locked");
+        }
+    });
+    let stored = String::from_utf8(entries_of(&patched)["sections/scene.json"].clone()).unwrap();
+    assert!(!stored.contains("locked"));
+    let loaded = native::read(&patched, &catalog).unwrap();
+    assert!(loaded.warnings.is_empty());
+    let object = loaded.document.object(id).unwrap();
+    assert_eq!(object.value(&p("locked")), Some(&Value::Bool(false)));
+    assert!(!is_locked(object));
+    assert_eq!(loaded.history.undo_len(), 1);
 }

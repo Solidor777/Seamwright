@@ -38,6 +38,9 @@ pub const GROUP_TRANSFORM: &str = "scene.transform";
 /// The id of the property group that holds the sizes of the shape.
 pub const GROUP_SHAPE: &str = "scene.shape";
 
+/// The id of the property group that holds a primitive's locked flag.
+pub const GROUP_LOCK: &str = "scene.lock";
+
 /// The id of the one property group of the named-view kind.
 pub const GROUP_CAMERA: &str = "scene.camera";
 
@@ -247,6 +250,7 @@ fn schema(primitive: &PrimitiveDef) -> ParamSchema {
             Value::mm(*default),
         ));
     }
+    defs.push(def("locked", "Locked", ParamType::Bool, Value::Bool(false)));
     let groups = vec![
         group(
             GROUP_TRANSFORM,
@@ -258,6 +262,7 @@ fn schema(primitive: &PrimitiveDef) -> ParamSchema {
             "Shape",
             primitive.sizes.iter().map(|(param, _, _)| *param).collect(),
         ),
+        group(GROUP_LOCK, "Lock", vec!["locked"]),
     ];
     ParamSchema::new(defs)
         .and_then(|schema| schema.with_groups(groups))
@@ -377,7 +382,7 @@ pub fn solid_of(object: &Object) -> Option<Solid> {
 /// use seamwright_doc::scene::{SceneKinds, default_values};
 ///
 /// let kinds = SceneKinds::new();
-/// assert_eq!(default_values(&kinds.cone).unwrap().len(), 5);
+/// assert_eq!(default_values(&kinds.cone).unwrap().len(), 6);
 /// ```
 pub fn default_values(kind: &KindId) -> Option<ParamValues> {
     let schema = schema(primitive_of(kind)?);
@@ -392,6 +397,35 @@ pub fn default_values(kind: &KindId) -> Option<ParamValues> {
             })
             .collect(),
     )
+}
+
+/// Whether `object` is a cone, cube, capsule or sphere whose `locked` value is `Value::Bool(true)`.
+///
+/// False for every other kind, named views included, and for a primitive without the value.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_doc::{Catalog, Editor, Message, Namespace, SectionSchema};
+/// use seamwright_doc::scene::{SceneKinds, default_values, is_locked, kind_schemas};
+///
+/// let mut catalog = Catalog::new();
+/// catalog.add_section(SectionSchema::new(Namespace::new("scene").unwrap(), 1)).unwrap();
+/// for kind in kind_schemas() {
+///     catalog.add_kind(kind).unwrap();
+/// }
+/// let mut editor = Editor::new(std::sync::Arc::new(catalog));
+/// let kind = SceneKinds::new().cube;
+/// let id = editor
+///     .edit(&Message::parse("scene.add").unwrap(), None, |tx| {
+///         tx.insert(&kind, default_values(&kind).unwrap())
+///     })
+///     .unwrap();
+/// assert!(!is_locked(editor.document().object(id).unwrap()));
+/// ```
+pub fn is_locked(object: &Object) -> bool {
+    SceneKinds::new().contains(object.kind())
+        && object.value(&name("locked")) == Some(&Value::Bool(true))
 }
 
 /// The position, rotation, scale and the sizes of the shape of `solid`, by parameter name.

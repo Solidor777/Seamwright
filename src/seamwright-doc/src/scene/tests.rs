@@ -40,7 +40,8 @@ fn names(group: &ParamGroup) -> Vec<String> {
     group.params.iter().map(|n| n.to_string()).collect()
 }
 
-/// Each kind has a transform group and a shape group with the listed parameters.
+/// Each primitive kind has a transform group, a shape group and a lock group with the listed
+/// parameters.
 #[test]
 fn every_kind_has_a_transform_and_a_shape_group() {
     let shapes: [&[&str]; 4] = [
@@ -51,16 +52,101 @@ fn every_kind_has_a_transform_and_a_shape_group() {
     ];
     let schemas = kind_schemas();
     assert_eq!(schemas.len(), 5);
-    for (schema, shape) in schemas.iter().zip(shapes) {
+    for (schema, shape) in schemas.iter().take(4).zip(shapes) {
         let groups = schema.params.groups();
         let ids: Vec<String> = groups.iter().map(|g| g.id.to_string()).collect();
-        assert_eq!(ids, [GROUP_TRANSFORM, GROUP_SHAPE], "{}", schema.id);
+        assert_eq!(
+            ids,
+            [GROUP_TRANSFORM, GROUP_SHAPE, GROUP_LOCK],
+            "{}",
+            schema.id
+        );
         assert_eq!(names(&groups[0]), ["position", "rotation", "scale"]);
         assert_eq!(names(&groups[1]), shape, "{}", schema.id);
     }
     let kinds = SceneKinds::new();
     let ids: Vec<&KindId> = schemas[..4].iter().map(|s| &s.id).collect();
     assert_eq!(ids, kinds.all());
+}
+
+/// Each primitive has an unlocked flag alone in the lock group.
+#[test]
+fn every_primitive_has_an_unlocked_flag_in_the_lock_group() {
+    for kind in SceneKinds::new().all() {
+        let schema = kind_schemas().into_iter().find(|s| s.id == *kind).unwrap();
+        let group = schema.params.groups().last().unwrap().clone();
+        assert_eq!(group.id.to_string(), GROUP_LOCK);
+        assert_eq!(group.label, "Lock");
+        assert_eq!(names(&group), ["locked"]);
+        let def = schema.params.get(&p("locked")).unwrap();
+        assert_eq!(def.label, "Locked");
+        assert_eq!(def.ty, ParamType::Bool);
+        assert_eq!(def.default, Some(Value::Bool(false)));
+    }
+}
+
+/// Only a primitive with the flag set is locked.
+#[test]
+fn is_locked_reads_the_flag_of_a_primitive_only() {
+    let cube = SceneKinds::new().cube;
+    let (editor, id) = object_with(&cube, default_values(&cube).unwrap());
+    assert!(!is_locked(editor.document().object(id).unwrap()));
+    let mut values = default_values(&cube).unwrap();
+    values.insert(p("locked"), Value::Bool(true));
+    let (editor, id) = object_with(&cube, values);
+    assert!(is_locked(editor.document().object(id).unwrap()));
+    let (editor, id) = stored(&top_view());
+    assert!(!is_locked(editor.document().object(id).unwrap()));
+    let mut editor = Editor::new(geo_catalog());
+    let id = editor
+        .edit(&label(), None, |tx| {
+            Ok::<_, EditError>(tx.insert(&note(), ParamValues::new()).unwrap())
+        })
+        .unwrap();
+    assert!(!is_locked(editor.document().object(id).unwrap()));
+}
+
+/// A locked sphere stays locked and an unlocked cone stays unlocked through a save and a load.
+#[test]
+fn a_locked_primitive_keeps_its_flag_through_the_native_format() {
+    let kinds = SceneKinds::new();
+    let (mut editor, sphere) = object_with(&kinds.sphere, {
+        let mut values = default_values(&kinds.sphere).unwrap();
+        values.insert(p("locked"), Value::Bool(true));
+        values
+    });
+    let cone = editor
+        .edit(&label(), None, |tx| {
+            Ok::<_, EditError>(
+                tx.insert(&kinds.cone, default_values(&kinds.cone).unwrap())
+                    .unwrap(),
+            )
+        })
+        .unwrap();
+    let catalog = scene_catalog();
+    let bytes = native::write(editor.document(), None, None, &catalog).unwrap();
+    let loaded = native::read(&bytes, &catalog).unwrap();
+    assert!(is_locked(loaded.document.object(sphere).unwrap()));
+    assert!(!is_locked(loaded.document.object(cone).unwrap()));
+}
+
+/// A fragment of a locked cube carries the cube's values through its text form.
+#[test]
+fn a_fragment_of_a_locked_cube_keeps_its_values_through_its_text_form() {
+    let cube = SceneKinds::new().cube;
+    let mut values = default_values(&cube).unwrap();
+    values.insert(
+        p("position"),
+        Value::Point3(DVec3::new(120.0, 100.0, -40.0)),
+    );
+    values.insert(p("rotation"), Value::Rotation(DVec3::new(0.0, 0.5, 0.0)));
+    values.insert(p("locked"), Value::Bool(true));
+    let (editor, id) = object_with(&cube, values.clone());
+    let fragment = crate::Fragment::extract(editor.document(), &[id]).unwrap();
+    let back = crate::Fragment::from_json(&fragment.to_json(), &scene_catalog()).unwrap();
+    assert_eq!(back.objects().len(), 1);
+    assert_eq!(back.objects()[0].kind, cube);
+    assert_eq!(back.objects()[0].values, values);
 }
 
 /// Each kind with its default values reads back as the matching shape with the table's sizes.
