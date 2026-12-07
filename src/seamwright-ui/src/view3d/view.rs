@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use egui::{Event, Key, Label, MouseWheelUnit, PointerButton, Pos2, Sense, Ui, UiBuilder};
 use glam::{DMat3, DVec2, DVec3, dvec2};
 use seamwright_cmd::builtin::CMD_TRANSFORM;
-use seamwright_cmd::builtin::pattern::CMD_UNLOCK;
+use seamwright_cmd::builtin::pattern::{CMD_COPY, CMD_UNLOCK};
 use seamwright_cmd::{CommandId, Selection};
 use seamwright_doc::scene::{is_locked, placement_values, solid_of};
 use seamwright_doc::view::{DisplayMode, ViewCamera, ViewState};
@@ -342,7 +342,7 @@ impl View3dView {
     /// lands less than `CLICK_SLOP_POINTS` from a secondary press that landed on the view itself
     /// (not on a popup above it), `Some(false)` after a primary click on the view, else `None`. An
     /// opening picks over every primitive at `rect`-local `camera` ray, keeps what is under the
-    /// pointer in `menu` and selects an unlocked primitive that the selection does not hold.
+    /// pointer in `menu` and selects a primitive, locked or not, that the selection does not hold.
     fn menu_command(
         &mut self,
         ui: &Ui,
@@ -378,20 +378,23 @@ impl View3dView {
         open
     }
 
-    /// What lies under `ray` among every primitive, locked ones included. An unlocked primitive
-    /// that the selection does not hold becomes the whole selection.
+    /// What lies under `ray` among every primitive, locked ones included. A primitive that the
+    /// selection does not hold becomes the whole selection, locked or not.
     fn open_menu_on(&self, cx: &mut PanelContext<'_>, ray: seamwright_geom::Ray3) -> MenuOn {
         let Some(built) = &self.built else {
             return MenuOn::Space;
         };
         match pick(&built.solids, &ray) {
             None => MenuOn::Space,
-            Some(id) if built.locked.contains(&id) => MenuOn::Locked(id),
             Some(id) => {
                 if !built.key.selection.contains(&id) {
                     cx.set_selection(Selection::from_ids([id]));
                 }
-                MenuOn::Primitive
+                if built.locked.contains(&id) {
+                    MenuOn::Locked(id)
+                } else {
+                    MenuOn::Primitive
+                }
             }
         }
     }
@@ -407,6 +410,9 @@ impl View3dView {
                 cx.command_menu_item(ui, &focus);
             }
             MenuOn::Locked(id) => {
+                let copy =
+                    CommandId::parse(CMD_COPY).expect("the command id constant is qualified");
+                cx.command_menu_item(ui, &copy);
                 paste_entry(ui, cx);
                 let unlock =
                     CommandId::parse(CMD_UNLOCK).expect("the command id constant is qualified");
@@ -416,6 +422,9 @@ impl View3dView {
                     let params = ParamValues::from([(name("objects"), Value::RefList(vec![id]))]);
                     cx.run_command(unlock, params, None);
                 }
+                let focus =
+                    CommandId::parse(CMD_FOCUS).expect("the command id constant is qualified");
+                cx.command_menu_item(ui, &focus);
             }
         }
     }

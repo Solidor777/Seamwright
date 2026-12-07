@@ -123,3 +123,8 @@
 - Gave a pane the panel focus on a secondary press as well as a primary one, so Focus from a menu frames the pane clicked.
 - Added the interface test `app/tests/context_menus.rs`, which drives both menus through the window.
 - Updated the scene, document, pattern and interface skills.
+
+## 2026-12-07 — Copy and Focus on a locked primitive's menu
+
+- Made a right-click on a locked primitive in the 3D view select it when the selection does not hold it, and added Copy and Focus to its menu: Copy, Paste in Place, Unlock and Focus. Left clicks, the gizmo and Delete still skip or refuse a locked primitive.
+- Updated the interface skill's 3D view reference.

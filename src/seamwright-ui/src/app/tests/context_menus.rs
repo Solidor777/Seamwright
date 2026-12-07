@@ -129,13 +129,16 @@ fn the_3d_menu_copies_pastes_locks_and_unlocks_through_the_window() {
     assert_eq!(
         shell.menu_labels(),
         [
+            "Copy",
             "Paste in Place",
             "Unlock",
+            "Focus",
             "New",
             "Open…",
             "Command Palette…"
         ]
     );
+    assert_eq!(selected(&shell), vec![first]);
     shell.close_menus();
 
     let before = (
@@ -160,6 +163,66 @@ fn the_3d_menu_copies_pastes_locks_and_unlocks_through_the_window() {
     click_menu(&mut shell, "pattern.lock_all");
     shell.answer_prompt(&[("Category", "Primitives")]);
     assert!(locked(&shell, first) && locked(&shell, second));
+}
+
+/// A locked cube copied from its own menu and pasted from the empty-space menu: the copy keeps the
+/// original's values and its lock.
+#[test]
+fn a_locked_cube_is_copied_from_its_menu_and_pasted_with_its_values_and_lock() {
+    let mut shell = Shell::start();
+    click_menu(&mut shell, "scene.add_cube");
+    shell.show_panel("view3d.main");
+    let first = object_ids(&shell)[0];
+    let at = on_cubes(&shell);
+    shell.right_click_view3d(at);
+    shell.click("Lock Selected");
+    assert!(selected(&shell).is_empty());
+
+    shell.right_click_view3d(at);
+    assert_eq!(selected(&shell), vec![first]);
+    shell.click("Copy");
+    let space = on_space(&shell);
+    shell.right_click_view3d(space);
+    shell.click("Paste in Place");
+
+    let cubes = cube_ids(&shell);
+    assert_eq!(cubes.len(), 2);
+    assert_eq!(cube_values(&shell, cubes[0]), cube_values(&shell, cubes[1]));
+    assert!(locked(&shell, cubes[0]) && locked(&shell, cubes[1]));
+}
+
+/// Focus from the menu of a locked cube frames it.
+#[test]
+fn focus_from_the_menu_of_a_locked_cube_frames_it() {
+    let mut shell = Shell::start();
+    click_menu(&mut shell, "scene.add_cube");
+    shell.show_panel("view3d.main");
+    let at = on_cubes(&shell);
+    shell.right_click_view3d(at);
+    shell.click("Lock Selected");
+    let before = *shell
+        .app()
+        .session()
+        .active_document()
+        .unwrap()
+        .view_state()
+        .active_pose();
+
+    shell.right_click_view3d(at);
+    shell.click("Focus");
+    let after = *shell
+        .app()
+        .session()
+        .active_document()
+        .unwrap()
+        .view_state()
+        .active_pose();
+    assert_ne!(after, before);
+    assert!(
+        after.target.distance(dvec3(0.0, 100.0, 0.0)) < 1e-6,
+        "{:?}",
+        after.target
+    );
 }
 
 /// A piece copied, pasted, deleted, locked and unlocked from the 2D menu.

@@ -156,8 +156,8 @@ fn copy_then_paste_from_the_menu_puts_a_cube_on_its_original() {
     assert_eq!(undo_len(&shell), undo + 1);
 }
 
-/// Lock Selected locks the primitive; afterwards a click skips it and a right click offers
-/// Unlock, which clears the lock in one undo step.
+/// Lock Selected locks the primitive; afterwards a click skips it and a right click selects it and
+/// offers Copy, Paste in Place, Unlock and Focus. Unlock clears the lock in one undo step.
 #[test]
 fn lock_from_the_menu_locks_the_primitive_and_offers_unlock() {
     let (mut shell, cube, _) = shell_with_two();
@@ -174,14 +174,16 @@ fn lock_from_the_menu_locks_the_primitive_and_offers_unlock() {
     assert_eq!(
         shell.menu_labels(),
         [
+            "Copy",
             "Paste in Place",
             "Unlock",
+            "Focus",
             "New",
             "Open…",
             "Command Palette…"
         ]
     );
-    assert!(selected(&shell).is_empty());
+    assert_eq!(selected(&shell), vec![cube]);
     shell.click("Unlock");
     assert!(!locked(&shell, cube));
     assert_eq!(undo_len(&shell), undo + 2);
