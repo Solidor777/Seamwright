@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The navigation mapping: which pointer gestures pan, zoom and orbit a view.
 
-use seamwright_cmd::{Key, Modifiers};
+use std::collections::HashSet;
+
+use seamwright_cmd::{Key, Modifiers, Platform};
+
+use crate::shortcuts::{key_of, modifiers_of};
 
 #[cfg(test)]
 mod tests;
@@ -48,6 +52,35 @@ pub struct DragGesture {
     pub modifiers: Modifiers,
     /// A key that must also be held, such as Space, or none.
     pub held_key: Option<Key>,
+}
+
+impl DragGesture {
+    /// Whether a press of `button` with `modifiers` starts this gesture while the keys `held`
+    /// are down: the buttons are the same, the modifiers equal on `platform`, and the held key, if
+    /// the gesture names one, is down.
+    pub(crate) fn is_pressed_by(
+        &self,
+        button: egui::PointerButton,
+        modifiers: egui::Modifiers,
+        platform: Platform,
+        held: &HashSet<egui::Key>,
+    ) -> bool {
+        self.button == nav_button(button)
+            && self.modifiers == modifiers_of(modifiers, platform)
+            && self
+                .held_key
+                .is_none_or(|key| held.iter().any(|down| key_of(*down) == Some(key)))
+    }
+}
+
+/// The gesture button that `button` of the toolkit is, or `Primary` for a button the gestures do
+/// not name.
+pub(crate) fn nav_button(button: egui::PointerButton) -> PointerButton {
+    match button {
+        egui::PointerButton::Middle => PointerButton::Middle,
+        egui::PointerButton::Secondary => PointerButton::Secondary,
+        _ => PointerButton::Primary,
+    }
 }
 
 /// What turning the wheel does.

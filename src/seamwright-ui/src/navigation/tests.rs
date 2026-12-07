@@ -53,3 +53,38 @@ fn equal_gestures_are_reported_as_conflicts() {
         ]
     );
 }
+
+/// A press starts a gesture only when the button, the modifiers and the held key all match, and a
+/// button the gestures do not name counts as the primary one.
+#[test]
+fn a_press_matches_a_gesture_by_button_modifiers_and_held_key() {
+    let hand = DragGesture {
+        button: PointerButton::Primary,
+        modifiers: Modifiers::default(),
+        held_key: Some(Key::Space),
+    };
+    let none = egui::Modifiers::NONE;
+    let space: HashSet<egui::Key> = [egui::Key::Space].into();
+    let platform = Platform::Windows;
+    assert!(hand.is_pressed_by(egui::PointerButton::Primary, none, platform, &space));
+    assert!(hand.is_pressed_by(egui::PointerButton::Extra1, none, platform, &space));
+    assert!(!hand.is_pressed_by(
+        egui::PointerButton::Primary,
+        none,
+        platform,
+        &HashSet::new()
+    ));
+    assert!(!hand.is_pressed_by(egui::PointerButton::Middle, none, platform, &space));
+    let shifted = egui::Modifiers::SHIFT;
+    assert!(!hand.is_pressed_by(egui::PointerButton::Primary, shifted, platform, &space));
+    let plain = DragGesture {
+        held_key: None,
+        ..hand
+    };
+    assert!(plain.is_pressed_by(
+        egui::PointerButton::Primary,
+        none,
+        platform,
+        &HashSet::new()
+    ));
+}
