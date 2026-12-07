@@ -378,6 +378,8 @@ define_texts! {
     PrefsNavWheel => "prefs.nav_wheel",
     /// Two navigation actions mapped to the same drag. Placeholders: `first`, `second`.
     PrefsNavConflict => "prefs.nav_conflict",
+    /// The checkbox that makes an orbit in a side camera hand over to the Free camera.
+    PrefsOrbitSideSwitchesFree => "prefs.orbit_side_switches_free",
     /// The choice of no button, or of no held key.
     PrefsButtonNone => "prefs.button_none",
     /// The choice of the main pointer button.

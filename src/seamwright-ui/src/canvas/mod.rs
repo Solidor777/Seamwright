@@ -84,7 +84,8 @@ mod walk;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use navigation::ACTUAL_ZOOM;
+pub(crate) use navigation::{ACTUAL_ZOOM, wheel_factor};
+pub(crate) use select::CLICK_SLOP_POINTS;
 pub(crate) use settings::{CANVAS_FILE, CANVAS_TAG, CanvasSettings};
 #[cfg(test)]
 pub(crate) use shared::{Backend, CanvasStatus};

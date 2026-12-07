@@ -239,6 +239,7 @@
     "prefs.nav_held_key": "Held Key for {action}",
     "prefs.nav_wheel": "Mouse Wheel",
     "prefs.nav_conflict": "{first} and {second} use the same gesture",
+    "prefs.orbit_side_switches_free": "Orbiting a side view switches to the Free camera",
     "prefs.button_none": "None",
     "prefs.button_primary": "Primary Button",
     "prefs.button_middle": "Middle Button",

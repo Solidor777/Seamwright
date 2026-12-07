@@ -112,26 +112,26 @@ pub struct NavigationMap {
     pub orbit: Option<DragGesture>,
     /// What turning the wheel does.
     pub wheel: WheelAction,
+    /// Whether an orbit in a side camera hands over to the Free camera at that side view; when
+    /// false such an orbit does nothing.
+    pub(crate) orbit_side_switches_free: bool,
 }
 
 impl Default for NavigationMap {
-    /// The middle button pans, Shift with the middle button orbits, no drag zooms and the
-    /// wheel zooms.
+    /// The middle button pans, the secondary button orbits, no drag zooms, the wheel zooms and an
+    /// orbit in a side camera does nothing.
     fn default() -> NavigationMap {
-        let middle = |modifiers| DragGesture {
-            button: PointerButton::Middle,
-            modifiers,
+        let plain = |button| DragGesture {
+            button,
+            modifiers: Modifiers::default(),
             held_key: None,
         };
-        let shift = Modifiers {
-            shift: true,
-            ..Modifiers::default()
-        };
         NavigationMap {
-            pan: Some(middle(Modifiers::default())),
+            pan: Some(plain(PointerButton::Middle)),
             zoom: None,
-            orbit: Some(middle(shift)),
+            orbit: Some(plain(PointerButton::Secondary)),
             wheel: WheelAction::Zoom,
+            orbit_side_switches_free: false,
         }
     }
 }
@@ -145,7 +145,7 @@ impl NavigationMap {
     /// use seamwright_ui::{NavAction, NavigationMap};
     ///
     /// let map = NavigationMap::default();
-    /// assert!(map.gesture(NavAction::Orbit).unwrap().modifiers.shift);
+    /// assert_eq!(map.gesture(NavAction::Orbit).unwrap().button, seamwright_ui::PointerButton::Secondary);
     /// ```
     pub fn gesture(&self, action: NavAction) -> Option<&DragGesture> {
         match action {

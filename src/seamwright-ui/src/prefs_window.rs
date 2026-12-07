@@ -574,6 +574,10 @@ fn navigation(ui: &mut egui::Ui, env: PanelEnv<'_>, answer: &mut PrefsAnswer) {
             map.wheel = wheel;
         }
     });
+    ui.checkbox(
+        &mut map.orbit_side_switches_free,
+        strings.text(Text::PrefsOrbitSideSwitchesFree),
+    );
     for (first, second) in map.conflicts() {
         let args = [
             ("first", nav_action_text(strings, first)),

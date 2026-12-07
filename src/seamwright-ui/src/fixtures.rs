@@ -1746,6 +1746,68 @@ impl Shell {
         self.release_view3d(to);
     }
 
+    /// Drags `button` in the 3D view from the screen position `from` to `to` in `steps` equal
+    /// moves with one frame each, then releases and runs frames until idle.
+    pub(crate) fn drag_button_view3d(
+        &mut self,
+        button: egui::PointerButton,
+        from: egui::Pos2,
+        to: egui::Pos2,
+        steps: usize,
+    ) {
+        self.press_button_view3d(from, button);
+        for step in 1..=steps {
+            self.move_view3d(from + (to - from) * (step as f32 / steps as f32));
+        }
+        self.release_button_view3d(to, button);
+    }
+
+    /// Moves the pointer to the screen position `at` in the 3D view and presses `button` there,
+    /// then runs one frame. The button stays down.
+    pub(crate) fn press_button_view3d(&mut self, at: egui::Pos2, button: egui::PointerButton) {
+        self.harness.hover_at(at);
+        self.harness.step();
+        self.canvas_button(at, button, true, Modifiers::default());
+    }
+
+    /// Lets go of `button` at the screen position `at` in the 3D view, then runs frames until
+    /// idle.
+    pub(crate) fn release_button_view3d(&mut self, at: egui::Pos2, button: egui::PointerButton) {
+        self.canvas_button(at, button, false, Modifiers::default());
+        self.step();
+    }
+
+    /// Drags the secondary button in the 3D view from `from` to `to` (see
+    /// `drag_button_view3d`).
+    pub(crate) fn right_drag_view3d(&mut self, from: egui::Pos2, to: egui::Pos2, steps: usize) {
+        self.drag_button_view3d(egui::PointerButton::Secondary, from, to, steps);
+    }
+
+    /// Drags the middle button in the 3D view from `from` to `to` (see `drag_button_view3d`).
+    pub(crate) fn middle_drag_view3d(&mut self, from: egui::Pos2, to: egui::Pos2, steps: usize) {
+        self.drag_button_view3d(egui::PointerButton::Middle, from, to, steps);
+    }
+
+    /// Presses and releases the secondary button at the screen position `at` in the 3D view, then
+    /// runs frames until idle.
+    pub(crate) fn right_click_view3d(&mut self, at: egui::Pos2) {
+        self.drag_button_view3d(egui::PointerButton::Secondary, at, at, 0);
+    }
+
+    /// Moves the pointer to the screen position `at` in the 3D view and scrolls the wheel by
+    /// `lines` lines, then runs frames until idle.
+    pub(crate) fn wheel_view3d(&mut self, at: egui::Pos2, lines: f32) {
+        self.harness.hover_at(at);
+        self.harness.step();
+        self.send(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, lines),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::default(),
+            source: egui::MouseWheelSource::Wheel,
+        });
+    }
+
     /// Clicks the primary button twice in a row at the pattern point `at` in millimetres, with both
     /// clicks in one frame so that no frame time separates them, then runs frames until idle.
     pub(crate) fn canvas_double_click(&mut self, at: DVec2) {

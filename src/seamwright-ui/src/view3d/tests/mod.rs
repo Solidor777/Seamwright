@@ -10,6 +10,7 @@ mod camera;
 mod commands;
 mod focus;
 mod gizmo;
+mod navigation;
 mod picking;
 mod row;
 mod views;

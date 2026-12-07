@@ -6,23 +6,25 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use egui::{Event, Key, Label, PointerButton, Sense, Ui, UiBuilder};
+use egui::{Event, Key, Label, MouseWheelUnit, PointerButton, Pos2, Sense, Ui, UiBuilder};
 use glam::{DMat3, DVec2, DVec3, dvec2};
 use seamwright_cmd::builtin::CMD_TRANSFORM;
 use seamwright_cmd::{CommandId, Selection};
 use seamwright_doc::scene::{placement_values, solid_of};
-use seamwright_doc::view::DisplayMode;
+use seamwright_doc::view::{DisplayMode, ViewCamera, ViewState};
 use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};
 use seamwright_geom::{Solid, rotation_matrix};
 use seamwright_render::view3d::{
     Camera, Gizmo, GizmoAxes, GizmoMode, GizmoPointer, GizmoSnap, Handle, PivotMode, SceneSolid,
-    View3dScene, bounding_sphere, frame, pick, selection_centre,
+    View3dScene, bounding_sphere, first_hit, frame, orbit, orbit_pivot, pan, pick,
+    selection_centre, zoom,
 };
 
 use super::paint::paint_gpu;
 use super::{CMD_TRANSFORM_TOOL, View3dShared, after_click};
-use crate::canvas::{CanvasSettings, CanvasShared};
-use crate::{PanelContext, PanelView, Text};
+use crate::canvas::{CLICK_SLOP_POINTS, CanvasSettings, CanvasShared, wheel_factor};
+use crate::shortcuts::{key_of, modifiers_of};
+use crate::{DragGesture, PanelContext, PanelView, Text};
 
 /// The next generation number. A generation is unique across every scene the process builds,
 /// so a renderer never mistakes a new scene for the one it holds.
@@ -102,6 +104,49 @@ struct Drag {
     sent: bool,
 }
 
+/// What a navigation drag does once the pointer is past the click distance.
+#[derive(Clone, Copy)]
+enum Motion {
+    /// The pointer has not left the click distance of the press: the press is still a click.
+    Waiting,
+    /// The pan gesture slides the camera.
+    Pan,
+    /// The orbit gesture turns the camera `target` about `pivot` (millimetres).
+    Orbit {
+        /// The camera that receives the orbited pose.
+        target: ViewCamera,
+        /// The point turned about, in millimetres.
+        pivot: DVec3,
+    },
+    /// The orbit gesture in a side camera while the preference is off: it moves nothing.
+    Inert,
+}
+
+/// A drag of the orbit or pan gesture.
+struct NavDrag {
+    /// Whether the drag orbits; otherwise it pans.
+    orbits: bool,
+    /// The button that went down.
+    button: PointerButton,
+    /// The press point, in screen points.
+    from: Pos2,
+    /// The view state at the press. Every frame computes the new state from it.
+    state: ViewState,
+    /// The active camera at the press.
+    camera: Camera,
+    /// What the drag does.
+    motion: Motion,
+}
+
+/// The pointer button of the navigation mapping that `button` is.
+fn nav_button(button: PointerButton) -> crate::PointerButton {
+    match button {
+        PointerButton::Middle => crate::PointerButton::Middle,
+        PointerButton::Secondary => crate::PointerButton::Secondary,
+        _ => crate::PointerButton::Primary,
+    }
+}
+
 /// What a frame reads from the pointer and the keyboard.
 struct Input {
     /// Whether the primary button went down in this frame.
@@ -131,6 +176,77 @@ pub(super) struct View3dView {
     /// Whether the primary button went down on a gizmo handle and is still down, so its release
     /// is not a click.
     grabbed: bool,
+    /// The orbit or pan drag that runs, if any.
+    nav: Option<NavDrag>,
+}
+
+/// The view state after a drag moved the pointer to `pos` (screen points), computed from the state
+/// at the press, or `None` when the drag moves nothing yet or at all.
+///
+/// A drag past `CLICK_SLOP_POINTS` from the press pans or orbits. The orbit pivot is chosen once,
+/// when the drag leaves the click distance, by `settings.0` from `solids` and `selected`. In a side
+/// camera an orbit does nothing unless `switches_free`; then the Free camera takes the side
+/// camera's pose and projection, becomes active and carries the orbit. `origin` is the top-left
+/// corner of the view in screen points.
+fn drag_state(
+    drag: &mut NavDrag,
+    pos: Pos2,
+    origin: Pos2,
+    viewport: DVec2,
+    switches_free: bool,
+    (pivot_mode, solids, selected): (PivotMode, &[Solid], &[Solid]),
+) -> Option<ViewState> {
+    if matches!(drag.motion, Motion::Waiting) {
+        if (pos - drag.from).length() < CLICK_SLOP_POINTS {
+            return None;
+        }
+        let active = drag.state.active();
+        drag.motion = match (drag.orbits, active.is_side(), switches_free) {
+            (false, ..) => Motion::Pan,
+            (true, true, false) => Motion::Inert,
+            (true, side, _) => Motion::Orbit {
+                target: if side { ViewCamera::Free } else { active },
+                pivot: orbit_pivot(pivot_mode, &drag.camera, viewport, solids, selected),
+            },
+        };
+    }
+    let mut state = drag.state.clone();
+    match drag.motion {
+        Motion::Waiting | Motion::Inert => return None,
+        Motion::Pan => {
+            let local = |at: Pos2| dvec2(f64::from(at.x - origin.x), f64::from(at.y - origin.y));
+            let camera = pan(&drag.camera, local(drag.from), local(pos), viewport);
+            let (active, pivot) = (state.active(), state.active_pose().pivot);
+            state.set_pose(active, camera.to_pose(pivot));
+        }
+        Motion::Orbit { target, pivot } => {
+            let travel = pos - drag.from;
+            let moved = dvec2(f64::from(travel.x), f64::from(travel.y));
+            state.set_active(target, orbit(&drag.camera, pivot, moved).to_pose(pivot));
+        }
+    }
+    Some(state)
+}
+
+/// `state` with its active camera zoomed about `pixel` (points from the top-left corner of the
+/// view) by a wheel turn of `amount` units of `unit`. Under perspective the point of `solids` under
+/// the pixel stays under it.
+fn zoomed(
+    state: &ViewState,
+    pixel: DVec2,
+    viewport: DVec2,
+    unit: MouseWheelUnit,
+    amount: f32,
+    solids: &[Solid],
+) -> ViewState {
+    let camera = Camera::from_pose(state.active_pose());
+    let hit = first_hit(solids, &camera.ray(pixel, viewport));
+    let factor = wheel_factor(unit, f64::from(amount));
+    let moved = zoom(&camera, pixel, viewport, factor, hit);
+    let mut next = state.clone();
+    let (active, pivot) = (next.active(), next.active_pose().pivot);
+    next.set_pose(active, moved.to_pose(pivot));
+    next
 }
 
 /// The parameter name `text`, one of the constants of this module.
@@ -200,6 +316,104 @@ impl View3dView {
             built: None,
             drag: None,
             grabbed: false,
+            nav: None,
+        }
+    }
+
+    /// Applies this frame's navigation events to the active document's view state and queues the
+    /// result. A press of the orbit or pan gesture inside `rect` starts a drag; once the pointer is
+    /// `CLICK_SLOP_POINTS` from the press the drag moves the camera, every frame computed from the
+    /// camera at the press. A wheel turn zooms toward the pointer.
+    fn navigate(
+        &mut self,
+        ui: &Ui,
+        cx: &mut PanelContext<'_>,
+        rect: egui::Rect,
+        response: &egui::Response,
+        settings: &CanvasSettings,
+    ) {
+        let (Some(built), Some(open)) = (&self.built, cx.session().active_document()) else {
+            self.nav = None;
+            return;
+        };
+        let navigation = *cx.navigation();
+        let platform = cx.platform();
+        let mut state = open.view_state().clone();
+        let mut changed = false;
+        let (events, held) = ui.input(|input| (input.events.clone(), input.keys_down.clone()));
+        let hover = ui.input(|input| input.pointer.hover_pos());
+        let viewport = dvec2(f64::from(rect.width()), f64::from(rect.height()));
+        let solids: Vec<Solid> = built.solids.iter().map(|(_, solid)| *solid).collect();
+        let selected: Vec<Solid> = built.selected.iter().map(|(_, solid)| *solid).collect();
+        for event in events {
+            match event {
+                Event::PointerButton {
+                    pos,
+                    button,
+                    pressed: true,
+                    modifiers,
+                } if rect.contains(pos) && self.nav.is_none() => {
+                    let wanted = |gesture: Option<DragGesture>| {
+                        gesture.is_some_and(|gesture| {
+                            gesture.button == nav_button(button)
+                                && gesture.modifiers == modifiers_of(modifiers, platform)
+                                && gesture.held_key.is_none_or(|key| {
+                                    held.iter().any(|down| key_of(*down) == Some(key))
+                                })
+                        })
+                    };
+                    let orbits = wanted(navigation.orbit);
+                    if orbits || wanted(navigation.pan) {
+                        self.nav = Some(NavDrag {
+                            orbits,
+                            button,
+                            from: pos,
+                            state: state.clone(),
+                            camera: Camera::from_pose(state.active_pose()),
+                            motion: Motion::Waiting,
+                        });
+                    }
+                }
+                Event::PointerMoved(pos)
+                | Event::PointerButton {
+                    pos,
+                    pressed: false,
+                    ..
+                } => {
+                    let Some(drag) = &mut self.nav else {
+                        continue;
+                    };
+                    let released = matches!(event, Event::PointerButton { button, .. } if button == drag.button);
+                    if matches!(event, Event::PointerButton { button, .. } if button != drag.button)
+                    {
+                        continue;
+                    }
+                    if let Some(moved) = drag_state(
+                        drag,
+                        pos,
+                        rect.min,
+                        viewport,
+                        navigation.orbit_side_switches_free,
+                        (settings.pivot_mode, &solids, &selected),
+                    ) {
+                        state = moved;
+                        changed = true;
+                    }
+                    if released {
+                        self.nav = None;
+                    }
+                }
+                Event::MouseWheel { unit, delta, .. } if response.contains_pointer() => {
+                    let at = hover.unwrap_or(rect.center()) - rect.min;
+                    let pixel = dvec2(f64::from(at.x), f64::from(at.y));
+                    state = zoomed(&state, pixel, viewport, unit, delta.y, &solids);
+                    changed = true;
+                }
+                _ => {}
+            }
+        }
+        if changed {
+            cx.set_view_state(state);
         }
     }
 
@@ -438,6 +652,7 @@ impl PanelView for View3dView {
             escape: input.key_pressed(Key::Escape),
         });
 
+        self.navigate(ui, cx, rect, &response, &settings);
         let was_grabbed = self.grabbed;
         if input.escape && !cx.keys_blocked() {
             match self.drag.take() {

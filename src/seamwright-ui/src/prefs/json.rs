@@ -164,6 +164,7 @@ pub(crate) fn to_json(preferences: &Preferences) -> Map<String, Json> {
             "zoom": gesture_json(navigation.zoom.as_ref()),
             "orbit": gesture_json(navigation.orbit.as_ref()),
             "wheel": wheel_id(navigation.wheel),
+            "orbit_side_switches_free": navigation.orbit_side_switches_free,
         }),
     );
     body
@@ -204,11 +205,18 @@ fn keymap_from(body: &Map<String, Json>) -> Option<KeymapOverrides> {
 fn navigation_from(body: &Map<String, Json>) -> Option<NavigationMap> {
     let navigation = body.get("navigation")?.as_object()?;
     let wheel = navigation.get("wheel")?.as_str()?;
+    // The one member allowed to be absent, so a file saved before it existed keeps its other
+    // values.
+    let orbit_side_switches_free = match navigation.get("orbit_side_switches_free") {
+        None => false,
+        Some(member) => member.as_bool()?,
+    };
     Some(NavigationMap {
         pan: gesture_from(navigation, "pan")?,
         zoom: gesture_from(navigation, "zoom")?,
         orbit: gesture_from(navigation, "orbit")?,
         wheel: WHEELS.into_iter().find(|w| wheel_id(*w) == wheel)?,
+        orbit_side_switches_free,
     })
 }
 

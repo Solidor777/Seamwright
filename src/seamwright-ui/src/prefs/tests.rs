@@ -51,6 +51,31 @@ fn preferences_round_trip_through_json() {
     assert_eq!(from_json(&to_json(&p)), Ok(p));
 }
 
+/// The side-camera orbit switch is written to the navigation object and read back.
+#[test]
+fn the_orbit_side_switch_round_trips() {
+    let mut p = Preferences::default();
+    p.navigation.orbit_side_switches_free = true;
+    let body = to_json(&p);
+    assert_eq!(body["navigation"]["orbit_side_switches_free"], true);
+    assert_eq!(from_json(&body), Ok(p));
+}
+
+/// A file whose navigation object lacks the switch reads it as off and keeps its other values.
+#[test]
+fn a_preferences_file_without_the_orbit_side_switch_reads_it_as_off() {
+    let mut p = Preferences::default();
+    p.navigation.wheel = WheelAction::Pan;
+    let mut body = to_json(&p);
+    body.get_mut("navigation")
+        .and_then(|navigation| navigation.as_object_mut())
+        .unwrap()
+        .remove("orbit_side_switches_free");
+    let read = from_json(&body).unwrap();
+    assert!(!read.navigation.orbit_side_switches_free);
+    assert_eq!(read, p);
+}
+
 /// Preferences saved to their settings file load back the same.
 #[test]
 fn preferences_save_to_their_file_and_load_back() {
@@ -92,8 +117,9 @@ fn the_default_body_has_the_documented_shape() {
         "navigation": {
             "pan": { "button": "middle", "command": false, "control": false, "alt": false, "shift": false, "held_key": null },
             "zoom": null,
-            "orbit": { "button": "middle", "command": false, "control": false, "alt": false, "shift": true, "held_key": null },
-            "wheel": "zoom"
+            "orbit": { "button": "secondary", "command": false, "control": false, "alt": false, "shift": false, "held_key": null },
+            "wheel": "zoom",
+            "orbit_side_switches_free": false
         }
     });
     assert_eq!(
