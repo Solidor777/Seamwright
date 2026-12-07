@@ -40,13 +40,13 @@ use super::tool_input::{ToolFrame, ToolState, constrain, pointer_pick};
 use super::transform_frame::{FrameInput, FrameState};
 use super::walk::WalkState;
 use super::{CMD_ZOOM_FIT, command_id, param_name, zoom_percent_text, zoom_to_params};
-use crate::document_area::show_context_menu_with;
+use crate::document_area::{paste_entry, selection_entries, show_context_menu_with};
 use crate::menu::plain_entry;
 use crate::navigation::{WheelAction, nav_button};
 use crate::units::display_number;
 use crate::view_mod::CMD_FOCUS;
 use crate::{PanelContext, PanelView, Text};
-use seamwright_cmd::builtin::pattern::{CMD_LOCK, CMD_UNLOCK};
+use seamwright_cmd::builtin::pattern::CMD_UNLOCK;
 use seamwright_render::canvas::PickTarget;
 
 /// The fraction of the canvas left empty around the pieces when the view fits them.
@@ -873,30 +873,31 @@ impl CanvasView {
         input
     }
 
-    /// Shows the context menu of the object the last right-click was on. When the object is
-    /// locked it has one entry that unlocks the object holding the lock: the object itself, or
-    /// the piece or contour that owns it. A right-click on empty canvas opens no menu.
+    /// Shows the context menu of the last right-click. An unlocked object offers Copy, Paste in
+    /// Place, Delete and Lock Selected, which run on the selection (the right-click selected the
+    /// object when it was not selected). A locked object offers Paste in Place and one entry that
+    /// unlocks the object holding the lock: the object itself, or the piece or contour that owns
+    /// it. Empty canvas offers Paste in Place. The shared entries follow in every case.
     fn context_menu(&self, response: &egui::Response, cx: &mut PanelContext<'_>) {
-        let Some(target) = self.select.context else {
-            return;
-        };
-        let held = self
-            .geometry()
-            .zip(cx.session().active_document())
-            .and_then(|(geometry, open)| {
-                unlock_target(&geometry, open.editor().document(), target_id(target))
-            });
+        let target = self.select.context;
+        let held = target.and_then(|target| {
+            self.geometry()
+                .zip(cx.session().active_document())
+                .and_then(|(geometry, open)| {
+                    unlock_target(&geometry, open.editor().document(), target_id(target))
+                })
+        });
         show_context_menu_with(response, cx, |ui, cx| {
-            let unlock = command_id(CMD_UNLOCK);
+            if target.is_none() {
+                paste_entry(ui, cx);
+                return;
+            }
             let Some((holder, kind)) = held else {
-                let lock = command_id(CMD_LOCK);
-                if let Some(label) = cx.command_name(&lock)
-                    && plain_entry(ui, &label, true, false)
-                {
-                    cx.run_command(lock, objects_params(target_id(target)), None);
-                }
+                selection_entries(ui, cx);
                 return;
             };
+            paste_entry(ui, cx);
+            let unlock = command_id(CMD_UNLOCK);
             let label = match kind {
                 UnlockKind::Object => cx.command_name(&unlock),
                 UnlockKind::Piece => Some(cx.strings().text(Text::CanvasUnlockPiece).to_owned()),

@@ -851,6 +851,18 @@ fn in_menu(node: &egui_kittest::Node<'_>) -> bool {
     false
 }
 
+/// The accessibility id of the closest menu above `node`, if any.
+fn nearest_menu(node: &egui_kittest::Node<'_>) -> Option<String> {
+    let mut at = node.parent();
+    while let Some(parent) = at {
+        if parent.accesskit_node().role() == Role::Menu {
+            return Some(format!("{:?}", parent.accesskit_node().id()));
+        }
+        at = parent.parent();
+    }
+    None
+}
+
 /// Whether `node` lies inside a menu that is open: below a menu inside the menu bar, which is
 /// itself a menu node, so a bar's own title buttons do not count.
 fn in_open_menu(node: &egui_kittest::Node<'_>) -> bool {
@@ -1109,6 +1121,25 @@ impl Shell {
         self.harness
             .query_all_by_label(label)
             .any(|node| INTERACTIVE.contains(&node.accesskit_node().role()) && in_menu(&node))
+    }
+
+    /// The labels of the interactive nodes inside open menus, top to bottom by the top edge of
+    /// each node's bounds. The menu bar's own title buttons are left out.
+    pub(crate) fn menu_labels(&self) -> Vec<String> {
+        let bar = self
+            .harness
+            .query_all_by_label("File")
+            .find_map(|node| nearest_menu(&node));
+        let mut nodes: Vec<_> = self
+            .interactive_nodes()
+            .into_iter()
+            .filter(|node| in_menu(node) && nearest_menu(node) != bar)
+            .collect();
+        nodes.sort_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y));
+        nodes
+            .iter()
+            .map(|node| node.accesskit_node().label().unwrap_or_default().to_owned())
+            .collect()
     }
 
     /// Whether any node has the label `label`.

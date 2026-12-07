@@ -228,7 +228,9 @@ impl SelectState {
     ///
     /// A press that lands on an object and moves does nothing. A press on empty canvas that moves
     /// draws a box, and its release selects what the box encloses; Shift adds to the selection.
-    /// A secondary press only records the object under it, and changes no selection.
+    /// A secondary press records the object under it. When that object is unlocked and not in the
+    /// selection, the press also selects it alone; a locked or selected object, or empty canvas,
+    /// leaves the selection as it is.
     pub(super) fn update(&mut self, frame: &Frame<'_>) -> Option<Vec<ObjectId>> {
         let mut result = None;
         let filter = filter_for(frame.mode);
@@ -281,6 +283,14 @@ impl SelectState {
                             self.context = frame.geometry.and_then(|geometry| {
                                 pick_any(geometry, at, tolerance, &filter, &[])
                             });
+                            if let Some(target) = self.context
+                                && let Some(geometry) = frame.geometry
+                            {
+                                let id = target_id(target);
+                                if !geometry.is_locked(id) && !frame.selection.contains(&id) {
+                                    result = Some(vec![id]);
+                                }
+                            }
                         }
                         _ => {}
                     }

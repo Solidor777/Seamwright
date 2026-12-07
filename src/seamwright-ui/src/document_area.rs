@@ -2,13 +2,18 @@
 //! The document area: the pane in the middle of the window that stands for the active document.
 
 use seamwright_cmd::CommandId;
-use seamwright_cmd::builtin::{CMD_NEW, CMD_OPEN};
+use seamwright_cmd::builtin::pattern::{CMD_COPY, CMD_LOCK_SELECTION, CMD_PASTE};
+use seamwright_cmd::builtin::{CMD_DELETE, CMD_NEW, CMD_OPEN};
 
 use crate::shell_mod::CMD_COMMAND_PALETTE;
 use crate::{PanelContext, PanelView, Text};
 
 /// The commands the context menu of the document area offers, top to bottom.
 const CONTEXT_COMMANDS: [&str; 3] = [CMD_NEW, CMD_OPEN, CMD_COMMAND_PALETTE];
+
+/// The commands of a right-clicked unlocked object's menu, top to bottom.
+pub(crate) const SELECTION_COMMANDS: [&str; 4] =
+    [CMD_COPY, CMD_PASTE, CMD_DELETE, CMD_LOCK_SELECTION];
 
 /// The view of the document panel. It takes its whole pane and draws nothing; a secondary click
 /// on it opens a menu of the commands in `CONTEXT_COMMANDS`.
@@ -22,6 +27,20 @@ impl PanelView for DocumentAreaView {
         let area = area.accessible_name(name);
         show_context_menu(&area, cx);
     }
+}
+
+/// Draws one entry per command of `SELECTION_COMMANDS` through `PanelContext::command_menu_item`.
+pub(crate) fn selection_entries(ui: &mut egui::Ui, cx: &mut PanelContext<'_>) {
+    for id in SELECTION_COMMANDS {
+        let id = CommandId::parse(id).expect("the built-in command ids are qualified names");
+        cx.command_menu_item(ui, &id);
+    }
+}
+
+/// Draws the entry of `pattern.paste` through `PanelContext::command_menu_item`.
+pub(crate) fn paste_entry(ui: &mut egui::Ui, cx: &mut PanelContext<'_>) {
+    let id = CommandId::parse(CMD_PASTE).expect("the built-in command ids are qualified names");
+    cx.command_menu_item(ui, &id);
 }
 
 /// Opens the context menu of the document area on a secondary click of `area`.
