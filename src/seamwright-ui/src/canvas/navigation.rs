@@ -41,7 +41,7 @@ const AUTOPAN_GAIN: f32 = 0.5;
 ///
 /// A line unit is a notch and gives `1.2^amount`; a point unit is a smooth scroll and gives
 /// `exp(amount * 0.0025)`; a page unit counts as three notches. A positive amount zooms in.
-pub(super) fn wheel_factor(unit: WheelUnit, amount: f64) -> f64 {
+pub(crate) fn wheel_factor(unit: WheelUnit, amount: f64) -> f64 {
     match unit {
         WheelUnit::Line => WHEEL_NOTCH_FACTOR.powf(amount),
         WheelUnit::Point => (amount * WHEEL_POINT_RATE).exp(),

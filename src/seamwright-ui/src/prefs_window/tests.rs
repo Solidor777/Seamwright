@@ -181,16 +181,37 @@ fn registry_conflicts_are_listed() {
 fn navigation_gestures_are_editable_and_conflicts_are_shown() {
     let mut shell = Shell::start();
     open_page(&mut shell, "Navigation");
-    shell.click("Shift for Orbit");
+    shell.choose("Button for Orbit", "Middle Button");
     assert!(shell.has("Pan and Orbit use the same gesture"));
     let stored = stored_prefs(&shell).navigation;
     assert_eq!(stored.orbit, stored.pan);
+    shell.click("Shift for Orbit");
+    assert!(
+        stored_prefs(&shell)
+            .navigation
+            .orbit
+            .unwrap()
+            .modifiers
+            .shift
+    );
     shell.choose("Button for Zoom", "Primary Button");
     let zoom = stored_prefs(&shell).navigation.zoom;
     assert_eq!(
         zoom.map(|gesture| gesture.button),
         Some(PointerButton::Primary)
     );
+}
+
+/// The Navigation page's checkbox turns the side-camera orbit switch on and off.
+#[test]
+fn the_navigation_page_toggles_the_orbit_side_switch() {
+    let mut shell = Shell::start();
+    open_page(&mut shell, "Navigation");
+    let label = "Orbiting a side view switches to the Free camera";
+    shell.click(label);
+    assert!(stored_prefs(&shell).navigation.orbit_side_switches_free);
+    shell.click(label);
+    assert!(!stored_prefs(&shell).navigation.orbit_side_switches_free);
 }
 
 /// A preferences file that could not be read is not written after changes.

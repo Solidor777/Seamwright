@@ -32,7 +32,7 @@ const LASSO_SAMPLE_POINTS: f32 = 2.0;
 
 /// The distance the pointer may move between press and release for the pair to be a click, in
 /// screen points.
-pub(super) const CLICK_SLOP_POINTS: f32 = 4.0;
+pub(crate) const CLICK_SLOP_POINTS: f32 = 4.0;
 
 /// The kinds of object a click, a box and a hover reach in `mode`: pieces and internal contours
 /// in piece mode, points, segments and the handles of selected segments in point mode, segments
