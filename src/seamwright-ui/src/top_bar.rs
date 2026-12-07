@@ -52,7 +52,12 @@ pub type BarEntriesFn = Arc<dyn Fn(&Session) -> Vec<BarEntry> + Send + Sync>;
 ///     params: ParamValues::new(),
 ///     label: Some("First".to_owned()),
 /// };
+/// let invoke = BarEntry::Invoke {
+///     command: CommandId::parse("notes.pick").unwrap(),
+///     label: None,
+/// };
 /// assert_ne!(run, BarEntry::Separator);
+/// assert_ne!(run, invoke);
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub enum BarEntry {
@@ -62,6 +67,15 @@ pub enum BarEntry {
         command: CommandId,
         /// The parameters of the run.
         params: ParamValues,
+        /// The text of the entry, or `None` for the command's own label.
+        label: Option<String>,
+    },
+    /// An entry that runs `command` the way a menu entry does: it is disabled when the command
+    /// is, asks for the parameters the command lacks (starting from the command's start values)
+    /// and shows a failure in the status line.
+    Invoke {
+        /// The command the entry runs.
+        command: CommandId,
         /// The text of the entry, or `None` for the command's own label.
         label: Option<String>,
     },
@@ -144,7 +158,9 @@ impl Listing<'_> {
             return fixed.iter().map(|command| (command, None)).collect();
         }
         let runs = self.built.iter().filter_map(|entry| match entry {
-            BarEntry::Run { command, label, .. } => Some((command, label.as_deref())),
+            BarEntry::Run { command, label, .. } | BarEntry::Invoke { command, label } => {
+                Some((command, label.as_deref()))
+            }
             BarEntry::Separator => None,
         });
         runs.collect()
@@ -297,14 +313,17 @@ fn list_entries(ui: &mut egui::Ui, env: PanelEnv<'_>, listing: &Listing<'_>) -> 
     }
     let registry = env.session.registry();
     for entry in &listing.built {
-        let BarEntry::Run {
-            command,
-            params,
-            label,
-        } = entry
-        else {
-            ui.separator();
-            continue;
+        let (command, label, params) = match entry {
+            BarEntry::Run {
+                command,
+                params,
+                label,
+            } => (command, label, Some(params)),
+            BarEntry::Invoke { command, label } => (command, label, None),
+            BarEntry::Separator => {
+                ui.separator();
+                continue;
+            }
         };
         let text = label
             .clone()
@@ -319,7 +338,10 @@ fn list_entries(ui: &mut egui::Ui, env: PanelEnv<'_>, listing: &Listing<'_>) -> 
             gutter: false,
         };
         if menu::entry(ui, &look) && enabled {
-            picked = Some(Picked::Run(command.clone(), params.clone()));
+            picked = Some(match params {
+                Some(params) => Picked::Run(command.clone(), params.clone()),
+                None => Picked::Invoke(command.clone()),
+            });
         }
     }
     picked

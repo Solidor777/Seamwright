@@ -332,7 +332,11 @@ fn camera_entries(session: &Session) -> Vec<BarEntry> {
         CMD_RENAME_VIEW,
         CMD_DELETE_VIEW,
     ] {
-        entries.push(run(command, ParamValues::new(), None));
+        entries.push(BarEntry::Invoke {
+            command: CommandId::parse(command)
+                .expect("the command id constants are qualified names"),
+            label: None,
+        });
     }
     entries
 }
