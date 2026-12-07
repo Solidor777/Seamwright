@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The selection commands and the lock commands of the pattern mod.
+//! The selection commands and the lock commands of the pattern mod. The lock commands cover the
+//! four primitive kinds as well as the pattern kinds.
 //!
 //! Selection commands change only the session's selection and record no undo step. Lock commands
-//! set or clear the `locked` flag of objects as one recorded edit; a lock command whose targets
+//! set or clear the `locked` flag of pattern objects and primitives as one recorded edit; a lock command whose targets
 //! hold a locked object is refused whole.
 
 use std::collections::BTreeSet;
@@ -10,6 +11,7 @@ use std::collections::BTreeSet;
 use seamwright_doc::pattern::{
     ContourRole, ContourView, PatternError, PatternGeometry, PatternKinds,
 };
+use seamwright_doc::scene::SceneKinds;
 use seamwright_doc::{Document, ObjectId, ParamName, ParamSchema, ParamType, ParamValues, Value};
 
 use super::chord;
@@ -52,6 +54,8 @@ const PIECES: &str = "pieces";
 const INTERNALS: &str = "internals";
 /// The category of every guide.
 const GUIDES: &str = "guides";
+/// The category of every primitive.
+const PRIMITIVES: &str = "primitives";
 /// The unlock category of every object.
 const ALL: &str = "all";
 /// The unlock category of every point and segment.
@@ -211,7 +215,8 @@ fn lock(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<(), Co
     set_locked(context, &objects, true)
 }
 
-/// The ids of the objects of `document` in the lock category `category`.
+/// The ids of the objects of `document` in the lock category `category`. The category
+/// `primitives` holds every cone, cube, capsule and sphere.
 fn category_objects(document: &Document, category: &str) -> Result<Vec<ObjectId>, CommandError> {
     let kinds = PatternKinds::new();
     let of = |kind: &seamwright_doc::KindId| -> Vec<ObjectId> {
@@ -228,6 +233,7 @@ fn category_objects(document: &Document, category: &str) -> Result<Vec<ObjectId>
         PIECES => of(&kinds.piece),
         INTERNALS => internal(),
         GUIDES => of(&kinds.guide),
+        PRIMITIVES => SceneKinds::new().all().into_iter().flat_map(of).collect(),
         POINTS => {
             let mut points = of(&kinds.point);
             points.extend(of(&kinds.segment));
@@ -315,7 +321,10 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
                 kinds.contour,
                 kinds.piece,
                 kinds.guide,
-            ],
+            ]
+            .into_iter()
+            .chain(SceneKinds::new().all().into_iter().cloned())
+            .collect(),
         },
         None,
     );
@@ -331,7 +340,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
     let lock_category = def(
         CATEGORY,
         "Category",
-        choice_type(&[PIECES, INTERNALS, GUIDES]),
+        choice_type(&[PIECES, INTERNALS, GUIDES, PRIMITIVES]),
         None,
     );
     registrar.command(
@@ -344,7 +353,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
     let unlock_category = def(
         CATEGORY,
         "Category",
-        choice_type(&[ALL, PIECES, INTERNALS, GUIDES, POINTS]),
+        choice_type(&[ALL, PIECES, INTERNALS, GUIDES, POINTS, PRIMITIVES]),
         Some(Value::Choice(ALL.to_owned())),
     );
     registrar.command(

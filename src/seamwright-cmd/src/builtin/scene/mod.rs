@@ -10,7 +10,8 @@
 use std::sync::Arc;
 
 use seamwright_doc::scene::{
-    KIND_CAPSULE, KIND_CONE, KIND_CUBE, KIND_SPHERE, SceneKinds, default_values, kind_schemas,
+    KIND_CAPSULE, KIND_CONE, KIND_CUBE, KIND_SPHERE, SceneKinds, default_values, is_locked,
+    kind_schemas,
 };
 use seamwright_doc::{
     KindId, Message, ObjectId, ParamDef, ParamName, ParamSchema, ParamType, ParamValues,
@@ -55,6 +56,9 @@ const SECTION_VERSION: u32 = 1;
 
 /// The key of the message for a list whose length is neither zero nor the object count.
 const MSG_COUNT: &str = "scene.transform_count";
+
+/// The key of the message for a delete that holds a locked primitive.
+const MSG_LOCKED: &str = "scene.locked";
 
 /// The key of the message for an object that is not a primitive.
 const MSG_NOT_PRIMITIVE: &str = "scene.transform_not_primitive";
@@ -160,12 +164,19 @@ fn transform(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<(
     })
 }
 
-/// Removes each object, which is a primitive, from the document.
+/// Removes each object, which is a primitive, from the document. A locked primitive among them
+/// refuses the whole run before anything is removed.
 fn delete(
     tx: &mut seamwright_doc::Transaction<'_>,
     objects: &[ObjectId],
     _params: &ParamValues,
 ) -> Result<(), CommandError> {
+    let any_locked = objects
+        .iter()
+        .any(|id| tx.document().object(*id).is_some_and(is_locked));
+    if any_locked {
+        return Err(CommandError::Failed(message(MSG_LOCKED)));
+    }
     for id in objects {
         tx.remove(*id)?;
     }
@@ -276,6 +287,7 @@ impl Mod for SceneMod {
             qn(MSG_COUNT),
             "Each list holds one entry per object, or none",
         ))?;
+        registrar.message(MessageDef::new(qn(MSG_LOCKED), "This object is locked."))?;
         registrar.message(MessageDef::new(
             qn(MSG_NOT_PRIMITIVE),
             "Only primitives can be transformed",

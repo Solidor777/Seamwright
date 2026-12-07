@@ -311,6 +311,41 @@ fn transform_refuses_an_object_that_is_not_a_primitive() {
     assert_eq!(document(&session).content(), before.content());
 }
 
+/// A locked primitive among the targets refuses the whole delete and removes nothing.
+#[test]
+fn delete_refuses_a_locked_primitive_and_removes_nothing() {
+    let mut session = scene_session();
+    run(&mut session, CMD_ADD_CUBE, &[]).unwrap();
+    run(&mut session, CMD_ADD_SPHERE, &[]).unwrap();
+    let cube = of_kind(&session, KIND_CUBE)[0];
+    let sphere = of_kind(&session, KIND_SPHERE)[0];
+    run(
+        &mut session,
+        "pattern.lock",
+        &[("objects", Value::RefList(vec![cube]))],
+    )
+    .unwrap();
+    let handle = session.active().unwrap();
+    assert!(session.set_selection(handle, Selection::from_ids([cube, sphere])));
+    let steps = session
+        .active_document()
+        .unwrap()
+        .editor()
+        .history()
+        .undo_len();
+    let error = run(&mut session, CMD_DELETE, &[]).unwrap_err();
+    assert!(refused_with(&error, "scene.locked"));
+    assert!(document(&session).object(cube).is_some());
+    assert!(document(&session).object(sphere).is_some());
+    let now = session
+        .active_document()
+        .unwrap()
+        .editor()
+        .history()
+        .undo_len();
+    assert_eq!(now, steps);
+}
+
 /// One delete removes a piece and a primitive, and one undo brings both back.
 #[test]
 fn delete_removes_a_piece_and_a_primitive_in_one_undo_step() {
