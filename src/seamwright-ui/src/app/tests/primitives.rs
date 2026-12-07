@@ -51,7 +51,7 @@ fn drag_y_box(shell: &mut Shell, id: ObjectId) {
 
 /// Saves the active document as `name` in the shell's folder, closes it and opens the file
 /// again, all through the File menu; returns the path.
-fn save_close_open(shell: &mut Shell, dialogs: &FakeDialogs, name: &str) -> PathBuf {
+pub(super) fn save_close_open(shell: &mut Shell, dialogs: &FakeDialogs, name: &str) -> PathBuf {
     let path = shell.root().join(name);
     dialogs.answer_save(Some(path.clone()));
     click_menu(shell, "seamwright.save_as");
