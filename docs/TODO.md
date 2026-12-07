@@ -34,6 +34,10 @@
 
 
 - Build tooling for end-to-end tests in real windows: a test that opens the application window, uses the system clipboard and clicks the menus with real input. The paste of the system clipboard from the menus was checked by hand only.
+- Open a context menu on a right click in the 3D view, as the 2D canvas does; a right press that moves less than the click distance changes no camera today and opens nothing.
+- Give the 3D view's drawing a test seam that does not need a GPU; its picking, camera and gizmo maths are tested, the drawn result is not.
+- Measure the per-frame cost of the top bars: the sizing pass draws each item twice, a built dropdown rebuilds its entries and `interface_settings` is rebuilt every frame.
+- Confirm on the Windows and macOS CI runners that the shared GPU test device in the render crate's test fixtures finds an adapter.
 - Show the menus in the macOS global menu bar; egui draws them inside the window, and the global bar needs another crate.
 
 ## Owner rulings pending
@@ -43,6 +47,9 @@
 - Rule whether changing the active document ends a running tool; it keeps running today and acts on the newly active document.
 - Approve or reject the interface details added beyond the agreed plan text: the boxed location inside the read error, the refusal of non-finite points and any-typed numbers in parameter checks, and the write error for a non-finite number.
 - Rule how a specimen of a profile path, an off-domain address, a session trailer or a lint-disable directive is stored in a checker test, since the identity, settings-privacy and suppression checkers have no exemption list.
+
+- Rule whether a project whose manifest `view` member names an entry other than the saved-view entry keeps failing the whole read, as it does, or drops only the view state as a damaged history is dropped.
+- Rule whether the new canvas settings fields (pivot mode, gizmo axes, snap toggles and steps) keep reading the default on a bad value while the older fields refuse the file.
 
 ## Research
 

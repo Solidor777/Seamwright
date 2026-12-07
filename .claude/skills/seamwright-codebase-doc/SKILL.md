@@ -26,7 +26,9 @@ What other crates call (all re-exported at the crate root unless noted):
 
 What this crate calls: `seamwright-geom` (workspace), `glam` (`DVec2` for points), `serde_json` (JSON trees, built and read by hand), `zip` (the container), `thiserror`, `tracing`.
 
-The module `scene` holds the four primitive kinds (`scene.cone`, `scene.cube`, `scene.capsule`, `scene.sphere`), each with the groups `GROUP_TRANSFORM` (`position`, `rotation`, `scale`) and `GROUP_SHAPE` (its sizes), `solid_of` (object to `Solid`, `None` for another kind or values that make no solid), `default_values` (a new primitive standing on the ground) and `placement_values` (a `Solid`'s position, rotation, scale and sizes by parameter name, the inverse of `solid_of`). It also holds the named-view kind `scene.view` with `NamedView`, `view_of` and `view_values`. The scene skill (`seamwright-codebase-scene`) owns it.
+The module `scene` holds the four primitive kinds (`scene.cone`, `scene.cube`, `scene.capsule`, `scene.sphere`), each with the groups `GROUP_TRANSFORM` (`position`, `rotation`, `scale`) and `GROUP_SHAPE` (its sizes), `solid_of` (object to `Solid`, `None` for another kind or values that make no solid), `default_values` (a new primitive standing on the ground) and `placement_values` (a `Solid`'s position, rotation, scale and sizes by parameter name, the inverse of `solid_of`). It also holds the named-view kind `scene.view` with `NamedView`, `view_of` and `view_values`; `SceneKinds` and `solid_of` leave that kind out, so a view never draws. The scene skill (`seamwright-codebase-scene`) owns it.
+
+The module `view` (a public module, not re-exported at the crate root) holds the saved view of a document as plain numbers so a headless reader can use it: `ViewState` (the active `ViewCamera`, one `CameraPose` per camera used so far, the `DisplayMode`), `ViewCamera` (Free and the six side cameras), `CameraPose` (eye, target, up, pivot in millimetres and a `Projection`: a vertical field of view in radians or an orthographic height in millimetres), `PoseFault` and `ViewStateError`; `ViewCamera` and `DisplayMode` have `id` and `from_id` for their file forms. `ViewState::from_parts` is the one checked path for data read from a file; `set_active` and `set_pose` trust poses built from camera maths.
 
 The module `pattern` holds the sewing-pattern kinds, typed views, `PatternGeometry` and `pattern::measure` (headless `contour_position`, `length_along`, `internal_distances` and `walk_pose`, which read a document and never change one); `seamwright-codebase-pattern` owns it. Its `PatternGeometry::is_locked` answers whether a kept object, or a piece or contour that owns it, has `locked` set.
 
@@ -40,6 +42,7 @@ The module `pattern` holds the sewing-pattern kinds, typed views, `PatternGeomet
 - A section whose mod is not loaded is kept as an `OpaqueSection` and written back as stored.
 - A broken history is discarded with `LoadWarning::HistoryDiscarded` and a `HistoryDiscardReason`. It does not fail the read. A fault in the manifest or in a section does.
 - The saved view (`view.json`, listed by the manifest member `view`; `Loaded::view_state`) is optional like the history: a missing member gives `None` with no warning, and an unreadable or refused entry gives `None` and `LoadWarning::ViewStateDiscarded` located in `view.json` (`ReadErrorKind::BadViewState` wraps a `ViewStateError`). A manifest `view` member naming another entry fails the read.
+- A `ViewState` always holds a pose for the free camera and for the active camera: `from_parts` refuses a set of parts without them (`ViewStateError::MissingCamera`), and `set_active` takes the pose with the camera. `from_parts` also refuses a side camera with a perspective projection (`SideNotOrthographic`) and a pose that fails `CameraPose::check` (`Pose`); the setters check nothing.
 - Readers return a `ReadError` for bad input and do not panic. A `ReadError` carries a `Location` (entry, JSON pointer, line and column where known).
 - The writer gives the same bytes for the same document and history.
 - No user-visible text is composed in English. Labels and mod-supplied failure text are `Message` values. `&'static str` fields of errors hold tokens from closed lists. The file stores label keys and arguments.
@@ -67,7 +70,7 @@ The module `pattern` holds the sewing-pattern kinds, typed views, `PatternGeomet
 ## Tests and fixtures
 
 - Shared fixtures: the crate-private `fixtures` module (`geo_catalog`, the kinds `note` and `shape`, the short constructors `p` and `msg`).
-- Each production file has its tests in `<stem>/tests.rs`.
+- Each production file has its tests in `<stem>/tests.rs`; the view module's are `view/tests.rs`.
 - The native format has four suites under `native/tests/`, with shared fixtures in `native/tests/mod.rs`:
 
 | Suite | Covers |
