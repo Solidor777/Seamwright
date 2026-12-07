@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The commands that copy pieces and internal contours to the session clipboard and paste them
-//! back, plain or mirrored, once or several times.
+//! The commands that copy pieces, primitives and internal contours to the session clipboard and
+//! paste them back, plain or mirrored, once or several times.
 //!
-//! A copy is a [`Fragment`] of the selected pieces, or of the internal contours when no piece is
-//! selected. A paste inserts the clipboard `count` times, measures the first insertion's exact
-//! bounds, then moves (and for a mirror paste reflects) every insertion through
-//! [`ops::transform_points`](super::ops::transform_points). Pieces paste as new pieces; contours
-//! paste into [`ops::target_piece`](super::ops::target_piece), each one checked by
+//! A copy is a [`Fragment`] of the selected pieces and primitives, or of the internal contours
+//! when neither is selected. A paste inserts the clipboard `count` times, measures the first
+//! insertion's exact piece bounds, then moves (and for a mirror paste reflects) every inserted
+//! piece through [`ops::transform_points`](super::ops::transform_points). Pieces paste as new
+//! pieces; a pasted primitive keeps the placement and size it was copied with, so it lands on its
+//! original whatever the placement, count, interval and angle say, and a mirror paste refuses
+//! one. Contours paste into [`ops::target_piece`](super::ops::target_piece), each one checked by
 //! [`ops::check_inside`](super::ops::check_inside). Copy records no undo step; a paste is one.
 
 use std::collections::BTreeSet;
@@ -15,6 +17,7 @@ use glam::{DAffine2, DVec2};
 use seamwright_doc::pattern::{
     ContourRole, PatternError, PatternGeometry, PatternKinds, PieceView,
 };
+use seamwright_doc::scene::SceneKinds;
 use seamwright_doc::{Fragment, ObjectId, ParamDef, ParamSchema, ParamType, ParamValues, Value};
 use seamwright_geom::{Aabb, reflection_across, rotation_about};
 
@@ -84,8 +87,8 @@ fn selected_internals(geometry: &PatternGeometry, selected: &[ObjectId]) -> Vec<
     found.into_iter().collect()
 }
 
-/// Sets the clipboard to the fragment of the selected pieces, or of the selected internal contours
-/// when no piece is selected.
+/// Sets the clipboard to the fragment of the selected pieces and primitives, or of the selected
+/// internal contours when neither is selected.
 fn run_copy(cx: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), CommandError> {
     let open = cx
         .session()
@@ -93,11 +96,17 @@ fn run_copy(cx: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), Co
         .ok_or(CommandError::NoActiveDocument)?;
     let document = open.editor().document();
     let geometry = PatternGeometry::build(document);
+    let scene = SceneKinds::new();
     let selected = open.selection().ids().to_vec();
     let mut roots: Vec<ObjectId> = selected
         .iter()
         .copied()
-        .filter(|&object| geometry.piece(object).is_some())
+        .filter(|&object| {
+            geometry.piece(object).is_some()
+                || document
+                    .object(object)
+                    .is_some_and(|object| scene.contains(object.kind()))
+        })
         .collect();
     if roots.is_empty() {
         roots = selected_internals(&geometry, &selected);
@@ -153,6 +162,7 @@ fn run_paste(
         .cloned()
         .ok_or(PatternError::ClipboardEmpty)?;
     let kinds = PatternKinds::new();
+    let scene = SceneKinds::new();
     let kind_of = |root: ObjectId| {
         fragment
             .objects()
@@ -168,11 +178,25 @@ fn run_paste(
         return Err(PatternError::ClipboardEmpty.into());
     }
     if !contours {
+        let is_primitive = |root: ObjectId| kind_of(root).is_some_and(|kind| scene.contains(&kind));
         let wrong = fragment
             .roots()
             .iter()
-            .find(|&&root| kind_of(root).as_ref() != Some(&kinds.piece));
+            .find(|&&root| kind_of(root).as_ref() != Some(&kinds.piece) && !is_primitive(root));
         if let Some(&object) = wrong {
+            return Err(PatternError::WrongKind {
+                object,
+                expected: "piece",
+            }
+            .into());
+        }
+    }
+    if reflect == Reflect::Yes {
+        let primitive = fragment
+            .roots()
+            .iter()
+            .find(|&&root| kind_of(root).is_some_and(|kind| scene.contains(&kind)));
+        if let Some(&object) = primitive {
             return Err(PatternError::WrongKind {
                 object,
                 expected: "piece",
@@ -202,6 +226,17 @@ fn run_paste(
             copies.push(fragment.roots().iter().map(|root| map[root]).collect());
         }
         let all: Vec<ObjectId> = copies.iter().flatten().copied().collect();
+        let piece_roots: Vec<usize> = fragment
+            .roots()
+            .iter()
+            .enumerate()
+            .filter(|&(_, &root)| contours || kind_of(root).as_ref() == Some(&kinds.piece))
+            .map(|(index, _)| index)
+            .collect();
+        let moved: Vec<Vec<ObjectId>> = copies
+            .iter()
+            .map(|roots| piece_roots.iter().map(|&index| roots[index]).collect())
+            .collect();
         let touched: BTreeSet<ObjectId> = match target {
             Some(piece) => {
                 let object = tx
@@ -213,15 +248,18 @@ fn run_paste(
                 tx.set(piece, &pn("internals"), Value::RefList(internals))?;
                 BTreeSet::from([piece])
             }
-            None => all.iter().copied().collect(),
+            None => moved.iter().flatten().copied().collect(),
         };
+        if piece_roots.is_empty() {
+            return Ok(all);
+        }
         let geometry = check_pieces(tx.document(), &touched)?;
-        let first = &copies[0];
+        let first = &moved[0];
         let bounds = objects_bounds(&geometry, first).ok_or(PatternError::NothingSelected)?;
         let base = base_offset(params, &bounds)?;
         let extent = extent_of(&geometry, first, angle);
         let offsets = replica_offsets(extent, count, interval, angle);
-        for (roots, offset) in copies.iter().zip(offsets) {
+        for (roots, offset) in moved.iter().zip(offsets) {
             let mut affine = DAffine2::from_translation(base + offset);
             if let Some(axis) = &axis {
                 let direction = if axis == HORIZONTAL {
