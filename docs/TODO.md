@@ -34,7 +34,6 @@
 
 
 - Build tooling for end-to-end tests in real windows: a test that opens the application window, uses the system clipboard and clicks the menus with real input. The paste of the system clipboard from the menus was checked by hand only.
-- Open a context menu on a right click in the 3D view, as the 2D canvas does; a right press that moves less than the click distance changes no camera today and opens nothing.
 - Give the 3D view's drawing a test seam that does not need a GPU; its picking, camera and gizmo maths are tested, the drawn result is not.
 - Measure the per-frame cost of the top bars: the sizing pass draws each item twice, a built dropdown rebuilds its entries and `interface_settings` is rebuilt every frame.
 - Confirm on the Windows and macOS CI runners that the shared GPU test device in the render crate's test fixtures finds an adapter.

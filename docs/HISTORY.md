@@ -111,3 +111,15 @@
 - Added mouse navigation in the 3D view (right drag orbits, middle drag pans, the wheel zooms; a right press that moves less than the click distance is a click) and the preference that lets an orbit in a side camera hand over to the Free camera.
 - Added the interface test of the camera controls (`app/tests/camera_controls.rs`) and the exit check (`app/tests/views_exit.rs`): a scene seen from every camera, a named view saved and applied, and the project reopened on the same view.
 - Updated the scene, document, command, render, interface, pattern and core skills, with a new scene reference for the cameras and a command reference for the view state.
+
+## 2026-12-07 — Right-click menus and locked primitives
+
+- Added a Locked setting to the four primitive kinds (`GROUP_LOCK`, `is_locked`), saved in the project file; files saved before it open with every primitive unlocked.
+- Extended the lock commands to primitives (`pattern.lock`, `pattern.unlock`, Lock Selected, Lock All and Unlock All) and added the Primitives category; Delete refuses a locked primitive.
+- Extended copy and paste to primitives: a pasted primitive lands on its original, and Mirror Paste refuses primitives.
+- Added Copy, Paste in Place, Delete and Lock Selected to the 2D canvas menu, a right-click that selects an unselected unlocked object, and a menu on empty canvas with Paste in Place and the shared entries.
+- Added a right-click menu to the 3D view, opened by a right press released within the 4-point click distance (a longer drag still orbits): Copy, Paste in Place, Delete, Lock Selected and Focus for an unlocked primitive, Paste in Place and Unlock for a locked one, Paste in Place on empty space.
+- Made left clicks and the transform gizmo skip locked primitives; a right-click still finds them.
+- Gave a pane the panel focus on a secondary press as well as a primary one, so Focus from a menu frames the pane clicked.
+- Added the interface test `app/tests/context_menus.rs`, which drives both menus through the window.
+- Updated the scene, document, pattern and interface skills.
