@@ -55,11 +55,34 @@ pub(crate) fn show_context_menu_with(
     cx: &mut PanelContext<'_>,
     extra: impl FnOnce(&mut egui::Ui, &mut PanelContext<'_>),
 ) {
-    area.context_menu(|ui| {
-        extra(ui, cx);
-        for id in CONTEXT_COMMANDS {
-            let id = CommandId::parse(id).expect("the built-in command ids are qualified names");
-            cx.command_menu_item(ui, &id);
-        }
-    });
+    let open = if area.secondary_clicked() {
+        Some(true)
+    } else if area.clicked() {
+        Some(false)
+    } else {
+        None
+    };
+    show_context_menu_opened(area, open, cx, extra);
+}
+
+/// Shows the context menu of `area` at the pointer, with the entries of `extra` above the
+/// commands of `CONTEXT_COMMANDS`: `open` is `Some(true)` to open it, `Some(false)` to close it,
+/// `None` to leave it as it is.
+pub(crate) fn show_context_menu_opened(
+    area: &egui::Response,
+    open: Option<bool>,
+    cx: &mut PanelContext<'_>,
+    extra: impl FnOnce(&mut egui::Ui, &mut PanelContext<'_>),
+) {
+    egui::Popup::menu(area)
+        .open_memory(open.map(egui::SetOpenCommand::Bool))
+        .at_pointer_fixed()
+        .show(|ui| {
+            extra(ui, cx);
+            for id in CONTEXT_COMMANDS {
+                let id =
+                    CommandId::parse(id).expect("the built-in command ids are qualified names");
+                cx.command_menu_item(ui, &id);
+            }
+        });
 }
