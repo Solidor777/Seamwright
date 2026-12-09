@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Shared fixtures of the cloth, scene and document-mod tests: a session over the built-in mods,
+//! the simulation kinds and two commands that insert a stored cloth or pin, and a session over the
+//! document half of the simulation mod, and a session over the whole simulation mod.
+
+use std::sync::Arc;
+
+use glam::{DVec2, DVec3};
+use seamwright_cmd::builtin::builtin_mods;
+use seamwright_cmd::{
+    CommandDef, CommandError, CommandId, Mod, Registrar, Registry, RegistryError, Selection,
+    Session,
+};
+use seamwright_doc::cloth::{
+    ClothKinds, ClothView, KIND_CLOTH, KIND_PIN, NAMESPACE, PinView, SECTION_VERSION, kind_schemas,
+};
+use seamwright_doc::pattern::PatternGeometry;
+use seamwright_doc::{Document, KindId, ObjectId, ParamName, ParamValues, Value};
+
+use crate::sim_mod::register_document;
+use crate::{FlatMeshes, SimControl, SimMod, piece_cloths};
+
+/// Registers the simulation section and kinds, and one command per kind that inserts an object
+/// with the given values, standing in for the simulation mod.
+struct SimKinds;
+
+impl Mod for SimKinds {
+    fn namespace(&self) -> &str {
+        NAMESPACE
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        registrar.section(SECTION_VERSION, None)?;
+        for kind in kind_schemas() {
+            let command = format!(
+                "{NAMESPACE}.insert_{}",
+                kind.id.to_string().replace('.', "_")
+            );
+            let (id, params) = (kind.id.clone(), kind.params.clone());
+            registrar.kind(kind)?;
+            registrar.command(
+                CommandDef::new(
+                    CommandId::parse(&command).unwrap(),
+                    "Insert",
+                    move |context, values| {
+                        let values = values.clone();
+                        context.edit_active(|tx| Ok(tx.insert(&id, values)?))?;
+                        Ok(())
+                    },
+                )
+                .with_params(params),
+            )?;
+        }
+        Ok(())
+    }
+}
+
+/// A session over the built-in mods and the simulation kinds with one new document active.
+pub(crate) fn session() -> Session {
+    let mods = builtin_mods();
+    let sim = SimKinds;
+    let all = mods
+        .iter()
+        .map(|a_mod| a_mod.as_ref())
+        .chain([&sim as &dyn Mod]);
+    let mut session = Session::new(Arc::new(Registry::from_mods(all).unwrap()));
+    let editor = session.new_editor();
+    session.add_document(editor, None, Vec::new());
+    session
+}
+
+/// Runs the command `id` with `params`.
+pub(crate) fn run(session: &mut Session, id: &str, params: &[(&str, Value)]) {
+    let values: ParamValues = params
+        .iter()
+        .map(|(name, value)| (ParamName::new(name).unwrap(), value.clone()))
+        .collect();
+    session
+        .run(&CommandId::parse(id).unwrap(), &values, None)
+        .unwrap();
+}
+
+/// Adds a rectangle piece of `width` by `height` millimetres and returns its id.
+pub(crate) fn add_rectangle(session: &mut Session, width: f64, height: f64) -> ObjectId {
+    run(
+        session,
+        "pattern.create_rectangle",
+        &[("width", Value::mm(width)), ("height", Value::mm(height))],
+    );
+    let kind = KindId::parse("pattern.piece").unwrap();
+    document(session)
+        .objects_of_kind(&kind)
+        .last()
+        .unwrap()
+        .id()
+}
+
+/// Inserts an object of the simulation kind `kind` with `values`.
+pub(crate) fn insert_sim(session: &mut Session, kind: &str, values: &ParamValues) {
+    let id = format!("{NAMESPACE}.insert_{}", kind.replace('.', "_"));
+    debug_assert!(kind == KIND_CLOTH || kind == KIND_PIN);
+    session
+        .run(&CommandId::parse(&id).unwrap(), values, None)
+        .unwrap();
+}
+
+/// The active document.
+pub(crate) fn document(session: &Session) -> &Document {
+    session.active_document().unwrap().editor().document()
+}
+
+/// Registers the simulation section, the document half of the simulation mod and one command that
+/// inserts a stored cloth, which no real command does.
+struct SimDocument;
+
+impl Mod for SimDocument {
+    fn namespace(&self) -> &str {
+        NAMESPACE
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        registrar.section(SECTION_VERSION, None)?;
+        register_document(registrar)?;
+        let params = kind_schemas().remove(0).params;
+        registrar.command(
+            CommandDef::new(
+                CommandId::parse("sim.insert_cloth").unwrap(),
+                "Insert",
+                |context, values| {
+                    let values = values.clone();
+                    context.edit_active(|tx| Ok(tx.insert(&ClothKinds::new().cloth, values)?))?;
+                    Ok(())
+                },
+            )
+            .with_params(params),
+        )
+    }
+}
+
+/// A session over the built-in mods and the document half of the simulation mod with one new
+/// document active.
+pub(crate) fn document_session() -> Session {
+    let mods = builtin_mods();
+    let sim = SimDocument;
+    let all = mods
+        .iter()
+        .map(|a_mod| a_mod.as_ref())
+        .chain([&sim as &dyn Mod]);
+    let mut session = Session::new(Arc::new(Registry::from_mods(all).unwrap()));
+    let editor = session.new_editor();
+    session.add_document(editor, None, Vec::new());
+    session
+}
+
+/// A session over the built-in mods and the simulation mod with one new document active.
+pub(crate) fn sim_session(control: &SimControl) -> Session {
+    let mods = builtin_mods();
+    let sim = SimMod::new(control.clone());
+    let all = mods
+        .iter()
+        .map(|a_mod| a_mod.as_ref())
+        .chain([&sim as &dyn Mod]);
+    let mut session = Session::new(Arc::new(Registry::from_mods(all).unwrap()));
+    let editor = session.new_editor();
+    session.add_document(editor, None, Vec::new());
+    session
+}
+
+/// Runs the command `id` with `params` and returns its result.
+pub(crate) fn try_run(
+    session: &mut Session,
+    id: &str,
+    params: &[(&str, Value)],
+) -> Result<(), CommandError> {
+    let values: ParamValues = params
+        .iter()
+        .map(|(name, value)| (ParamName::new(name).unwrap(), value.clone()))
+        .collect();
+    session.run(&CommandId::parse(id).unwrap(), &values, None)
+}
+
+/// Makes `ids` the selection of the active document.
+pub(crate) fn select(session: &mut Session, ids: &[ObjectId]) {
+    let handle = session.active().unwrap();
+    assert!(session.set_selection(handle, Selection::from_ids(ids.iter().copied())));
+}
+
+/// A copy of the active document.
+pub(crate) fn snapshot(session: &Session) -> Document {
+    document(session).clone()
+}
+
+/// Undoes the last step of the active document.
+pub(crate) fn undo(session: &mut Session) {
+    run(session, "seamwright.undo", &[]);
+}
+
+/// The number of undo steps of the active document.
+pub(crate) fn undo_len(session: &Session) -> usize {
+    session
+        .active_document()
+        .unwrap()
+        .editor()
+        .history()
+        .undo_len()
+}
+
+/// The 3D position, in millimetres, that a draped vertex at `vertex` takes in the fixtures: far
+/// from the flat position so a test can tell a kept drape from a flat one.
+pub(crate) fn draped_position(vertex: DVec2) -> DVec3 {
+    DVec3::new(vertex.x, 500.0 + vertex.y, -40.0 + 0.1 * vertex.x)
+}
+
+/// Stores a drape for `piece`: its flat mesh with the positions of [`draped_position`]. Returns
+/// the id of the new cloth object.
+pub(crate) fn drape(session: &mut Session, piece: ObjectId) -> ObjectId {
+    let flat = {
+        let document = document(session);
+        let geometry = PatternGeometry::build(document);
+        piece_cloths(document, &geometry, &mut FlatMeshes::new())
+            .into_iter()
+            .find(|cloth| cloth.piece == piece)
+            .unwrap()
+    };
+    let view = ClothView {
+        piece,
+        vertices: flat.mesh.vertices.clone(),
+        triangles: flat.mesh.triangles.clone(),
+        boundary: flat.mesh.boundary,
+        positions: flat
+            .mesh
+            .vertices
+            .iter()
+            .map(|v| draped_position(*v))
+            .collect(),
+    };
+    let params: Vec<(&str, Value)> = vec![
+        ("piece", Value::Ref(Some(piece))),
+        (
+            "vertices",
+            view.values()[&ParamName::new("vertices").unwrap()].clone(),
+        ),
+        (
+            "triangles",
+            view.values()[&ParamName::new("triangles").unwrap()].clone(),
+        ),
+        (
+            "boundary",
+            view.values()[&ParamName::new("boundary").unwrap()].clone(),
+        ),
+        (
+            "positions",
+            view.values()[&ParamName::new("positions").unwrap()].clone(),
+        ),
+    ];
+    run(session, "sim.insert_cloth", &params);
+    let kind = KindId::parse(KIND_CLOTH).unwrap();
+    document(session)
+        .objects_of_kind(&kind)
+        .last()
+        .unwrap()
+        .id()
+}
+
+/// Adds a pin on `piece` at `anchor` (millimetres in the pattern plane) held at `held`
+/// (millimetres in the world) and returns its id.
+pub(crate) fn add_pin(
+    session: &mut Session,
+    piece: ObjectId,
+    anchor: DVec2,
+    held: DVec3,
+) -> ObjectId {
+    run(
+        session,
+        "sim.add_pin",
+        &[
+            ("piece", Value::Ref(Some(piece))),
+            ("anchor", Value::Point(anchor)),
+            ("held", Value::Point3(held)),
+        ],
+    );
+    let kind = KindId::parse(KIND_PIN).unwrap();
+    document(session)
+        .objects_of_kind(&kind)
+        .last()
+        .unwrap()
+        .id()
+}
+
+/// The cloth object `id`, read.
+pub(crate) fn cloth_view(session: &Session, id: ObjectId) -> ClothView {
+    ClothView::read(document(session).object(id).unwrap()).unwrap()
+}
+
+/// The pin object `id`, read.
+pub(crate) fn pin_view(session: &Session, id: ObjectId) -> PinView {
+    PinView::read(document(session).object(id).unwrap()).unwrap()
+}
+
+/// A session with one 100 by 60 millimetre piece selected, a stored drape on it and one pin at
+/// (30, 20) held at (7, 8, 9). Returns the session, the piece, the cloth and the pin.
+pub(crate) fn draped_piece() -> (Session, ObjectId, ObjectId, ObjectId) {
+    let mut session = document_session();
+    let piece = add_rectangle(&mut session, 100.0, 60.0);
+    select(&mut session, &[piece]);
+    let cloth = drape(&mut session, piece);
+    let pin = add_pin(
+        &mut session,
+        piece,
+        DVec2::new(30.0, 20.0),
+        DVec3::new(7.0, 8.0, 9.0),
+    );
+    (session, piece, cloth, pin)
+}

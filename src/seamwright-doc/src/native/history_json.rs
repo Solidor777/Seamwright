@@ -10,15 +10,17 @@
 
 use serde_json::{Map, Value as Json, json};
 
-use super::sections::{object_from_json, object_to_json, unwritable, values_from_json};
+use super::sections::{
+    checked_values, object_from_json, object_to_json, unwritable, values_from_json,
+};
 use super::values::{
     At, BlobBook, BlobReader, as_array, as_object, as_object_id, as_str, member, value_from_json,
     value_to_json,
 };
 use crate::history::{HistoryEntry, Op};
 use crate::{
-    Blob, Catalog, History, KindId, Message, ParamName, QualifiedName, ReadError, ReadErrorKind,
-    WriteError,
+    Blob, Catalog, History, KindId, Message, Object, ParamName, QualifiedName, ReadError,
+    ReadErrorKind, WriteError,
 };
 
 /// The name of the history entry.
@@ -107,6 +109,53 @@ pub(super) fn first_foreign_kind<'s>(steps: &'s Steps, catalog: &Catalog) -> Opt
     kinds.find(|kind| catalog.section(kind.namespace()).is_none())
 }
 
+/// `object` checked against its kind's schema in `catalog`, with the defaults of the parameters
+/// it leaves out: the same fill and check the section reader applies.
+fn object_with_defaults(
+    object: &Object,
+    catalog: &Catalog,
+    at: &At<'_>,
+) -> Result<Object, ReadError> {
+    let kind_at = at.key("kind");
+    let schema = catalog
+        .kind(object.kind())
+        .ok_or_else(|| kind_at.error(ReadErrorKind::UnknownKind(object.kind().clone())))?;
+    let values = checked_values(schema, object.values(), &at.key("values"))?;
+    Ok(Object::new(object.id(), object.kind().clone(), values))
+}
+
+/// `steps` with every inserted or removed object checked against its kind's schema in `catalog`
+/// and filled with the defaults of the parameters it leaves out, so a step stored before a
+/// parameter existed equals the object the section reader builds. `entry` names the history
+/// entry in a fault's location.
+pub(super) fn with_schema_defaults(
+    steps: Steps,
+    catalog: &Catalog,
+    entry: &str,
+) -> Result<Steps, ReadError> {
+    let root = At::root(entry);
+    steps
+        .into_iter()
+        .map(|(label, ops)| {
+            let ops = ops
+                .into_iter()
+                .map(|op| {
+                    Ok(match op {
+                        Op::Insert(object) => {
+                            Op::Insert(object_with_defaults(&object, catalog, &root)?)
+                        }
+                        Op::Remove(object) => {
+                            Op::Remove(object_with_defaults(&object, catalog, &root)?)
+                        }
+                        set @ Op::Set { .. } => set,
+                    })
+                })
+                .collect::<Result<Vec<_>, ReadError>>()?;
+            Ok((label, ops))
+        })
+        .collect()
+}
+
 /// Reads a label.
 fn label_from_json(
     json: &Json,
@@ -126,7 +175,8 @@ fn label_from_json(
         }))
 }
 
-/// Reads an operation. Its objects and values are taken as stored, with no schema check.
+/// Reads an operation. Its objects and values are taken as stored; `with_schema_defaults` checks
+/// them afterwards.
 fn op_from_json(json: &Json, at: &At<'_>, blobs: &mut BlobReader<'_>) -> Result<Op, ReadError> {
     let form = as_object(json, at)?;
     let (Some((key, inner)), 1) = (form.iter().next(), form.len()) else {

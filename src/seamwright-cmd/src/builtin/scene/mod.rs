@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use seamwright_doc::pattern::KIND_PIECE;
 use seamwright_doc::scene::{
     KIND_CAPSULE, KIND_CONE, KIND_CUBE, KIND_SPHERE, SceneKinds, default_values, is_locked,
     kind_schemas,
@@ -118,10 +119,10 @@ const LISTS: [&str; 7] = [
     "position", "rotation", "scale", "radius", "height", "width", "depth",
 ];
 
-/// Sets the listed values on the listed primitives as one recorded edit. A list is empty, which
-/// leaves its parameter alone, or holds one entry per object. A size entry is set only on an
-/// object whose kind has that size. Nothing changes when a list has another length or an object
-/// is not a primitive.
+/// Sets the listed values on the listed primitives and pieces as one recorded edit. A list is empty, which
+/// leaves its parameter alone, or holds one entry per object. A size or scale entry is set only on
+/// an object whose kind has that parameter, so a piece takes only position and rotation. Nothing
+/// changes when a list has another length or an object is neither a primitive nor a piece.
 fn transform(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<(), CommandError> {
     let Some(Value::RefList(objects)) = params.get(&pn("objects")) else {
         return Err(CommandError::Params(SchemaError::MissingParam {
@@ -141,7 +142,7 @@ fn transform(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<(
         let all_primitives = objects.iter().all(|id| {
             tx.document()
                 .object(*id)
-                .is_some_and(|object| kinds.contains(object.kind()))
+                .is_some_and(|object| kinds.contains(object.kind()) || is_piece(object.kind()))
         });
         if !all_primitives {
             return Err(CommandError::Failed(message(MSG_NOT_PRIMITIVE)));
@@ -162,6 +163,11 @@ fn transform(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<(
         }
         Ok(())
     })
+}
+
+/// Whether `kind` is the piece kind.
+fn is_piece(kind: &KindId) -> bool {
+    kind.to_string() == KIND_PIECE
 }
 
 /// Removes each object, which is a primitive, from the document. A locked primitive among them
@@ -217,7 +223,12 @@ fn transform_params() -> ParamSchema {
         name: pn("objects"),
         label: "Objects".to_owned(),
         ty: ParamType::RefList {
-            kinds: kinds.all().into_iter().cloned().collect(),
+            kinds: kinds
+                .all()
+                .into_iter()
+                .cloned()
+                .chain([KindId::parse(KIND_PIECE).expect("the piece kind id is qualified")])
+                .collect(),
         },
         default: None,
     };
@@ -290,7 +301,7 @@ impl Mod for SceneMod {
         registrar.message(MessageDef::new(qn(MSG_LOCKED), "This object is locked."))?;
         registrar.message(MessageDef::new(
             qn(MSG_NOT_PRIMITIVE),
-            "Only primitives can be transformed",
+            "This object is not a primitive or a piece.",
         ))?;
         let served = SceneKinds::new().all().into_iter().cloned().collect();
         registrar.delete_rule(DeleteRule::new(served, delete))?;

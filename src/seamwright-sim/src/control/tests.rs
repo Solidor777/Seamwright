@@ -1,0 +1,473 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests of the Simulate command and the run control, headless over a session with the whole
+//! simulation mod. Every wait polls the latest snapshot with a bound and fails at the bound.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use glam::{DVec2, DVec3};
+use seamwright_cmd::builtin::{
+    CMD_CLOSE, CMD_OPEN, CMD_REDO, CMD_SAVE_AS, CMD_TRANSFORM, CMD_UNDO,
+};
+use seamwright_cmd::{CheckKind, CommandId, DocumentHandle, Session};
+use seamwright_doc::cloth::{ClothKinds, ClothView};
+use seamwright_doc::pattern::{PatternGeometry, PieceView};
+use seamwright_doc::{GestureId, KindId, ObjectId, ParamName, ParamValues, Value};
+
+use super::CMD_SIMULATE;
+use crate::fixtures::{
+    add_pin, add_rectangle, document, run, select, sim_session, snapshot, try_run, undo_len,
+};
+use crate::sim_mod::MSG_NO_PIECE;
+use crate::{FlatMeshes, SimControl, flat_positions, piece_cloths};
+
+/// The longest a test waits for the worker, seconds.
+const WAIT_BOUND_S: u64 = 10;
+
+/// A folder under the workspace `temp/` that is recycled when dropped.
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        seamwright_cmd::recycle(&self.0);
+    }
+}
+
+/// A fresh scratch folder.
+fn scratch() -> Scratch {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("temp")
+        .join(format!("seamwright-sim-{}-{}", std::process::id(), n));
+    std::fs::create_dir_all(&dir).unwrap();
+    Scratch(dir)
+}
+
+/// The parameter values `pairs` name.
+fn values(pairs: &[(&str, Value)]) -> ParamValues {
+    pairs
+        .iter()
+        .map(|(name, value)| (ParamName::new(name).unwrap(), value.clone()))
+        .collect()
+}
+
+/// The command `id`.
+fn cmd(id: &str) -> CommandId {
+    CommandId::parse(id).unwrap()
+}
+
+/// A document with a 500 millimetre square piece lying level 400 millimetres up over a cube.
+struct Scene {
+    /// The session.
+    session: Session,
+    /// The control of the session's mod.
+    control: SimControl,
+    /// The handle of the document.
+    handle: DocumentHandle,
+    /// The piece.
+    piece: ObjectId,
+    /// The cube.
+    cube: ObjectId,
+}
+
+/// Builds the scene.
+fn scene() -> Scene {
+    let control = SimControl::new();
+    let mut session = sim_session(&control);
+    let piece = add_rectangle(&mut session, 500.0, 500.0);
+    run(&mut session, "scene.add_cube", &[]);
+    let cube = document(&session)
+        .objects_of_kind(&KindId::parse("scene.cube").unwrap())
+        .next()
+        .unwrap()
+        .id();
+    run(
+        &mut session,
+        CMD_TRANSFORM,
+        &[
+            ("objects", Value::RefList(vec![piece])),
+            (
+                "position",
+                Value::List(vec![Value::Point3(DVec3::new(-250.0, 400.0, 250.0))]),
+            ),
+            (
+                "rotation",
+                Value::List(vec![Value::Rotation(DVec3::new(
+                    -std::f64::consts::FRAC_PI_2,
+                    0.0,
+                    0.0,
+                ))]),
+            ),
+        ],
+    );
+    let handle = session.active().unwrap();
+    Scene {
+        session,
+        control,
+        handle,
+        piece,
+        cube,
+    }
+}
+
+/// Waits until the run of `handle` has taken at least `steps` steps.
+fn wait_steps(control: &SimControl, handle: DocumentHandle, steps: u64) {
+    let bound = Instant::now() + Duration::from_secs(WAIT_BOUND_S);
+    loop {
+        if control
+            .snapshot(handle)
+            .is_some_and(|snapshot| snapshot.steps >= steps)
+        {
+            return;
+        }
+        assert!(Instant::now() < bound, "no {steps} steps within the bound");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Whether the Simulate check is on in the active document.
+fn simulate_on(session: &Session) -> bool {
+    matches!(
+        session.check_state(&cmd(CMD_SIMULATE)),
+        Some((CheckKind::Toggle, true))
+    )
+}
+
+/// The stored cloths of the active document.
+fn cloths(session: &Session) -> Vec<(ObjectId, ClothView)> {
+    document(session)
+        .objects_of_kind(&ClothKinds::new().cloth)
+        .map(|object| (object.id(), ClothView::read(object).unwrap()))
+        .collect()
+}
+
+/// The flat world positions of `piece`, millimetres.
+fn flat(session: &Session, piece: ObjectId) -> Vec<DVec3> {
+    let document = document(session);
+    let geometry = PatternGeometry::build(document);
+    let placement = PieceView::read(document.object(piece).unwrap())
+        .unwrap()
+        .placement;
+    let cloth = piece_cloths(document, &geometry, &mut FlatMeshes::new())
+        .into_iter()
+        .find(|cloth| cloth.piece == piece)
+        .unwrap();
+    flat_positions(&cloth.mesh, &placement)
+}
+
+/// Moves the cube to `x` millimetres along X under `gesture`.
+fn move_cube(session: &mut Session, cube: ObjectId, x: f64, gesture: Option<GestureId>) {
+    let params = values(&[
+        ("objects", Value::RefList(vec![cube])),
+        (
+            "position",
+            Value::List(vec![Value::Point3(DVec3::new(x, 0.0, 0.0))]),
+        ),
+    ]);
+    session.run(&cmd(CMD_TRANSFORM), &params, gesture).unwrap();
+}
+
+#[test]
+fn simulate_on_starts_a_run_and_off_writes_one_undo_step() {
+    let mut s = scene();
+    let original = snapshot(&s.session);
+    let flat_before = flat(&s.session, s.piece);
+    let steps = undo_len(&s.session);
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    assert!(s.control.is_running(s.handle));
+    assert!(simulate_on(&s.session));
+    wait_steps(&s.control, s.handle, 24);
+    let seen = s.control.snapshot(s.handle).unwrap();
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    assert!(!s.control.is_running(s.handle));
+    assert!(!simulate_on(&s.session));
+    assert_eq!(undo_len(&s.session), steps + 1);
+    let stored = cloths(&s.session);
+    assert_eq!(stored.len(), 1);
+    let positions = &stored[0].1.positions;
+    assert_eq!(positions.len(), seen.pieces[0].1.len());
+    assert!(
+        positions
+            .iter()
+            .zip(&flat_before)
+            .zip(&seen.pieces[0].1)
+            .all(|((now, flat), earlier)| now.y < flat.y && now.y <= earlier.y + 1e-9),
+        "the stored cloth is not the fallen cloth the run reached"
+    );
+    run(&mut s.session, CMD_UNDO, &[]);
+    assert_eq!(document(&s.session).content(), original.content());
+}
+
+#[test]
+fn simulate_off_with_no_change_records_no_step() {
+    let control = SimControl::new();
+    let mut session = sim_session(&control);
+    let piece = add_rectangle(&mut session, 40.0, 40.0);
+    let handle = session.active().unwrap();
+    let document_ref = document(&session);
+    let geometry = PatternGeometry::build(document_ref);
+    let placement = PieceView::read(document_ref.object(piece).unwrap())
+        .unwrap()
+        .placement;
+    let mesh = piece_cloths(document_ref, &geometry, &mut FlatMeshes::new())
+        .remove(0)
+        .mesh;
+    let anchors: Vec<(DVec2, DVec3)> = mesh
+        .vertices
+        .iter()
+        .map(|vertex| (*vertex, placement.to_world(*vertex)))
+        .collect();
+    for (anchor, held) in anchors {
+        add_pin(&mut session, piece, anchor, held);
+    }
+    let steps = undo_len(&session);
+    run(&mut session, CMD_SIMULATE, &[]);
+    wait_steps(&control, handle, 5);
+    run(&mut session, CMD_SIMULATE, &[]);
+    assert_eq!(undo_len(&session), steps);
+    assert!(cloths(&session).is_empty());
+}
+
+#[test]
+fn an_edit_while_running_records_the_run_first_and_the_run_continues() {
+    let mut s = scene();
+    let steps = undo_len(&s.session);
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps(&s.control, s.handle, 24);
+    move_cube(&mut s.session, s.cube, 900.0, None);
+    assert_eq!(undo_len(&s.session), steps + 2);
+    assert!(!s.control.is_running(s.handle));
+    s.control.sync(&mut s.session, false);
+    assert!(s.control.is_running(s.handle));
+    assert!(simulate_on(&s.session));
+}
+
+#[test]
+fn a_2d_edit_while_running_turns_simulate_off() {
+    let mut s = scene();
+    select(&mut s.session, &[s.piece]);
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps(&s.control, s.handle, 24);
+    run(
+        &mut s.session,
+        "pattern.scale",
+        &[("x", Value::number(2.0)), ("y", Value::number(0.5))],
+    );
+    s.control.sync(&mut s.session, false);
+    assert!(!s.control.is_running(s.handle));
+    assert!(!simulate_on(&s.session));
+    assert!(cloths(&s.session).is_empty());
+    let placement = PieceView::read(document(&s.session).object(s.piece).unwrap())
+        .unwrap()
+        .placement;
+    let geometry = PatternGeometry::build(document(&s.session));
+    let cloth = piece_cloths(document(&s.session), &geometry, &mut FlatMeshes::new()).remove(0);
+    assert_eq!(cloth.positions, flat_positions(&cloth.mesh, &placement));
+}
+
+#[test]
+fn a_2d_edit_with_the_preference_resumes_the_run() {
+    let mut s = scene();
+    select(&mut s.session, &[s.piece]);
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps(&s.control, s.handle, 24);
+    run(
+        &mut s.session,
+        "pattern.scale",
+        &[("x", Value::number(2.0)), ("y", Value::number(0.5))],
+    );
+    s.control.sync(&mut s.session, true);
+    assert!(s.control.is_running(s.handle));
+    assert!(simulate_on(&s.session));
+    assert!(cloths(&s.session).is_empty());
+}
+
+#[test]
+fn a_rigid_2d_move_while_running_keeps_the_run() {
+    let mut s = scene();
+    select(&mut s.session, &[s.piece]);
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps(&s.control, s.handle, 24);
+    run(
+        &mut s.session,
+        "pattern.move",
+        &[("delta", Value::Point(DVec2::new(40.0, -15.0)))],
+    );
+    let kept = cloths(&s.session);
+    s.control.sync(&mut s.session, false);
+    assert!(s.control.is_running(s.handle));
+    assert!(simulate_on(&s.session));
+    assert_eq!(kept.len(), 1, "the drape is kept through a rigid move");
+}
+
+#[test]
+fn undo_while_running_returns_the_cloth_and_turns_simulate_off() {
+    let mut s = scene();
+    let original = snapshot(&s.session);
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps(&s.control, s.handle, 24);
+    run(&mut s.session, CMD_UNDO, &[]);
+    assert_eq!(document(&s.session).content(), original.content());
+    s.control.sync(&mut s.session, false);
+    assert!(!s.control.is_running(s.handle));
+    assert!(!simulate_on(&s.session));
+    run(&mut s.session, CMD_REDO, &[]);
+    let stored = cloths(&s.session);
+    assert_eq!(stored.len(), 1);
+    assert_ne!(stored[0].1.positions, flat(&s.session, s.piece));
+}
+
+#[test]
+fn redo_is_disabled_while_running() {
+    let mut s = scene();
+    run(&mut s.session, CMD_UNDO, &[]);
+    assert!(s.session.is_enabled(&cmd(CMD_REDO)));
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    assert!(!s.session.is_enabled(&cmd(CMD_REDO)));
+    assert_eq!(
+        s.session
+            .disabled_reason(&cmd(CMD_REDO))
+            .unwrap()
+            .key()
+            .to_string(),
+        "seamwright.redo_while_pending"
+    );
+}
+
+#[test]
+fn saving_while_running_records_the_run_and_the_run_continues() {
+    let mut s = scene();
+    let folder = scratch();
+    let steps = undo_len(&s.session);
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps(&s.control, s.handle, 24);
+    let path = folder.0.join("drape.seamwright");
+    run(&mut s.session, CMD_SAVE_AS, &[("path", Value::Path(path))]);
+    assert_eq!(undo_len(&s.session), steps + 1);
+    assert!(!s.session.active_document().unwrap().editor().is_modified());
+    s.control.sync(&mut s.session, false);
+    assert!(s.control.is_running(s.handle));
+    assert!(simulate_on(&s.session));
+}
+
+#[test]
+fn reset_while_running_puts_the_piece_flat_and_the_run_continues() {
+    let mut s = scene();
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps(&s.control, s.handle, 24);
+    run(&mut s.session, "sim.reset", &[]);
+    let stored = cloths(&s.session);
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].1.positions, flat(&s.session, s.piece));
+    s.control.sync(&mut s.session, false);
+    assert!(s.control.is_running(s.handle));
+    assert!(simulate_on(&s.session));
+}
+
+#[test]
+fn a_closed_document_stops_its_worker() {
+    let mut s = scene();
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps(&s.control, s.handle, 24);
+    run(&mut s.session, CMD_CLOSE, &[("discard", Value::Bool(true))]);
+    s.control.sync(&mut s.session, false);
+    assert!(!s.control.is_running(s.handle));
+    assert!(s.control.snapshot(s.handle).is_none());
+}
+
+#[test]
+fn simulate_is_disabled_without_a_piece() {
+    let control = SimControl::new();
+    let mut session = sim_session(&control);
+    let id = cmd(CMD_SIMULATE);
+    assert!(!session.is_enabled(&id));
+    assert_eq!(
+        session.disabled_reason(&id).unwrap().key().to_string(),
+        MSG_NO_PIECE
+    );
+    add_rectangle(&mut session, 10.0, 10.0);
+    assert!(session.is_enabled(&id));
+}
+
+#[test]
+fn a_document_opens_with_simulate_off() {
+    let mut s = scene();
+    let folder = scratch();
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps(&s.control, s.handle, 24);
+    let path = folder.0.join("drape.seamwright");
+    run(
+        &mut s.session,
+        CMD_SAVE_AS,
+        &[("path", Value::Path(path.clone()))],
+    );
+    let control = SimControl::new();
+    let mut other = sim_session(&control);
+    run(&mut other, CMD_OPEN, &[("path", Value::Path(path))]);
+    assert_eq!(cloths(&other).len(), 1);
+    assert!(!simulate_on(&other));
+    assert!(!control.is_running(other.active().unwrap()));
+}
+
+#[test]
+fn cancelling_a_drag_while_running_keeps_simulate_on() {
+    let mut s = scene();
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps(&s.control, s.handle, 24);
+    let drag = GestureId::fresh();
+    let steps = undo_len(&s.session);
+    move_cube(&mut s.session, s.cube, 100.0, Some(drag));
+    s.control.sync(&mut s.session, false);
+    wait_steps(&s.control, s.handle, 2);
+    move_cube(&mut s.session, s.cube, 200.0, Some(drag));
+    assert_eq!(undo_len(&s.session), steps + 2);
+    s.control.sync(&mut s.session, false);
+    assert!(s.session.cancel_gesture(drag));
+    s.control.sync(&mut s.session, false);
+    assert!(s.control.is_running(s.handle));
+    assert!(simulate_on(&s.session));
+    let started_at = s.control.lock().runs[&s.handle].revision;
+    assert_eq!(started_at, document(&s.session).revision());
+}
+
+#[test]
+fn a_command_after_a_cancelled_drag_does_not_write_the_old_run() {
+    let mut s = scene();
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps(&s.control, s.handle, 24);
+    let drag = GestureId::fresh();
+    move_cube(&mut s.session, s.cube, 100.0, Some(drag));
+    s.control.sync(&mut s.session, false);
+    wait_steps(&s.control, s.handle, 2);
+    let before: Vec<_> = cloths(&s.session)
+        .into_iter()
+        .map(|(id, view)| (id, view.positions))
+        .collect();
+    assert!(!before.is_empty());
+    move_cube(&mut s.session, s.cube, 200.0, Some(drag));
+    s.control.sync(&mut s.session, false);
+    wait_steps(&s.control, s.handle, 2);
+    assert!(s.session.cancel_gesture(drag));
+    move_cube(&mut s.session, s.cube, 300.0, None);
+    let after: Vec<_> = cloths(&s.session)
+        .into_iter()
+        .map(|(id, view)| (id, view.positions))
+        .collect();
+    assert_eq!(after, before);
+}
+
+#[test]
+fn a_drag_merges_into_one_undo_step_when_simulate_is_off() {
+    let mut s = scene();
+    let drag = GestureId::fresh();
+    let steps = undo_len(&s.session);
+    for x in [100.0, 200.0, 300.0] {
+        move_cube(&mut s.session, s.cube, x, Some(drag));
+    }
+    assert_eq!(undo_len(&s.session), steps + 1);
+    assert!(try_run(&mut s.session, CMD_UNDO, &[]).is_ok());
+}

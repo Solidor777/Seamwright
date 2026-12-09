@@ -43,6 +43,8 @@ fn scene_of(solids: Vec<SceneSolid>) -> View3dScene {
 fn scene_in(display: DisplayMode, solids: Vec<SceneSolid>) -> View3dScene {
     View3dScene {
         solids,
+        cloths: Vec::new(),
+        pins: Vec::new(),
         gizmo: GizmoDrawing::default(),
         display,
     }
@@ -282,6 +284,8 @@ fn the_gizmo_draws_over_the_solids() {
     let (drawing, middle) = move_gizmo(size);
     let scene = View3dScene {
         solids: vec![cube(false)],
+        cloths: Vec::new(),
+        pins: Vec::new(),
         gizmo: drawing,
         display: DisplayMode::Lit,
     };
@@ -384,6 +388,8 @@ fn the_grid_and_gizmo_draw_in_every_mode() {
         .iter()
         .map(|display| View3dScene {
             solids: vec![cube(false)],
+            cloths: Vec::new(),
+            pins: Vec::new(),
             gizmo: drawing.clone(),
             display: *display,
         })
@@ -395,4 +401,114 @@ fn the_grid_and_gizmo_draw_in_every_mode() {
         let arrow = pixel_at(pixels, size, middle);
         assert_ne!(arrow, CLEAR, "{display:?} gizmo");
     }
+}
+
+/// A 400 mm square of cloth standing in the plane z = 0 with its corners at x = -200 and 200 and
+/// y = 0 and 400, split along the diagonal from (-200, 0) to (200, 400). `flipped` reverses
+/// the winding so the face normal points toward -Z instead of +Z.
+fn square_cloth(selected: bool, flipped: bool) -> SceneCloth {
+    let triangles = if flipped {
+        vec![[0, 2, 1], [0, 3, 2]]
+    } else {
+        vec![[0, 1, 2], [0, 2, 3]]
+    };
+    SceneCloth {
+        positions: vec![
+            dvec3(-200.0, 0.0, 0.0),
+            dvec3(200.0, 0.0, 0.0),
+            dvec3(200.0, 400.0, 0.0),
+            dvec3(-200.0, 400.0, 0.0),
+        ],
+        triangles,
+        selected,
+    }
+}
+
+/// A scene of one cloth drawn in `display`.
+fn cloth_scene(display: DisplayMode, cloth: SceneCloth) -> View3dScene {
+    View3dScene {
+        cloths: vec![cloth],
+        display,
+        ..View3dScene::default()
+    }
+}
+
+/// A cloth whose face normal points toward the camera and one whose normal points away both draw
+/// in the cloth colour with the same light, so no face is culled and the back face is lit.
+#[test]
+fn cloth_is_drawn_from_its_front_and_its_back() {
+    let size = 256;
+    let [front, back] = &render_scenes(
+        &[
+            cloth_scene(DisplayMode::Lit, square_cloth(false, false)),
+            cloth_scene(DisplayMode::Lit, square_cloth(false, true)),
+        ],
+        size,
+    )[..] else {
+        unreachable!("two scenes give two images");
+    };
+    let centre = dvec3(0.0, 200.0, 0.0);
+    let from_front = pixel_at(front, size, centre);
+    let from_back = pixel_at(back, size, centre);
+    assert!(
+        from_front[2] > from_front[0] + 30 && brightness(from_front) > brightness(CLEAR) + 60,
+        "front {from_front:?}"
+    );
+    assert_eq!(from_front, from_back);
+}
+
+/// A selected cloth draws in the selection colour (red above blue), an unselected one in the cloth
+/// colour (blue above red).
+#[test]
+fn selected_cloth_uses_the_selection_colour() {
+    let size = 256;
+    let [selected, plain] = &render_scenes(
+        &[
+            cloth_scene(DisplayMode::Shaded, square_cloth(true, false)),
+            cloth_scene(DisplayMode::Shaded, square_cloth(false, false)),
+        ],
+        size,
+    )[..] else {
+        unreachable!("two scenes give two images");
+    };
+    let centre = dvec3(0.0, 200.0, 0.0);
+    let chosen = pixel_at(selected, size, centre);
+    let normal = pixel_at(plain, size, centre);
+    assert!(chosen[0] > chosen[2] + 60, "{chosen:?}");
+    assert!(normal[2] > normal[0] + 30, "{normal:?}");
+}
+
+/// A pin at the origin draws as a sphere marker in the pin colour (red well above green and
+/// blue).
+#[test]
+fn a_pin_is_drawn_as_a_marker() {
+    let size = 256;
+    let scene = View3dScene {
+        pins: vec![ScenePin {
+            at: dvec3(0.0, 100.0, 0.0),
+            selected: false,
+        }],
+        ..View3dScene::default()
+    };
+    let pixels = render_scene(&scene, size);
+    let centre = pixel_at(&pixels, size, dvec3(0.0, 100.0, 0.0));
+    assert!(
+        centre[0] > centre[1] + 60 && centre[0] > centre[2] + 60,
+        "{centre:?}"
+    );
+}
+
+/// Wireframe draws the cloth's triangle edges in the cloth colour and leaves a triangle's inside
+/// as background.
+#[test]
+fn wireframe_draws_cloth_edges() {
+    let size = 256;
+    let pixels = render_scene(
+        &cloth_scene(DisplayMode::Wireframe, square_cloth(false, false)),
+        size,
+    );
+    let edge = pixel_at(&pixels, size, dvec3(0.0, 400.0, 0.0));
+    assert!(edge[2] > edge[0] + 30, "{edge:?}");
+    let inside = pixel_at(&pixels, size, dvec3(100.0, 100.0, 0.0));
+    assert_eq!(inside, CLEAR);
 }

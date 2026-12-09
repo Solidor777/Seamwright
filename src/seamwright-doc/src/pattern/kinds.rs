@@ -3,8 +3,9 @@
 
 use std::f64::consts::PI;
 
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 
+use super::placement::{DEFAULT_PLACEMENT_DISTANCE_MM, GROUP_PLACEMENT};
 use crate::{
     ChoiceOption, KindId, KindSchema, ParamDef, ParamGroup, ParamName, ParamSchema, ParamType,
     QualifiedName, Unit, Value,
@@ -439,10 +440,27 @@ pub fn kind_schemas() -> Vec<KindSchema> {
                         ref_list(KIND_CONTOUR),
                         Some(Value::RefList(Vec::new())),
                     ),
+                    def(
+                        "position",
+                        "3D position",
+                        ParamType::Point3,
+                        Some(Value::Point3(DVec3::new(
+                            0.0,
+                            0.0,
+                            DEFAULT_PLACEMENT_DISTANCE_MM,
+                        ))),
+                    ),
+                    def(
+                        "rotation",
+                        "3D rotation",
+                        ParamType::Rotation,
+                        Some(Value::Rotation(DVec3::ZERO)),
+                    ),
                     locked_def(),
                 ],
                 vec![
                     group("pattern.piece", "Piece", &["name", "outline", "internals"]),
+                    group(GROUP_PLACEMENT, "3D placement", &["position", "rotation"]),
                     lock_group(),
                 ],
             ),

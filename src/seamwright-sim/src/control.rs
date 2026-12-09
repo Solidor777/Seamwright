@@ -1,0 +1,424 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The run control of the Simulate command: one cloth run per document, on its own thread.
+//!
+//! A run is started by `sim.simulate`, which installs a pending edit on the document. Before any
+//! command edits the document the pending edit stops the run's worker and writes the cloth the
+//! worker reached as an undo step, joined to the open gesture when the edit belongs to one. Once per interface frame [`SimControl::sync`] restarts
+//! the run after that edit, or ends it when the edit turned the cloth's flat shape into another or
+//! was an undo. The flat pattern stays the rest state: a run never writes a rest shape.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use glam::DVec3;
+use seamwright_cmd::{
+    CheckKind, CommandContext, CommandDef, CommandError, DocumentHandle, Session,
+};
+use seamwright_doc::cloth::{ClothKinds, ClothView};
+use seamwright_doc::pattern::PatternGeometry;
+use seamwright_doc::{
+    Document, EditError, Editor, GestureId, Message, ObjectId, ParamName, Transaction, Value,
+};
+
+use crate::mesh::{PARTICLE_DISTANCE_MM, PieceRings, piece_rings};
+use crate::rule::flatten;
+use crate::sim_mod::{MSG_NO_PIECE, command_id, has_piece, qn};
+use crate::{FlatMeshes, Grab, Snapshot, Worker, piece_cloths, rigid_motion, sim_scene};
+
+#[cfg(test)]
+mod tests;
+
+/// The id of the command that turns the cloth run of the active document on or off.
+pub const CMD_SIMULATE: &str = "sim.simulate";
+
+/// One change a run writes: the new positions of a stored cloth, or a new stored cloth.
+enum Write {
+    /// Sets the world positions, millimetres, of the stored cloth object.
+    Positions(ObjectId, Vec<DVec3>),
+    /// Stores the cloth of a piece that had none.
+    Insert(ClothView),
+}
+
+/// The run of one document.
+struct Run {
+    /// The thread stepping the cloth; `None` between the pending edit that stopped it and the
+    /// restart by [`SimControl::sync`].
+    worker: Option<Worker>,
+    /// The sampled boundary of each piece when the run started, in geometry order.
+    rings: Vec<(ObjectId, PieceRings)>,
+    /// The undo depth below which the document counts as undone: the depth after the last write
+    /// of the run, less the step of the open gesture the write joined, because cancelling that
+    /// gesture drops the step.
+    undo_len: usize,
+    /// Whether the pending edit has written this run, so `sync` has an edit to react to.
+    written: bool,
+    /// The revision of the document when the worker started. A different revision with no write
+    /// in between means the document changed without the pending edit, as a cancelled gesture does.
+    revision: u64,
+    /// The grab last sent to the worker.
+    grab: Option<Grab>,
+}
+
+/// The runs of every document, by handle.
+#[derive(Default)]
+struct State {
+    /// The run of each document that has one.
+    runs: HashMap<DocumentHandle, Run>,
+}
+
+/// The cloth runs of a session's documents.
+///
+/// Clones share their runs, so the command registered by `SimMod`, the pending edit it installs
+/// and the interface all see one set of runs.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_sim::SimControl;
+///
+/// let control = SimControl::new();
+/// let _shared = control.clone();
+/// ```
+#[derive(Clone, Default)]
+pub struct SimControl {
+    /// The runs, behind one lock. The worker thread never takes it; `write_run` holds it while it
+    /// stops the worker.
+    state: Arc<Mutex<State>>,
+}
+
+/// The cloth of `document` as a worker scene, or `None` when no piece has a cloth.
+fn worker_for(document: &Document, geometry: &PatternGeometry) -> Option<Worker> {
+    let cloths = piece_cloths(document, geometry, &mut FlatMeshes::new());
+    (!cloths.is_empty()).then(|| Worker::start(sim_scene(document, &cloths)))
+}
+
+/// The sampled boundary of every piece of `geometry`.
+fn rings_of(geometry: &PatternGeometry) -> Vec<(ObjectId, PieceRings)> {
+    geometry
+        .pieces()
+        .iter()
+        .map(|piece| (piece.id, piece_rings(piece, PARTICLE_DISTANCE_MM)))
+        .collect()
+}
+
+/// Whether `geometry` has the pieces of the run, each with its recorded boundary up to one rigid
+/// 2D motion (Kabsch 1976, through [`rigid_motion`]).
+fn same_shape(rings: &[(ObjectId, PieceRings)], geometry: &PatternGeometry) -> bool {
+    rings.len() == geometry.pieces().len()
+        && rings.iter().all(|(id, was)| {
+            geometry.piece(*id).is_some_and(|piece| {
+                let is = piece_rings(piece, PARTICLE_DISTANCE_MM);
+                *was == is || rigid_motion(&flatten(was), &flatten(&is)).is_some()
+            })
+        })
+}
+
+/// The writes that bring the stored cloth of `document` to the positions of `last`: one per
+/// piece whose positions differ from its current cloth.
+fn writes_for(document: &Document, last: &Snapshot) -> Vec<Write> {
+    let geometry = PatternGeometry::build(document);
+    let cloths = piece_cloths(document, &geometry, &mut FlatMeshes::new());
+    last.pieces
+        .iter()
+        .filter_map(|(piece, positions)| {
+            let cloth = cloths.iter().find(|cloth| cloth.piece == *piece)?;
+            if cloth.positions == *positions {
+                return None;
+            }
+            Some(match cloth.stored {
+                Some(id) => Write::Positions(id, positions.clone()),
+                None => Write::Insert(ClothView {
+                    piece: *piece,
+                    vertices: cloth.mesh.vertices.clone(),
+                    triangles: cloth.mesh.triangles.clone(),
+                    boundary: cloth.mesh.boundary,
+                    positions: positions.clone(),
+                }),
+            })
+        })
+        .collect()
+}
+
+/// Applies `writes` in `tx`.
+fn apply(tx: &mut Transaction<'_>, writes: Vec<Write>) -> Result<(), EditError> {
+    let kinds = ClothKinds::new();
+    for write in writes {
+        match write {
+            Write::Positions(id, positions) => {
+                let positions = positions.into_iter().map(Value::Point3).collect();
+                tx.set(
+                    id,
+                    &ParamName::new("positions").expect("positions is a parameter name"),
+                    Value::List(positions),
+                )?;
+            }
+            Write::Insert(view) => {
+                tx.insert(&kinds.cloth, view.values())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+impl SimControl {
+    /// An empty control: no document has a run.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let _control = seamwright_sim::SimControl::new();
+    /// ```
+    pub fn new() -> SimControl {
+        SimControl::default()
+    }
+
+    /// Locks the runs.
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state
+            .lock()
+            .expect("the simulation control lock is not poisoned")
+    }
+
+    /// Whether a worker is stepping the cloth of `document`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use seamwright_cmd::{RegistryBuilder, Session};
+    /// use seamwright_sim::SimControl;
+    ///
+    /// let mut session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
+    /// let handle = session.add_document(session.new_editor(), None, Vec::new());
+    /// assert!(!SimControl::new().is_running(handle));
+    /// ```
+    pub fn is_running(&self, document: DocumentHandle) -> bool {
+        self.lock()
+            .runs
+            .get(&document)
+            .is_some_and(|run| run.worker.is_some())
+    }
+
+    /// The latest snapshot of the run of `document`, or `None` while no worker steps it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use seamwright_cmd::{RegistryBuilder, Session};
+    /// use seamwright_sim::SimControl;
+    ///
+    /// let mut session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
+    /// let handle = session.add_document(session.new_editor(), None, Vec::new());
+    /// assert!(SimControl::new().snapshot(handle).is_none());
+    /// ```
+    pub fn snapshot(&self, document: DocumentHandle) -> Option<Arc<Snapshot>> {
+        self.lock()
+            .runs
+            .get(&document)
+            .and_then(|run| run.worker.as_ref())
+            .map(Worker::snapshot)
+    }
+
+    /// Sets or clears the grab of the run of `document`. A grab equal to the one last sent, and a
+    /// call while no worker steps the document, change nothing: the worker treats every call as a
+    /// new input and would take a step for it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use seamwright_cmd::{RegistryBuilder, Session};
+    /// use seamwright_sim::SimControl;
+    ///
+    /// let mut session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
+    /// let handle = session.add_document(session.new_editor(), None, Vec::new());
+    /// SimControl::new().set_grab(handle, None);
+    /// ```
+    pub fn set_grab(&self, document: DocumentHandle, grab: Option<Grab>) {
+        let mut state = self.lock();
+        if let Some(run) = state.runs.get_mut(&document)
+            && run.grab != grab
+            && let Some(worker) = &run.worker
+        {
+            worker.set_grab(grab);
+            run.grab = grab;
+        }
+    }
+
+    /// Reacts to the edits since the last call; the interface calls it once per frame.
+    ///
+    /// A run is forgotten, and its worker stopped, when its document is closed or no longer has
+    /// the pending edit. For a document whose pending edit wrote the run, or whose revision moved
+    /// since the worker started (a cancelled gesture):
+    ///
+    /// 1. An undo depth below the recorded one is an undo: the pending edit is removed and the run
+    ///    forgotten.
+    /// 2. When every piece has the boundary it had up to one rigid 2D motion, a new worker starts
+    ///    from the cloth the edit left.
+    /// 3. Otherwise a 2D edit changed a flat shape: with `resume_after_2d_edit` a new worker starts
+    ///    from the cloth the edit left, and without it the pending edit is removed and the run
+    ///    forgotten. A document left with no piece never resumes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use seamwright_cmd::{RegistryBuilder, Session};
+    /// use seamwright_sim::SimControl;
+    ///
+    /// let mut session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
+    /// session.add_document(session.new_editor(), None, Vec::new());
+    /// SimControl::new().sync(&mut session, false);
+    /// ```
+    pub fn sync(&self, session: &mut Session, resume_after_2d_edit: bool) {
+        let mut state = self.lock();
+        state.runs.retain(|handle, _| {
+            session
+                .document(*handle)
+                .is_some_and(|open| open.has_pending_edit())
+        });
+        let written: Vec<DocumentHandle> = state
+            .runs
+            .iter()
+            .filter(|(handle, run)| {
+                run.written
+                    || session
+                        .document(**handle)
+                        .is_some_and(|open| open.editor().document().revision() != run.revision)
+            })
+            .map(|(handle, _)| *handle)
+            .collect();
+        for handle in written {
+            let Some(open) = session.document(handle) else {
+                continue;
+            };
+            let editor = open.editor();
+            let run = state
+                .runs
+                .get_mut(&handle)
+                .expect("a handle read from the runs names a run");
+            let restarted = if editor.history().undo_len() < run.undo_len {
+                None
+            } else {
+                let geometry = PatternGeometry::build(editor.document());
+                if resume_after_2d_edit || same_shape(&run.rings, &geometry) {
+                    worker_for(editor.document(), &geometry)
+                        .map(|worker| (worker, rings_of(&geometry)))
+                } else {
+                    None
+                }
+            };
+            if let Some((worker, rings)) = restarted {
+                run.worker = Some(worker);
+                run.rings = rings;
+                run.written = false;
+                run.revision = editor.document().revision();
+                run.grab = None;
+            } else {
+                state.runs.remove(&handle);
+                session.set_pending_edit(handle, None);
+            }
+        }
+    }
+
+    /// The pending edit of the run of `document`: stops the worker and writes the cloth it
+    /// reached, when that differs from the document's, as one undo step labelled `sim.simulate`.
+    /// The step joins the open gesture when it is the caller's, so the steps of a drag stay one
+    /// undo step. It records the undo depth a later undo falls below. With no worker it writes
+    /// nothing, and it writes nothing when the document changed since the worker started without
+    /// this edit running.
+    fn write_run(
+        &self,
+        document: DocumentHandle,
+        editor: &mut Editor,
+        gesture: GestureId,
+    ) -> Result<(), EditError> {
+        let mut state = self.lock();
+        let Some(run) = state.runs.get_mut(&document) else {
+            return Ok(());
+        };
+        let joins = editor.open_gesture() == Some(gesture);
+        if let Some(worker) = run.worker.take() {
+            let snapshot = worker.stop();
+            // A different revision means the document changed without this edit, as a cancelled
+            // gesture does; the worker's positions belong to the earlier document.
+            let writes = if editor.document().revision() == run.revision {
+                writes_for(editor.document(), &snapshot)
+            } else {
+                Vec::new()
+            };
+            if !writes.is_empty() {
+                let label = Message::new(qn(CMD_SIMULATE));
+                let written_under = if joins { gesture } else { GestureId::fresh() };
+                editor.edit(&label, Some(written_under), |tx| apply(tx, writes))?;
+            }
+        }
+        run.written = true;
+        let depth = editor.history().undo_len();
+        run.undo_len = if joins {
+            depth.saturating_sub(1)
+        } else {
+            depth
+        };
+        Ok(())
+    }
+
+    /// Runs `sim.simulate` in `context`: turns the run of the active document off when it has a
+    /// pending edit, and on otherwise.
+    fn toggle(&self, context: &mut CommandContext<'_>) -> Result<(), CommandError> {
+        let session = context.session();
+        let handle = session.active().ok_or(CommandError::NoActiveDocument)?;
+        let open = session
+            .active_document()
+            .ok_or(CommandError::NoActiveDocument)?;
+        if open.has_pending_edit() {
+            context.write_pending_edit()?;
+            context.set_pending_edit(None);
+            self.lock().runs.remove(&handle);
+            return Ok(());
+        }
+        let editor = open.editor();
+        let geometry = PatternGeometry::build(editor.document());
+        let Some(worker) = worker_for(editor.document(), &geometry) else {
+            return Ok(());
+        };
+        let run = Run {
+            worker: Some(worker),
+            rings: rings_of(&geometry),
+            undo_len: editor.history().undo_len(),
+            written: false,
+            revision: editor.document().revision(),
+            grab: None,
+        };
+        self.lock().runs.insert(handle, run);
+        let control = self.clone();
+        context.set_pending_edit(Some(Arc::new(move |editor, gesture| {
+            control.write_run(handle, editor, gesture)
+        })));
+        Ok(())
+    }
+}
+
+/// Whether the active document has a pending edit.
+fn is_simulating(session: &Session) -> bool {
+    session
+        .active_document()
+        .is_some_and(|open| open.has_pending_edit())
+}
+
+/// The definition of `sim.simulate`: a toggle, enabled while a run is on or the document has a
+/// piece, with no default shortcut.
+pub(crate) fn simulate_def(control: &SimControl) -> CommandDef {
+    let control = control.clone();
+    CommandDef::new(
+        command_id(CMD_SIMULATE),
+        "Simulate",
+        move |context, _params| control.toggle(context),
+    )
+    .with_enabled_because(
+        |session| is_simulating(session) || has_piece(session),
+        qn(MSG_NO_PIECE),
+    )
+    .with_checked(CheckKind::Toggle, is_simulating)
+}
