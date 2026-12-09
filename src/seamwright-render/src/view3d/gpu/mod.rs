@@ -3,8 +3,12 @@
 //!
 //! A [`View3dRenderer`] draws a [`View3dScene`] into a render pass its caller supplies, so it runs
 //! inside an egui paint callback or into an offscreen texture. The pass has a depth attachment of
-//! [`DEPTH_FORMAT`] and one sample. Order: the solids (lit, shaded or as wireframe edges, by
-//! [`View3dScene::display`]), the ground grid, then the gizmo over both.
+//! [`DEPTH_FORMAT`] and one sample. Order: the solids and pin markers, then the cloths (lit,
+//! shaded or as wireframe edges, by [`View3dScene::display`]), the ground grid, then the gizmo over
+//! all. A cloth has no face culling and its lit normal is turned toward the eye, so both faces are
+//! lit; a vertex normal is the normalised sum of the cross products of the triangles around it,
+//! which weights each triangle by its area (Max 1999, "Weights for computing vertex normals from
+//! facet normals").
 //!
 //! Vertex positions are `f32` world millimetres. The view-projection matrix is
 //! `camera.projection(aspect) * camera.view()` as `f32`. Solid shading is Lambert's cosine law
@@ -18,7 +22,7 @@
 
 use glam::{DVec2, DVec3};
 use seamwright_doc::view::DisplayMode;
-use seamwright_geom::Solid;
+use seamwright_geom::{Solid, SolidShape, TriMesh};
 use wgpu::util::DeviceExt;
 
 use super::{Camera, GizmoDrawing};
@@ -48,6 +52,15 @@ const BODY_COLOUR: [f32; 3] = [0.70, 0.72, 0.76];
 
 /// The colour of a selected solid, as red, green and blue in [0, 1].
 const SELECTED_COLOUR: [f32; 3] = [0.95, 0.65, 0.20];
+
+/// The colour of an unselected cloth, as red, green and blue in [0, 1].
+const CLOTH_COLOUR: [f32; 3] = [0.55, 0.68, 0.85];
+
+/// The colour of an unselected pin marker, as red, green and blue in [0, 1].
+const PIN_COLOUR: [f32; 3] = [0.85, 0.20, 0.25];
+
+/// The radius of the sphere drawn for a pin, in millimetres.
+pub const PIN_RADIUS_MM: f64 = 6.0;
 
 /// The colour of the ground grid lines.
 const GRID_COLOUR: Rgba = Rgba([140, 140, 140, 255]);
@@ -86,7 +99,51 @@ pub struct SceneSolid {
     pub selected: bool,
 }
 
-/// Everything the 3D renderer draws: the solids, the gizmo and how the solids are shaded.
+/// A cloth to draw: a triangle mesh in world space, shown from both sides.
+///
+/// # Examples
+///
+/// ```
+/// use glam::DVec3;
+/// use seamwright_render::view3d::SceneCloth;
+///
+/// let cloth = SceneCloth {
+///     positions: vec![DVec3::ZERO, DVec3::X, DVec3::Y],
+///     triangles: vec![[0, 1, 2]],
+///     selected: false,
+/// };
+/// assert_eq!(cloth.triangles.len(), 1);
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct SceneCloth {
+    /// The vertex positions, in world millimetres.
+    pub positions: Vec<DVec3>,
+    /// The triangles as indices into `positions`.
+    pub triangles: Vec<[u32; 3]>,
+    /// Whether the cloth is drawn in the selection colour.
+    pub selected: bool,
+}
+
+/// A pin to draw as a sphere marker of [`PIN_RADIUS_MM`].
+///
+/// # Examples
+///
+/// ```
+/// use glam::DVec3;
+/// use seamwright_render::view3d::ScenePin;
+///
+/// assert!(!ScenePin { at: DVec3::ZERO, selected: false }.selected);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScenePin {
+    /// The centre of the marker, in world millimetres.
+    pub at: DVec3,
+    /// Whether the marker is drawn in the selection colour.
+    pub selected: bool,
+}
+
+/// Everything the 3D renderer draws: the solids, the cloths, the pins, the gizmo and how they
+/// are shaded.
 ///
 /// # Examples
 ///
@@ -101,6 +158,10 @@ pub struct SceneSolid {
 pub struct View3dScene {
     /// The solids, drawn with depth testing.
     pub solids: Vec<SceneSolid>,
+    /// The cloths, drawn with depth testing and no face culling.
+    pub cloths: Vec<SceneCloth>,
+    /// The pins, drawn as spheres with depth testing.
+    pub pins: Vec<ScenePin>,
     /// The gizmo, drawn over the solids.
     pub gizmo: GizmoDrawing,
     /// How the solids are drawn.
@@ -112,6 +173,8 @@ impl Default for View3dScene {
     fn default() -> View3dScene {
         View3dScene {
             solids: Vec::new(),
+            cloths: Vec::new(),
+            pins: Vec::new(),
             gizmo: GizmoDrawing::default(),
             display: DisplayMode::Lit,
         }
@@ -134,6 +197,10 @@ pub struct View3dRenderer {
     solid_pipeline: wgpu::RenderPipeline,
     /// The pipeline for solids drawn with their colour and no light.
     shaded_pipeline: wgpu::RenderPipeline,
+    /// The pipeline for lit cloth: no face culling, normal turned toward the eye.
+    cloth_pipeline: wgpu::RenderPipeline,
+    /// The pipeline for cloth drawn with its colour and no light, no face culling.
+    cloth_shaded_pipeline: wgpu::RenderPipeline,
     /// The pipeline for the triangle edges of wireframe display.
     wire_pipeline: wgpu::RenderPipeline,
     /// The pipeline for the ground grid lines.
@@ -148,7 +215,9 @@ pub struct View3dRenderer {
     bind_group: wgpu::BindGroup,
     /// The triangle list of every solid.
     solids: GrowBuffer,
-    /// The edge line list of every solid, filled only for wireframe display.
+    /// The triangle list of every cloth, filled only for lit and shaded display.
+    cloths: GrowBuffer,
+    /// The edge line list of every solid, cloth and pin, filled only for wireframe display.
     wires: GrowBuffer,
     /// How the uploaded scene draws its solids.
     display: DisplayMode,
@@ -187,41 +256,99 @@ fn colour_bytes(rgb: [f32; 3]) -> [u8; 4] {
     [byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), 255]
 }
 
-/// The bytes of a triangle list of every solid's mesh at [`MESH_TOLERANCE_MM`], 28 per vertex.
-fn solid_bytes(solids: &[SceneSolid]) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    for scene_solid in solids {
-        let mesh = scene_solid.solid.mesh(MESH_TOLERANCE_MM);
-        let colour = colour_bytes(if scene_solid.selected {
-            SELECTED_COLOUR
-        } else {
-            BODY_COLOUR
+/// A mesh and the colour it is drawn in.
+struct DrawnMesh {
+    /// The triangles, in world millimetres.
+    mesh: TriMesh,
+    /// The colour as red, green and blue in [0, 1].
+    colour: [f32; 3],
+}
+
+/// The colour of a body, cloth or pin: the selection colour when `selected`, else `normal`.
+fn pick_colour(selected: bool, normal: [f32; 3]) -> [f32; 3] {
+    if selected { SELECTED_COLOUR } else { normal }
+}
+
+/// The meshes of the solids at [`MESH_TOLERANCE_MM`] and of the pins as spheres of
+/// [`PIN_RADIUS_MM`] at the same tolerance.
+fn solid_meshes(scene: &View3dScene) -> Vec<DrawnMesh> {
+    let mut meshes: Vec<DrawnMesh> = scene
+        .solids
+        .iter()
+        .map(|s| DrawnMesh {
+            mesh: s.solid.mesh(MESH_TOLERANCE_MM),
+            colour: pick_colour(s.selected, BODY_COLOUR),
+        })
+        .collect();
+    for pin in &scene.pins {
+        let shape = SolidShape::Sphere {
+            radius: PIN_RADIUS_MM,
+        };
+        let solid = Solid::new(shape, pin.at, DVec3::ZERO, 1.0)
+            .expect("a pin marker radius is a valid sphere");
+        meshes.push(DrawnMesh {
+            mesh: solid.mesh(MESH_TOLERANCE_MM),
+            colour: pick_colour(pin.selected, PIN_COLOUR),
         });
-        for index in &mesh.indices {
+    }
+    meshes
+}
+
+/// The meshes of the cloths, each vertex normal the normalised sum of the unnormalised triangle
+/// normals around it (area weighted; Max 1999, "Weights for computing vertex normals from facet
+/// normals").
+fn cloth_meshes(scene: &View3dScene) -> Vec<DrawnMesh> {
+    scene
+        .cloths
+        .iter()
+        .map(|cloth| {
+            let mut normals = vec![DVec3::ZERO; cloth.positions.len()];
+            let mut indices = Vec::with_capacity(cloth.triangles.len() * 3);
+            for triangle in &cloth.triangles {
+                let [a, b, c] = triangle.map(|i| cloth.positions[i as usize]);
+                let area_normal = (b - a).cross(c - a);
+                for i in triangle {
+                    normals[*i as usize] += area_normal;
+                }
+                indices.extend_from_slice(triangle);
+            }
+            DrawnMesh {
+                mesh: TriMesh {
+                    positions: cloth.positions.clone(),
+                    normals: normals.into_iter().map(DVec3::normalize_or_zero).collect(),
+                    indices,
+                },
+                colour: pick_colour(cloth.selected, CLOTH_COLOUR),
+            }
+        })
+        .collect()
+}
+
+/// The bytes of a triangle list of `meshes`, 28 per vertex.
+fn solid_bytes(meshes: &[DrawnMesh]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for drawn in meshes {
+        let colour = colour_bytes(drawn.colour);
+        for index in &drawn.mesh.indices {
             let i = *index as usize;
-            push_f32s(&mut bytes, narrow(mesh.positions[i]));
-            push_f32s(&mut bytes, narrow(mesh.normals[i]));
+            push_f32s(&mut bytes, narrow(drawn.mesh.positions[i]));
+            push_f32s(&mut bytes, narrow(drawn.mesh.normals[i]));
             bytes.extend_from_slice(&colour);
         }
     }
     bytes
 }
 
-/// The bytes of a line list of the three edges of every mesh triangle of every solid at
-/// [`MESH_TOLERANCE_MM`], 16 per vertex.
-fn wire_bytes(solids: &[SceneSolid]) -> Vec<u8> {
+/// The bytes of a line list of the three edges of every triangle of `meshes`, 16 per vertex.
+fn wire_bytes(meshes: &[DrawnMesh]) -> Vec<u8> {
     let mut bytes = Vec::new();
-    for scene_solid in solids {
-        let mesh = scene_solid.solid.mesh(MESH_TOLERANCE_MM);
-        let colour = Rgba(colour_bytes(if scene_solid.selected {
-            SELECTED_COLOUR
-        } else {
-            BODY_COLOUR
-        }));
-        for triangle in mesh.indices.as_chunks::<3>().0 {
+    for drawn in meshes {
+        let colour = Rgba(colour_bytes(drawn.colour));
+        let positions = &drawn.mesh.positions;
+        for triangle in drawn.mesh.indices.as_chunks::<3>().0 {
             for (from, to) in [(0, 1), (1, 2), (2, 0)] {
-                push_flat(&mut bytes, mesh.positions[triangle[from] as usize], colour);
-                push_flat(&mut bytes, mesh.positions[triangle[to] as usize], colour);
+                push_flat(&mut bytes, positions[triangle[from] as usize], colour);
+                push_flat(&mut bytes, positions[triangle[to] as usize], colour);
             }
         }
     }
@@ -371,6 +498,28 @@ impl View3dRenderer {
             tested.clone(),
             None,
         );
+        let cloth_pipeline = make(
+            "view3d cloth",
+            "solid_vs",
+            "cloth_fs",
+            SOLID_STRIDE,
+            &SOLID_ATTRIBUTES,
+            wgpu::PrimitiveTopology::TriangleList,
+            None,
+            tested.clone(),
+            None,
+        );
+        let cloth_shaded_pipeline = make(
+            "view3d shaded cloth",
+            "solid_vs",
+            "shaded_fs",
+            SOLID_STRIDE,
+            &SOLID_ATTRIBUTES,
+            wgpu::PrimitiveTopology::TriangleList,
+            None,
+            tested.clone(),
+            None,
+        );
         let wire_pipeline = make(
             "view3d wireframe",
             "flat_vs",
@@ -437,6 +586,8 @@ impl View3dRenderer {
         View3dRenderer {
             solid_pipeline,
             shaded_pipeline,
+            cloth_pipeline,
+            cloth_shaded_pipeline,
             wire_pipeline,
             grid_pipeline,
             gizmo_line_pipeline,
@@ -444,6 +595,7 @@ impl View3dRenderer {
             uniform,
             bind_group,
             solids: GrowBuffer::new("view3d solids", SOLID_STRIDE),
+            cloths: GrowBuffer::new("view3d cloths", SOLID_STRIDE),
             wires: GrowBuffer::new("view3d wires", FLAT_STRIDE),
             display: DisplayMode::Lit,
             grid,
@@ -454,7 +606,7 @@ impl View3dRenderer {
     }
 
     /// Replaces the buffers with the meshes (the triangle edges for wireframe display) of the
-    /// solids and the gizmo of `scene`; a buffer grows when the scene needs more room and never
+    /// solids, cloths, pins and the gizmo of `scene`; a buffer grows when the scene needs more room and never
     /// shrinks.
     ///
     /// # Examples
@@ -469,14 +621,18 @@ impl View3dRenderer {
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &View3dScene) {
         self.display = scene.display;
         let wireframe = scene.display == DisplayMode::Wireframe;
-        let faces = if wireframe {
-            Vec::new()
+        let mut meshes = solid_meshes(scene);
+        let cloths = cloth_meshes(scene);
+        let (faces, cloth_faces) = if wireframe {
+            (Vec::new(), Vec::new())
         } else {
-            solid_bytes(&scene.solids)
+            (solid_bytes(&meshes), solid_bytes(&cloths))
         };
         self.solids.write(device, queue, &faces);
+        self.cloths.write(device, queue, &cloth_faces);
         let edges = if wireframe {
-            wire_bytes(&scene.solids)
+            meshes.extend(cloths);
+            wire_bytes(&meshes)
         } else {
             Vec::new()
         };
@@ -522,7 +678,7 @@ impl View3dRenderer {
         queue.write_buffer(&self.uniform, 0, &bytes);
     }
 
-    /// Draws the solids, the ground grid, then the gizmo into `pass`, which must have a depth
+    /// Draws the solids and pins, the cloths, the ground grid, then the gizmo into `pass`, which must have a depth
     /// attachment of the depth format given to [`View3dRenderer::new`].
     ///
     /// # Examples
@@ -543,6 +699,14 @@ impl View3dRenderer {
             });
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..self.solids.count, 0..1);
+        }
+        if let (Some(buffer), true) = (&self.cloths.buffer, self.cloths.count > 0) {
+            pass.set_pipeline(match self.display {
+                DisplayMode::Shaded => &self.cloth_shaded_pipeline,
+                _ => &self.cloth_pipeline,
+            });
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..self.cloths.count, 0..1);
         }
         if let (Some(buffer), true) = (&self.wires.buffer, self.wires.count > 0) {
             pass.set_pipeline(&self.wire_pipeline);
