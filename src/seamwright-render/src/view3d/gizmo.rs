@@ -600,6 +600,57 @@ impl Gizmo {
         }
     }
 
+    /// The (position, rotation) pairs a drag of `handle` produces, one per pair of `start` in the
+    /// same order; positions are in millimetres and rotations are three angles in radians about
+    /// world X, then Y, then Z. A move adds the offset and a turn turns each position about the
+    /// gizmo centre and composes the rotation as [Gizmo::drag] does; a scale box or the centre box
+    /// leaves every pair unchanged, as does a ray parallel to what the drag must meet.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glam::{DMat3, DVec2, DVec3};
+    /// use seamwright_render::view3d::{
+    ///     Axis, Camera, Gizmo, GizmoMode, GizmoPointer, GizmoSnap, Handle,
+    /// };
+    ///
+    /// let camera = Camera::fixed();
+    /// let viewport = DVec2::new(800.0, 600.0);
+    /// let gizmo = Gizmo {
+    ///     mode: GizmoMode::Move,
+    ///     centre: DVec3::ZERO,
+    ///     axes: DMat3::IDENTITY,
+    ///     snap: GizmoSnap::default(),
+    /// };
+    /// let pointer = GizmoPointer {
+    ///     from: camera.project(DVec3::new(100.0, 0.0, 0.0), viewport).unwrap(),
+    ///     to: camera.project(DVec3::new(150.0, 0.0, 0.0), viewport).unwrap(),
+    ///     ctrl: false,
+    /// };
+    /// let start = [(DVec3::new(0.0, 0.0, 300.0), DVec3::ZERO)];
+    /// let moved = gizmo.drag_placements(Handle::Arrow(Axis::X), &start, pointer, &camera, viewport);
+    /// assert!((moved[0].0 - DVec3::new(50.0, 0.0, 300.0)).length() < 1e-6);
+    /// assert_eq!(moved[0].1, DVec3::ZERO);
+    /// ```
+    pub fn drag_placements(
+        &self,
+        handle: Handle,
+        start: &[(DVec3, DVec3)],
+        pointer: GizmoPointer,
+        camera: &Camera,
+        viewport: DVec2,
+    ) -> Vec<(DVec3, DVec3)> {
+        match self.change(handle, pointer, camera, viewport) {
+            Some(change) => start
+                .iter()
+                .map(|&(position, rotation)| {
+                    change.apply_placement(position, rotation, self.centre)
+                })
+                .collect(),
+            None => start.to_vec(),
+        }
+    }
+
     /// The change a drag makes, or `None` when a pointer ray is parallel to what it must meet.
     fn change(
         &self,
@@ -668,6 +719,22 @@ impl Gizmo {
 }
 
 impl Change {
+    /// The placement with the change applied; `centre` is the gizmo centre, in millimetres. A
+    /// resize or rescale leaves the placement unchanged.
+    fn apply_placement(self, position: DVec3, rotation: DVec3, centre: DVec3) -> (DVec3, DVec3) {
+        match self {
+            Change::Move(delta) => (position + delta, rotation),
+            Change::Turn(axis, angle) => {
+                let turn = DMat3::from_axis_angle(axis, angle);
+                (
+                    centre + turn * (position - centre),
+                    rotation_angles(turn * rotation_matrix(rotation)),
+                )
+            }
+            Change::Resize(..) | Change::Rescale(_) => (position, rotation),
+        }
+    }
+
     /// The solid with the change applied; `centre` is the gizmo centre, in millimetres. A result
     /// that is not a valid solid is the solid unchanged.
     fn apply(self, solid: &Solid, centre: DVec3) -> Solid {
