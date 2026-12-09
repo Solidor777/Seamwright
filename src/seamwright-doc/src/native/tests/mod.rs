@@ -15,6 +15,7 @@ use crate::{
 };
 
 mod cloth;
+mod defaults;
 mod opaque;
 mod robustness;
 mod round_trip;

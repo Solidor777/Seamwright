@@ -224,7 +224,9 @@ fn opaque_section(
 ///
 /// `migrated` is the first namespace whose section is migrated on this load. The reasons are
 /// tried in a fixed order: a migrated section, an unreadable entry, an operation on a kind whose
-/// mod is not loaded, and steps that do not apply to `document`.
+/// mod is not loaded, an inserted or removed object that breaks its kind's schema, and steps that
+/// do not apply to `document`. An inserted or removed object gets the defaults of the parameters
+/// it leaves out, as a section's objects do.
 fn read_history(
     listed: &ListedHistory,
     migrated: Option<Namespace>,
@@ -245,6 +247,10 @@ fn read_history(
     if let Some(kind) = foreign {
         return Err(HistoryDiscardReason::ForeignKind { kind: kind.clone() });
     }
+    let undo =
+        history_json::with_schema_defaults(undo, catalog, &listed.entry).map_err(unreadable)?;
+    let redo =
+        history_json::with_schema_defaults(redo, catalog, &listed.entry).map_err(unreadable)?;
     let history = History::from_entries(undo, redo, undo_limit());
     match history.verify(document) {
         Ok(()) => Ok(history),
@@ -301,8 +307,10 @@ fn undo_limit() -> NonZeroUsize {
 ///   migration first.
 /// - A section whose namespace `catalog` does not define is kept unread in the document, with a
 ///   warning, and `write` stores it again unchanged.
-/// - A stored history that cannot be read, or that does not fit the loaded document, is dropped
-///   with a warning that states the reason; the document still loads. The history keeps
+/// - A stored history that cannot be read, that holds an inserted or removed object breaking its
+///   kind's schema, or that does not fit the loaded document, is dropped with a warning that
+///   states the reason. Those objects get the defaults of the parameters they leave out, as a
+///   section's objects do; the document still loads. The history keeps
 ///   `DEFAULT_UNDO_LIMIT` steps, and is empty when the file stores none.
 /// - A stored view state that cannot be read, or that `ViewState::from_parts` refuses, is dropped
 ///   with a warning; the document and history still load. `Loaded::view_state` is `None` when the
