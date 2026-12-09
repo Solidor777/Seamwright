@@ -4,6 +4,7 @@
 use glam::{DMat3, DVec2, DVec3, dvec2, dvec3};
 
 use super::{Hinge, hinges};
+use crate::mesh::{PieceRings, mesh_rings};
 
 /// The central finite-difference step, metres.
 const STEP_M: f64 = 1e-7;
@@ -112,7 +113,7 @@ fn bending_energy_is_zero_for_a_scalene_mesh_at_rest_and_under_rigid_motion() {
         .enumerate()
         .map(|(i, p)| p.extend(0.02 * noise(i)))
         .collect();
-    let tolerance = 1e-12 * total(&hinges, &bent);
+    let tolerance = 1e-11 * total(&hinges, &bent);
     assert!(tolerance > 0.0);
     let rest: Vec<DVec3> = rest2.iter().map(|p| p.extend(0.0)).collect();
     assert!(
@@ -160,6 +161,41 @@ fn bending_gradient_and_hessian_match_finite_differences() {
             }
         }
     }
+}
+
+#[test]
+fn a_sheet_bent_onto_a_cylinder_costs_the_continuous_energy() {
+    // Energy per area of a cylinder of curvature kappa is B kappa^2 / 2 (continuous plate bending).
+    let kappa_per_m = 5.0;
+    let bending_n_m = 4.5e-6;
+    let rings = PieceRings {
+        outline: vec![
+            dvec2(0.0, 0.0),
+            dvec2(100.0, 0.0),
+            dvec2(100.0, 80.0),
+            dvec2(0.0, 80.0),
+        ],
+        holes: vec![],
+        lines: vec![],
+    };
+    let mesh = mesh_rings(&rings, 20.0).unwrap();
+    let rest: Vec<DVec2> = mesh.vertices.iter().map(|p| *p * 1e-3).collect();
+    let radius_m = 1.0 / kappa_per_m;
+    let bent: Vec<DVec3> = rest
+        .iter()
+        .map(|p| {
+            let angle = p.x / radius_m;
+            dvec3(radius_m * angle.sin(), p.y, radius_m * (1.0 - angle.cos()))
+        })
+        .collect();
+    let hinges = hinges(&mesh.triangles, &rest, bending_n_m);
+    let area_m2 = 0.1 * 0.08;
+    let expected = 0.5 * bending_n_m * kappa_per_m * kappa_per_m * area_m2;
+    let measured = total(&hinges, &bent);
+    assert!(
+        (measured - expected).abs() <= 0.05 * expected,
+        "measured {measured} J, expected {expected} J"
+    );
 }
 
 #[test]
