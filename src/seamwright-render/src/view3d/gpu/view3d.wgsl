@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// 3D view shaders: lit and shaded solids and unlit coloured vertices. Positions are world millimetres.
+// 3D view shaders: lit and shaded solids and cloth and unlit coloured vertices. Positions are world millimetres.
 
 struct View {
     view_proj: mat4x4<f32>,
@@ -36,6 +36,16 @@ fn solid_vs(
 fn solid_fs(in: SolidVertex) -> @location(0) vec4<f32> {
     let to_eye = normalize(view.eye.xyz - in.world);
     let shade = 0.25 + 0.75 * max(0.0, dot(normalize(in.normal), to_eye));
+    return vec4<f32>(in.colour.rgb * shade, in.colour.a);
+}
+
+// Cloth fragment stage: Lambert light as in solid_fs with the normal turned toward the eye, so
+// both faces of a sheet are lit alike.
+@fragment
+fn cloth_fs(in: SolidVertex) -> @location(0) vec4<f32> {
+    let to_eye = normalize(view.eye.xyz - in.world);
+    let facing = dot(normalize(in.normal), to_eye);
+    let shade = 0.25 + 0.75 * abs(facing);
     return vec4<f32>(in.colour.rgb * shade, in.colour.a);
 }
 

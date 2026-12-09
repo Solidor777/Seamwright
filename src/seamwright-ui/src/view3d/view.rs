@@ -729,6 +729,8 @@ impl View3dView {
                     selected: built.key.selection.contains(id),
                 })
                 .collect(),
+            cloths: Vec::new(),
+            pins: Vec::new(),
             gizmo: gizmo
                 .map(|gizmo| gizmo.drawing(camera, viewport, highlight))
                 .unwrap_or_default(),
