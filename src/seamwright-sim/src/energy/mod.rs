@@ -5,3 +5,6 @@
 mod bending;
 mod membrane;
 mod psd;
+
+pub(crate) use bending::{Hinge, hinges};
+pub(crate) use membrane::Membrane;

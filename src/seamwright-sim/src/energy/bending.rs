@@ -4,7 +4,9 @@
 //! Source: Bergou, Wardetzky, Harmon, Zorin and Grinspun 2006, "A quadratic bending model for
 //! inextensible surfaces". For each interior edge the two adjacent rest triangles give a vector K
 //! of cotangent weights; the energy is B/2 times the sum over the three axes of x^T Q x, with
-//! Q = 3 / (summed rest area of the two triangles) * K^T K. Chosen over an angle-based hinge
+//! Q = 1 / (summed rest area of the two triangles) * K^T K, so that B is the bending stiffness in
+//! newton metres of the continuous energy B/2 kappa^2 per unit rest area (kappa the curvature of
+//! the surface, 1/m); a sheet bent onto a cylinder costs B/2 kappa^2 times its area. Chosen over an angle-based hinge
 //! because the energy is exactly quadratic in the positions, so the Hessian is constant and the
 //! Newton matrix needs no projection. K annihilates rigid motions and affine maps of the flat rest
 //! mesh, so a flat piece at rest or moved rigidly costs no bending energy. It does not annihilate
@@ -59,7 +61,7 @@ pub(crate) fn hinges(triangles: &[[u32; 3]], rest: &[DVec2], bending_n_m: f64) -
         let k = [c03 + c04, c01 + c02, -c01 - c03, -c02 - c04];
         let first_area = 0.5 * ((p1 - p0).perp_dot(p2 - p0)).abs();
         let second_area = 0.5 * ((p1 - p0).perp_dot(p3 - p0)).abs();
-        let scale = bending_n_m * 3.0 / (first_area + second_area);
+        let scale = bending_n_m / (first_area + second_area);
         let mut q = [[0.0; 4]; 4];
         for (i, row) in q.iter_mut().enumerate() {
             for (j, entry) in row.iter_mut().enumerate() {
