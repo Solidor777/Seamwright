@@ -135,6 +135,7 @@ Seamwright has its own renderer: a line and fill renderer for the 2D canvas, and
 | Errors | thiserror | current major |
 | Diagnostics | tracing | current minor |
 | Zip container | zip | 9 |
+| Piece meshing (constrained Delaunay triangulation with refinement) | spade | 2 |
 | Interface tests | egui_kittest | 0.37 |
 | Native file dialogs | rfd | current |
 | Log output | tracing-subscriber | current minor |
