@@ -14,6 +14,7 @@ pub mod mesh;
 mod rigid;
 mod scene;
 mod solver;
+mod worker;
 
 #[cfg(test)]
 mod fixtures;
@@ -26,3 +27,4 @@ pub use solver::{
     DAMPING_PER_S, GRAB_STIFFNESS_N_M, GRAVITY_M_S2, Grab, SETTLE_J_PER_KG, SimPiece, SimScene,
     Solver, StepReport, TIME_STEP_S,
 };
+pub use worker::{MAX_BACKLOG_S, Snapshot, Worker};
