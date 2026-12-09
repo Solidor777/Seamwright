@@ -12,7 +12,9 @@ mod fabric;
 mod linear;
 pub mod mesh;
 mod rigid;
+mod rule;
 mod scene;
+mod sim_mod;
 mod solver;
 mod worker;
 
@@ -23,6 +25,7 @@ pub use cloth::{FlatMeshes, PieceCloth, flat_positions, piece_cloths};
 pub use fabric::{COTTON, Fabric};
 pub use rigid::{RIGID_TOLERANCE_MM, Rigid2d, rigid_motion};
 pub use scene::{nearest_vertex, sim_scene};
+pub use sim_mod::{CMD_ADD_PIN, CMD_RESET, MSG_NO_PIECE, MSG_NOT_A_PIECE};
 pub use solver::{
     DAMPING_PER_S, GRAB_STIFFNESS_N_M, GRAVITY_M_S2, Grab, SETTLE_J_PER_KG, SimPiece, SimScene,
     Solver, StepReport, TIME_STEP_S,

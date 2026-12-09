@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests of the reset and add-pin commands, the pin delete rule and the piece delete.
+
+use glam::{DVec2, DVec3};
+use seamwright_cmd::CommandError;
+use seamwright_doc::pattern::PieceView;
+use seamwright_doc::{KindId, Value};
+
+use super::{MSG_NO_PIECE, MSG_NOT_A_PIECE};
+use crate::fixtures::{
+    add_pin, add_rectangle, cloth_view, document, document_session, drape, draped_piece,
+    draped_position, pin_view, run, select, snapshot, try_run, undo, undo_len,
+};
+
+fn failed_with(error: &CommandError, key: &str) -> bool {
+    matches!(error, CommandError::Failed(message) if message.key().to_string() == key)
+}
+
+#[test]
+fn reset_puts_the_selected_piece_flat_and_undo_restores_the_drape() {
+    let (mut session, piece, cloth, _pin) = draped_piece();
+    let before = snapshot(&session);
+    let steps = undo_len(&session);
+    run(&mut session, "sim.reset", &[]);
+    assert_eq!(undo_len(&session), steps + 1);
+    let placement = PieceView::read(document(&session).object(piece).unwrap())
+        .unwrap()
+        .placement;
+    let view = cloth_view(&session, cloth);
+    for (vertex, position) in view.vertices.iter().zip(&view.positions) {
+        assert_eq!(*position, placement.to_world(*vertex));
+    }
+    undo(&mut session);
+    assert_eq!(document(&session).content(), before.content());
+    let kept = cloth_view(&session, cloth);
+    assert_eq!(kept.positions[0], draped_position(kept.vertices[0]));
+}
+
+#[test]
+fn reset_with_no_selection_resets_every_piece() {
+    let (mut session, first, first_cloth, _pin) = draped_piece();
+    let second = add_rectangle(&mut session, 50.0, 50.0);
+    let second_cloth = drape(&mut session, second);
+    select(&mut session, &[]);
+    run(&mut session, "sim.reset", &[]);
+    for (piece, cloth) in [(first, first_cloth), (second, second_cloth)] {
+        let placement = PieceView::read(document(&session).object(piece).unwrap())
+            .unwrap()
+            .placement;
+        let view = cloth_view(&session, cloth);
+        assert_eq!(view.positions[0], placement.to_world(view.vertices[0]));
+    }
+}
+
+#[test]
+fn reset_with_a_selected_piece_leaves_the_others_draped() {
+    let (mut session, first, first_cloth, _pin) = draped_piece();
+    let second = add_rectangle(&mut session, 50.0, 50.0);
+    let second_cloth = drape(&mut session, second);
+    select(&mut session, &[second]);
+    run(&mut session, "sim.reset", &[]);
+    let kept = cloth_view(&session, first_cloth);
+    assert_eq!(kept.positions[0], draped_position(kept.vertices[0]));
+    let placement = PieceView::read(document(&session).object(second).unwrap())
+        .unwrap()
+        .placement;
+    let flat = cloth_view(&session, second_cloth);
+    assert_eq!(flat.positions[0], placement.to_world(flat.vertices[0]));
+    assert!(document(&session).object(first).is_some());
+}
+
+#[test]
+fn reset_moves_pins_to_their_flat_placed_anchors() {
+    let (mut session, piece, _cloth, pin) = draped_piece();
+    run(&mut session, "sim.reset", &[]);
+    let placement = PieceView::read(document(&session).object(piece).unwrap())
+        .unwrap()
+        .placement;
+    let view = pin_view(&session, pin);
+    assert_eq!(view.held, placement.to_world(DVec2::new(30.0, 20.0)));
+}
+
+#[test]
+fn reset_is_disabled_without_a_piece() {
+    let mut session = document_session();
+    let id = seamwright_cmd::CommandId::parse("sim.reset").unwrap();
+    assert!(!session.is_enabled(&id));
+    assert_eq!(
+        session.disabled_reason(&id).unwrap().key().to_string(),
+        MSG_NO_PIECE
+    );
+    let error = session.run(&id, &Default::default(), None).unwrap_err();
+    assert_eq!(error, CommandError::Disabled(id));
+    add_rectangle(&mut session, 10.0, 10.0);
+    assert!(session.is_enabled(&seamwright_cmd::CommandId::parse("sim.reset").unwrap()));
+}
+
+#[test]
+fn add_pin_inserts_a_pin_and_undo_removes_it() {
+    let mut session = document_session();
+    let piece = add_rectangle(&mut session, 100.0, 60.0);
+    let before = snapshot(&session);
+    let pin = add_pin(
+        &mut session,
+        piece,
+        DVec2::new(1.0, 2.0),
+        DVec3::new(3.0, 4.0, 5.0),
+    );
+    let view = pin_view(&session, pin);
+    assert_eq!(
+        (view.piece, view.anchor, view.held),
+        (piece, DVec2::new(1.0, 2.0), DVec3::new(3.0, 4.0, 5.0))
+    );
+    undo(&mut session);
+    assert_eq!(document(&session).content(), before.content());
+}
+
+#[test]
+fn add_pin_refuses_a_primitive() {
+    let mut session = document_session();
+    run(&mut session, "scene.add_cube", &[]);
+    let cube = document(&session)
+        .objects_of_kind(&KindId::parse("scene.cube").unwrap())
+        .next()
+        .unwrap()
+        .id();
+    let before = snapshot(&session);
+    let error = try_run(
+        &mut session,
+        "sim.add_pin",
+        &[
+            ("piece", Value::Ref(Some(cube))),
+            ("anchor", Value::Point(DVec2::ZERO)),
+            ("held", Value::Point3(DVec3::ZERO)),
+        ],
+    )
+    .unwrap_err();
+    assert!(failed_with(&error, MSG_NOT_A_PIECE), "{error:?}");
+    assert_eq!(document(&session).content(), before.content());
+}
+
+#[test]
+fn deleting_a_pin_removes_it_and_undo_restores_it() {
+    let (mut session, _piece, _cloth, pin) = draped_piece();
+    let before = snapshot(&session);
+    run(
+        &mut session,
+        "seamwright.delete",
+        &[("objects", Value::RefList(vec![pin]))],
+    );
+    assert!(document(&session).object(pin).is_none());
+    undo(&mut session);
+    assert_eq!(document(&session).content(), before.content());
+}
+
+#[test]
+fn deleting_a_draped_pinned_piece_removes_its_cloth_and_pins_and_undo_restores_them() {
+    let (mut session, piece, cloth, pin) = draped_piece();
+    let before = snapshot(&session);
+    let steps = undo_len(&session);
+    run(
+        &mut session,
+        "seamwright.delete",
+        &[("objects", Value::RefList(vec![piece]))],
+    );
+    assert_eq!(undo_len(&session), steps + 1);
+    for id in [piece, cloth, pin] {
+        assert!(document(&session).object(id).is_none());
+    }
+    undo(&mut session);
+    assert_eq!(document(&session).content(), before.content());
+}
