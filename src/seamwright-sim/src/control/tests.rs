@@ -435,6 +435,32 @@ fn cancelling_a_drag_while_running_keeps_simulate_on() {
 }
 
 #[test]
+fn a_command_after_a_cancelled_drag_does_not_write_the_old_run() {
+    let mut s = scene();
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps(&s.control, s.handle, 24);
+    let drag = GestureId::fresh();
+    move_cube(&mut s.session, s.cube, 100.0, Some(drag));
+    s.control.sync(&mut s.session, false);
+    wait_steps(&s.control, s.handle, 2);
+    let before: Vec<_> = cloths(&s.session)
+        .into_iter()
+        .map(|(id, view)| (id, view.positions))
+        .collect();
+    assert!(!before.is_empty());
+    move_cube(&mut s.session, s.cube, 200.0, Some(drag));
+    s.control.sync(&mut s.session, false);
+    wait_steps(&s.control, s.handle, 2);
+    assert!(s.session.cancel_gesture(drag));
+    move_cube(&mut s.session, s.cube, 300.0, None);
+    let after: Vec<_> = cloths(&s.session)
+        .into_iter()
+        .map(|(id, view)| (id, view.positions))
+        .collect();
+    assert_eq!(after, before);
+}
+
+#[test]
 fn a_drag_merges_into_one_undo_step_when_simulate_is_off() {
     let mut s = scene();
     let drag = GestureId::fresh();

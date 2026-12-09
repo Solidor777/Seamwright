@@ -3,7 +3,7 @@
 //!
 //! A run is started by `sim.simulate`, which installs a pending edit on the document. Before any
 //! command edits the document the pending edit stops the run's worker and writes the cloth the
-//! worker reached as its own undo step. Once per interface frame [`SimControl::sync`] restarts
+//! worker reached as an undo step, joined to the open gesture when the edit belongs to one. Once per interface frame [`SimControl::sync`] restarts
 //! the run after that edit, or ends it when the edit turned the cloth's flat shape into another or
 //! was an undo. The flat pattern stays the rest state: a run never writes a rest shape.
 
@@ -81,7 +81,8 @@ struct State {
 /// ```
 #[derive(Clone, Default)]
 pub struct SimControl {
-    /// The runs, behind one lock that is never held across a step.
+    /// The runs, behind one lock. The worker thread never takes it; `write_run` holds it while it
+    /// stops the worker.
     state: Arc<Mutex<State>>,
 }
 
@@ -325,7 +326,8 @@ impl SimControl {
     /// reached, when that differs from the document's, as one undo step labelled `sim.simulate`.
     /// The step joins the open gesture when it is the caller's, so the steps of a drag stay one
     /// undo step. It records the undo depth a later undo falls below. With no worker it writes
-    /// nothing.
+    /// nothing, and it writes nothing when the document changed since the worker started without
+    /// this edit running.
     fn write_run(
         &self,
         document: DocumentHandle,
@@ -338,7 +340,14 @@ impl SimControl {
         };
         let joins = editor.open_gesture() == Some(gesture);
         if let Some(worker) = run.worker.take() {
-            let writes = writes_for(editor.document(), &worker.stop());
+            let snapshot = worker.stop();
+            // A different revision means the document changed without this edit, as a cancelled
+            // gesture does; the worker's positions belong to the earlier document.
+            let writes = if editor.document().revision() == run.revision {
+                writes_for(editor.document(), &snapshot)
+            } else {
+                Vec::new()
+            };
             if !writes.is_empty() {
                 let label = Message::new(qn(CMD_SIMULATE));
                 let written_under = if joins { gesture } else { GestureId::fresh() };
