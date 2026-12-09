@@ -38,8 +38,8 @@ impl Solid {
     /// and the rotation. Where the gradient is undefined the normal is chosen per kind, in the
     /// local frame and then rotated to the world: the centre of a sphere and the points on a
     /// capsule axis take local +Y; a point inside a box takes the axis of its nearest face (see
-    /// `cuboid_distance` for the ties); a point on a cone axis takes the normal of its nearest
-    /// profile edge (see `cone_distance` for the ties).
+    /// `cuboid_distance` for the ties); a point on a cone axis takes the normal `cone_distance`
+    /// states.
     ///
     /// # Examples
     ///
