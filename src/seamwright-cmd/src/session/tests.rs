@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests for the session: running commands, undo steps, refusals and document tracking.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use seamwright_doc::view::{CameraPose, DisplayMode, Projection, ViewCamera, ViewState};
-use seamwright_doc::{ObjectId, QualifiedName, SchemaError, Value};
+use seamwright_doc::{KindId, ObjectId, QualifiedName, SchemaError, Value};
 
 use super::*;
 use crate::builtin::DocumentMod;
 use crate::fixtures::{ClashMod, GeoMod, cmd, geo_session, msg, pn};
 use crate::{
-    CheckKind, CommandDef, KeyChord, Mod, PanelItem, PointerInput, Registrar, RegistryError, ToolId,
+    AfterEditFn, CheckKind, CommandDef, KeyChord, Mod, PanelItem, PendingEditFn, PointerInput,
+    Registrar, RegistryError, ToolId,
 };
 
 /// A session over the document commands and `GeoMod`, with one new, active document.
@@ -649,4 +651,300 @@ fn the_applied_view_follows_the_run_and_its_object() {
     assert_eq!(s.active_document().unwrap().applied_view(), Some(note));
     s.run(&cmd("seamwright.undo"), &none, None).unwrap();
     assert_eq!(s.active_document().unwrap().applied_view(), None);
+}
+
+/// A mod with a command that only reads, a command that asks for a pending edit, one that asks
+/// for one and then fails, and the after-edit rules it is given.
+struct ProbeMod {
+    /// The mod's namespace.
+    namespace: &'static str,
+    /// The after-edit rules it registers, in order.
+    rules: Vec<AfterEditFn>,
+    /// The pending edit its hold commands ask for.
+    pending: PendingEditFn,
+}
+
+impl ProbeMod {
+    /// A mod in the namespace `namespace` that registers `rules`.
+    fn new(namespace: &'static str, rules: Vec<AfterEditFn>) -> ProbeMod {
+        ProbeMod {
+            namespace,
+            rules,
+            pending: Arc::new(|_editor, _gesture| Ok(())),
+        }
+    }
+
+    /// The command id `name` in this mod's namespace.
+    fn command(&self, name: &str) -> CommandId {
+        cmd(&format!("{}.{name}", self.namespace))
+    }
+}
+
+impl Mod for ProbeMod {
+    fn namespace(&self) -> &str {
+        self.namespace
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        for rule in &self.rules {
+            registrar.after_edit(Arc::clone(rule));
+        }
+        registrar.command(CommandDef::new(
+            self.command("look"),
+            "Look",
+            |context, _params| {
+                context.session().active();
+                Ok(())
+            },
+        ))?;
+        let pending = Arc::clone(&self.pending);
+        registrar.command(CommandDef::new(
+            self.command("hold"),
+            "Hold",
+            move |context, _params| {
+                context.set_pending_edit(Some(Arc::clone(&pending)));
+                Ok(())
+            },
+        ))?;
+        let pending = Arc::clone(&self.pending);
+        registrar.command(CommandDef::new(
+            self.command("hold_then_fail"),
+            "Hold then fail",
+            move |context, _params| {
+                context.set_pending_edit(Some(Arc::clone(&pending)));
+                Err(CommandError::Failed(msg("geo.refused")))
+            },
+        ))
+    }
+}
+
+/// A session over the document commands, `GeoMod` and `probe`, with one new, active document.
+fn probe_session(probe: &ProbeMod) -> Session {
+    let registry = Registry::from_mods([&DocumentMod as &dyn Mod, &GeoMod, probe]).unwrap();
+    let mut session = Session::new(Arc::new(registry));
+    session.add_document(session.new_editor(), None, Vec::new());
+    session
+}
+
+/// A rule that inserts a note with the text `text`.
+fn note_rule(text: &'static str) -> AfterEditFn {
+    Arc::new(move |tx| {
+        let values = ParamValues::from([(pn("text"), Value::Text(text.into()))]);
+        tx.insert(&KindId::parse("geo.note").unwrap(), values)?;
+        Ok(())
+    })
+}
+
+/// A pending edit that inserts a note with the text `text` as its own undo step and counts its
+/// calls.
+fn note_pending(text: &'static str, calls: &Arc<AtomicUsize>) -> PendingEditFn {
+    let calls = Arc::clone(calls);
+    Arc::new(move |editor, _gesture| {
+        calls.fetch_add(1, Ordering::SeqCst);
+        let values = ParamValues::from([(pn("text"), Value::Text(text.into()))]);
+        let kind = KindId::parse("geo.note").unwrap();
+        editor.edit(&msg("geo.pending"), Some(GestureId::fresh()), |tx| {
+            tx.insert(&kind, values)
+        })?;
+        Ok(())
+    })
+}
+
+/// The texts of the notes of the active document, in object order.
+fn note_texts(session: &Session) -> Vec<String> {
+    let document = session.active_document().unwrap().editor().document();
+    let text = |object: &seamwright_doc::Object| match object.value(&pn("text")) {
+        Some(Value::Text(text)) => text.to_string(),
+        other => panic!("a note has text, got {other:?}"),
+    };
+    document.objects().map(text).collect()
+}
+
+/// The number of undo steps of the active document.
+fn undo_steps(session: &Session) -> usize {
+    session
+        .active_document()
+        .unwrap()
+        .editor()
+        .history()
+        .undo_len()
+}
+
+/// A rule's changes are part of the edit that triggered it: one run is one undo step and one undo
+/// reverts both.
+#[test]
+fn after_edit_rules_run_inside_the_edit_and_join_its_undo_step() {
+    let probe = ProbeMod::new("probe", vec![note_rule("rule")]);
+    let mut s = probe_session(&probe);
+    let before = s.active_document().unwrap().editor().document().clone();
+    s.run(&cmd("geo.add_note"), &ParamValues::new(), None)
+        .unwrap();
+    assert_eq!(note_texts(&s), ["note", "rule"]);
+    assert_eq!(undo_steps(&s), 1);
+    s.run(&cmd("seamwright.undo"), &ParamValues::new(), None)
+        .unwrap();
+    let after = s.active_document().unwrap().editor().document();
+    assert_eq!(after.content(), before.content());
+}
+
+/// A rule that fails rolls the whole edit back and records nothing.
+#[test]
+fn an_after_edit_rule_error_rolls_the_whole_edit_back() {
+    let refuse: AfterEditFn = Arc::new(|_tx| Err(CommandError::Failed(msg("geo.refused"))));
+    let probe = ProbeMod::new("probe", vec![refuse]);
+    let mut s = probe_session(&probe);
+    let before = s.active_document().unwrap().editor().document().clone();
+    let result = s.run(&cmd("geo.add_note"), &ParamValues::new(), None);
+    assert_eq!(result, Err(CommandError::Failed(msg("geo.refused"))));
+    let after = s.active_document().unwrap().editor().document();
+    assert_eq!(after.content(), before.content());
+    assert_eq!(undo_steps(&s), 0);
+}
+
+/// Rules run in the order their mods registered them.
+#[test]
+fn after_edit_rules_run_in_registration_order() {
+    let first = ProbeMod::new("first", vec![note_rule("a")]);
+    let second = ProbeMod::new("second", vec![note_rule("b")]);
+    let registry =
+        Registry::from_mods([&DocumentMod as &dyn Mod, &GeoMod, &first, &second]).unwrap();
+    let mut s = Session::new(Arc::new(registry));
+    s.add_document(s.new_editor(), None, Vec::new());
+    s.run(&cmd("geo.add_note"), &ParamValues::new(), None)
+        .unwrap();
+    assert_eq!(note_texts(&s), ["note", "a", "b"]);
+}
+
+/// A pending edit is written as its own undo step before the command's first edit.
+#[test]
+fn a_pending_edit_runs_before_the_first_edit_as_its_own_undo_step() {
+    let probe = ProbeMod::new("probe", Vec::new());
+    let mut s = probe_session(&probe);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let handle = s.active().unwrap();
+    assert!(s.set_pending_edit(handle, Some(note_pending("pending", &calls))));
+    s.run(&cmd("geo.add_note"), &ParamValues::new(), None)
+        .unwrap();
+    assert_eq!(undo_steps(&s), 2);
+    assert_eq!(note_texts(&s), ["pending", "note"]);
+    s.set_pending_edit(handle, None);
+    s.run(&cmd("seamwright.undo"), &ParamValues::new(), None)
+        .unwrap();
+    assert_eq!(note_texts(&s), ["pending"]);
+}
+
+/// The pending edit gets the gesture the run was given.
+#[test]
+fn a_pending_edit_receives_the_runs_gesture() {
+    let probe = ProbeMod::new("probe", Vec::new());
+    let mut s = probe_session(&probe);
+    let seen = Arc::new(Mutex::new(None));
+    let recorder = Arc::clone(&seen);
+    let handle = s.active().unwrap();
+    s.set_pending_edit(
+        handle,
+        Some(Arc::new(move |_editor, gesture| {
+            *recorder.lock().unwrap() = Some(gesture);
+            Ok(())
+        })),
+    );
+    let gesture = GestureId::fresh();
+    s.run(&cmd("geo.add_note"), &ParamValues::new(), Some(gesture))
+        .unwrap();
+    assert_eq!(*seen.lock().unwrap(), Some(gesture));
+}
+
+/// A command that edits twice writes the pending edit once, and it stays installed.
+#[test]
+fn a_pending_edit_runs_once_per_run() {
+    let probe = ProbeMod::new("probe", Vec::new());
+    let mut s = probe_session(&probe);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let handle = s.active().unwrap();
+    s.set_pending_edit(handle, Some(note_pending("pending", &calls)));
+    s.run(&cmd("geo.add_two_notes"), &ParamValues::new(), None)
+        .unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert!(s.active_document().unwrap().has_pending_edit());
+}
+
+/// A command that only reads leaves the pending edit unwritten.
+#[test]
+fn a_command_that_edits_nothing_does_not_write_the_pending_edit() {
+    let probe = ProbeMod::new("probe", Vec::new());
+    let mut s = probe_session(&probe);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let handle = s.active().unwrap();
+    s.set_pending_edit(handle, Some(note_pending("pending", &calls)));
+    s.run(&probe.command("look"), &ParamValues::new(), None)
+        .unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+/// Undo writes the pending edit first, so the undo reverts it and not the step before.
+#[test]
+fn undo_writes_the_pending_edit_first() {
+    let probe = ProbeMod::new("probe", Vec::new());
+    let mut s = probe_session(&probe);
+    s.run(&cmd("geo.add_note"), &ParamValues::new(), None)
+        .unwrap();
+    let before = s.active_document().unwrap().editor().document().clone();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let handle = s.active().unwrap();
+    s.set_pending_edit(handle, Some(note_pending("pending", &calls)));
+    s.run(&cmd("seamwright.undo"), &ParamValues::new(), None)
+        .unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let after = s.active_document().unwrap().editor().document();
+    assert_eq!(after.content(), before.content());
+}
+
+/// Redo is off while a pending edit is set, with its own reason, and on again once it is cleared.
+#[test]
+fn redo_is_disabled_while_a_pending_edit_is_set() {
+    let probe = ProbeMod::new("probe", Vec::new());
+    let mut s = probe_session(&probe);
+    let redo = cmd("seamwright.redo");
+    assert_eq!(
+        s.disabled_reason(&redo).map(|m| m.key().to_string()),
+        Some("seamwright.nothing_to_redo".to_owned())
+    );
+    s.run(&cmd("geo.add_note"), &ParamValues::new(), None)
+        .unwrap();
+    s.run(&cmd("seamwright.undo"), &ParamValues::new(), None)
+        .unwrap();
+    assert!(s.is_enabled(&redo));
+    let handle = s.active().unwrap();
+    s.set_pending_edit(handle, Some(Arc::new(|_editor, _gesture| Ok(()))));
+    assert!(!s.is_enabled(&redo));
+    assert_eq!(
+        s.disabled_reason(&redo).map(|m| m.key().to_string()),
+        Some("seamwright.redo_while_pending".to_owned())
+    );
+    s.set_pending_edit(handle, None);
+    assert!(s.is_enabled(&redo));
+}
+
+/// A pending edit a command asks for is installed only when the run succeeds.
+#[test]
+fn set_pending_edit_from_a_command_applies_after_a_successful_run() {
+    let probe = ProbeMod::new("probe", Vec::new());
+    let mut s = probe_session(&probe);
+    assert!(
+        s.run(&probe.command("hold_then_fail"), &ParamValues::new(), None)
+            .is_err()
+    );
+    assert!(!s.active_document().unwrap().has_pending_edit());
+    s.run(&probe.command("hold"), &ParamValues::new(), None)
+        .unwrap();
+    assert!(s.active_document().unwrap().has_pending_edit());
+}
+
+/// A handle no open document has is refused.
+#[test]
+fn set_pending_edit_on_an_unknown_handle_returns_false() {
+    let mut s = doc_session();
+    let mut other = doc_session();
+    let unknown = other.add_document(other.new_editor(), None, Vec::new());
+    assert!(!s.set_pending_edit(unknown, None));
 }

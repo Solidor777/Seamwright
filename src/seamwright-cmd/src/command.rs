@@ -37,6 +37,15 @@ pub enum CheckKind {
     Choice,
 }
 
+/// A rule the registry runs inside every command edit, after the command's own changes and in
+/// registration order. Its changes join the command's undo step, and an error from it rolls the
+/// whole edit back. Undo, redo and a pending edit do not run rules.
+pub type AfterEditFn = Arc<dyn Fn(&mut Transaction<'_>) -> Result<(), CommandError> + Send + Sync>;
+
+/// Work a document holds until its next edit: it is written as its own undo step with the active
+/// editor and the gesture of the run that triggered it, before that run touches the document.
+pub type PendingEditFn = Arc<dyn Fn(&mut Editor, GestureId) -> Result<(), EditError> + Send + Sync>;
+
 /// Decides from the session whether a command's check is on.
 pub type CheckedFn = Arc<dyn Fn(&Session) -> bool + Send + Sync>;
 
@@ -278,6 +287,9 @@ pub struct CommandDef {
     pub checked: Option<(CheckKind, CheckedFn)>,
     /// The key of the message that says why the command is disabled, when it declares one.
     pub disabled_reason: Option<QualifiedName>,
+    /// A test and a reason key: while the command is disabled and the test holds, this reason
+    /// replaces `disabled_reason`.
+    pub(crate) reason_when: Option<(EnabledFn, QualifiedName)>,
 }
 
 impl CommandDef {
@@ -315,6 +327,7 @@ impl CommandDef {
             reads_system_clipboard: false,
             checked: None,
             disabled_reason: None,
+            reason_when: None,
         }
     }
 
@@ -523,6 +536,18 @@ impl CommandDef {
         self.disabled_reason = Some(reason);
         self
     }
+
+    /// Gives the command a more specific reason: while it is disabled and `when` holds, the
+    /// message keyed `reason` is the reason given, in place of the one `with_enabled_because`
+    /// set.
+    pub(crate) fn with_reason_when(
+        mut self,
+        when: impl Fn(&Session) -> bool + Send + Sync + 'static,
+        reason: QualifiedName,
+    ) -> CommandDef {
+        self.reason_when = Some((Arc::new(when), reason));
+        self
+    }
 }
 
 impl fmt::Debug for CommandDef {
@@ -679,7 +704,6 @@ impl From<EditError> for CommandError {
 /// assert_eq!(editor.document().len(), 1);
 /// assert_eq!(editor.history().undo_label().map(|label| label.key().to_string()), Some("notes.add".into()));
 /// ```
-#[derive(Debug)]
 pub struct CommandContext<'a> {
     /// The session the command runs in.
     session: &'a mut Session,
@@ -695,6 +719,32 @@ pub struct CommandContext<'a> {
     view_state: Option<ViewState>,
     /// The applied named view the run asked for, applied by the session when the run succeeds.
     applied_view: Option<Option<ObjectId>>,
+    /// The pending edit the run asked for (`Some(None)` clears it), applied by the session when the
+    /// run succeeds.
+    pending_edit: Option<Option<PendingEditFn>>,
+    /// Whether this run has already written the active document's pending edit.
+    pending_written: bool,
+}
+
+impl fmt::Debug for CommandContext<'_> {
+    /// Prints the run's label and gesture and which requests it holds; the pending edit shows as
+    /// present or absent because a closure has no text form.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CommandContext")
+            .field("session", &self.session)
+            .field("label", &self.label)
+            .field("gesture", &self.gesture)
+            .field("selection", &self.selection)
+            .field("clipboard", &self.clipboard)
+            .field("view_state", &self.view_state)
+            .field("applied_view", &self.applied_view)
+            .field(
+                "pending_edit",
+                &self.pending_edit.as_ref().map(|edit| edit.is_some()),
+            )
+            .field("pending_written", &self.pending_written)
+            .finish()
+    }
 }
 
 impl<'a> CommandContext<'a> {
@@ -713,7 +763,66 @@ impl<'a> CommandContext<'a> {
             clipboard: None,
             view_state: None,
             applied_view: None,
+            pending_edit: None,
+            pending_written: false,
         }
+    }
+
+    /// Takes the pending edit the run asked for, if any.
+    pub(crate) fn take_pending_edit(&mut self) -> Option<Option<PendingEditFn>> {
+        self.pending_edit.take()
+    }
+
+    /// Sets the pending edit of the active document after the run, or clears it with `None`. The
+    /// session applies it only when the run succeeds and records no undo step. A later call
+    /// replaces an earlier one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    ///
+    /// let id = CommandId::parse("notes.hold").unwrap();
+    /// let hold = CommandDef::new(id, "Hold", |context, _params| {
+    ///     context.set_pending_edit(Some(Arc::new(|_editor, _gesture| Ok(()))));
+    ///     Ok(())
+    /// });
+    /// assert_eq!(hold.label, "Hold");
+    /// ```
+    pub fn set_pending_edit(&mut self, edit: Option<PendingEditFn>) {
+        self.pending_edit = Some(edit);
+    }
+
+    /// Writes the active document's pending edit with the active editor and this run's gesture,
+    /// at most once per run; a later call in the same run does nothing. The pending edit stays
+    /// installed. Editing, undo, redo, save and close call it first. With no active document the
+    /// result is `NoActiveDocument`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    ///
+    /// let id = CommandId::parse("notes.save").unwrap();
+    /// let save = CommandDef::new(id, "Save", |context, _params| context.write_pending_edit());
+    /// assert_eq!(save.label, "Save");
+    /// ```
+    pub fn write_pending_edit(&mut self) -> Result<(), CommandError> {
+        if self.pending_written {
+            return Ok(());
+        }
+        let gesture = self.gesture;
+        let document = self
+            .session
+            .active_document_mut()
+            .ok_or(CommandError::NoActiveDocument)?;
+        self.pending_written = true;
+        if let Some(edit) = document.pending_edit() {
+            edit(document.editor_mut(), gesture)?;
+        }
+        Ok(())
     }
 
     /// Takes the clipboard fragment the run asked for, if any.
@@ -856,9 +965,10 @@ impl<'a> CommandContext<'a> {
         &self.label
     }
 
-    /// Runs `f` as one recorded edit of the active document and returns its result.
+    /// Writes the pending edit, then runs `f` and every registered after-edit rule as one recorded
+    /// edit of the active document and returns the result of `f`.
     ///
-    /// When `f` fails, everything it did is rolled back. Every edit of one run joins the same
+    /// When `f` or a rule fails, everything the edit did is rolled back. Every edit of one run joins the same
     /// undo step. With no active document the result is `NoActiveDocument`.
     ///
     /// # Examples
@@ -879,16 +989,26 @@ impl<'a> CommandContext<'a> {
         &mut self,
         f: impl FnOnce(&mut Transaction<'_>) -> Result<R, CommandError>,
     ) -> Result<R, CommandError> {
+        self.write_pending_edit()?;
+        let registry = Arc::clone(self.session.registry());
         let (label, gesture) = (&self.label, self.gesture);
         let document = self
             .session
             .active_document_mut()
             .ok_or(CommandError::NoActiveDocument)?;
-        document.editor_mut().edit(label, Some(gesture), f)
+        document
+            .editor_mut()
+            .edit(label, Some(gesture), |transaction| {
+                let result = f(transaction)?;
+                for rule in registry.after_edit_rules() {
+                    rule(transaction)?;
+                }
+                Ok(result)
+            })
     }
 
-    /// The editor of the active document, for undo, redo and the saved mark. With no active
-    /// document the result is `NoActiveDocument`.
+    /// The editor of the active document, for undo, redo and the saved mark, after the pending edit
+    /// is written. With no active document the result is `NoActiveDocument`.
     ///
     /// # Examples
     ///
@@ -903,6 +1023,7 @@ impl<'a> CommandContext<'a> {
     /// assert_eq!(undo.label, "Undo");
     /// ```
     pub fn active_editor_mut(&mut self) -> Result<&mut Editor, CommandError> {
+        self.write_pending_edit()?;
         let document = self.session.active_document_mut();
         Ok(document.ok_or(CommandError::NoActiveDocument)?.editor_mut())
     }
@@ -988,6 +1109,7 @@ impl<'a> CommandContext<'a> {
     /// assert_eq!(drop.label, "Drop");
     /// ```
     pub fn close_active(&mut self) -> Result<(), CommandError> {
+        self.write_pending_edit()?;
         if self.session.close_active() {
             Ok(())
         } else {

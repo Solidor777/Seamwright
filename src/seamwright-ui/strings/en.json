@@ -331,6 +331,7 @@
     "message.seamwright.no_document": "No document is open.",
     "message.seamwright.nothing_to_undo": "Nothing to undo.",
     "message.seamwright.nothing_to_redo": "Nothing to redo.",
+    "message.seamwright.redo_while_pending": "Redo is unavailable while the simulation runs.",
     "message.seamwright.set_param_bad_name": "{name} is not a parameter name",
     "message.seamwright.set_param_needs_length": "A coordinate edit needs a length in millimetres",
     "message.seamwright.set_param_needs_point": "A component edit needs a point or rotation parameter",

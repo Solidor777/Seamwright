@@ -366,6 +366,7 @@ fn every_document_command_and_the_native_format_register_through_the_mod() {
             "seamwright.no_document",
             "seamwright.nothing_to_undo",
             "seamwright.nothing_to_redo",
+            "seamwright.redo_while_pending",
             "seamwright.set_param_bad_name",
             "seamwright.set_param_needs_length",
             "seamwright.set_param_needs_point",
@@ -896,4 +897,49 @@ fn opening_a_file_without_a_view_state_gives_the_default_state() {
     fs::write(&path, bytes).unwrap();
     run(&mut s, CMD_OPEN, path_param(&path)).unwrap();
     assert_eq!(s.active_document().unwrap().view_state(), &ViewState::new());
+}
+
+/// A pending edit that inserts a note with the text `pending` as its own undo step.
+fn pending_note() -> crate::PendingEditFn {
+    Arc::new(|editor, _gesture| {
+        let kind = KindId::parse("geo.note").unwrap();
+        let values = ParamValues::from([(pn("text"), Value::Text("pending".into()))]);
+        editor.edit(&msg("geo.pending"), Some(GestureId::fresh()), |tx| {
+            tx.insert(&kind, values)
+        })?;
+        Ok(())
+    })
+}
+
+/// Saving writes the pending edit first, so the file holds it and the saved document is
+/// unmodified.
+#[test]
+fn save_writes_the_pending_edit_before_the_bytes() {
+    let (mut s, _, _) = session_with_note();
+    let handle = s.active().unwrap();
+    assert!(s.set_pending_edit(handle, Some(pending_note())));
+    let scratch = scratch_dir();
+    let path = scratch.join("front.seamwright");
+    run(&mut s, CMD_SAVE_AS, path_param(&path)).unwrap();
+    assert!(!s.active_document().unwrap().editor().is_modified());
+    assert!(s.active_document().unwrap().has_pending_edit());
+    run(&mut s, CMD_OPEN, path_param(&path)).unwrap();
+    let opened = s.active_document().unwrap();
+    assert_eq!(opened.editor().document().len(), 2);
+    assert!(!opened.editor().is_modified());
+}
+
+/// Closing writes the pending edit first, so a saved document it changes counts as modified.
+#[test]
+fn closing_writes_the_pending_edit_so_unsaved_changes_are_reported() {
+    let (mut s, _, _) = session_with_note();
+    let scratch = scratch_dir();
+    let path = scratch.join("front.seamwright");
+    run(&mut s, CMD_SAVE_AS, path_param(&path)).unwrap();
+    let handle = s.active().unwrap();
+    s.set_pending_edit(handle, Some(pending_note()));
+    assert_eq!(
+        run(&mut s, CMD_CLOSE, ParamValues::new()),
+        Err(CommandError::UnsavedChanges)
+    );
 }

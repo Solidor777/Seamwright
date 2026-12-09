@@ -20,7 +20,7 @@ use seamwright_doc::{
 use crate::retire::write_replacing;
 use crate::{
     CommandContext, CommandDef, CommandError, CommandId, FormatDef, FormatDirection, FormatId, Key,
-    KeyChord, MessageDef, Mod, Modifiers, Registrar, RegistryError, Session,
+    KeyChord, MessageDef, Mod, Modifiers, OpenDocument, Registrar, RegistryError, Session,
 };
 
 #[cfg(test)]
@@ -78,6 +78,8 @@ const MSG_NOTHING_TO_UNDO: &str = "seamwright.nothing_to_undo";
 
 /// The key of the reason given while the active document has nothing to redo.
 const MSG_NOTHING_TO_REDO: &str = "seamwright.nothing_to_redo";
+/// The key of the reason given while the active document can redo but holds a pending edit.
+const MSG_REDO_WHILE_PENDING: &str = "seamwright.redo_while_pending";
 /// The key of the message for a parameter name that is not a valid name.
 const MSG_BAD_NAME: &str = "seamwright.set_param_bad_name";
 /// The key of the message for a coordinate edit whose value is not a length.
@@ -359,6 +361,13 @@ fn has_active(session: &Session) -> bool {
     session.active().is_some()
 }
 
+/// Whether the active document holds a pending edit.
+fn has_pending_edit(session: &Session) -> bool {
+    session
+        .active_document()
+        .is_some_and(OpenDocument::has_pending_edit)
+}
+
 /// Whether the active document's editor passes `test`.
 fn active_editor_is(session: &Session, test: fn(&Editor) -> bool) -> bool {
     session
@@ -424,6 +433,7 @@ fn save_to(context: &mut CommandContext<'_>, path: &Path) -> Result<(), CommandE
         .ok_or_else(no_format)?;
     let mut temporary_name = path.file_name().ok_or_else(no_format)?.to_owned();
     temporary_name.push(".tmp");
+    context.write_pending_edit()?;
     let open = context
         .session()
         .active_document()
@@ -526,9 +536,10 @@ impl Mod for DocumentMod {
             })
             .with_shortcut(chord(Key::Z, true))
             .with_enabled_because(
-                |session| active_editor_is(session, Editor::can_redo),
+                |session| active_editor_is(session, Editor::can_redo) && !has_pending_edit(session),
                 message_key(MSG_NOTHING_TO_REDO),
-            ),
+            )
+            .with_reason_when(has_pending_edit, message_key(MSG_REDO_WHILE_PENDING)),
         )?;
         registrar.command(
             CommandDef::new(id(CMD_SET_PARAM), "Set property", set_param)
@@ -556,6 +567,10 @@ impl Mod for DocumentMod {
         registrar.message(MessageDef::new(
             message_key(MSG_NOTHING_TO_REDO),
             "Nothing to redo.",
+        ))?;
+        registrar.message(MessageDef::new(
+            message_key(MSG_REDO_WHILE_PENDING),
+            "Redo is unavailable while the simulation runs.",
         ))?;
         registrar.message(MessageDef::new(
             message_key(MSG_BAD_NAME),

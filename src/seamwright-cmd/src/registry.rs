@@ -6,6 +6,7 @@
 //! never changes afterwards.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -15,8 +16,8 @@ use seamwright_doc::{
 };
 
 use crate::{
-    CommandDef, CommandId, DeleteRule, FormatDef, FormatDirection, FormatId, PanelDef, PanelId,
-    ToolDef, ToolId,
+    AfterEditFn, CommandDef, CommandId, DeleteRule, FormatDef, FormatDirection, FormatId, PanelDef,
+    PanelId, ToolDef, ToolId,
 };
 
 #[cfg(test)]
@@ -237,6 +238,8 @@ pub struct RegistryBuilder {
     delete_rules: Vec<DeleteRule>,
     /// The position in `delete_rules` of the rule of each kind.
     delete_by_kind: BTreeMap<KindId, usize>,
+    /// The after-edit rules registered so far, in order.
+    after_edit_rules: AfterEditRules,
 }
 
 impl RegistryBuilder {
@@ -329,7 +332,19 @@ impl RegistryBuilder {
             messages: self.messages,
             delete_rules: self.delete_rules,
             delete_by_kind: self.delete_by_kind,
+            after_edit_rules: self.after_edit_rules,
         })
+    }
+}
+
+/// The after-edit rules in registration order. Closures have no text form, so it prints a count.
+#[derive(Default)]
+struct AfterEditRules(Vec<AfterEditFn>);
+
+impl fmt::Debug for AfterEditRules {
+    /// Prints the number of rules.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} after-edit rules", self.0.len())
     }
 }
 
@@ -778,6 +793,37 @@ impl Registrar<'_> {
         self.builder.delete_rules.push(rule);
         Ok(())
     }
+
+    /// Registers a rule that runs inside every command edit, after the command's own changes, in
+    /// registration order. Its changes join the command's undo step; an error from it rolls the
+    /// whole edit back.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::{Mod, Registrar, Registry, RegistryError};
+    ///
+    /// struct Notes;
+    ///
+    /// impl Mod for Notes {
+    ///     fn namespace(&self) -> &str {
+    ///         "notes"
+    ///     }
+    ///
+    ///     fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+    ///         registrar.after_edit(Arc::new(|_transaction| Ok(())));
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
+    /// let registry = Registry::from_mods([&Notes as &dyn Mod]).unwrap();
+    /// assert_eq!(registry.after_edit_rules().count(), 1);
+    /// ```
+    pub fn after_edit(&mut self, rule: AfterEditFn) {
+        self.builder.after_edit_rules.0.push(rule);
+    }
 }
 
 /// Everything the loaded mods contribute. It never changes after it is built.
@@ -826,6 +872,8 @@ pub struct Registry {
     delete_rules: Vec<DeleteRule>,
     /// The position in `delete_rules` of the rule of each kind.
     delete_by_kind: BTreeMap<KindId, usize>,
+    /// The after-edit rules, in registration order.
+    after_edit_rules: AfterEditRules,
 }
 
 impl Registry {
@@ -1030,6 +1078,19 @@ impl Registry {
     /// ```
     pub fn delete_rules(&self) -> impl Iterator<Item = &DeleteRule> {
         self.delete_rules.iter()
+    }
+
+    /// Every after-edit rule, in registration order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::RegistryBuilder;
+    ///
+    /// assert_eq!(RegistryBuilder::new().build().unwrap().after_edit_rules().count(), 0);
+    /// ```
+    pub fn after_edit_rules(&self) -> impl Iterator<Item = &AfterEditFn> {
+        self.after_edit_rules.0.iter()
     }
 
     /// The English text registered for the message key `key`. Every command id is a message
