@@ -10,7 +10,10 @@ use seamwright_cmd::{CommandId, Session};
 use seamwright_doc::pattern::{PatternGeometry, PieceGeom};
 use seamwright_doc::{ParamName, ParamValues, Value};
 
-use super::{MIN_ANGLE_DEG, PARTICLE_DISTANCE_MM, PieceMesh, mesh_piece, mesh_rings, piece_rings};
+use super::{
+    MAX_AREA_FACTOR, MIN_ANGLE_DEG, PARTICLE_DISTANCE_MM, PieceMesh, mesh_piece, mesh_rings,
+    piece_rings,
+};
 
 /// A session over the built-in registry with one new document.
 fn session() -> Session {
@@ -107,14 +110,14 @@ fn a_square_meshes_with_its_outline_as_the_first_vertices() {
     }
 }
 
-/// Every angle, edge length, orientation and the vertex count of a square mesh are within bounds.
-#[test]
-fn a_square_mesh_meets_the_angle_and_size_bounds() {
-    let mesh = mesh_of(&square_500());
-    let on_outline = |v: u32| (v as usize) < mesh.boundary;
+/// Asserts that `mesh` meets the particle distance everywhere: a mean interior edge of 17 to 23 mm,
+/// no triangle above the refinement's area limit, no edge above 40 mm, counter-clockwise triangles,
+/// and every angle at or above the minimum angle.
+fn assert_meets_particle_distance(mesh: &PieceMesh) {
+    let on_boundary = |v: u32| (v as usize) < mesh.boundary;
     let (mut sum, mut count) = (0.0, 0_usize);
-    for (a, b) in edges(&mesh) {
-        if !(on_outline(a) && on_outline(b)) {
+    for (a, b) in edges(mesh) {
+        if !(on_boundary(a) && on_boundary(b)) {
             sum += mesh.vertices[a as usize].distance(mesh.vertices[b as usize]);
             count += 1;
         }
@@ -125,17 +128,95 @@ fn a_square_mesh_meets_the_angle_and_size_bounds() {
         "mean interior edge {mean} mm over {count} edges, {} vertices",
         mesh.vertices.len()
     );
+    let max_area = MAX_AREA_FACTOR * 3.0_f64.sqrt() / 4.0 * PARTICLE_DISTANCE_MM.powi(2);
     for &t in &mesh.triangles {
-        let c = corners(&mesh, t);
+        let c = corners(mesh, t);
         let area2 = (c[1] - c[0]).perp_dot(c[2] - c[0]);
         assert!(area2 > 0.0, "triangle {t:?} is not counter-clockwise");
+        assert!(
+            area2 / 2.0 <= max_area * (1.0 + 1e-9),
+            "area of {t:?} {c:?}"
+        );
         for i in 0..3 {
             let (p, q, r) = (c[i], c[(i + 1) % 3], c[(i + 2) % 3]);
-            assert!(p.distance(q) <= 2.0 * PARTICLE_DISTANCE_MM, "edge of {t:?}");
+            assert!(
+                p.distance(q) <= 2.0 * PARTICLE_DISTANCE_MM,
+                "edge of {t:?} {c:?}"
+            );
             let angle = (q - p).angle_to(r - p).abs().to_degrees();
-            assert!(angle >= MIN_ANGLE_DEG - 1e-9, "angle {angle} of {t:?}");
+            assert!(
+                angle >= MIN_ANGLE_DEG - 1e-9,
+                "angle {angle} of {t:?} {c:?}"
+            );
         }
     }
+}
+
+/// Every angle, edge length, orientation and the vertex count of a square mesh are within bounds.
+#[test]
+fn a_square_mesh_meets_the_angle_and_size_bounds() {
+    assert_meets_particle_distance(&mesh_of(&square_500()));
+}
+
+/// A closed internal shape of role internal is refined inside like the rest of the piece.
+#[test]
+fn a_closed_internal_shape_is_refined_inside() {
+    let mut s = square_500();
+    let shape = [
+        ("width", Value::mm(200.0)),
+        ("height", Value::mm(200.0)),
+        ("horizontal_from", Value::Choice("centre".to_owned())),
+        ("horizontal_distance", Value::mm(0.0)),
+        ("vertical_from", Value::Choice("centre".to_owned())),
+        ("vertical_distance", Value::mm(0.0)),
+        ("role", Value::Choice("internal".to_owned())),
+    ];
+    run(&mut s, "pattern.add_internal_rectangle", &shape);
+    assert_meets_particle_distance(&mesh_of(&s));
+}
+
+/// An open internal line is refined on both sides like the rest of the piece.
+#[test]
+fn an_open_internal_line_is_refined_on_both_sides() {
+    let mut s = square_500();
+    let line = [
+        (
+            "vertices",
+            points(&[(100.0, 100.0), (250.0, 330.0), (400.0, 120.0)]),
+        ),
+        ("closed", Value::Bool(false)),
+    ];
+    run(&mut s, "pattern.add_internal_polygon", &line);
+    assert_meets_particle_distance(&mesh_of(&s));
+}
+
+/// An internal line that ends on the outline is refined on both sides like the rest of the piece.
+#[test]
+fn an_internal_line_ending_on_the_outline_is_refined() {
+    let mut s = square_500();
+    let line = [
+        ("vertices", points(&[(0.0, 240.0), (250.0, 240.0)])),
+        ("closed", Value::Bool(false)),
+    ];
+    run(&mut s, "pattern.add_internal_polygon", &line);
+    assert_meets_particle_distance(&mesh_of(&s));
+}
+
+/// A piece with a hole is refined around the hole.
+#[test]
+fn a_piece_with_a_hole_is_refined() {
+    let mut s = square_500();
+    let hole = [
+        ("width", Value::mm(100.0)),
+        ("height", Value::mm(100.0)),
+        ("horizontal_from", Value::Choice("centre".to_owned())),
+        ("horizontal_distance", Value::mm(0.0)),
+        ("vertical_from", Value::Choice("centre".to_owned())),
+        ("vertical_distance", Value::mm(0.0)),
+        ("role", Value::Choice("hole".to_owned())),
+    ];
+    run(&mut s, "pattern.add_internal_rectangle", &hole);
+    assert_meets_particle_distance(&mesh_of(&s));
 }
 
 /// Two calls give equal meshes.

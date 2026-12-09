@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Piece meshing: the triangle mesh of a flat piece in pattern millimetres.
 //!
-//! The mesh keeps the outline, the holes and the internal lines as edges and refines the inside to
-//! the particle distance. Meshing is deterministic, and the boundary samples follow a rigid motion
+//! The mesh keeps the outline, the holes and the internal lines as edges and refines the whole piece,
+//! internal lines and shapes included, towards the particle distance. Meshing is deterministic, and the boundary samples follow a rigid motion
 //! of the piece because each edge is sampled at equal arc lengths.
 //!
 //! Algorithm: constrained Delaunay triangulation followed by Delaunay refinement with a minimum
@@ -25,15 +25,17 @@ pub const PARTICLE_DISTANCE_MM: f64 = 20.0;
 pub const MIN_ANGLE_DEG: f64 = 25.0;
 
 /// Ratio of the refinement's maximum triangle area to the area of the equilateral triangle of the
-/// particle distance. The refinement
-/// makes triangles smaller than its limit, so a limit of 1.0 gives a mean interior edge of 16.5 mm
-/// (1172 vertices on a 500 mm square at 20 mm), while 1.5 gives 20.3 mm (792 vertices), the particle
-/// distance within 2 percent.
+/// particle distance. The refinement makes triangles smaller than its limit, so a limit of 1.0 gives
+/// a mean interior edge of 16.5 mm (1172 vertices on a 500 mm square at 20 mm). A limit of 1.5 gives
+/// 20.3 mm (792 vertices), which is the particle distance within 2 percent.
 const MAX_AREA_FACTOR: f64 = 1.5;
 
 /// Slack, in units of the particle distance, that stops an edge of exactly one particle distance
 /// from counting as longer through rounding.
 const LENGTH_SLACK: f64 = 1e-6;
+
+/// The gap between the outline's bounding box and the frame, in particle distances.
+const FRAME_MARGIN_PARTICLES: f64 = 2.0;
 
 /// The distance in millimetres within which two points are the same vertex.
 const MERGE_DISTANCE_MM: f64 = 1e-9;
@@ -192,14 +194,46 @@ fn inside_even_odd(ring: &[DVec2], p: DVec2) -> bool {
     inside
 }
 
-/// The area of the polygon `ring` in square millimetres, without sign.
-fn ring_area(ring: &[DVec2]) -> f64 {
-    let twice: f64 = ring
-        .iter()
-        .enumerate()
-        .map(|(i, a)| a.perp_dot(ring[(i + 1) % ring.len()]))
-        .sum();
-    twice.abs() / 2.0
+/// Adds a rectangular frame, as constraint edges, around the outline `ring` at `margin_mm` millimetres.
+///
+/// The frame is the convex hull of the triangulation, so the outline is never a hull edge. Every
+/// face between the outline and the frame is refined like the faces inside the outline, and the
+/// refinement does not classify faces by the parity of constraint crossings: that parity would
+/// skip the inside of a closed internal shape and the two sides of an open internal line. Faces
+/// outside the outline are discarded afterwards.
+fn add_frame(
+    cdt: &mut ConstrainedDelaunayTriangulation<Point2<f64>>,
+    ring: &[DVec2],
+    margin_mm: f64,
+) -> Result<(), MeshError> {
+    let low = ring.iter().fold(DVec2::INFINITY, |m, p| m.min(*p)) - DVec2::splat(margin_mm);
+    let high = ring.iter().fold(DVec2::NEG_INFINITY, |m, p| m.max(*p)) + DVec2::splat(margin_mm);
+    let corners = [
+        low,
+        DVec2::new(high.x, low.y),
+        high,
+        DVec2::new(low.x, high.y),
+    ];
+    let mut handles = Vec::with_capacity(4);
+    for corner in corners {
+        handles.push(
+            cdt.insert(Point2::new(corner.x, corner.y))
+                .map_err(|_| MeshError::Constraint)?,
+        );
+    }
+    for i in 0..4 {
+        cdt.add_constraint(handles[i], handles[(i + 1) % 4]);
+    }
+    Ok(())
+}
+
+/// The area in square millimetres of the axis-aligned box around `ring` grown by `margin_mm` on every
+/// side, which bounds the area the refinement covers.
+fn hull_box_area(ring: &[DVec2], margin_mm: f64) -> f64 {
+    let low = ring.iter().fold(DVec2::INFINITY, |m, p| m.min(*p));
+    let high = ring.iter().fold(DVec2::NEG_INFINITY, |m, p| m.max(*p));
+    let size = high - low + DVec2::splat(2.0 * margin_mm);
+    size.x * size.y
 }
 
 /// The constraint chains of `rings` as vertex index lists with a closed flag.
@@ -220,11 +254,12 @@ fn chains(rings: &PieceRings, indices: &[Vec<usize>]) -> Vec<(Vec<usize>, bool)>
 /// 1e-9 mm of an earlier one reusing it; `PieceMesh::boundary` counts them. A ring or line edge longer
 /// than `particle_mm` is cut into ceil(length / `particle_mm` - 1e-6) equal parts, and the cut points
 /// follow the boundary, so every constraint edge is at most the particle distance. Refinement
-/// vertices come last, in the order the triangulation adds them. Refinement keeps every constraint
-/// edge, limits the smallest angle to `MIN_ANGLE_DEG` where the input angles allow it and the
-/// triangle area to 1.5 * sqrt(3) / 4 * `particle_mm`^2 square millimetres: 1.5 times the
-/// equilateral triangle of the particle distance, which makes the mean interior edge about the
-/// particle distance.
+/// vertices come last, in the order the triangulation adds them. Refinement covers the whole piece, so
+/// the inside of a closed internal shape and the two sides of an internal line are refined like the
+/// rest. It keeps every constraint edge, tries to keep every angle at or above `MIN_ANGLE_DEG` (a
+/// lower bound; an angle that the input geometry makes smaller stays) and limits the triangle area
+/// to 1.5 * sqrt(3) / 4 * `particle_mm`^2 square millimetres: 1.5 times the equilateral triangle of
+/// the particle distance, which makes the mean interior edge about the particle distance.
 ///
 /// # Errors
 ///
@@ -298,19 +333,24 @@ pub fn mesh_rings(rings: &PieceRings, particle_mm: f64) -> Result<PieceMesh, Mes
         }
         cdt.add_constraint(handles[a], handles[b]);
     }
+    add_frame(
+        &mut cdt,
+        &rings.outline,
+        FRAME_MARGIN_PARTICLES * particle_mm,
+    )?;
 
     let max_area = MAX_AREA_FACTOR * 3.0_f64.sqrt() / 4.0 * particle_mm * particle_mm;
-    // Refinement stops when it has added this many vertices. The bound is a generous multiple of
-    // the vertex count that the area limit alone calls for, so a large piece is refined fully.
-    let additional =
-        4 * (ring_area(&rings.outline) / max_area).ceil() as usize + 10 * vertices.len();
+    // Refinement stops when it has added this many vertices. It does not use `exclude_outer_faces`, so it
+    // refines up to the frame, so the bound is a generous multiple of the vertex count that the area
+    // limit over the frame calls for.
+    let frame_area = hull_box_area(&rings.outline, FRAME_MARGIN_PARTICLES * particle_mm);
+    let additional = 4 * (frame_area / max_area).ceil() as usize + 10 * vertices.len();
     let result = cdt.refine(
         RefinementParameters::<f64>::new()
             .with_angle_limit(AngleLimit::from_deg(MIN_ANGLE_DEG))
             .with_max_allowed_area(max_area)
             .with_max_additional_vertices(additional)
-            .keep_constraint_edges()
-            .exclude_outer_faces(true),
+            .keep_constraint_edges(),
     );
     if !result.refinement_complete {
         tracing::warn!(
