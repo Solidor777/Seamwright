@@ -5,14 +5,23 @@
 //! its boundary. Among the workspace crates this crate may depend only on `seamwright-geom`,
 //! `seamwright-doc` and `seamwright-cmd`.
 
+mod cloth;
 mod contact;
 mod energy;
 mod fabric;
 mod linear;
 pub mod mesh;
+mod rigid;
+mod scene;
 mod solver;
 
+#[cfg(test)]
+mod fixtures;
+
+pub use cloth::{FlatMeshes, PieceCloth, flat_positions, piece_cloths};
 pub use fabric::{COTTON, Fabric};
+pub use rigid::{RIGID_TOLERANCE_MM, Rigid2d, rigid_motion};
+pub use scene::{nearest_vertex, sim_scene};
 pub use solver::{
     DAMPING_PER_S, GRAB_STIFFNESS_N_M, GRAVITY_M_S2, Grab, SETTLE_J_PER_KG, SimPiece, SimScene,
     Solver, StepReport, TIME_STEP_S,
