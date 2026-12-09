@@ -5,7 +5,7 @@ use glam::{DVec2, DVec3, dvec2};
 
 use super::{entries_of, section_patched};
 use crate::fixtures::{insert_rect_piece, msg, p, pattern_catalog};
-use crate::{EditError, Editor, ObjectId, Value, native};
+use crate::{EditError, Editor, HistoryDiscardReason, LoadWarning, ObjectId, Value, native};
 
 /// Removes `position` and `rotation` from the values of one stored object.
 fn strip_placement(object: &mut serde_json::Value) {
@@ -88,4 +88,68 @@ fn a_history_stored_without_the_placement_is_kept_and_reads_the_defaults() {
     assert!(reopened.document().object(dropped).is_none());
     assert!(reopened.redo().unwrap());
     assert!(has_default_placement(&reopened, dropped));
+}
+
+/// Stores a history that inserts and removes a piece, patches the first stored object under
+/// `key` with `patch`, and checks that the reopened file drops the history as unreadable while
+/// the document and its sections load unchanged.
+fn assert_discarded_when_object_breaks_schema(key: &str, patch: fn(&mut serde_json::Value)) {
+    let mut editor = Editor::new(pattern_catalog());
+    let id = editor
+        .edit(&msg("sim.edit"), None, |tx| {
+            Ok::<_, EditError>(insert_rect_piece(tx, DVec2::ZERO, dvec2(100.0, 100.0), "A"))
+        })
+        .unwrap();
+    editor
+        .edit(&msg("sim.remove"), None, |tx| tx.remove(id).map(|_| ()))
+        .unwrap();
+    let bytes = native::write(
+        editor.document(),
+        Some(editor.history()),
+        None,
+        &pattern_catalog(),
+    )
+    .unwrap();
+    let mut patched = 0;
+    let broken = section_patched(&bytes, "history.json", |json| {
+        for step in json["undo"].as_array_mut().unwrap() {
+            for op in step["ops"].as_array_mut().unwrap() {
+                if patched == 0
+                    && let Some(object) = op.get_mut(key)
+                    && object["kind"] == "pattern.piece"
+                {
+                    patch(object);
+                    patched += 1;
+                }
+            }
+        }
+    });
+    assert_eq!(patched, 1);
+
+    let loaded = native::read(&broken, &pattern_catalog()).unwrap();
+    assert_eq!(loaded.history.undo_len(), 0);
+    assert_eq!(loaded.history.redo_len(), 0);
+    assert_eq!(loaded.document.content(), editor.document().content());
+    assert!(matches!(
+        loaded.warnings.as_slice(),
+        [LoadWarning::HistoryDiscarded {
+            reason: HistoryDiscardReason::Unreadable { .. }
+        }]
+    ));
+}
+
+/// A stored insert object with a parameter its kind does not define discards the history.
+#[test]
+fn an_insert_object_with_an_unknown_parameter_discards_the_history() {
+    assert_discarded_when_object_breaks_schema("insert", |object| {
+        object["values"]["no_such_parameter"] = serde_json::json!({"bool": true});
+    });
+}
+
+/// A stored remove object with a value of the wrong type discards the history.
+#[test]
+fn a_remove_object_with_a_wrong_typed_value_discards_the_history() {
+    assert_discarded_when_object_breaks_schema("remove", |object| {
+        object["values"]["position"] = serde_json::json!({"rotation_rad": [0.0, 0.0, 0.0]});
+    });
 }

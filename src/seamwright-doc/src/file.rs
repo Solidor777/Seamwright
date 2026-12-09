@@ -365,7 +365,8 @@ pub enum HistoryDiscardReason {
         /// The first migrated namespace.
         namespace: Namespace,
     },
-    /// The history entry is not valid JSON or has another shape than the format defines.
+    /// The history entry is not valid JSON or has another shape than the format defines, or a
+    /// stored insert or remove object breaks the schema of its kind.
     Unreadable {
         /// The located fault.
         error: ReadError,
