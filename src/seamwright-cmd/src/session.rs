@@ -5,6 +5,7 @@
 //! recorded for undo.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -15,8 +16,8 @@ use seamwright_doc::{Editor, Fragment, GestureId, LoadWarning, Message, ObjectId
 use crate::tool::ActiveTool;
 use crate::{
     Action, CheckKind, CommandContext, CommandDef, CommandError, CommandId, CommandStatus, Keymap,
-    KeymapConflict, PanelContent, PanelId, Platform, Preview, Prompt, Registry, Selection,
-    ToolError, ToolId, ToolInput, ToolProgress, ToolStep, ToolView,
+    KeymapConflict, PanelContent, PanelId, PendingEditFn, Platform, Preview, Prompt, Registry,
+    Selection, ToolError, ToolId, ToolInput, ToolProgress, ToolStep, ToolView,
 };
 
 #[cfg(test)]
@@ -80,7 +81,7 @@ impl DocumentHandle {
 /// let open = session.document(handle).unwrap();
 /// assert_eq!(open.path(), Some(Path::new("coat.seamwright")));
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct OpenDocument {
     /// The document and its undo history.
     editor: Editor,
@@ -96,9 +97,49 @@ pub struct OpenDocument {
     view_state: ViewState,
     /// The named view applied last. It names an object of the document and is not saved.
     applied_view: Option<ObjectId>,
+    /// Work written as its own undo step before the next edit, undo, save or close. Not saved.
+    pending_edit: Option<PendingEditFn>,
+}
+
+impl fmt::Debug for OpenDocument {
+    /// Prints the fields; the pending edit shows as present or absent because a closure has no
+    /// text form.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OpenDocument")
+            .field("editor", &self.editor)
+            .field("path", &self.path)
+            .field("load_warnings", &self.load_warnings)
+            .field("selection", &self.selection)
+            .field("view_state", &self.view_state)
+            .field("applied_view", &self.applied_view)
+            .field("pending_edit", &self.pending_edit.is_some())
+            .finish()
+    }
 }
 
 impl OpenDocument {
+    /// Whether the document holds a pending edit.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::{RegistryBuilder, Session};
+    ///
+    /// let mut session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
+    /// session.add_document(session.new_editor(), None, Vec::new());
+    /// assert!(!session.active_document().unwrap().has_pending_edit());
+    /// ```
+    pub fn has_pending_edit(&self) -> bool {
+        self.pending_edit.is_some()
+    }
+
+    /// A handle on the pending edit, if any.
+    pub(crate) fn pending_edit(&self) -> Option<PendingEditFn> {
+        self.pending_edit.clone()
+    }
+
     /// The named view that was applied last, or `None` when none was or its object is gone.
     ///
     /// # Examples
@@ -412,6 +453,7 @@ impl Session {
             selection: Selection::new(),
             view_state: ViewState::new(),
             applied_view: None,
+            pending_edit: None,
         };
         self.documents.insert(handle, document);
         self.active = Some(handle);
@@ -596,6 +638,7 @@ impl Session {
         let clipboard = context.take_clipboard();
         let view_state = context.take_view_state();
         let applied_view = context.take_applied_view();
+        let pending_edit = context.take_pending_edit();
         if let (Ok(()), Some(fragment)) = (&result, clipboard) {
             self.set_clipboard(fragment);
         }
@@ -613,6 +656,11 @@ impl Session {
             && let Some(open) = self.documents.get_mut(&active)
         {
             open.applied_view = view;
+        }
+        if let (Ok(()), Some(edit), Some(active)) = (&result, pending_edit, self.active)
+            && let Some(open) = self.documents.get_mut(&active)
+        {
+            open.pending_edit = edit;
         }
         // A run can remove objects, by an edit or by undo and redo, whether it succeeds or not.
         for open in self.documents.values_mut() {
@@ -674,6 +722,35 @@ impl Session {
         };
         open.selection = selection;
         open.prune();
+        true
+    }
+
+    /// Sets the pending edit of the document `document`, or clears it with `None`. Records no undo
+    /// step. Returns false for a handle no open document has.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::{RegistryBuilder, Session};
+    ///
+    /// let mut session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
+    /// let handle = session.add_document(session.new_editor(), None, Vec::new());
+    /// assert!(session.set_pending_edit(handle, Some(Arc::new(|_editor, _gesture| Ok(())))));
+    /// assert!(session.document(handle).unwrap().has_pending_edit());
+    /// assert!(session.set_pending_edit(handle, None));
+    /// assert!(!session.document(handle).unwrap().has_pending_edit());
+    /// ```
+    pub fn set_pending_edit(
+        &mut self,
+        document: DocumentHandle,
+        edit: Option<PendingEditFn>,
+    ) -> bool {
+        let Some(open) = self.documents.get_mut(&document) else {
+            return false;
+        };
+        open.pending_edit = edit;
         true
     }
 
@@ -758,7 +835,15 @@ impl Session {
         if (command.enabled)(self) {
             return None;
         }
-        command.disabled_reason.clone().map(Message::new)
+        let specific = command
+            .reason_when
+            .as_ref()
+            .filter(|(when, _)| when(self))
+            .map(|(_, reason)| reason);
+        specific
+            .or(command.disabled_reason.as_ref())
+            .cloned()
+            .map(Message::new)
     }
 
     /// What a menu or palette shows for every command, in registration order.

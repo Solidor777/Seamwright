@@ -23,8 +23,9 @@ mod session;
 mod tool;
 
 pub use command::{
-    CheckKind, CheckedFn, CommandContext, CommandDef, CommandError, CommandStatus, EnabledFn,
-    InterfaceSettings, PromptField, PromptFn, PromptLayout, RunFn, StartFn, SuggestFn,
+    AfterEditFn, CheckKind, CheckedFn, CommandContext, CommandDef, CommandError, CommandStatus,
+    EnabledFn, InterfaceSettings, PendingEditFn, PromptField, PromptFn, PromptLayout, RunFn,
+    StartFn, SuggestFn,
 };
 pub use delete::{DeleteFn, DeletePromptFn, DeleteRule};
 pub use format::{FormatDef, FormatDirection, ReadFn, WriteFn};

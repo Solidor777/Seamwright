@@ -10,6 +10,7 @@ use seamwright_doc::{
 };
 
 use super::*;
+use crate::AfterEditFn;
 use crate::fixtures::{GeoMod, cmd, qn};
 use crate::{
     DockSide, PanelContent, Preview, Prompt, ReadFn, Tool, ToolError, ToolInput, ToolStep, ToolView,
@@ -564,4 +565,46 @@ fn a_delete_rule_for_another_namespace_an_unknown_kind_or_a_ruled_kind_is_refuse
             id: "t.a".to_owned()
         }
     );
+}
+
+/// A mod that registers the after-edit rules it is given.
+struct AfterEditMod {
+    /// The mod's namespace.
+    namespace: &'static str,
+    /// The rules, in registration order.
+    rules: Vec<AfterEditFn>,
+}
+
+impl Mod for AfterEditMod {
+    fn namespace(&self) -> &str {
+        self.namespace
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        for rule in &self.rules {
+            registrar.after_edit(Arc::clone(rule));
+        }
+        Ok(())
+    }
+}
+
+/// Rules come back in the order they were registered, across mods.
+#[test]
+fn after_edit_rules_are_listed_in_registration_order() {
+    let rule = || -> AfterEditFn { Arc::new(|_tx| Ok(())) };
+    let (a, b, c) = (rule(), rule(), rule());
+    let first = AfterEditMod {
+        namespace: "first",
+        rules: vec![Arc::clone(&a), Arc::clone(&b)],
+    };
+    let second = AfterEditMod {
+        namespace: "second",
+        rules: vec![Arc::clone(&c)],
+    };
+    let registry = Registry::from_mods([&first as &dyn Mod, &second]).unwrap();
+    let listed: Vec<&AfterEditFn> = registry.after_edit_rules().collect();
+    assert_eq!(listed.len(), 3);
+    for (listed, expected) in listed.into_iter().zip([&a, &b, &c]) {
+        assert!(Arc::ptr_eq(listed, expected));
+    }
 }
