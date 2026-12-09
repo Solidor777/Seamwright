@@ -87,6 +87,51 @@ fn bending_energy_is_zero_for_any_flat_configuration() {
     );
 }
 
+/// A 3 by 3 vertex mesh with irregular spacing, so every triangle is scalene, metres.
+fn scalene_vertices() -> Vec<DVec2> {
+    vec![
+        dvec2(0.000, 0.000),
+        dvec2(0.061, 0.007),
+        dvec2(0.127, -0.011),
+        dvec2(-0.013, 0.052),
+        dvec2(0.058, 0.071),
+        dvec2(0.119, 0.044),
+        dvec2(0.009, 0.109),
+        dvec2(0.067, 0.133),
+        dvec2(0.131, 0.098),
+    ]
+}
+
+#[test]
+fn bending_energy_is_zero_for_a_scalene_mesh_at_rest_and_under_rigid_motion() {
+    let rest2 = scalene_vertices();
+    let hinges = hinges(&grid_triangles(), &rest2, 4.5e-6);
+    assert_eq!(hinges.len(), 8);
+    let bent: Vec<DVec3> = rest2
+        .iter()
+        .enumerate()
+        .map(|(i, p)| p.extend(0.02 * noise(i)))
+        .collect();
+    let tolerance = 1e-12 * total(&hinges, &bent);
+    assert!(tolerance > 0.0);
+    let rest: Vec<DVec3> = rest2.iter().map(|p| p.extend(0.0)).collect();
+    assert!(
+        total(&hinges, &rest).abs() <= tolerance,
+        "{}",
+        total(&hinges, &rest)
+    );
+    let tilted = DMat3::from_axis_angle(dvec3(1.0, 2.0, 3.0).normalize(), 1.1);
+    let moved: Vec<DVec3> = rest
+        .iter()
+        .map(|p| tilted * *p + dvec3(0.4, -0.1, 0.2))
+        .collect();
+    assert!(
+        total(&hinges, &moved).abs() <= tolerance,
+        "{}",
+        total(&hinges, &moved)
+    );
+}
+
 #[test]
 fn bending_gradient_and_hessian_match_finite_differences() {
     let hinges = grid_hinges(4.5e-6);

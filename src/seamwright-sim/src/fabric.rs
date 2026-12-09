@@ -21,9 +21,9 @@ pub struct Fabric {
     pub friction: f64,
 }
 
-/// A cotton-like woven fabric of 120 grams per square metre. Source: Luible 2008, doctoral
-/// thesis "Study of simulation of garments", Annex G, "Cotton shirt woven (120 g/m2)", with the
-/// thesis simulator's default collision thickness of 2 mm. The bending value is the mean of the
+/// A cotton-like woven fabric of 120 grams per square metre. Source: Luible 2008 thesis,
+/// Annex G, "Cotton shirt woven (120 g/m2)", with the thesis simulator's default collision
+/// thickness of 2 mm. The friction value 0.41 is the fabric-against-body friction of that row. The bending value is the mean of the
 /// two printed values (3.3 and 5.7 micro newton metres). The source prints the tensile values as
 /// weft then warp; that order is unconfirmed, so the warp and weft values here may be swapped.
 pub const COTTON: Fabric = Fabric {

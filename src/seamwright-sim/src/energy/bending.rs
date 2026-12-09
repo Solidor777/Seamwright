@@ -6,8 +6,9 @@
 //! of cotangent weights; the energy is B/2 times the sum over the three axes of x^T Q x, with
 //! Q = 3 / (summed rest area of the two triangles) * K^T K. Chosen over an angle-based hinge
 //! because the energy is exactly quadratic in the positions, so the Hessian is constant and the
-//! Newton matrix needs no projection. K annihilates every flat configuration, so a flat piece
-//! costs no bending energy.
+//! Newton matrix needs no projection. K annihilates rigid motions and affine maps of the flat rest
+//! mesh, so a flat piece at rest or moved rigidly costs no bending energy. It does not annihilate
+//! every flat arrangement of the vertices.
 
 use std::collections::BTreeMap;
 
