@@ -43,7 +43,9 @@ pub use offset::{Join, offset_curve, offset_path};
 pub use path::{Crossing, Path, PathNearest, PathPoint};
 pub use reduce::{ReduceTarget, ReducedChain, reduce_cubic_chain, reduce_spline_vias};
 pub use simplify::simplify_polyline;
-pub use solid::{Aabb3, Ray3, Solid, SolidShape, TriMesh, rotation_angles, rotation_matrix};
+pub use solid::{
+    Aabb3, Ray3, SignedDistance, Solid, SolidShape, TriMesh, rotation_angles, rotation_matrix,
+};
 pub use spiral::{archimedean_length, archimedean_spiral, archimedean_turns_for_length};
 pub use spline::catmull_rom;
 pub use tolerance::{ANGLE_TOLERANCE, LENGTH_TOLERANCE};
