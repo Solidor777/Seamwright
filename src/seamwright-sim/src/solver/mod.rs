@@ -22,7 +22,7 @@ use glam::{DMat3, DVec2, DVec3};
 use seamwright_doc::ObjectId;
 use seamwright_geom::Solid;
 
-use crate::contact::{Friction, penalty};
+use crate::contact::{Friction, penalty, targets};
 use crate::energy::{Hinge, Membrane, hinges};
 use crate::fabric::Fabric;
 use crate::linear::{BlockMatrix, pcg};
@@ -125,6 +125,9 @@ struct StepData {
     start: Vec<DVec3>,
     /// The inertial prediction xn + h vn, metres.
     predicted: Vec<DVec3>,
+    /// The penalty target distance of each vertex against each solid, metres; empty for a pinned
+    /// vertex or a scene without solids.
+    targets: Vec<Vec<f64>>,
     /// The lagged friction terms of each vertex.
     friction: Vec<Vec<Friction>>,
 }
@@ -427,18 +430,35 @@ impl Solver {
                 predicted[i] = start[i] + h * self.v[i];
             }
         }
+        let targets: Vec<Vec<f64>> = (0..self.x.len())
+            .map(|i| {
+                if self.fixed[i] || self.solids.is_empty() {
+                    Vec::new()
+                } else {
+                    targets(&self.solids, start[i], self.fabric.thickness_m)
+                }
+            })
+            .collect();
         let friction = (0..self.x.len())
             .map(|i| {
                 if self.fixed[i] || self.solids.is_empty() {
                     Vec::new()
                 } else {
-                    Friction::lagged(&self.solids, start[i], self.mass[i], &self.fabric, h)
+                    Friction::lagged(
+                        &self.solids,
+                        start[i],
+                        self.mass[i],
+                        &self.fabric,
+                        h,
+                        &targets[i],
+                    )
                 }
             })
             .collect();
         let data = StepData {
             start,
             predicted,
+            targets,
             friction,
         };
         let mut x = data.predicted.clone();
@@ -520,7 +540,7 @@ impl Solver {
             energy += DAMPING_PER_S * m / (2.0 * h) * (xi - data.start[i]).length_squared();
             energy += m * GRAVITY_M_S2 * xi.y;
             if !self.fixed[i] && !self.solids.is_empty() {
-                energy += penalty(&self.solids, x[i], m, self.fabric.thickness_m).energy;
+                energy += penalty(&self.solids, x[i], m, &data.targets[i]).energy;
                 energy += data.friction[i].iter().map(|f| f.energy(x[i])).sum::<f64>();
             }
         }
@@ -555,7 +575,7 @@ impl Solver {
                 DMat3::from_diagonal(DVec3::splat(inertia)),
             );
             if !self.fixed[i] && !self.solids.is_empty() {
-                let contact = penalty(&self.solids, x[i], m, self.fabric.thickness_m);
+                let contact = penalty(&self.solids, x[i], m, &data.targets[i]);
                 gradient[i] += contact.gradient;
                 matrix.add(i as u32, i as u32, contact.hessian);
                 for friction in &data.friction[i] {

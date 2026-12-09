@@ -7,8 +7,14 @@
 //! area is k_warp E11^2 / 2 + k_weft E22^2 / 2 + 2 k_shear E12^2, with warp along the rest x axis
 //! and weft along the rest y axis; separate warp, weft and shear values follow Volino,
 //! Magnenat-Thalmann and Faure 2009, "A simple approach to nonlinear tensile stiffness for
-//! accurate cloth simulation". The exact Hessian is projected to positive semi-definite by
-//! clamping its eigenvalues, so Newton steps are descent directions (Teran et al. 2005).
+//! accurate cloth simulation". The Newton matrix projects the second derivative of the energy with
+//! respect to the deformation gradient (6 by 6) to positive semi-definite by clamping its
+//! eigenvalues before mapping it to the vertices, as Teran, Sifakis, Irving and Fedkiw 2005,
+//! "Robust quasistatic finite elements and flesh simulation", project per element in
+//! deformation-gradient space. The map from vertex positions to F is onto, so the mapped matrix is
+//! positive semi-definite, equals the exact Hessian whenever that is positive semi-definite, and
+//! Newton steps are descent directions. Projecting the 6 by 6 matrix instead of the 9 by 9 vertex
+//! Hessian costs about a third of the eigenvalue work.
 
 use glam::{DVec2, DVec3};
 
@@ -108,8 +114,15 @@ impl Membrane {
     }
 
     /// The exact Hessian of the energy, newtons per metre, ordered by vertex then axis.
+    #[cfg(test)]
     pub(crate) fn hessian(&self, x: [DVec3; 3]) -> [[f64; 9]; 9] {
-        let f = self.columns(&x);
+        self.vertex_hessian(&self.column_hessian(&x))
+    }
+
+    /// The second derivative of the energy with respect to the two columns of the deformation
+    /// gradient, joules, as a 6 by 6 matrix ordered by column then axis.
+    fn column_hessian(&self, x: &[DVec3; 3]) -> [[f64; 6]; 6] {
+        let f = self.columns(x);
         let (e11, e22, e12) = Self::strain(&f);
         let a = self.area_m2;
         let (kw, kf, ks) = (self.warp_n_m, self.weft_n_m, self.shear_n_m);
@@ -126,18 +139,40 @@ impl Membrane {
                 a * (kf * (e22 * identity + outer(f[1], f[1])) + ks * outer(f[0], f[0])),
             ],
         ];
+        let mut column_hessian = [[0.0; 6]; 6];
+        for (p, row) in h.iter().enumerate() {
+            for (q, block) in row.iter().enumerate() {
+                for r in 0..3 {
+                    for c in 0..3 {
+                        column_hessian[3 * p + r][3 * q + c] = block.col(c)[r];
+                    }
+                }
+            }
+        }
+        column_hessian
+    }
+
+    /// The Hessian with respect to the vertex positions, newtons per metre, of the column
+    /// Hessian `h`: block (k, l) is the sum over columns p and q of the coefficient of vertex k in
+    /// column p times the coefficient of vertex l in column q times block (p, q) of `h`.
+    fn vertex_hessian(&self, h: &[[f64; 6]; 6]) -> [[f64; 9]; 9] {
         let mut hessian = [[0.0; 9]; 9];
         for k in 0..3 {
             for l in 0..3 {
-                let mut block = glam::DMat3::ZERO;
-                for (p, row) in h.iter().enumerate() {
-                    for (q, entry) in row.iter().enumerate() {
-                        block += self.coefficients[k][p] * self.coefficients[l][q] * *entry;
+                let mut block = [[0.0; 3]; 3];
+                for p in 0..2 {
+                    for q in 0..2 {
+                        let weight = self.coefficients[k][p] * self.coefficients[l][q];
+                        for (r, row) in block.iter_mut().enumerate() {
+                            for (c, entry) in row.iter_mut().enumerate() {
+                                *entry += weight * h[3 * p + r][3 * q + c];
+                            }
+                        }
                     }
                 }
                 for r in 0..3 {
                     for c in 0..3 {
-                        hessian[3 * k + r][3 * l + c] = block.col(c)[r];
+                        hessian[3 * k + r][3 * l + c] = block[r][c];
                     }
                 }
             }
@@ -145,11 +180,13 @@ impl Membrane {
         hessian
     }
 
-    /// The Hessian with every negative eigenvalue clamped to zero, newtons per metre.
+    /// The Hessian with every negative eigenvalue of the column Hessian clamped to zero before it
+    /// is mapped to the vertices, newtons per metre. It is positive semi-definite, and equal to
+    /// `hessian` when that is positive semi-definite.
     pub(crate) fn projected_hessian(&self, x: [DVec3; 3]) -> [[f64; 9]; 9] {
-        let mut hessian = self.hessian(x);
-        project_psd(&mut hessian);
-        hessian
+        let mut column_hessian = self.column_hessian(&x);
+        project_psd(&mut column_hessian);
+        self.vertex_hessian(&column_hessian)
     }
 }
 
