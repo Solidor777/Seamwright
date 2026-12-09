@@ -224,3 +224,33 @@ fn surface_points_have_zero_distance() {
         }
     }
 }
+
+/// The centre of a 100 x 200 x 200 mm box is nearest the two x faces, so the normal is +X.
+#[test]
+fn box_centre_normal_is_the_nearest_face() {
+    let solid = plain(
+        SolidShape::Cuboid {
+            width: 100.0,
+            height: 200.0,
+            depth: 200.0,
+        },
+        DVec3::ZERO,
+    );
+    check(&solid, DVec3::new(0.0, 100.0, 0.0), -50.0, DVec3::X, 1e-9);
+}
+
+/// On a cone axis the normal is the base normal when the base is nearest and +Y when the slant
+/// is strictly nearer.
+#[test]
+fn cone_axis_normal_follows_the_nearest_edge() {
+    let solid = plain(
+        SolidShape::Cone {
+            radius: 100.0,
+            height: 200.0,
+        },
+        DVec3::ZERO,
+    );
+    check(&solid, DVec3::new(0.0, 10.0, 0.0), -10.0, -DVec3::Y, 1e-9);
+    let slant = 100.0 * 50.0 / 100.0_f64.hypot(200.0);
+    check(&solid, DVec3::new(0.0, 150.0, 0.0), -slant, DVec3::Y, 1e-9);
+}

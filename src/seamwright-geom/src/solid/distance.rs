@@ -35,9 +35,11 @@ impl Solid {
     /// outward normal of the nearest surface point.
     ///
     /// The distance is computed in the local frame and mapped to the world by the uniform scale
-    /// and the rotation. Where the gradient is undefined (the centre of a sphere, a point on a
-    /// capsule axis, the medial points of a box or cone) the normal is the local +Y axis in world
-    /// space.
+    /// and the rotation. Where the gradient is undefined the normal is chosen per kind, in the
+    /// local frame and then rotated to the world: the centre of a sphere and the points on a
+    /// capsule axis take local +Y; a point inside a box takes the axis of its nearest face (see
+    /// `cuboid_distance` for the ties); a point on a cone axis takes the normal of its nearest
+    /// profile edge (see `cone_distance` for the ties).
     ///
     /// # Examples
     ///
@@ -88,8 +90,10 @@ fn capsule_distance(p: DVec3, radius: f64, half_axis: f64) -> (f64, DVec3) {
 
 /// Distance to a box centred on (0, `half.y`, 0) with half sizes `half`. Local millimetres.
 ///
-/// Outside, the gradient points from the clamped nearest point; inside, it is the axis of the
-/// nearest face, with ties broken toward y, then x, then z.
+/// Outside, the gradient points from the clamped nearest point; inside, it is the signed axis of
+/// the nearest face, with ties broken toward y, then x, then z. The sign is negative for a
+/// negative offset from the box centre and positive otherwise, so a zero offset counts as
+/// positive.
 fn cuboid_distance(p: DVec3, half: DVec3) -> (f64, DVec3) {
     let rel = p - DVec3::new(0.0, half.y, 0.0);
     let q = rel.abs() - half;
@@ -125,8 +129,9 @@ fn nearest_on_segment(p: DVec2, a: DVec2, b: DVec2) -> DVec2 {
 /// millimetres.
 ///
 /// The profile in (radius, height) is the triangle (0, 0), (`radius`, 0), (0, `height`); the
-/// surface is its base and slant edges. On the axis the radial direction is undefined and the
-/// normal is local +Y.
+/// surface is its base and slant edges. On the axis the radial direction is undefined: when the
+/// base is nearest, or tied with the slant, the normal is the base normal, local -Y; when the
+/// slant is strictly nearer, the normal is local +Y.
 fn cone_distance(p: DVec3, radius: f64, height: f64) -> (f64, DVec3) {
     let rho = p.x.hypot(p.z);
     let q = DVec2::new(rho, p.y);

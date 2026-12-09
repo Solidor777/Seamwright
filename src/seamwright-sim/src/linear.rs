@@ -90,8 +90,8 @@ fn dot(a: &[DVec3], b: &[DVec3]) -> f64 {
 }
 
 /// Solves `matrix * x = rhs` for the free rows by preconditioned conjugate gradients, starting
-/// from the values in `x`. A row with `fixed` set keeps its value in `x` and is left out of the
-/// system. The solve stops when the residual norm over the free rows is at most `tolerance`
+/// from the values in `x`. A row with `fixed` set is not solved for: it keeps its value in `x`, which
+/// enters the free rows' equations as a known value. The solve stops when the residual norm over the free rows is at most `tolerance`
 /// times the norm of `rhs` over the free rows, or after `max_iterations` iterations.
 pub(crate) fn pcg(
     matrix: &BlockMatrix,
