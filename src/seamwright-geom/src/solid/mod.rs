@@ -6,12 +6,14 @@
 //! triangle mesh at a stated tolerance), picking (a closed-form ray hit) and extent queries (a
 //! bounding box). World space is right-handed with Y up.
 
+mod distance;
 mod hit;
 mod mesh;
 #[cfg(test)]
 mod tests;
 
 use crate::error::GeomError;
+pub use distance::SignedDistance;
 use glam::{DMat3, DMat4, DVec3, EulerRot};
 
 /// A half-line in world space.
