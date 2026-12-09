@@ -83,7 +83,8 @@ fn the_first_snapshot_holds_the_start_positions() {
     for (got, want) in snapshot.pieces[0].1.iter().zip(&start) {
         assert!(got.distance(*want) < 1e-9, "{got} against {want}");
     }
-    assert_eq!(snapshot.time_s, snapshot.steps as f64 * TIME_STEP_S);
+    // Simulated time is a running sum of steps, so it matches the product to rounding only.
+    assert!((snapshot.time_s - snapshot.steps as f64 * TIME_STEP_S).abs() < 1e-9);
 }
 
 #[test]
