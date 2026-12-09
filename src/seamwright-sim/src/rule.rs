@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The after-edit rule that keeps stored cloth and pins in step with the pattern.
+//!
+//! Every command edit runs the rule, so no command declares what kind of edit it made; the rule
+//! reads it from the document. A piece whose sampled boundary moved as one rigid motion of the
+//! pattern plane stays where it is in the world: the placement absorbs the motion and the stored
+//! mesh and the pins' anchors follow it in the pattern plane. Any other change to a piece's
+//! outline, holes or internal lines puts the piece back to flat at its placement. A placement
+//! changed by the edit itself carries the drape and the pins' held positions rigidly with the
+//! piece. The flat pattern stays the rest state: the rule never derives a rest shape from a drape.
+
+use glam::{DVec2, DVec3};
+use seamwright_cmd::CommandError;
+use seamwright_doc::cloth::{ClothKinds, ClothView, PinView};
+use seamwright_doc::pattern::{PatternGeometry, PieceView, Placement};
+use seamwright_doc::{Document, KindId, ObjectId, ParamName, Transaction, Value};
+
+use crate::mesh::{PARTICLE_DISTANCE_MM, PieceRings, piece_rings};
+use crate::rigid_motion;
+
+#[cfg(test)]
+mod tests;
+
+/// The parameter name `text`, one of the constants of this module.
+fn pn(text: &str) -> ParamName {
+    ParamName::new(text).expect("the parameter names of this module are valid")
+}
+
+/// Whether `kind` belongs to the pattern or the simulation namespace.
+fn in_scope(kind: &KindId) -> bool {
+    let text = kind.to_string();
+    text.starts_with("pattern.") || text.starts_with("sim.")
+}
+
+/// The placement of the piece `id` in `document`, when it is a readable piece.
+pub(crate) fn placement_of(document: &Document, id: ObjectId) -> Option<Placement> {
+    let object = document.object(id)?;
+    PieceView::read(object).ok().map(|view| view.placement)
+}
+
+/// The stored cloth objects of `piece` in `document` that read, with their ids.
+pub(crate) fn cloths_of(document: &Document, piece: ObjectId) -> Vec<(ObjectId, ClothView)> {
+    document
+        .objects_of_kind(&ClothKinds::new().cloth)
+        .filter_map(|object| Some((object.id(), ClothView::read(object).ok()?)))
+        .filter(|(_, view)| view.piece == piece)
+        .collect()
+}
+
+/// The pin objects of `piece` in `document` that read, with their ids.
+pub(crate) fn pins_of(document: &Document, piece: ObjectId) -> Vec<(ObjectId, PinView)> {
+    document
+        .objects_of_kind(&ClothKinds::new().pin)
+        .filter_map(|object| Some((object.id(), PinView::read(object).ok()?)))
+        .filter(|(_, view)| view.piece == piece)
+        .collect()
+}
+
+/// Every point of the sampled boundary of a piece in order: the outline, the holes, then the
+/// internal lines, in millimetres.
+fn flatten(rings: &PieceRings) -> Vec<DVec2> {
+    rings
+        .outline
+        .iter()
+        .chain(rings.holes.iter().flatten())
+        .chain(rings.lines.iter().flat_map(|line| line.points.iter()))
+        .copied()
+        .collect()
+}
+
+/// A list value of 3D points.
+fn points3(points: impl IntoIterator<Item = DVec3>) -> Value {
+    Value::List(points.into_iter().map(Value::Point3).collect())
+}
+
+/// Removes the cloth and the pins whose piece no longer exists.
+fn remove_orphans(tx: &mut Transaction<'_>) -> Result<(), CommandError> {
+    let kinds = ClothKinds::new();
+    let piece = pn("piece");
+    let orphans: Vec<ObjectId> = tx
+        .document()
+        .objects_of_kind(&kinds.cloth)
+        .chain(tx.document().objects_of_kind(&kinds.pin))
+        .filter(|object| match object.value(&piece) {
+            Some(Value::Ref(Some(id))) => tx.document().object(*id).is_none(),
+            _ => true,
+        })
+        .map(|object| object.id())
+        .collect();
+    for id in orphans {
+        tx.remove(id)?;
+    }
+    Ok(())
+}
+
+/// Carries the drape and the pins of `piece` from the placement `old` to `new`.
+fn carry_with_placement(
+    tx: &mut Transaction<'_>,
+    piece: ObjectId,
+    old: &Placement,
+    new: &Placement,
+) -> Result<(), CommandError> {
+    for (id, view) in cloths_of(tx.document(), piece) {
+        let positions = points3(view.positions.iter().map(|p| old.carry(new, *p)));
+        tx.set(id, &pn("positions"), positions)?;
+    }
+    for (id, view) in pins_of(tx.document(), piece) {
+        tx.set(id, &pn("held"), Value::Point3(old.carry(new, view.held)))?;
+    }
+    Ok(())
+}
+
+/// Absorbs the rigid 2D motion `motion` of the piece `piece` into its placement and moves the
+/// mesh vertices and pin anchors by it, leaving every world position alone.
+fn absorb_motion(
+    tx: &mut Transaction<'_>,
+    piece: ObjectId,
+    motion: crate::Rigid2d,
+) -> Result<(), CommandError> {
+    let Some(current) = placement_of(tx.document(), piece) else {
+        return Ok(());
+    };
+    let placed = current.after_rigid_2d(motion.angle, motion.offset);
+    tx.set(piece, &pn("position"), Value::Point3(placed.position))?;
+    tx.set(piece, &pn("rotation"), Value::Rotation(placed.rotation))?;
+    for (id, view) in cloths_of(tx.document(), piece) {
+        let vertices = Value::List(
+            view.vertices
+                .iter()
+                .map(|v| Value::Point(motion.apply(*v)))
+                .collect(),
+        );
+        tx.set(id, &pn("vertices"), vertices)?;
+    }
+    for (id, view) in pins_of(tx.document(), piece) {
+        tx.set(id, &pn("anchor"), Value::Point(motion.apply(view.anchor)))?;
+    }
+    Ok(())
+}
+
+/// Keeps stored cloth and pins consistent with what the edit did to the pattern.
+///
+/// Returns at once when no touched object is of a pattern or simulation kind, now or before the
+/// edit. Otherwise it removes the cloth and pins of removed pieces, carries the drape and the
+/// pins' held positions with a placement the edit changed, and, for a piece whose sampled boundary
+/// changed, either absorbs one rigid 2D motion of every boundary point into the placement (the
+/// piece stays still in 3D) or removes the piece's cloth (the piece is flat at its placement).
+/// Pins keep their anchors in that second case. Nothing is written when nothing changes. Source of
+/// the rigid fit: Kabsch 1976, "A solution for the best rotation to relate two sets of vectors",
+/// through [`rigid_motion`].
+///
+/// # Errors
+///
+/// The error of a refused edit step.
+pub(crate) fn keep_cloth_in_step(tx: &mut Transaction<'_>) -> Result<(), CommandError> {
+    let touched = tx.touched();
+    let mut relevant = touched.iter().any(|id| {
+        tx.document()
+            .object(*id)
+            .is_some_and(|object| in_scope(object.kind()))
+    });
+    let mut before = None;
+    let any_missing = touched.iter().any(|id| tx.document().object(*id).is_none());
+    if !relevant && any_missing {
+        let document = tx.before();
+        relevant = touched.iter().any(|id| {
+            document
+                .object(*id)
+                .is_some_and(|object| in_scope(object.kind()))
+        });
+        before = Some(document);
+    }
+    if !relevant {
+        return Ok(());
+    }
+    let before = before.unwrap_or_else(|| tx.before());
+    remove_orphans(tx)?;
+    let now = PatternGeometry::build(tx.document());
+    let old = PatternGeometry::build(&before);
+    for piece in now.pieces() {
+        let (Some(was), Some(is)) = (
+            placement_of(&before, piece.id),
+            placement_of(tx.document(), piece.id),
+        ) else {
+            continue;
+        };
+        if was != is {
+            carry_with_placement(tx, piece.id, &was, &is)?;
+        }
+    }
+    for piece in now.pieces() {
+        let Some(previous) = old.piece(piece.id) else {
+            continue;
+        };
+        let (was, is) = (
+            piece_rings(previous, PARTICLE_DISTANCE_MM),
+            piece_rings(piece, PARTICLE_DISTANCE_MM),
+        );
+        if was == is {
+            continue;
+        }
+        match rigid_motion(&flatten(&was), &flatten(&is)) {
+            Some(motion) => absorb_motion(tx, piece.id, motion)?,
+            None => {
+                for (id, _) in cloths_of(tx.document(), piece.id) {
+                    tx.remove(id)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
