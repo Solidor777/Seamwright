@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests of the hinge bending energy.
+
+use glam::{DMat3, DVec2, DVec3, dvec2, dvec3};
+
+use super::{Hinge, hinges};
+
+/// The central finite-difference step, metres.
+const STEP_M: f64 = 1e-7;
+
+/// A deterministic value in [-0.5, 0.5) for the index `i`.
+fn noise(i: usize) -> f64 {
+    ((i * i * 37 + i * 101 + 13) % 997) as f64 / 997.0 - 0.5
+}
+
+/// Vertices of a 3 by 3 grid with 50 mm spacing, metres.
+fn grid() -> Vec<DVec2> {
+    (0..9)
+        .map(|i| dvec2((i % 3) as f64 * 0.05, (i / 3) as f64 * 0.05))
+        .collect()
+}
+
+/// Two triangles per grid cell, eight in all.
+fn grid_triangles() -> Vec<[u32; 3]> {
+    let mut triangles = Vec::new();
+    for row in 0..2 {
+        for col in 0..2 {
+            let a = row * 3 + col;
+            triangles.push([a, a + 1, a + 4]);
+            triangles.push([a, a + 4, a + 3]);
+        }
+    }
+    triangles
+}
+
+/// The grid hinges at a bending stiffness of `bending_n_m`.
+fn grid_hinges(bending_n_m: f64) -> Vec<Hinge> {
+    hinges(&grid_triangles(), &grid(), bending_n_m)
+}
+
+/// The total bending energy of `x`.
+fn total(hinges: &[Hinge], x: &[DVec3]) -> f64 {
+    hinges.iter().map(|h| h.energy(x)).sum()
+}
+
+/// The grid lifted into 3D with the out-of-plane offsets `lift`, metres.
+fn lifted(lift: f64) -> Vec<DVec3> {
+    grid()
+        .iter()
+        .enumerate()
+        .map(|(i, p)| p.extend(lift * noise(i)))
+        .collect()
+}
+
+#[test]
+fn bending_energy_is_zero_for_any_flat_configuration() {
+    let hinges = grid_hinges(4.5e-6);
+    assert_eq!(hinges.len(), 8);
+    // The quadratic form cancels terms of size q |x|^2, so its rounding error is about 1e-16 of the
+    // energy of a bent state of similar size; the tolerance is 1e-12 of that energy.
+    let tolerance = 1e-12 * total(&hinges, &lifted(0.02));
+    let rest: Vec<DVec3> = grid().iter().map(|p| p.extend(0.0)).collect();
+    assert!(
+        total(&hinges, &rest).abs() <= tolerance,
+        "{}",
+        total(&hinges, &rest)
+    );
+    let turn = DMat3::from_rotation_z(0.9);
+    let moved: Vec<DVec3> = rest
+        .iter()
+        .map(|p| turn * *p + dvec3(0.4, -0.1, 0.0))
+        .collect();
+    assert!(
+        total(&hinges, &moved).abs() <= tolerance,
+        "{}",
+        total(&hinges, &moved)
+    );
+    let tilted = DMat3::from_axis_angle(dvec3(1.0, 2.0, 3.0).normalize(), 1.1);
+    let moved: Vec<DVec3> = rest
+        .iter()
+        .map(|p| tilted * *p + dvec3(0.4, -0.1, 0.2))
+        .collect();
+    assert!(
+        total(&hinges, &moved).abs() <= tolerance,
+        "{}",
+        total(&hinges, &moved)
+    );
+}
+
+#[test]
+fn bending_gradient_and_hessian_match_finite_differences() {
+    let hinges = grid_hinges(4.5e-6);
+    let x = lifted(0.02);
+    for hinge in &hinges {
+        let g = hinge.gradient(&x);
+        let h = hinge.hessian();
+        for (i, &v) in hinge.vertices.iter().enumerate() {
+            for axis in 0..3 {
+                let (mut plus, mut minus) = (x.clone(), x.clone());
+                plus[v as usize][axis] += STEP_M;
+                minus[v as usize][axis] -= STEP_M;
+                let numeric = (hinge.energy(&plus) - hinge.energy(&minus)) / (2.0 * STEP_M);
+                let scale = g.iter().map(|w| w.abs().max_element()).fold(0.0, f64::max);
+                assert!(
+                    (numeric - g[i][axis]).abs() <= 1e-6 * scale,
+                    "gradient {numeric} {} {scale}",
+                    g[i][axis]
+                );
+                let (gp, gm) = (hinge.gradient(&plus), hinge.gradient(&minus));
+                let top = h.iter().flatten().fold(0.0_f64, |a, b| a.max(b.abs()));
+                for (k, (p, m)) in gp.iter().zip(&gm).enumerate() {
+                    let numeric = (p[axis] - m[axis]) / (2.0 * STEP_M);
+                    assert!((numeric - h[k][i]).abs() <= 1e-5 * top, "hessian");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn bending_energy_scales_with_the_stiffness() {
+    let x = lifted(0.02);
+    let single = total(&grid_hinges(1.0e-6), &x);
+    let triple = total(&grid_hinges(3.0e-6), &x);
+    assert!(single > 0.0);
+    assert!((triple - 3.0 * single).abs() <= 1e-9 * triple);
+}
+
+#[test]
+fn a_boundary_edge_is_no_hinge() {
+    let rest = vec![
+        dvec2(0.0, 0.0),
+        dvec2(0.1, 0.0),
+        dvec2(0.0, 0.1),
+        dvec2(0.1, 0.1),
+    ];
+    assert_eq!(hinges(&[[0, 1, 2]], &rest, 1.0).len(), 0);
+    let two = hinges(&[[0, 1, 2], [1, 3, 2]], &rest, 1.0);
+    assert_eq!(two.len(), 1);
+    assert_eq!(two[0].vertices[..2], [1, 2]);
+}

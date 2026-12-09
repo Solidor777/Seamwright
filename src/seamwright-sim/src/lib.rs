@@ -5,4 +5,9 @@
 //! its boundary. Among the workspace crates this crate may depend only on `seamwright-geom`,
 //! `seamwright-doc` and `seamwright-cmd`.
 
+#[cfg(test)]
+mod energy;
+mod fabric;
 pub mod mesh;
+
+pub use fabric::{COTTON, Fabric};
