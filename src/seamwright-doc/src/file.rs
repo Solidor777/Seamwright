@@ -335,6 +335,12 @@ pub enum LoadWarning {
         /// The located fault.
         error: ReadError,
     },
+    /// A stored cloth mesh that does not read or no longer lies on its piece is removed; the piece
+    /// loads flat.
+    ClothDiscarded {
+        /// The removed cloth object.
+        cloth: ObjectId,
+    },
 }
 
 /// Why a stored undo history is dropped on load.

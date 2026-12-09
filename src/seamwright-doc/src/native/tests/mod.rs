@@ -14,6 +14,7 @@ use crate::{
     ParamType, ParamValues, SectionMigration, SectionSchema, Unit, Value, native,
 };
 
+mod cloth;
 mod opaque;
 mod robustness;
 mod round_trip;
