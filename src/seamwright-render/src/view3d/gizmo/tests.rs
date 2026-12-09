@@ -2,7 +2,7 @@
 use glam::{DMat3, DVec2, DVec3};
 use seamwright_geom::{Solid, SolidShape, rotation_matrix};
 
-use std::f64::consts::{FRAC_PI_4, PI};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 use seamwright_doc::view::{Projection, ViewCamera};
 
@@ -808,5 +808,63 @@ fn hit_and_drag_from_each_side_camera() {
     ] {
         let camera = side_camera(side, centre, 400.0, 4.0 / 3.0).unwrap();
         check_handles(&camera, centre, &format!("{side:?}"));
+    }
+}
+
+#[test]
+fn drag_placements_moves_along_an_arrow_like_drag() {
+    let gizmo = gizmo_at(GizmoMode::Move, &[sphere(50.0, DVec3::ZERO)]);
+    let pointer = between(
+        DVec3::new(100.0, 0.0, 0.0),
+        DVec3::new(150.0, 0.0, 0.0),
+        false,
+    );
+    let start = [(DVec3::new(10.0, 20.0, 30.0), DVec3::new(0.1, 0.2, 0.3))];
+    let result = gizmo.drag_placements(
+        Handle::Arrow(Axis::X),
+        &start,
+        pointer,
+        &Camera::fixed(),
+        VIEWPORT,
+    );
+    assert_vec(result[0].0, DVec3::new(60.0, 20.0, 30.0));
+    assert_vec(result[0].1, start[0].1);
+}
+
+#[test]
+fn drag_placements_turns_about_the_gizmo_centre() {
+    let position = DVec3::new(120.0, 10.0, -40.0);
+    let rotation = DVec3::new(0.2, 0.4, -0.3);
+    let ball = Solid::new(SolidShape::Sphere { radius: 50.0 }, position, rotation, 1.0).unwrap();
+    let gizmo = Gizmo {
+        mode: GizmoMode::Rotate,
+        centre: DVec3::new(-30.0, 0.0, 20.0),
+        axes: DMat3::IDENTITY,
+        snap: GizmoSnap::default(),
+    };
+    let c = gizmo.centre;
+    let turn = DMat3::from_rotation_y(FRAC_PI_2);
+    let pointer = between(c + DVec3::X * 100.0, c + turn * (DVec3::X * 100.0), false);
+    let by_solid = drag(&gizmo, Handle::Ring(Axis::Y), &[ball], pointer);
+    let by_pair = gizmo.drag_placements(
+        Handle::Ring(Axis::Y),
+        &[(position, rotation)],
+        pointer,
+        &Camera::fixed(),
+        VIEWPORT,
+    );
+    assert_vec(by_pair[0].0, by_solid[0].position());
+    assert_vec(by_pair[0].1, by_solid[0].rotation());
+    assert!((by_pair[0].0 - position).length() > 1.0);
+}
+
+#[test]
+fn drag_placements_ignores_the_scale_handles() {
+    let gizmo = gizmo_at(GizmoMode::Scale, &[sphere(50.0, DVec3::ZERO)]);
+    let start = [(DVec3::new(10.0, 20.0, 30.0), DVec3::new(0.1, 0.2, 0.3))];
+    let pointer = between(DVec3::X * 90.0, DVec3::X * 180.0, false);
+    for handle in [Handle::ScaleBox(Axis::X), Handle::ScaleCentre] {
+        let result = gizmo.drag_placements(handle, &start, pointer, &Camera::fixed(), VIEWPORT);
+        assert_eq!(result, start.to_vec());
     }
 }

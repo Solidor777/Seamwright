@@ -5,6 +5,23 @@ use glam::DVec3;
 use seamwright_doc::ObjectId;
 use seamwright_geom::{Ray3, Solid};
 
+/// One cloth for [pick_cloth]: its piece id, world vertices in millimetres and triangles as vertex
+/// indices.
+type ClothRef<'a> = (ObjectId, &'a [DVec3], &'a [[u32; 3]]);
+
+/// The nearest cloth triangle a ray meets.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClothHit {
+    /// The piece whose cloth was hit.
+    pub piece: ObjectId,
+    /// The index of the hit triangle in the piece's triangle list.
+    pub triangle: usize,
+    /// The hit point, in millimetres.
+    pub point: DVec3,
+    /// The ray parameter of the hit, in millimetres along the unit direction.
+    pub distance: f64,
+}
+
 /// The id of the solid the ray meets first, or `None` when it meets none. When two hits are
 /// equally near, the one listed first wins.
 ///
@@ -60,6 +77,77 @@ fn nearest_hit<'a, K>(
         }
     }
     best
+}
+
+/// The nearest triangle of any cloth that the ray meets, from either side, or `None` when it meets
+/// none. Each cloth is a piece id, its world vertices in millimetres and its triangles as vertex
+/// indices; the earlier listed cloth wins a tie. Algorithm: Moller and Trumbore 1997, "Fast,
+/// minimum storage ray-triangle intersection", with no back-face culling because a draped sheet
+/// is seen from both sides.
+///
+/// # Examples
+///
+/// ```
+/// use glam::DVec3;
+/// use seamwright_doc::ObjectId;
+/// use seamwright_geom::Ray3;
+/// use seamwright_render::view3d::pick_cloth;
+///
+/// let vertices = [
+///     DVec3::new(0.0, 0.0, 0.0),
+///     DVec3::new(100.0, 0.0, 0.0),
+///     DVec3::new(0.0, 100.0, 0.0),
+/// ];
+/// let triangles = [[0, 1, 2]];
+/// let id = ObjectId::from_raw(1).unwrap();
+/// let ray = Ray3::new(DVec3::new(10.0, 10.0, 50.0), DVec3::NEG_Z).unwrap();
+/// let hit = pick_cloth(&[(id, &vertices, &triangles)], &ray).unwrap();
+/// assert_eq!((hit.piece, hit.triangle), (id, 0));
+/// assert!((hit.distance - 50.0).abs() < 1e-9);
+/// ```
+pub fn pick_cloth(cloths: &[ClothRef<'_>], ray: &Ray3) -> Option<ClothHit> {
+    let mut best: Option<ClothHit> = None;
+    for (piece, vertices, triangles) in cloths {
+        for (triangle, corners) in triangles.iter().enumerate() {
+            let [a, b, c] = corners.map(|i| vertices[i as usize]);
+            if let Some(distance) = triangle_hit(a, b, c, ray)
+                && best.is_none_or(|hit| distance < hit.distance)
+            {
+                best = Some(ClothHit {
+                    piece: *piece,
+                    triangle,
+                    point: ray.at(distance),
+                    distance,
+                });
+            }
+        }
+    }
+    best
+}
+
+/// The ray parameter at which the ray meets the triangle `a b c`, or `None` for a miss, a ray
+/// parallel to the triangle or a hit behind the origin (Moller and Trumbore 1997).
+fn triangle_hit(a: DVec3, b: DVec3, c: DVec3, ray: &Ray3) -> Option<f64> {
+    let e1 = b - a;
+    let e2 = c - a;
+    let p = ray.dir.cross(e2);
+    let det = e1.dot(p);
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let inv = 1.0 / det;
+    let s = ray.origin - a;
+    let u = s.dot(p) * inv;
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let q = s.cross(e1);
+    let v = ray.dir.dot(q) * inv;
+    if v < 0.0 || u + v > 1.0 {
+        return None;
+    }
+    let t = e2.dot(q) * inv;
+    (t >= 0.0).then_some(t)
 }
 
 /// The middle of the box that holds the bounds of every solid, in millimetres, or `None` for no

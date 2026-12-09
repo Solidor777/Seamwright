@@ -20,4 +20,4 @@ pub use navigate::{
     GizmoAxes, ORBIT_RADIANS_PER_POINT, PivotMode, TILT_LIMIT, bounding_sphere, frame, orbit,
     orbit_pivot, pan, side_camera, zoom,
 };
-pub use pick::{first_hit, pick, selection_centre};
+pub use pick::{ClothHit, first_hit, pick, pick_cloth, selection_centre};
