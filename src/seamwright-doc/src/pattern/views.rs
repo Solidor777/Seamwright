@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Typed reads of pattern objects and the curves a segment draws.
 
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 use seamwright_geom::{Conic, CubicBez, Curve, GeomError, LineSeg, catmull_rom};
 
 use crate::pattern::{
     ContourRole, KIND_CONTOUR, KIND_GUIDE, KIND_PIECE, KIND_POINT, KIND_SEGMENT, PatternError,
-    SegmentShape,
+    Placement, SegmentShape,
 };
 use crate::{Object, ObjectId, ParamName, Value};
 
@@ -61,6 +61,22 @@ fn number(object: &Object, param: &'static str) -> Result<f64, PatternError> {
 fn point(object: &Object, param: &'static str) -> Result<DVec2, PatternError> {
     match value(object, param)? {
         Value::Point(point) => Ok(*point),
+        _ => Err(bad_value(object, param)),
+    }
+}
+
+/// The 3D point parameter `param`, in millimetres.
+fn point3(object: &Object, param: &'static str) -> Result<DVec3, PatternError> {
+    match value(object, param)? {
+        Value::Point3(point) => Ok(*point),
+        _ => Err(bad_value(object, param)),
+    }
+}
+
+/// The rotation parameter `param`, in radians about world X, then Y, then Z.
+fn rotation(object: &Object, param: &'static str) -> Result<DVec3, PatternError> {
+    match value(object, param)? {
+        Value::Rotation(angles) => Ok(*angles),
         _ => Err(bad_value(object, param)),
     }
 }
@@ -366,6 +382,8 @@ pub struct PieceView {
     pub outline: ObjectId,
     /// The contours drawn inside the piece.
     pub internals: Vec<ObjectId>,
+    /// Where the flat pattern stands in the world.
+    pub placement: Placement,
     /// Whether edits to the object are refused.
     pub locked: bool,
 }
@@ -403,6 +421,7 @@ impl PieceView {
             name: text(object, "name")?,
             outline: required_ref(object, "outline")?,
             internals: ref_list(object, "internals")?,
+            placement: Placement::new(point3(object, "position")?, rotation(object, "rotation")?),
             locked: flag(object, "locked")?,
         })
     }
