@@ -498,3 +498,73 @@ fn cancel_gesture_ignores_other_gestures() {
     assert_eq!(editor.document().content(), before.content());
     assert_eq!(editor.history().undo_len(), 3);
 }
+
+/// No gesture is open at the start, the last edit's gesture is open after it, and undo closes it.
+#[test]
+fn open_gesture_is_the_gesture_of_the_last_edit_until_undo() {
+    let mut editor = Editor::new(geo_catalog());
+    assert_eq!(editor.open_gesture(), None);
+    let id = add_note(&mut editor);
+    let gesture = GestureId::fresh();
+    resize(&mut editor, id, 20.0, Some(gesture));
+    assert_eq!(editor.open_gesture(), Some(gesture));
+    assert_eq!(editor.undo(), Ok(true));
+    assert_eq!(editor.open_gesture(), None);
+}
+
+/// `before` equals the document taken before the edit, whatever the edit set, inserted or removed.
+#[test]
+fn before_is_the_document_when_the_transaction_began() {
+    let mut editor = Editor::new(geo_catalog());
+    let kept = add_note(&mut editor);
+    let removed = add_note(&mut editor);
+    let original = editor.document().clone();
+    let (inserted, before) = editor
+        .edit(&msg("geo.mixed"), None, |tx| {
+            tx.set(kept, &p("width"), Value::mm(20.0))?;
+            tx.set(kept, &p("width"), Value::mm(30.0))?;
+            let inserted = tx.insert(&note(), ParamValues::new())?;
+            tx.remove(removed)?;
+            Ok::<_, EditError>((inserted, tx.before()))
+        })
+        .unwrap();
+    assert_eq!(before.content(), original.content());
+    assert!(before.object(inserted).is_none());
+    assert!(before.object(removed).is_some());
+    assert_eq!(
+        before.object(kept).and_then(|o| o.value(&p("width"))),
+        Some(&Value::mm(10.0))
+    );
+}
+
+/// Inserted, set and removed ids are listed once each, ascending.
+#[test]
+fn touched_lists_inserted_set_and_removed_ids_once_in_order() {
+    let mut editor = Editor::new(geo_catalog());
+    let a = add_note(&mut editor);
+    let c = add_note(&mut editor);
+    let (b, ids) = editor
+        .edit(&msg("geo.mixed"), None, |tx| {
+            let b = tx.insert(&note(), ParamValues::new())?;
+            tx.set(a, &p("width"), Value::mm(20.0))?;
+            tx.set(a, &p("width"), Value::mm(30.0))?;
+            tx.remove(c)?;
+            Ok::<_, EditError>((b, tx.touched()))
+        })
+        .unwrap();
+    assert_eq!(ids, vec![a, c, b]);
+}
+
+/// A set to the value the object already holds records nothing, so nothing is touched.
+#[test]
+fn a_set_to_the_same_value_touches_nothing() {
+    let mut editor = Editor::new(geo_catalog());
+    let id = add_note(&mut editor);
+    let touched = editor
+        .edit(&msg("geo.same"), None, |tx| {
+            tx.set(id, &p("width"), Value::mm(10.0))?;
+            Ok::<_, EditError>(tx.touched())
+        })
+        .unwrap();
+    assert!(touched.is_empty());
+}

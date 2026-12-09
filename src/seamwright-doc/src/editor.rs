@@ -5,6 +5,7 @@
 //! a failing closure is rolled back, and a successful one becomes an undo step. Because the
 //! transaction records exactly what it applies, undo and redo restore the document exactly.
 
+use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
@@ -150,6 +151,20 @@ impl Editor {
     /// ```
     pub fn document(&self) -> &Document {
         &self.document
+    }
+
+    /// The gesture the next edit merges into when it carries the same gesture: the gesture of the
+    /// edit recorded most recently, until an undo or a redo.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// let editor = seamwright_doc::Editor::new(Arc::new(seamwright_doc::Catalog::new()));
+    /// assert_eq!(editor.open_gesture(), None);
+    /// ```
+    pub fn open_gesture(&self) -> Option<GestureId> {
+        self.open_gesture
     }
 
     /// The undo history.
@@ -419,6 +434,66 @@ impl Transaction<'_> {
     /// ```
     pub fn document(&self) -> &Document {
         self.document
+    }
+
+    /// A copy of the document as it was when the transaction began.
+    ///
+    /// The copy is the current document with this transaction's recorded operations reverted,
+    /// newest first.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use seamwright_doc::*;
+    /// # let mut catalog = Catalog::new();
+    /// # catalog.add_section(SectionSchema::new(Namespace::new("geo").unwrap(), 1)).unwrap();
+    /// # let note = KindId::parse("geo.note").unwrap();
+    /// # catalog.add_kind(KindSchema { id: note.clone(), label: "Note".into(), params: ParamSchema::empty() }).unwrap();
+    /// # let (catalog, label) = (Arc::new(catalog), Message::parse("geo.add_note").unwrap());
+    /// let mut editor = Editor::new(catalog);
+    /// let before_len = editor.edit(&label, None, |tx| {
+    ///     tx.insert(&note, ParamValues::new())?;
+    ///     Ok::<usize, EditError>(tx.before().len())
+    /// });
+    /// assert_eq!(before_len, Ok(0));
+    /// ```
+    pub fn before(&self) -> Document {
+        let mut document = self.document.clone();
+        let reverted = undo_all(&self.ops, &mut document);
+        debug_assert!(reverted, "recorded operations revert cleanly");
+        document
+    }
+
+    /// Ids this transaction inserted, set or removed, ascending, each once.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use seamwright_doc::*;
+    /// # let mut catalog = Catalog::new();
+    /// # catalog.add_section(SectionSchema::new(Namespace::new("geo").unwrap(), 1)).unwrap();
+    /// # let note = KindId::parse("geo.note").unwrap();
+    /// # catalog.add_kind(KindSchema { id: note.clone(), label: "Note".into(), params: ParamSchema::empty() }).unwrap();
+    /// # let (catalog, label) = (Arc::new(catalog), Message::parse("geo.add_note").unwrap());
+    /// let mut editor = Editor::new(catalog);
+    /// let (id, touched) = editor.edit(&label, None, |tx| {
+    ///     let id = tx.insert(&note, ParamValues::new())?;
+    ///     Ok::<_, EditError>((id, tx.touched()))
+    /// }).unwrap();
+    /// assert_eq!(touched, vec![id]);
+    /// ```
+    pub fn touched(&self) -> Vec<ObjectId> {
+        let ids: BTreeSet<ObjectId> = self
+            .ops
+            .iter()
+            .map(|op| match op {
+                Op::Insert(object) | Op::Remove(object) => object.id(),
+                Op::Set { id, .. } => *id,
+            })
+            .collect();
+        ids.into_iter().collect()
     }
 
     /// The catalog the edit's values are checked against.
