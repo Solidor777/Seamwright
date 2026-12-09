@@ -58,7 +58,7 @@ pub(crate) fn pins_of(document: &Document, piece: ObjectId) -> Vec<(ObjectId, Pi
 
 /// Every point of the sampled boundary of a piece in order: the outline, the holes, then the
 /// internal lines, in millimetres.
-fn flatten(rings: &PieceRings) -> Vec<DVec2> {
+pub(crate) fn flatten(rings: &PieceRings) -> Vec<DVec2> {
     rings
         .outline
         .iter()

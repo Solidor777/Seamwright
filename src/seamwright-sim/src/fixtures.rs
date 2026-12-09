@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Shared fixtures of the cloth, scene and document-mod tests: a session over the built-in mods,
 //! the simulation kinds and two commands that insert a stored cloth or pin, and a session over the
-//! document half of the simulation mod.
+//! document half of the simulation mod, and a session over the whole simulation mod.
 
 use std::sync::Arc;
 
@@ -18,7 +18,7 @@ use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::{Document, KindId, ObjectId, ParamName, ParamValues, Value};
 
 use crate::sim_mod::register_document;
-use crate::{FlatMeshes, piece_cloths};
+use crate::{FlatMeshes, SimControl, SimMod, piece_cloths};
 
 /// Registers the simulation section and kinds, and one command per kind that inserts an object
 /// with the given values, standing in for the simulation mod.
@@ -142,6 +142,20 @@ impl Mod for SimDocument {
 pub(crate) fn document_session() -> Session {
     let mods = builtin_mods();
     let sim = SimDocument;
+    let all = mods
+        .iter()
+        .map(|a_mod| a_mod.as_ref())
+        .chain([&sim as &dyn Mod]);
+    let mut session = Session::new(Arc::new(Registry::from_mods(all).unwrap()));
+    let editor = session.new_editor();
+    session.add_document(editor, None, Vec::new());
+    session
+}
+
+/// A session over the built-in mods and the simulation mod with one new document active.
+pub(crate) fn sim_session(control: &SimControl) -> Session {
+    let mods = builtin_mods();
+    let sim = SimMod::new(control.clone());
     let all = mods
         .iter()
         .map(|a_mod| a_mod.as_ref())

@@ -8,16 +8,17 @@
 use std::sync::Arc;
 
 use seamwright_cmd::{
-    CommandContext, CommandDef, CommandError, CommandId, DeleteRule, MessageDef, Registrar,
+    CommandContext, CommandDef, CommandError, CommandId, DeleteRule, MessageDef, Mod, Registrar,
     RegistryError,
 };
-use seamwright_doc::cloth::{ClothKinds, kind_schemas};
+use seamwright_doc::cloth::{ClothKinds, NAMESPACE, SECTION_VERSION, kind_schemas};
 use seamwright_doc::pattern::{KIND_PIECE, PatternGeometry};
 use seamwright_doc::{
     KindId, Message, ObjectId, ParamDef, ParamName, ParamSchema, ParamType, ParamValues,
     QualifiedName, Value,
 };
 
+use crate::control::{SimControl, simulate_def};
 use crate::flat_positions;
 use crate::mesh::PieceMesh;
 use crate::rule::{cloths_of, keep_cloth_in_step, pins_of, placement_of};
@@ -43,17 +44,17 @@ fn pn(text: &str) -> ParamName {
 }
 
 /// The qualified name `text`, one of the constants of this module.
-fn qn(text: &str) -> QualifiedName {
+pub(crate) fn qn(text: &str) -> QualifiedName {
     QualifiedName::parse(text).expect("the key constants of this module are qualified names")
 }
 
 /// The command id `text`, one of the constants of this module.
-fn command_id(text: &str) -> CommandId {
+pub(crate) fn command_id(text: &str) -> CommandId {
     CommandId::parse(text).expect("the command id constants are qualified names")
 }
 
 /// Whether the active document has a piece.
-fn has_piece(session: &seamwright_cmd::Session) -> bool {
+pub(crate) fn has_piece(session: &seamwright_cmd::Session) -> bool {
     let piece = KindId::parse(KIND_PIECE).expect("the piece kind id is a qualified name");
     session.active_document().is_some_and(|open| {
         open.editor()
@@ -202,4 +203,40 @@ pub(crate) fn register_document(registrar: &mut Registrar<'_>) -> Result<(), Reg
         qn(MSG_NOT_A_PIECE),
         "The pin must be on a piece.",
     ))
+}
+
+/// The simulation mod: the cloth and pin kinds, the commands that reset the cloth and add a pin,
+/// and the Simulate command that runs the cloth beside the interface.
+pub struct SimMod {
+    /// The runs the Simulate command starts and the interface reads.
+    control: SimControl,
+}
+
+impl SimMod {
+    /// The simulation mod over `control`, which the interface keeps to read the runs.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_sim::{SimControl, SimMod};
+    ///
+    /// let _mod = SimMod::new(SimControl::new());
+    /// ```
+    pub fn new(control: SimControl) -> SimMod {
+        SimMod { control }
+    }
+}
+
+impl Mod for SimMod {
+    /// The namespace `sim`.
+    fn namespace(&self) -> &str {
+        NAMESPACE
+    }
+
+    /// Registers the simulation section, the document half and `sim.simulate`.
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        registrar.section(SECTION_VERSION, None)?;
+        register_document(registrar)?;
+        registrar.command(simulate_def(&self.control))
+    }
 }
