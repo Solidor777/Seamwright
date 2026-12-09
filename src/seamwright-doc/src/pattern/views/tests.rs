@@ -7,7 +7,7 @@ use crate::fixtures::{
     segment_view,
 };
 use crate::{EditError, Editor};
-use glam::dvec2;
+use glam::{DVec3, dvec2};
 use seamwright_geom::ParamCurve;
 
 /// Views read the parameters of their kind and refuse an object of another kind.
@@ -39,6 +39,33 @@ fn views_read_objects_and_refuse_wrong_kinds() {
             object: p,
             expected: "segment"
         }
+    );
+}
+
+/// A piece view carries the placement the piece stores.
+#[test]
+fn piece_view_reads_the_placement() {
+    let mut ed = Editor::new(pattern_catalog());
+    let piece = ed
+        .edit(&label(), None, |tx| {
+            let piece = insert_rect_piece(tx, DVec2::ZERO, dvec2(10.0, 5.0), "Back");
+            tx.set(
+                piece,
+                &ParamName::new("position").unwrap(),
+                Value::Point3(DVec3::new(1.0, 2.0, 3.0)),
+            )?;
+            tx.set(
+                piece,
+                &ParamName::new("rotation").unwrap(),
+                Value::Rotation(DVec3::new(0.1, 0.2, 0.3)),
+            )?;
+            Ok::<_, EditError>(piece)
+        })
+        .unwrap();
+    let view = PieceView::read(ed.document().object(piece).unwrap()).unwrap();
+    assert_eq!(
+        view.placement,
+        Placement::new(DVec3::new(1.0, 2.0, 3.0), DVec3::new(0.1, 0.2, 0.3))
     );
 }
 

@@ -66,6 +66,7 @@ fn every_pattern_kind_groups_its_parameters_as_listed() {
             "pattern.piece",
             &[
                 ("pattern.piece", &["name", "outline", "internals"]),
+                ("pattern.placement", &["position", "rotation"]),
                 ("pattern.lock", &["locked"]),
             ],
         ),
@@ -102,4 +103,26 @@ fn every_pattern_kind_groups_its_parameters_as_listed() {
             .collect();
         assert_eq!(found, want, "{kind}");
     }
+}
+
+/// The piece schema holds the placement group with the default placement.
+#[test]
+fn piece_schema_has_the_placement_group_with_its_defaults() {
+    let cat = pattern_catalog();
+    let schema = &cat.kind(&PatternKinds::new().piece).unwrap().params;
+    let group = schema
+        .groups()
+        .iter()
+        .find(|g| g.id.to_string() == "pattern.placement")
+        .unwrap();
+    assert_eq!(group.label, "3D placement");
+    assert_eq!(
+        schema.get(&pn("position")).unwrap().default,
+        Some(Value::Point3(DVec3::new(0.0, 0.0, 300.0)))
+    );
+    assert_eq!(
+        schema.get(&pn("rotation")).unwrap().default,
+        Some(Value::Rotation(DVec3::ZERO))
+    );
+    assert_eq!(SECTION_VERSION, 1);
 }

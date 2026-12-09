@@ -281,23 +281,17 @@ fn transform_refuses_lists_of_the_wrong_length() {
     assert_eq!(document(&session).content(), before.content());
 }
 
-/// An object that is not a primitive refuses the run and changes nothing.
+/// An object that is neither a primitive nor a piece refuses the run and changes nothing.
 #[test]
-fn transform_refuses_an_object_that_is_not_a_primitive() {
+fn transform_still_refuses_a_point() {
     let mut session = scene_session();
     run(&mut session, CMD_ADD_CONE, &[]).unwrap();
-    let size = [("width", Value::mm(10.0)), ("height", Value::mm(10.0))];
-    run(&mut session, "pattern.create_rectangle", &size).unwrap();
-    let piece = session
-        .active_document()
-        .unwrap()
-        .selection()
-        .primary()
-        .unwrap();
+    add_rectangle(&mut session);
+    let point = of_kind(&session, "pattern.point")[0];
     let cone = of_kind(&session, KIND_CONE)[0];
     let before = document(&session).clone();
     let params = [
-        ("objects", Value::RefList(vec![cone, piece])),
+        ("objects", Value::RefList(vec![cone, point])),
         (
             "scale",
             Value::List(vec![Value::number(2.0), Value::number(2.0)]),
@@ -309,6 +303,64 @@ fn transform_refuses_an_object_that_is_not_a_primitive() {
         "{error:?}"
     );
     assert_eq!(document(&session).content(), before.content());
+}
+
+/// A rectangular piece through the pattern command; returns its id.
+fn add_rectangle(session: &mut Session) -> ObjectId {
+    let size = [("width", Value::mm(10.0)), ("height", Value::mm(10.0))];
+    run(session, "pattern.create_rectangle", &size).unwrap();
+    session
+        .active_document()
+        .unwrap()
+        .selection()
+        .primary()
+        .unwrap()
+}
+
+/// A transform sets a piece's position and rotation, and undo restores the document.
+#[test]
+fn transform_moves_and_turns_a_piece_and_undo_restores_it() {
+    let mut session = scene_session();
+    let piece = add_rectangle(&mut session);
+    let before = document(&session).clone();
+    let params = [
+        ("objects", Value::RefList(vec![piece])),
+        ("position", vectors(&[(10.0, 20.0, 30.0)], Value::Point3)),
+        ("rotation", vectors(&[(0.1, 0.2, 0.3)], Value::Rotation)),
+    ];
+    run(&mut session, CMD_TRANSFORM, &params).unwrap();
+    assert_eq!(
+        value(&session, piece, "position"),
+        Value::Point3(DVec3::new(10.0, 20.0, 30.0))
+    );
+    assert_eq!(
+        value(&session, piece, "rotation"),
+        Value::Rotation(DVec3::new(0.1, 0.2, 0.3))
+    );
+    run(&mut session, CMD_UNDO, &[]).unwrap();
+    assert_eq!(document(&session).content(), before.content());
+}
+
+/// A scale or size entry is skipped for a piece while a cube beside it takes it.
+#[test]
+fn transform_skips_scale_and_size_entries_for_a_piece() {
+    let mut session = scene_session();
+    run(&mut session, CMD_ADD_CUBE, &[]).unwrap();
+    let piece = add_rectangle(&mut session);
+    let cube = of_kind(&session, KIND_CUBE)[0];
+    let piece_before = document(&session).object(piece).unwrap().clone();
+    let params = [
+        ("objects", Value::RefList(vec![cube, piece])),
+        (
+            "scale",
+            Value::List(vec![Value::number(2.0), Value::number(2.0)]),
+        ),
+        ("width", lengths(&[50.0, 60.0])),
+    ];
+    run(&mut session, CMD_TRANSFORM, &params).unwrap();
+    assert_eq!(value(&session, cube, "scale"), Value::number(2.0));
+    assert_eq!(value(&session, cube, "width"), Value::mm(50.0));
+    assert_eq!(*document(&session).object(piece).unwrap(), piece_before);
 }
 
 /// A locked primitive among the targets refuses the whole delete and removes nothing.
