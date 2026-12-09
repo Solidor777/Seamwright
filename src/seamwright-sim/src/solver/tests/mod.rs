@@ -2,11 +2,14 @@
 //! Shared scene builders and measurements for the solver tests.
 
 mod cantilever;
+mod cube;
 mod hanging;
+mod sphere;
 mod stepping;
 
-use glam::{DVec2, DVec3, dvec2};
+use glam::{DVec2, DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
+use seamwright_geom::Solid;
 
 use super::{SimPiece, SimScene, Solver};
 use crate::fabric::{COTTON, Fabric};
@@ -63,6 +66,37 @@ pub(super) fn solver(piece: SimPiece, fabric: Fabric) -> Solver {
 /// A solver over one piece of the default fabric with no solids.
 pub(super) fn cotton_solver(piece: SimPiece) -> Solver {
     solver(piece, COTTON)
+}
+
+/// A solver over a horizontal square of side `side_mm` at height `height_mm` (millimetres) in the
+/// default fabric, with `solids` and no pins. Pattern (x, y) maps to world (x - side/2, height,
+/// -(y - side/2)).
+pub(super) fn horizontal_square_over(
+    solids: Vec<Solid>,
+    side_mm: f64,
+    height_mm: f64,
+) -> (PieceMesh, Solver) {
+    let mesh = rectangle(side_mm, side_mm, 20.0);
+    let half = side_mm / 2.0;
+    let piece = piece(
+        &mesh,
+        |p| dvec3(p.x - half, height_mm, -(p.y - half)),
+        |_| false,
+    );
+    let solver = Solver::new(SimScene {
+        pieces: vec![piece],
+        solids,
+        fabric: COTTON,
+    });
+    (mesh, solver)
+}
+
+/// The smallest signed distance from any of `positions` to `solid`, millimetres.
+pub(super) fn min_signed_distance(solid: &Solid, positions: &[DVec3]) -> f64 {
+    positions
+        .iter()
+        .map(|&p| solid.signed_distance(p).distance)
+        .fold(f64::INFINITY, f64::min)
 }
 
 /// Steps `solver` until it reports settled, at most `limit` steps; the step count when it settled.

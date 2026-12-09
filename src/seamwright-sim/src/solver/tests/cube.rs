@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! A square of fabric dropped over a cube on the ground comes to rest draped over it.
+
+use glam::dvec3;
+use seamwright_geom::{Solid, SolidShape};
+
+use super::{horizontal_square_over, min_signed_distance, steps_to_settle};
+
+/// A cube of side 200 mm standing on the ground, centred on the Y axis.
+fn cube() -> Solid {
+    Solid::new(
+        SolidShape::Cuboid {
+            width: 200.0,
+            height: 200.0,
+            depth: 200.0,
+        },
+        dvec3(0.0, 0.0, 0.0),
+        dvec3(0.0, 0.0, 0.0),
+        1.0,
+    )
+    .unwrap()
+}
+
+#[test]
+fn square_drapes_over_a_cube_and_settles() {
+    // Pass: settled within 2400 steps (10 s); every vertex has signed distance >= -0.5 mm; every
+    // vertex with |x| <= 80 mm and |z| <= 80 mm has y within 8 mm of 202 mm (top face plus the
+    // 2 mm collision thickness). The 8 mm admits the wrinkles that the hanging sides pull up near
+    // the top edges.
+    let cube = cube();
+    let (_, mut solver) = horizontal_square_over(vec![cube], 500.0, 300.0);
+    let steps = steps_to_settle(&mut solver, 2400);
+    assert!(steps.is_some(), "not settled in 2400 steps");
+    let now = &solver.positions_mm()[0];
+    let min = min_signed_distance(&cube, now);
+    assert!(min >= -0.5, "deepest vertex is {min} mm inside");
+    let top: Vec<_> = now
+        .iter()
+        .filter(|p| p.x.abs() <= 80.0 && p.z.abs() <= 80.0)
+        .collect();
+    assert!(!top.is_empty(), "no vertex over the top face");
+    for p in top {
+        assert!((p.y - 202.0).abs() <= 8.0, "top vertex y {} mm", p.y);
+    }
+}
+
+#[test]
+fn a_piece_starting_inside_a_cube_is_pushed_out_without_exploding() {
+    // Pass: every position finite after every step; after 480 steps (2 s) every vertex has signed
+    // distance >= -0.5 mm and lies within 1000 mm of the cube centre.
+    let cube = cube();
+    let (_, mut solver) = horizontal_square_over(vec![cube], 300.0, 120.0);
+    for step in 0..480 {
+        solver.step();
+        assert!(
+            solver
+                .positions_mm()
+                .iter()
+                .flatten()
+                .all(|p| p.is_finite()),
+            "non-finite position after step {step}"
+        );
+    }
+    let now = &solver.positions_mm()[0];
+    let min = min_signed_distance(&cube, now);
+    assert!(min >= -0.5, "deepest vertex is {min} mm inside");
+    let centre = dvec3(0.0, 100.0, 0.0);
+    let far = now.iter().map(|p| p.distance(centre)).fold(0.0, f64::max);
+    assert!(
+        far <= 1000.0,
+        "farthest vertex {far} mm from the cube centre"
+    );
+}

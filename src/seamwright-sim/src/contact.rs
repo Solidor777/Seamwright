@@ -3,9 +3,14 @@
 //! and a lagged smoothed Coulomb friction energy, with gradients and Hessians in SI units
 //! (metres, kilograms, seconds, newtons, joules).
 //!
-//! Sources: the penalty is the one-sided quadratic of the signed distance to a collision
-//! thickness; its Hessian keeps the Gauss-Newton part k n nT, which is exact on flat faces and
-//! positive semi-definite on curved ones. The friction is the lagged smoothed Coulomb potential
+//! Sources: the penalty is the one-sided quadratic of the signed distance to a target distance;
+//! its Hessian keeps the Gauss-Newton part k n nT, which is exact on flat faces and positive
+//! semi-definite on curved ones. The target is the collision thickness, except that a vertex
+//! deeper than the thickness less `MAX_PUSH_M` at the start of a step is pushed at most
+//! `MAX_PUSH_M` farther out in that step: a vertex that starts deep inside a solid then comes out
+//! at a bounded speed instead of releasing the whole penalty energy of its depth as speed, which
+//! launches the cloth. This bounds the depenetration speed in the way of a maximum
+//! depenetration velocity in rigid-body contact solvers. The friction is the lagged smoothed Coulomb potential
 //! of Li, Ferguson, Schneider, Langlois, Zorin, Panozzo, Jiang and Kaufman 2020, "Incremental
 //! Potential Contact: intersection- and inversion-free large deformation dynamics", section 5.
 
@@ -14,8 +19,18 @@ use glam::{DMat3, DVec2, DVec3};
 use seamwright_geom::Solid;
 
 /// The contact stiffness per kilogram of vertex mass, in newtons per metre per kilogram (s^-2).
-/// A vertex at 2 m/s stops within 2 mm.
-pub(crate) const CONTACT_STIFFNESS_PER_KG: f64 = 1.0e6;
+/// A vertex at 2 m/s stops within 0.63 mm. The stiffness must also hold the load the cloth's
+/// tension puts on a vertex at a convex edge or corner of a solid, which is not bounded by the
+/// vertex's own weight: a 500 mm cotton square draped over a 200 mm cube presses a vertex of
+/// 2.7e-5 kg at a top corner with about 0.07 N, about 250 times its weight, which this stiffness
+/// holds 0.24 mm past the collision thickness.
+pub(crate) const CONTACT_STIFFNESS_PER_KG: f64 = 1.0e7;
+
+/// The farthest the penalty pushes a vertex out of a solid in one step, metres: a depenetration
+/// speed of at most 0.24 m/s at the 1/240 s step. A vertex whose load exceeds the contact
+/// stiffness times this distance sinks, so it stays well above the loads the stiffness is sized
+/// for (0.24 mm at a cube corner).
+pub(crate) const MAX_PUSH_M: f64 = 1.0e-3;
 
 /// The speed below which friction is smoothed, in metres per second.
 pub(crate) const FRICTION_SMOOTHING_M_S: f64 = 1.0e-3;
@@ -44,20 +59,31 @@ fn outer(n: DVec3) -> DMat3 {
     DMat3::from_cols(n * n.x, n * n.y, n * n.z)
 }
 
+/// The target distance of the penalty against each solid for a step that starts with the vertex
+/// at `start` (metres), metres: the collision thickness `thickness_m`, or the start's signed
+/// distance plus `MAX_PUSH_M` when that is smaller.
+pub(crate) fn targets(solids: &[Solid], start: DVec3, thickness_m: f64) -> Vec<f64> {
+    solids
+        .iter()
+        .map(|solid| thickness_m.min(gap(solid, start).0 + MAX_PUSH_M))
+        .collect()
+}
+
 /// The penalty of a vertex of `mass_kg` at `x` (metres) against every solid: for each solid with
-/// signed distance d below `thickness_m`, the energy k (thickness - d)^2 / 2 with k the contact
-/// stiffness per kilogram times the mass, summed over the solids.
-pub(crate) fn penalty(solids: &[Solid], x: DVec3, mass_kg: f64, thickness_m: f64) -> Penalty {
+/// signed distance d below its target distance t (`targets`, metres, one per solid), the energy
+/// k (t - d)^2 / 2 with k the contact stiffness per kilogram times the mass, summed over the
+/// solids.
+pub(crate) fn penalty(solids: &[Solid], x: DVec3, mass_kg: f64, targets: &[f64]) -> Penalty {
     let k = CONTACT_STIFFNESS_PER_KG * mass_kg;
     let mut out = Penalty {
         energy: 0.0,
         gradient: DVec3::ZERO,
         hessian: DMat3::ZERO,
     };
-    for solid in solids {
+    for (solid, &target) in solids.iter().zip(targets) {
         let (d, n) = gap(solid, x);
-        if d < thickness_m {
-            let depth = thickness_m - d;
+        if d < target {
+            let depth = target - d;
             out.energy += 0.5 * k * depth * depth;
             out.gradient -= k * depth * n;
             out.hessian += outer(n) * k;
@@ -83,29 +109,34 @@ pub(crate) struct Friction {
 }
 
 impl Friction {
-    /// One friction term per solid whose signed distance is below the fabric thickness at
-    /// `start` (metres), for a vertex of `mass_kg` and a step of `step_s` seconds. The normal
-    /// force is the penalty force k (thickness - d) at the start.
+    /// One friction term per solid the vertex touches at `start` (metres): outside the solid and
+    /// within the fabric thickness of it. The normal force is the penalty force k (t - d) at the
+    /// start, with t the solid's entry in `targets` (metres). A vertex inside a solid gets no
+    /// friction from it: it is not in contact with the surface but intersecting the solid, and
+    /// friction from the penalty force there holds the intersection in place. The vertex mass is
+    /// `mass_kg` and the step `step_s` seconds.
     pub(crate) fn lagged(
         solids: &[Solid],
         start: DVec3,
         mass_kg: f64,
         fabric: &Fabric,
         step_s: f64,
+        targets: &[f64],
     ) -> Vec<Friction> {
         let k = CONTACT_STIFFNESS_PER_KG * mass_kg;
         solids
             .iter()
-            .filter_map(|solid| {
+            .zip(targets)
+            .filter_map(|(solid, &target)| {
                 let (d, n) = gap(solid, start);
-                if d >= fabric.thickness_m {
+                if d < 0.0 || d >= fabric.thickness_m {
                     return None;
                 }
                 let axis = if n.x.abs() < 0.9 { DVec3::X } else { DVec3::Y };
                 let t1 = n.cross(axis).normalize();
                 let t2 = n.cross(t1);
                 Some(Friction {
-                    normal_force_n: k * (fabric.thickness_m - d),
+                    normal_force_n: k * (target - d),
                     tangent: [t1, t2],
                     start,
                     coefficient: fabric.friction,

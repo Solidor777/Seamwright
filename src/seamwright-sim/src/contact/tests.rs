@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the penalty and friction energies against central finite differences.
 
-use super::{Friction, penalty};
+use super::{Friction, MAX_PUSH_M, penalty, targets};
 use crate::COTTON;
 use glam::{DMat3, DVec3, dvec3};
 use seamwright_geom::{Solid, SolidShape};
@@ -91,7 +91,7 @@ fn max_entry(m: DMat3) -> f64 {
 fn penalty_is_zero_beyond_the_thickness() {
     for (s, surface, normal) in cases() {
         let x = (surface + normal * 3.0) / 1000.0;
-        let p = penalty(&[s], x, MASS, 0.002);
+        let p = penalty(&[s], x, MASS, &[0.002]);
         assert_eq!(p.energy, 0.0);
         assert_eq!(p.gradient, DVec3::ZERO);
         assert_eq!(p.hessian, DMat3::ZERO);
@@ -103,9 +103,9 @@ fn penalty_gradient_matches_finite_differences_on_every_kind() {
     for (s, surface, normal) in cases() {
         for offset_mm in [1.0, -10.0] {
             let x = (surface + normal * offset_mm) / 1000.0;
-            let p = penalty(&[s], x, MASS, 0.002);
+            let p = penalty(&[s], x, MASS, &[0.002]);
             assert!(p.energy > 0.0);
-            let numeric = numeric_gradient(|y| penalty(&[s], y, MASS, 0.002).energy, x);
+            let numeric = numeric_gradient(|y| penalty(&[s], y, MASS, &[0.002]).energy, x);
             assert!(
                 (numeric - p.gradient).length() < 1e-5 * (1.0 + p.gradient.length()),
                 "{:?}: {numeric} vs {}",
@@ -121,8 +121,8 @@ fn penalty_hessian_matches_finite_differences_on_a_flat_face() {
     let (s, surface, normal) = cases().remove(0);
     for offset_mm in [1.0, -10.0] {
         let x = (surface + normal * offset_mm) / 1000.0;
-        let p = penalty(&[s], x, MASS, 0.002);
-        let numeric = numeric_jacobian(|y| penalty(&[s], y, MASS, 0.002).gradient, x);
+        let p = penalty(&[s], x, MASS, &[0.002]);
+        let numeric = numeric_jacobian(|y| penalty(&[s], y, MASS, &[0.002]).gradient, x);
         assert!(max_entry(numeric - p.hessian) < 1e-4 * max_entry(p.hessian));
     }
 }
@@ -132,7 +132,7 @@ fn penalty_hessian_matches_finite_differences_on_a_flat_face() {
 fn friction_on_the_cube() -> (Friction, DVec3) {
     let (s, surface, normal) = cases().remove(0);
     let start = (surface + normal) / 1000.0;
-    let list = Friction::lagged(&[s], start, MASS, &COTTON, 1.0 / 240.0);
+    let list = Friction::lagged(&[s], start, MASS, &COTTON, 1.0 / 240.0, &[0.002]);
     assert_eq!(list.len(), 1);
     (list.into_iter().next().unwrap(), start)
 }
@@ -196,4 +196,31 @@ fn friction_opposes_tangential_slip() {
         assert!(f.gradient(start + slip).dot(slip) > 0.0);
     }
     assert_eq!(f.gradient(start), DVec3::ZERO);
+}
+
+#[test]
+fn the_target_is_the_thickness_near_the_surface_and_one_push_out_when_deep() {
+    let (s, surface, normal) = cases().remove(0);
+    let near = (surface + normal * 1.5) / 1000.0;
+    assert_eq!(targets(&[s], near, 0.002), vec![0.002]);
+    let deep = (surface - normal * 50.0) / 1000.0;
+    let target = targets(&[s], deep, 0.002)[0];
+    assert!((target - (-0.050 + MAX_PUSH_M)).abs() < 1e-12, "{target}");
+}
+
+#[test]
+fn friction_acts_only_on_a_vertex_outside_the_solid_within_the_thickness() {
+    let (s, surface, normal) = cases().remove(0);
+    for (offset_mm, count) in [(1.0, 1), (-1.0, 0), (-50.0, 0), (3.0, 0)] {
+        let start = (surface + normal * offset_mm) / 1000.0;
+        let list = Friction::lagged(
+            &[s],
+            start,
+            MASS,
+            &COTTON,
+            1.0 / 240.0,
+            &targets(&[s], start, 0.002),
+        );
+        assert_eq!(list.len(), count, "{offset_mm} mm from the surface");
+    }
 }
