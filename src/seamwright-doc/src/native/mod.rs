@@ -25,10 +25,12 @@ use std::num::NonZeroUsize;
 use self::manifest::{ListedHistory, ListedSection, ListedView, Manifest};
 use self::sections::WrittenSection;
 use self::values::{BlobBook, BlobReader, json_bytes, parse_json};
+use crate::cloth::{self, ClothView};
+use crate::pattern::PatternGeometry;
 use crate::view::ViewState;
 use crate::{
     Catalog, DEFAULT_UNDO_LIMIT, Document, History, HistoryDiscardReason, LoadWarning, Loaded,
-    Location, Namespace, OpaqueSection, ReadError, ReadErrorKind, WriteError,
+    Location, Namespace, Object, OpaqueSection, ReadError, ReadErrorKind, WriteError,
 };
 
 mod container;
@@ -259,6 +261,33 @@ fn read_view(
     view_json::from_json(&json)
 }
 
+/// The namespace of the simulation section.
+fn cloth_namespace() -> Namespace {
+    Namespace::new(cloth::NAMESPACE).expect("the simulation namespace is a valid namespace")
+}
+
+/// Removes every cloth that does not read, whose piece is missing or that no longer lies on its
+/// piece, with one warning each. Runs before the history is read, so a stored step that touches a
+/// removed cloth fails to apply and the history is discarded by the usual rule.
+fn discard_stale_cloth(document: &mut Document, warnings: &mut Vec<LoadWarning>) {
+    let geometry = PatternGeometry::build(document);
+    let stale: Vec<Object> = document
+        .objects_of_kind(&cloth::ClothKinds::new().cloth)
+        .filter(|object| {
+            !ClothView::read(object).is_ok_and(|view| cloth::cloth_fits(&geometry, &view))
+        })
+        .cloned()
+        .collect();
+    let any = !stale.is_empty();
+    for object in stale {
+        document.remove_object(&object);
+        warnings.push(LoadWarning::ClothDiscarded { cloth: object.id() });
+    }
+    if any {
+        document.restore_revision(0);
+    }
+}
+
 /// The undo limit of a history that comes from a file.
 fn undo_limit() -> NonZeroUsize {
     NonZeroUsize::new(DEFAULT_UNDO_LIMIT).unwrap_or(NonZeroUsize::MIN)
@@ -352,11 +381,14 @@ pub(crate) fn read_with_limits(
             &mut objects,
         )?;
     }
-    let document = Document::from_parts(
+    let mut document = Document::from_parts(
         objects.into_values().collect(),
         opaque,
         manifest.next_object_id,
     );
+    if catalog.section(&cloth_namespace()).is_some() {
+        discard_stale_cloth(&mut document, &mut warnings);
+    }
     let mut history = History::new(undo_limit());
     if let Some(listed) = &manifest.history {
         let sections = manifest.sections.iter();

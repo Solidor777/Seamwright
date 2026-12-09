@@ -1,0 +1,564 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The cloth and pin kinds: a draped mesh and the positions that hold it, stored in the document.
+//!
+//! A `sim.cloth` object stores the mesh of one piece: the 2D vertices in pattern millimetres,
+//! the triangles as vertex indices, the number of leading vertices that lie on the piece's outline
+//! and internal contours, and the draped world positions in millimetres. A `sim.pin` object
+//! stores a held point: the anchor on the piece in pattern millimetres and the world position it is
+//! held at in millimetres. Typed views read both, and [`cloth_fits`] decides whether a stored mesh
+//! still lies on its piece, which the file reader uses to drop a stale mesh.
+
+use glam::{DVec2, DVec3};
+
+use crate::pattern::{KIND_PIECE, PatternGeometry};
+use crate::{
+    KindId, KindSchema, Object, ObjectId, ParamDef, ParamGroup, ParamName, ParamSchema, ParamType,
+    ParamValues, QualifiedName, Value,
+};
+
+#[cfg(test)]
+mod tests;
+
+/// The namespace of the simulation section and of every simulation kind.
+pub const NAMESPACE: &str = "sim";
+
+/// The version of the simulation section as stored in a file.
+pub const SECTION_VERSION: u32 = 1;
+
+/// The id of the cloth kind.
+pub const KIND_CLOTH: &str = "sim.cloth";
+
+/// The id of the pin kind.
+pub const KIND_PIN: &str = "sim.pin";
+
+/// The most items a list of a cloth object may hold.
+pub const MAX_MESH_ITEMS: usize = 1_000_000;
+
+/// How far a stored boundary vertex may lie from its piece's contours, and a contour vertex from the
+/// stored boundary, for the mesh to fit the piece, in millimetres.
+pub const FIT_TOLERANCE_MM: f64 = 0.01;
+
+/// The ids of the two simulation kinds.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_doc::cloth::ClothKinds;
+///
+/// assert_eq!(ClothKinds::new().pin.to_string(), "sim.pin");
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClothKinds {
+    /// The id of the cloth kind.
+    pub cloth: KindId,
+    /// The id of the pin kind.
+    pub pin: KindId,
+}
+
+/// The kind id with the given text, which is one of the constants of this module.
+fn kind_id(text: &str) -> KindId {
+    KindId::parse(text).expect("the kind id constants of this module are qualified names")
+}
+
+/// The parameter name with the given text, which is fixed in this module.
+fn name(text: &str) -> ParamName {
+    ParamName::new(text).expect("the cloth parameter names are valid")
+}
+
+impl ClothKinds {
+    /// The ids of the two kinds.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// assert_eq!(seamwright_doc::cloth::ClothKinds::new().cloth.to_string(), "sim.cloth");
+    /// ```
+    pub fn new() -> ClothKinds {
+        ClothKinds {
+            cloth: kind_id(KIND_CLOTH),
+            pin: kind_id(KIND_PIN),
+        }
+    }
+}
+
+impl Default for ClothKinds {
+    /// The same ids as [`ClothKinds::new`].
+    fn default() -> ClothKinds {
+        ClothKinds::new()
+    }
+}
+
+/// A parameter definition with the label `label` and the default `default`.
+fn def(param: &str, label: &str, ty: ParamType, default: Option<Value>) -> ParamDef {
+    ParamDef {
+        name: name(param),
+        label: label.to_owned(),
+        ty,
+        default,
+    }
+}
+
+/// A required reference to a piece.
+fn piece_ref() -> ParamType {
+    ParamType::Ref {
+        kinds: vec![kind_id(KIND_PIECE)],
+        optional: false,
+    }
+}
+
+/// A list of `item` values with up to [`MAX_MESH_ITEMS`] items.
+fn list(item: ParamType) -> ParamType {
+    ParamType::List {
+        item: Box::new(item),
+        min_len: 0,
+        max_len: MAX_MESH_ITEMS,
+    }
+}
+
+/// The one property group of a kind.
+fn group(id: &str, label: &str, params: &[&str]) -> ParamGroup {
+    ParamGroup {
+        id: QualifiedName::parse(id).expect("the cloth group ids are qualified names"),
+        label: label.to_owned(),
+        params: params.iter().map(|param| name(param)).collect(),
+    }
+}
+
+/// A parameter table from its definitions and its one group, which are fixed in this module.
+fn schema(defs: Vec<ParamDef>, group: ParamGroup) -> ParamSchema {
+    ParamSchema::new(defs)
+        .and_then(|schema| schema.with_groups(vec![group]))
+        .expect("the cloth parameter tables are valid")
+}
+
+/// The schemas of the cloth kind and the pin kind, in that order.
+///
+/// The cloth lists hold at most [`MAX_MESH_ITEMS`] items; a reference to a piece has no default.
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(seamwright_doc::cloth::kind_schemas().len(), 2);
+/// ```
+pub fn kind_schemas() -> Vec<KindSchema> {
+    let empty = || Some(Value::List(Vec::new()));
+    let cloth = schema(
+        vec![
+            def("piece", "Piece", piece_ref(), None),
+            def("vertices", "Vertices", list(ParamType::Point), empty()),
+            def(
+                "triangles",
+                "Triangles",
+                list(ParamType::Int {
+                    min: 0,
+                    max: i64::from(u32::MAX),
+                }),
+                empty(),
+            ),
+            def(
+                "boundary",
+                "Boundary vertices",
+                ParamType::Int {
+                    min: 0,
+                    max: i64::from(u32::MAX),
+                },
+                Some(Value::Int(0)),
+            ),
+            def("positions", "Positions", list(ParamType::Point3), empty()),
+        ],
+        group(
+            KIND_CLOTH,
+            "Cloth",
+            &["piece", "vertices", "triangles", "boundary", "positions"],
+        ),
+    );
+    let pin = schema(
+        vec![
+            def("piece", "Piece", piece_ref(), None),
+            def(
+                "anchor",
+                "Anchor",
+                ParamType::Point,
+                Some(Value::Point(DVec2::ZERO)),
+            ),
+            def(
+                "held",
+                "Held at",
+                ParamType::Point3,
+                Some(Value::Point3(DVec3::ZERO)),
+            ),
+        ],
+        group(KIND_PIN, "Pin", &["piece", "anchor", "held"]),
+    );
+    vec![
+        KindSchema {
+            id: kind_id(KIND_CLOTH),
+            label: "Cloth".to_owned(),
+            params: cloth,
+        },
+        KindSchema {
+            id: kind_id(KIND_PIN),
+            label: "Pin".to_owned(),
+            params: pin,
+        },
+    ]
+}
+
+/// Why an object does not read as a cloth or a pin.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_doc::cloth::ClothError;
+///
+/// assert_ne!(ClothError::WrongKind, ClothError::Inconsistent);
+/// ```
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum ClothError {
+    /// The object has another kind.
+    #[error("the object is not of the expected simulation kind")]
+    WrongKind,
+    /// A parameter is missing or holds a value of the wrong type or range.
+    #[error("parameter `{param}` holds no usable value")]
+    BadValue {
+        /// The parameter name.
+        param: &'static str,
+    },
+    /// The lists of a cloth do not describe one mesh.
+    #[error("the cloth lists do not describe one mesh")]
+    Inconsistent,
+}
+
+/// The value of the parameter `param` of `object`, or the bad-value error.
+fn value<'a>(object: &'a Object, param: &'static str) -> Result<&'a Value, ClothError> {
+    object
+        .value(&name(param))
+        .ok_or(ClothError::BadValue { param })
+}
+
+/// Checks that `object` has the kind `kind`.
+fn check_kind(object: &Object, kind: &str) -> Result<(), ClothError> {
+    if object.kind().to_string() == kind {
+        Ok(())
+    } else {
+        Err(ClothError::WrongKind)
+    }
+}
+
+/// The reference parameter `piece`, which must be set.
+fn piece_of(object: &Object) -> Result<ObjectId, ClothError> {
+    match value(object, "piece")? {
+        Value::Ref(Some(id)) => Ok(*id),
+        _ => Err(ClothError::BadValue { param: "piece" }),
+    }
+}
+
+/// The items of the list parameter `param`, each read by `item`.
+fn items<T>(
+    object: &Object,
+    param: &'static str,
+    item: impl Fn(&Value) -> Option<T>,
+) -> Result<Vec<T>, ClothError> {
+    match value(object, param)? {
+        Value::List(values) => values
+            .iter()
+            .map(|v| item(v).ok_or(ClothError::BadValue { param }))
+            .collect(),
+        _ => Err(ClothError::BadValue { param }),
+    }
+}
+
+/// The mesh of one piece and its draped positions.
+///
+/// # Examples
+///
+/// ```
+/// use glam::{DVec2, DVec3};
+/// use seamwright_doc::ObjectId;
+/// use seamwright_doc::cloth::ClothView;
+///
+/// let cloth = ClothView {
+///     piece: ObjectId::from_raw(1).unwrap(),
+///     vertices: vec![DVec2::ZERO, DVec2::X, DVec2::Y],
+///     triangles: vec![[0, 1, 2]],
+///     boundary: 3,
+///     positions: vec![DVec3::ZERO, DVec3::X, DVec3::Y],
+/// };
+/// assert_eq!(cloth.values().len(), 5);
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClothView {
+    /// The piece the mesh covers.
+    pub piece: ObjectId,
+    /// The mesh vertices in the piece's pattern plane, millimetres. The first `boundary` lie on the
+    /// piece's outline and internal contours.
+    pub vertices: Vec<DVec2>,
+    /// The triangles as indices into `vertices`.
+    pub triangles: Vec<[u32; 3]>,
+    /// The number of leading vertices that lie on the outline and internal contours.
+    pub boundary: usize,
+    /// The world position of each vertex, millimetres.
+    pub positions: Vec<DVec3>,
+}
+
+impl ClothView {
+    /// Reads a cloth object.
+    ///
+    /// # Errors
+    ///
+    /// [`ClothError::WrongKind`] for another kind, [`ClothError::BadValue`] for a missing or mistyped
+    /// value, and [`ClothError::Inconsistent`] when the triangle list is not a multiple of three, an index
+    /// is not below the vertex count, the position count differs from the vertex count, or
+    /// `boundary` exceeds the vertex count.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use seamwright_doc::*;
+    /// # use seamwright_doc::{cloth, pattern};
+    /// # let mut catalog = Catalog::new();
+    /// # catalog.add_section(SectionSchema::new(Namespace::new(pattern::NAMESPACE).unwrap(), pattern::SECTION_VERSION)).unwrap();
+    /// # for kind in pattern::kind_schemas() { catalog.add_kind(kind).unwrap(); }
+    /// # catalog.add_section(SectionSchema::new(Namespace::new(cloth::NAMESPACE).unwrap(), cloth::SECTION_VERSION)).unwrap();
+    /// # for kind in cloth::kind_schemas() { catalog.add_kind(kind).unwrap(); }
+    /// # let label = Message::parse("sim.edit").unwrap();
+    /// # let kinds = pattern::PatternKinds::new();
+    /// let mut editor = Editor::new(Arc::new(catalog));
+    /// let id = editor
+    ///     .edit(&label, None, |tx| {
+    ///         let contour = tx.insert(&kinds.contour, ParamValues::new())?;
+    ///         let outline = ParamValues::from([(ParamName::new("outline").unwrap(), Value::Ref(Some(contour)))]);
+    ///         let piece = tx.insert(&kinds.piece, outline)?;
+    ///         let piece = ParamValues::from([(ParamName::new("piece").unwrap(), Value::Ref(Some(piece)))]);
+    ///         tx.insert(&cloth::ClothKinds::new().cloth, piece)
+    ///     })
+    ///     .unwrap();
+    /// let view = cloth::ClothView::read(editor.document().object(id).unwrap()).unwrap();
+    /// assert!(view.vertices.is_empty() && view.boundary == 0);
+    /// ```
+    pub fn read(object: &Object) -> Result<ClothView, ClothError> {
+        check_kind(object, KIND_CLOTH)?;
+        let piece = piece_of(object)?;
+        let vertices = items(object, "vertices", |v| match v {
+            Value::Point(point) => Some(*point),
+            _ => None,
+        })?;
+        let indices = items(object, "triangles", |v| match v {
+            Value::Int(index) => u32::try_from(*index).ok(),
+            _ => None,
+        })?;
+        let boundary = match value(object, "boundary")? {
+            Value::Int(count) => {
+                usize::try_from(*count).map_err(|_| ClothError::BadValue { param: "boundary" })?
+            }
+            _ => return Err(ClothError::BadValue { param: "boundary" }),
+        };
+        let positions = items(object, "positions", |v| match v {
+            Value::Point3(point) => Some(*point),
+            _ => None,
+        })?;
+        let count = vertices.len();
+        let (triangles, rest) = indices.as_chunks::<3>();
+        let consistent = rest.is_empty()
+            && triangles.iter().flatten().all(|&i| (i as usize) < count)
+            && positions.len() == count
+            && boundary <= count;
+        if !consistent {
+            return Err(ClothError::Inconsistent);
+        }
+        Ok(ClothView {
+            piece,
+            vertices,
+            triangles: triangles.to_vec(),
+            boundary,
+            positions,
+        })
+    }
+
+    /// The parameter values that store this cloth, for inserting or replacing the object.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_doc::ObjectId;
+    /// use seamwright_doc::cloth::ClothView;
+    ///
+    /// let cloth = ClothView {
+    ///     piece: ObjectId::from_raw(1).unwrap(),
+    ///     vertices: vec![],
+    ///     triangles: vec![],
+    ///     boundary: 0,
+    ///     positions: vec![],
+    /// };
+    /// assert_eq!(cloth.values().len(), 5);
+    /// ```
+    pub fn values(&self) -> ParamValues {
+        let indices = self.triangles.iter().flatten();
+        ParamValues::from([
+            (name("piece"), Value::Ref(Some(self.piece))),
+            (
+                name("vertices"),
+                Value::List(self.vertices.iter().map(|v| Value::Point(*v)).collect()),
+            ),
+            (
+                name("triangles"),
+                Value::List(indices.map(|&i| Value::Int(i64::from(i))).collect()),
+            ),
+            (
+                name("boundary"),
+                Value::Int(i64::try_from(self.boundary).unwrap_or(i64::MAX)),
+            ),
+            (
+                name("positions"),
+                Value::List(self.positions.iter().map(|v| Value::Point3(*v)).collect()),
+            ),
+        ])
+    }
+}
+
+/// A point of a piece held at a world position.
+///
+/// # Examples
+///
+/// ```
+/// use glam::{DVec2, DVec3};
+/// use seamwright_doc::ObjectId;
+/// use seamwright_doc::cloth::PinView;
+///
+/// let pin = PinView { piece: ObjectId::from_raw(1).unwrap(), anchor: DVec2::ZERO, held: DVec3::Z };
+/// assert_eq!(pin.held.z, 1.0);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PinView {
+    /// The piece the pin holds.
+    pub piece: ObjectId,
+    /// The held point in the piece's pattern plane, millimetres.
+    pub anchor: DVec2,
+    /// The world position the point is held at, millimetres.
+    pub held: DVec3,
+}
+
+impl PinView {
+    /// Reads a pin object.
+    ///
+    /// # Errors
+    ///
+    /// [`ClothError::WrongKind`] for another kind and [`ClothError::BadValue`] for a missing
+    /// or mistyped value.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use seamwright_doc::*;
+    /// # use seamwright_doc::{cloth, pattern};
+    /// # let mut catalog = Catalog::new();
+    /// # catalog.add_section(SectionSchema::new(Namespace::new(pattern::NAMESPACE).unwrap(), pattern::SECTION_VERSION)).unwrap();
+    /// # for kind in pattern::kind_schemas() { catalog.add_kind(kind).unwrap(); }
+    /// # catalog.add_section(SectionSchema::new(Namespace::new(cloth::NAMESPACE).unwrap(), cloth::SECTION_VERSION)).unwrap();
+    /// # for kind in cloth::kind_schemas() { catalog.add_kind(kind).unwrap(); }
+    /// # let label = Message::parse("sim.edit").unwrap();
+    /// # let kinds = pattern::PatternKinds::new();
+    /// let mut editor = Editor::new(Arc::new(catalog));
+    /// let id = editor
+    ///     .edit(&label, None, |tx| {
+    ///         let contour = tx.insert(&kinds.contour, ParamValues::new())?;
+    ///         let outline = ParamValues::from([(ParamName::new("outline").unwrap(), Value::Ref(Some(contour)))]);
+    ///         let piece = tx.insert(&kinds.piece, outline)?;
+    ///         let piece = ParamValues::from([(ParamName::new("piece").unwrap(), Value::Ref(Some(piece)))]);
+    ///         tx.insert(&cloth::ClothKinds::new().pin, piece)
+    ///     })
+    ///     .unwrap();
+    /// let view = cloth::PinView::read(editor.document().object(id).unwrap()).unwrap();
+    /// assert_eq!(view.held, glam::DVec3::ZERO);
+    /// ```
+    pub fn read(object: &Object) -> Result<PinView, ClothError> {
+        check_kind(object, KIND_PIN)?;
+        let piece = piece_of(object)?;
+        let anchor = match value(object, "anchor")? {
+            Value::Point(point) => *point,
+            _ => return Err(ClothError::BadValue { param: "anchor" }),
+        };
+        let held = match value(object, "held")? {
+            Value::Point3(point) => *point,
+            _ => return Err(ClothError::BadValue { param: "held" }),
+        };
+        Ok(PinView {
+            piece,
+            anchor,
+            held,
+        })
+    }
+
+    /// The parameter values that store this pin, for inserting or replacing the object.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glam::{DVec2, DVec3};
+    /// use seamwright_doc::ObjectId;
+    /// use seamwright_doc::cloth::PinView;
+    ///
+    /// let pin = PinView { piece: ObjectId::from_raw(1).unwrap(), anchor: DVec2::ZERO, held: DVec3::Z };
+    /// assert_eq!(pin.values().len(), 3);
+    /// ```
+    pub fn values(&self) -> ParamValues {
+        ParamValues::from([
+            (name("piece"), Value::Ref(Some(self.piece))),
+            (name("anchor"), Value::Point(self.anchor)),
+            (name("held"), Value::Point3(self.held)),
+        ])
+    }
+}
+
+/// Whether the mesh `cloth` still lies on its piece in `geometry`.
+///
+/// True when the geometry keeps the piece, each of the first `boundary` vertices lies within
+/// [`FIT_TOLERANCE_MM`] of the outline or of a kept internal contour, and each vertex point of those
+/// contours lies within [`FIT_TOLERANCE_MM`] of one of those boundary vertices. The second test catches
+/// a piece that gained a point the mesh does not sample.
+///
+/// # Examples
+///
+/// ```
+/// use glam::{DVec2, DVec3};
+/// use seamwright_doc::{Document, ObjectId};
+/// use seamwright_doc::cloth::{ClothView, cloth_fits};
+/// use seamwright_doc::pattern::PatternGeometry;
+///
+/// let cloth = ClothView {
+///     piece: ObjectId::from_raw(1).unwrap(),
+///     vertices: vec![DVec2::ZERO],
+///     triangles: vec![],
+///     boundary: 1,
+///     positions: vec![DVec3::ZERO],
+/// };
+/// assert!(!cloth_fits(&PatternGeometry::build(&Document::new()), &cloth));
+/// ```
+pub fn cloth_fits(geometry: &PatternGeometry, cloth: &ClothView) -> bool {
+    let Some(piece) = geometry.piece(cloth.piece) else {
+        return false;
+    };
+    let contours: Vec<_> = std::iter::once(&piece.outline)
+        .chain(&piece.internals)
+        .collect();
+    let boundary = &cloth.vertices[..cloth.boundary.min(cloth.vertices.len())];
+    let on_contour = |vertex: &DVec2| {
+        contours
+            .iter()
+            .any(|contour| contour.path.closest(*vertex).distance <= FIT_TOLERANCE_MM)
+    };
+    if !boundary.iter().all(on_contour) {
+        return false;
+    }
+    contours
+        .iter()
+        .flat_map(|contour| contour.vertices())
+        .filter_map(|id| geometry.point(id))
+        .all(|point| {
+            boundary
+                .iter()
+                .any(|vertex| vertex.distance(point) <= FIT_TOLERANCE_MM)
+        })
+}

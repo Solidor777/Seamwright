@@ -5,6 +5,7 @@
 //! the workspace crates this crate may depend only on `seamwright-geom`.
 
 mod catalog;
+pub mod cloth;
 mod document;
 mod editor;
 mod file;

@@ -8,6 +8,9 @@ use glam::DVec2;
 
 use glam::dvec2;
 
+use glam::DVec3;
+
+use crate::cloth::ClothView;
 use crate::pattern::{
     NAMESPACE, PatternKinds, PieceView, SECTION_VERSION, SegmentShape, SegmentView, kind_schemas,
 };
@@ -333,4 +336,49 @@ pub(crate) fn insert_internal_polygon(
     tx.set(piece, &p("internals"), Value::RefList(internals))
         .unwrap();
     contour
+}
+
+/// A catalog with the pattern section and kinds and the simulation section and kinds.
+pub(crate) fn cloth_catalog() -> Arc<Catalog> {
+    let mut catalog = (*pattern_catalog()).clone();
+    catalog
+        .add_section(SectionSchema::new(
+            Namespace::new(crate::cloth::NAMESPACE).unwrap(),
+            crate::cloth::SECTION_VERSION,
+        ))
+        .unwrap();
+    for kind in crate::cloth::kind_schemas() {
+        catalog.add_kind(kind).unwrap();
+    }
+    Arc::new(catalog)
+}
+
+/// A cloth on a square piece with the corner `min` and the side `side` (millimetres) whose
+/// boundary is the four corners and the four side midpoints, held flat 300 mm along +Z.
+pub(crate) fn square_cloth(piece: ObjectId, min: DVec2, side: f64) -> ClothView {
+    let half = side / 2.0;
+    let vertices: Vec<DVec2> = [
+        (0.0, 0.0),
+        (side, 0.0),
+        (side, side),
+        (0.0, side),
+        (half, 0.0),
+        (side, half),
+        (half, side),
+        (0.0, half),
+    ]
+    .iter()
+    .map(|(x, y)| min + dvec2(*x, *y))
+    .collect();
+    let positions = vertices
+        .iter()
+        .map(|v| DVec3::new(v.x, v.y, 300.0))
+        .collect();
+    ClothView {
+        piece,
+        triangles: (1..7).map(|k| [0, k, k + 1]).collect(),
+        boundary: vertices.len(),
+        vertices,
+        positions,
+    }
 }
