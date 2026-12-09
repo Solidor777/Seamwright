@@ -6,8 +6,12 @@
 //! `seamwright-doc` and `seamwright-cmd`.
 
 #[cfg(test)]
+mod contact;
+#[cfg(test)]
 mod energy;
 mod fabric;
+#[cfg(test)]
+mod linear;
 pub mod mesh;
 
 pub use fabric::{COTTON, Fabric};
