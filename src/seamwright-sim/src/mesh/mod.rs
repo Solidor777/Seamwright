@@ -18,9 +18,6 @@ use spade::{
     AngleLimit, ConstrainedDelaunayTriangulation, Point2, RefinementParameters, Triangulation,
 };
 
-/// The particle distance in millimetres: the target edge length of the mesh.
-pub const PARTICLE_DISTANCE_MM: f64 = 20.0;
-
 /// The smallest angle in degrees the refinement tries to keep in every triangle.
 pub const MIN_ANGLE_DEG: f64 = 25.0;
 

@@ -69,6 +69,25 @@ fn piece_view_reads_the_placement() {
     );
 }
 
+/// A piece view carries the particle distance the piece stores.
+#[test]
+fn a_piece_view_reads_its_particle_distance() {
+    let mut ed = Editor::new(pattern_catalog());
+    let piece = ed
+        .edit(&label(), None, |tx| {
+            let piece = insert_rect_piece(tx, DVec2::ZERO, dvec2(10.0, 5.0), "Back");
+            tx.set(
+                piece,
+                &ParamName::new("particle_distance").unwrap(),
+                Value::mm(35.0),
+            )?;
+            Ok::<_, EditError>(piece)
+        })
+        .unwrap();
+    let view = PieceView::read(ed.document().object(piece).unwrap()).unwrap();
+    assert_eq!(view.particle_distance_mm, 35.0);
+}
+
 /// Each segment shape evaluates to the curve its handles describe.
 #[test]
 fn segment_shapes_evaluate_to_exact_curves() {

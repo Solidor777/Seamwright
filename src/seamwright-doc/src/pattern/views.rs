@@ -384,6 +384,8 @@ pub struct PieceView {
     pub internals: Vec<ObjectId>,
     /// Where the flat pattern stands in the world.
     pub placement: Placement,
+    /// The target edge length of the piece's simulation mesh, in millimetres.
+    pub particle_distance_mm: f64,
     /// Whether edits to the object are refused.
     pub locked: bool,
 }
@@ -422,6 +424,7 @@ impl PieceView {
             outline: required_ref(object, "outline")?,
             internals: ref_list(object, "internals")?,
             placement: Placement::new(point3(object, "position")?, rotation(object, "rotation")?),
+            particle_distance_mm: number(object, "particle_distance")?,
             locked: flag(object, "locked")?,
         })
     }

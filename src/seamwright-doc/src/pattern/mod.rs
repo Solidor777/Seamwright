@@ -16,8 +16,9 @@ mod views;
 pub use error::{ERROR_KEYS, PatternError, PatternIssue, Severity};
 pub use geometry::{ContourGeom, EdgeGeom, Owner, PatternGeometry, PieceGeom};
 pub use kinds::{
-    ContourRole, KIND_CONTOUR, KIND_GUIDE, KIND_PIECE, KIND_POINT, KIND_SEGMENT, NAMESPACE,
-    PatternKinds, SECTION_VERSION, SegmentShape, kind_schemas,
+    ContourRole, DEFAULT_PARTICLE_DISTANCE_MM, GROUP_SIMULATION, KIND_CONTOUR, KIND_GUIDE,
+    KIND_PIECE, KIND_POINT, KIND_SEGMENT, MAX_PARTICLE_DISTANCE_MM, MIN_PARTICLE_DISTANCE_MM,
+    NAMESPACE, PatternKinds, SECTION_VERSION, SegmentShape, kind_schemas,
 };
 pub use placement::{DEFAULT_PLACEMENT_DISTANCE_MM, GROUP_PLACEMENT, Placement};
 pub use views::{ContourView, GuideView, PieceView, PointView, SegmentView, segment_curves};

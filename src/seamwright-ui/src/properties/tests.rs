@@ -2,6 +2,7 @@
 //! Tests of the property panel, driven through the shell's accessibility tree.
 
 use glam::{DVec2, DVec3};
+use seamwright_cmd::CommandId;
 use seamwright_doc::{ObjectId, ParamName, ParamValues, Value};
 
 use crate::LengthUnit;
@@ -314,4 +315,70 @@ fn the_same_property_in_a_prompt_keeps_its_own_choice() {
         overrides.get("shell.properties", "seamwright.options"),
         None
     );
+}
+
+/// A shell with one 100 by 60 millimetre piece, selected. Returns the shell and the piece.
+fn piece_shell() -> (Shell, ObjectId) {
+    let mut shell = Shell::start();
+    let args = ParamValues::from([
+        (ParamName::new("width").unwrap(), Value::mm(100.0)),
+        (ParamName::new("height").unwrap(), Value::mm(60.0)),
+    ]);
+    shell.run("pattern.create_rectangle", args);
+    let piece = pattern_geometry(&shell).pieces()[0].id;
+    shell.select(&[piece]);
+    shell.step();
+    (shell, piece)
+}
+
+#[test]
+fn a_piece_shows_its_particle_distance_under_the_simulation_heading() {
+    let (shell, _) = piece_shell();
+    assert!(shell.has("Simulation"));
+    assert!(shell.has("Particle distance"));
+    assert_eq!(shell.field_number("Particle distance"), Some(20.0));
+}
+
+#[test]
+fn typing_a_particle_distance_sets_it_as_one_step() {
+    let (mut shell, piece) = piece_shell();
+    let steps = undo_len(&shell);
+    shell.enter_value("Particle distance", "35");
+    assert_eq!(
+        value_of(&shell, piece, "particle_distance"),
+        Value::mm(35.0)
+    );
+    assert_eq!(undo_len(&shell), steps + 1);
+}
+
+#[test]
+fn typing_a_particle_distance_outside_5_to_50_mm_clamps_it_to_the_range() {
+    let (mut shell, piece) = piece_shell();
+    for (text, expected) in [("60", 50.0), ("4", 5.0)] {
+        let steps = undo_len(&shell);
+        shell.enter_value("Particle distance", text);
+        assert_eq!(
+            value_of(&shell, piece, "particle_distance"),
+            Value::mm(expected)
+        );
+        assert_eq!(undo_len(&shell), steps + 1);
+    }
+}
+
+#[test]
+fn running_set_param_with_a_particle_distance_outside_5_to_50_mm_is_refused() {
+    let (mut shell, piece) = piece_shell();
+    let steps = undo_len(&shell);
+    let name = ParamName::new("particle_distance").unwrap();
+    for mm in [60.0, 4.0] {
+        let args = set_param_args(&[piece], &name, &ParamEdit::Set(Value::mm(mm)));
+        let id = CommandId::parse("seamwright.set_param").unwrap();
+        let result = shell.app_mut().session_mut().run(&id, &args, None);
+        assert!(result.is_err(), "{mm} mm");
+        assert_eq!(
+            value_of(&shell, piece, "particle_distance"),
+            Value::mm(20.0)
+        );
+        assert_eq!(undo_len(&shell), steps);
+    }
 }

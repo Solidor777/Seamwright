@@ -15,7 +15,7 @@ use seamwright_doc::cloth::{ClothKinds, ClothView, PinView};
 use seamwright_doc::pattern::{PatternGeometry, PieceView, Placement};
 use seamwright_doc::{Document, KindId, ObjectId, ParamName, Transaction, Value};
 
-use crate::mesh::{PARTICLE_DISTANCE_MM, PieceRings, piece_rings};
+use crate::mesh::{PieceRings, piece_rings};
 use crate::rigid_motion;
 
 #[cfg(test)]
@@ -36,6 +36,15 @@ fn in_scope(kind: &KindId) -> bool {
 pub(crate) fn placement_of(document: &Document, id: ObjectId) -> Option<Placement> {
     let object = document.object(id)?;
     PieceView::read(object).ok().map(|view| view.placement)
+}
+
+/// The particle distance of the piece `id` in `document`, in millimetres, when it is a readable
+/// piece.
+pub(crate) fn particle_distance_of(document: &Document, id: ObjectId) -> Option<f64> {
+    let object = document.object(id)?;
+    PieceView::read(object)
+        .ok()
+        .map(|view| view.particle_distance_mm)
 }
 
 /// The stored cloth objects of `piece` in `document` that read, with their ids.
@@ -142,8 +151,9 @@ fn absorb_motion(
 ///
 /// Returns at once when no touched object is of a pattern or simulation kind, now or before the
 /// edit. Otherwise it removes the cloth and pins of removed pieces, carries the drape and the
-/// pins' held positions with a placement the edit changed, and, for a piece whose sampled boundary
-/// changed, either absorbs one rigid 2D motion of every boundary point into the placement (the
+/// pins' held positions with a placement the edit changed, removes the cloth of a piece whose
+/// particle distance changed (the interior refinement differs even when the boundary samples do
+/// not), and, for a piece whose sampled boundary changed, either absorbs one rigid 2D motion of every boundary point into the placement (the
 /// piece stays still in 3D) or removes the piece's cloth (the piece is flat at its placement).
 /// Pins keep their anchors in that second case. Nothing is written when nothing changes. Source of
 /// the rigid fit: Kabsch 1976, "A solution for the best rotation to relate two sets of vectors",
@@ -192,10 +202,19 @@ pub(crate) fn keep_cloth_in_step(tx: &mut Transaction<'_>) -> Result<(), Command
         let Some(previous) = old.piece(piece.id) else {
             continue;
         };
-        let (was, is) = (
-            piece_rings(previous, PARTICLE_DISTANCE_MM),
-            piece_rings(piece, PARTICLE_DISTANCE_MM),
-        );
+        let (Some(was_mm), Some(is_mm)) = (
+            particle_distance_of(&before, piece.id),
+            particle_distance_of(tx.document(), piece.id),
+        ) else {
+            continue;
+        };
+        if was_mm != is_mm {
+            for (id, _) in cloths_of(tx.document(), piece.id) {
+                tx.remove(id)?;
+            }
+            continue;
+        }
+        let (was, is) = (piece_rings(previous, was_mm), piece_rings(piece, is_mm));
         if was == is {
             continue;
         }

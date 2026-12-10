@@ -14,9 +14,7 @@ use seamwright_doc::cloth::{ClothKinds, ClothView};
 use seamwright_doc::pattern::{PatternGeometry, PieceGeom, PieceView, Placement};
 use seamwright_doc::{Document, ObjectId};
 
-use crate::mesh::{
-    MeshError, PARTICLE_DISTANCE_MM, PieceMesh, PieceRings, mesh_rings, piece_rings,
-};
+use crate::mesh::{MeshError, PieceMesh, PieceRings, mesh_rings, piece_rings};
 
 #[cfg(test)]
 mod tests;
@@ -59,7 +57,8 @@ pub struct PieceCloth {
 
 /// A cache of flat piece meshes by piece id.
 ///
-/// Meshing is deterministic, so a piece whose sampled boundary has not changed keeps its mesh.
+/// Meshing is deterministic, so a piece whose sampled boundary and particle distance have not
+/// changed keeps its mesh.
 ///
 /// # Examples
 ///
@@ -71,8 +70,9 @@ pub struct PieceCloth {
 /// ```
 #[derive(Debug, Default)]
 pub struct FlatMeshes {
-    /// The sampled boundary and the mesh built from it, by piece id.
-    cache: HashMap<ObjectId, (PieceRings, Arc<PieceMesh>)>,
+    /// The sampled boundary, the particle distance in millimetres and the mesh built from them, by
+    /// piece id.
+    cache: HashMap<ObjectId, (PieceRings, f64, Arc<PieceMesh>)>,
 }
 
 impl FlatMeshes {
@@ -87,8 +87,8 @@ impl FlatMeshes {
         FlatMeshes::default()
     }
 
-    /// The flat mesh of `piece` at the particle distance, reused while the piece's sampled
-    /// boundary is unchanged.
+    /// The flat mesh of `piece` at `particle_mm` millimetres, reused while the piece's sampled
+    /// boundary and the distance are unchanged.
     ///
     /// # Errors
     ///
@@ -113,19 +113,25 @@ impl FlatMeshes {
     /// let document = session.active_document().unwrap().editor().document();
     /// let geometry = PatternGeometry::build(document);
     /// let mut meshes = seamwright_sim::FlatMeshes::new();
-    /// let first = meshes.mesh(&geometry.pieces()[0]).unwrap();
-    /// let second = meshes.mesh(&geometry.pieces()[0]).unwrap();
+    /// let first = meshes.mesh(&geometry.pieces()[0], 20.0).unwrap();
+    /// let second = meshes.mesh(&geometry.pieces()[0], 20.0).unwrap();
     /// assert!(std::sync::Arc::ptr_eq(&first, &second));
     /// ```
-    pub fn mesh(&mut self, piece: &PieceGeom) -> Result<Arc<PieceMesh>, MeshError> {
-        let rings = piece_rings(piece, PARTICLE_DISTANCE_MM);
-        if let Some((cached, mesh)) = self.cache.get(&piece.id)
+    pub fn mesh(
+        &mut self,
+        piece: &PieceGeom,
+        particle_mm: f64,
+    ) -> Result<Arc<PieceMesh>, MeshError> {
+        let rings = piece_rings(piece, particle_mm);
+        if let Some((cached, distance, mesh)) = self.cache.get(&piece.id)
             && *cached == rings
+            && *distance == particle_mm
         {
             return Ok(Arc::clone(mesh));
         }
-        let mesh = Arc::new(mesh_rings(&rings, PARTICLE_DISTANCE_MM)?);
-        self.cache.insert(piece.id, (rings, Arc::clone(&mesh)));
+        let mesh = Arc::new(mesh_rings(&rings, particle_mm)?);
+        self.cache
+            .insert(piece.id, (rings, particle_mm, Arc::clone(&mesh)));
         Ok(mesh)
     }
 }
@@ -155,8 +161,8 @@ pub fn flat_positions(mesh: &PieceMesh, placement: &Placement) -> Vec<DVec3> {
 /// The cloth of every piece of `geometry`, in geometry order.
 ///
 /// A piece takes the first stored `sim.cloth` that reads and names it, with its stored mesh and
-/// positions. Any other piece is flat: its mesh comes from `meshes` and its positions from
-/// [`flat_positions`] at its placement. A piece that fails to mesh is skipped with a warning.
+/// positions. Any other piece is flat: its mesh comes from `meshes` at the piece's own particle
+/// distance and its positions from [`flat_positions`] at its placement. A piece that fails to mesh is skipped with a warning.
 ///
 /// # Examples
 ///
@@ -195,19 +201,18 @@ pub fn piece_cloths(
             });
             continue;
         }
-        let mesh = match meshes.mesh(piece) {
+        let view = document
+            .object(piece.id)
+            .and_then(|object| PieceView::read(object).ok())
+            .expect("a piece of the geometry is a readable piece object");
+        let mesh = match meshes.mesh(piece, view.particle_distance_mm) {
             Ok(mesh) => mesh,
             Err(error) => {
                 tracing::warn!(piece = piece.id.raw(), %error, "piece skipped: it does not mesh");
                 continue;
             }
         };
-        let placement = document
-            .object(piece.id)
-            .and_then(|object| PieceView::read(object).ok())
-            .map(|view| view.placement)
-            .expect("a piece of the geometry is a readable piece object");
-        let positions = flat_positions(&mesh, &placement);
+        let positions = flat_positions(&mesh, &view.placement);
         cloths.push(PieceCloth {
             piece: piece.id,
             mesh,
