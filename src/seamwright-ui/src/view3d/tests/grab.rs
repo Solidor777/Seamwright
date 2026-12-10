@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests of the grab tool of the 3D view: the geometry of a grab and the Transform tool pulling
+//! running cloth.
+
+use std::time::{Duration, Instant};
+
+use glam::{DVec2, DVec3, dvec3};
+use seamwright_doc::{ObjectId, ParamValues, Value};
+use seamwright_geom::Ray3;
+use seamwright_render::view3d::ClothHit;
+use seamwright_sim::{CMD_SIMULATE, Snapshot};
+
+use super::cloth::{shell_with_piece, the_piece};
+use crate::fixtures::{Shell, undo_len};
+use crate::view3d::CMD_TRANSFORM_TOOL;
+use crate::view3d::grab::GrabDrag;
+
+/// The longest a test waits for the worker, in seconds.
+const WAIT_BOUND_S: u64 = 10;
+
+/// A cloth hit on `piece` at `point` millimetres.
+fn hit_at(piece: ObjectId, point: DVec3) -> ClothHit {
+    ClothHit {
+        piece,
+        triangle: 0,
+        point,
+        distance: 1.0,
+    }
+}
+
+/// A grab starts on the vertex of the hit triangle that lies nearest the hit point, and its drag
+/// plane passes through that vertex.
+#[test]
+fn grab_start_takes_the_nearest_vertex_of_the_hit_triangle() {
+    let piece = ObjectId::from_raw(1).unwrap();
+    let positions = [
+        dvec3(0.0, 0.0, 0.0),
+        dvec3(100.0, 0.0, 0.0),
+        dvec3(0.0, 100.0, 0.0),
+        dvec3(5.0, 5.0, 0.0),
+    ];
+    let hit = hit_at(piece, dvec3(80.0, 10.0, 0.0));
+    let grab = GrabDrag::start(&hit, [0, 1, 2], &positions, DVec3::NEG_Z);
+    assert_eq!(grab.piece, piece);
+    assert_eq!(grab.vertex, 1);
+    assert_eq!(grab.plane_point, positions[1]);
+    assert_eq!(grab.plane_normal, DVec3::NEG_Z);
+}
+
+/// The target is where the ray meets the plane through the held vertex that faces the camera, and
+/// a ray parallel to the plane or meeting it behind its origin has none.
+#[test]
+fn the_grab_target_lies_in_the_plane_facing_the_camera() {
+    let piece = ObjectId::from_raw(1).unwrap();
+    let positions = [dvec3(0.0, 0.0, 50.0), DVec3::X, DVec3::Y];
+    let hit = hit_at(piece, dvec3(0.0, 0.0, 50.0));
+    let grab = GrabDrag::start(&hit, [0, 1, 2], &positions, DVec3::NEG_Z);
+    let ray = Ray3::new(dvec3(10.0, 20.0, 500.0), dvec3(0.0, 0.0, -1.0)).unwrap();
+    assert_eq!(grab.target(&ray), Some(dvec3(10.0, 20.0, 50.0)));
+    let slanted = Ray3::new(dvec3(0.0, 0.0, 500.0), dvec3(1.0, 0.0, -1.0)).unwrap();
+    let at = grab.target(&slanted).unwrap();
+    assert!((at.z - 50.0).abs() < 1e-9 && (at.x - 450.0).abs() < 1e-9);
+    let parallel = Ray3::new(dvec3(0.0, 0.0, 500.0), DVec3::X).unwrap();
+    assert_eq!(grab.target(&parallel), None);
+    let behind = Ray3::new(dvec3(0.0, 0.0, 100.0), dvec3(0.0, 0.0, 1.0)).unwrap();
+    assert!(grab.target(&behind).is_none());
+}
+
+/// A shell with the Transform tool on and a 600 mm square piece pinned at its two top corners,
+/// running: the cloth hangs.
+fn hanging_shell() -> Shell {
+    let mut shell = shell_with_piece();
+    let piece = the_piece(&shell);
+    for (anchor, held) in [
+        (DVec2::new(0.0, 600.0), dvec3(0.0, 600.0, 300.0)),
+        (DVec2::new(600.0, 600.0), dvec3(600.0, 600.0, 300.0)),
+    ] {
+        let params = [
+            ("piece", Value::Ref(Some(piece))),
+            ("anchor", Value::Point(anchor)),
+            ("held", Value::Point3(held)),
+        ];
+        shell.run_pattern("sim.add_pin", &params);
+    }
+    shell.select(&[piece]);
+    shell.run_command(CMD_TRANSFORM_TOOL);
+    shell.run(CMD_SIMULATE, ParamValues::new());
+    shell
+}
+
+/// The latest snapshot the view read, once it holds a step; waits at most the bound.
+fn snapshot_with_steps(shell: &mut Shell) -> std::sync::Arc<Snapshot> {
+    let bound = Instant::now() + Duration::from_secs(WAIT_BOUND_S);
+    loop {
+        shell.step();
+        if let Some(snapshot) = shell.app().view3d_drawn().unwrap().1
+            && snapshot.steps > 0
+        {
+            return snapshot;
+        }
+        assert!(Instant::now() < bound, "no step was drawn within the bound");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Pressing on a vertex of the hanging cloth and moving the pointer 80 points to the right pulls
+/// that vertex toward the pointer: within the bound its x grows by at least 20 millimetres.
+#[test]
+fn dragging_cloth_pulls_the_grabbed_vertex_toward_the_pointer() {
+    let mut shell = hanging_shell();
+    let before = snapshot_with_steps(&mut shell);
+    let vertex = before.pieces[0]
+        .1
+        .iter()
+        .enumerate()
+        .min_by(|a, b| {
+            let target = dvec3(300.0, 200.0, 300.0);
+            a.1.distance(target).total_cmp(&b.1.distance(target))
+        })
+        .map(|(index, _)| index)
+        .unwrap();
+    let start = before.pieces[0].1[vertex];
+    let from = shell.view3d_point(start);
+    shell.press_view3d(from, false);
+    let to = from + egui::vec2(80.0, 0.0);
+    let bound = Instant::now() + Duration::from_secs(WAIT_BOUND_S);
+    loop {
+        shell.move_view3d(to);
+        let snapshot = shell.app().view3d_drawn().unwrap().1.unwrap();
+        let grown = snapshot.pieces[0].1[vertex].x - start.x;
+        if grown >= 20.0 {
+            break;
+        }
+        assert!(
+            Instant::now() < bound,
+            "the vertex moved {grown} mm within the bound"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    shell.release_view3d(to);
+    shell.run(CMD_SIMULATE, ParamValues::new());
+}
+
+/// A press, a drag and a release on cloth add no undo step.
+#[test]
+fn a_grab_records_no_undo_step() {
+    let mut shell = hanging_shell();
+    let snapshot = snapshot_with_steps(&mut shell);
+    let steps_before = undo_len(&shell);
+    let from = shell.view3d_point(snapshot.pieces[0].1[0].lerp(centre_of_snapshot(&snapshot), 0.5));
+    shell.drag_view3d(from, from + egui::vec2(60.0, 0.0), false, 5);
+    assert_eq!(undo_len(&shell), steps_before);
+    shell.run(CMD_SIMULATE, ParamValues::new());
+}
+
+/// The middle of the bounds of the first piece of `snapshot`, in millimetres.
+fn centre_of_snapshot(snapshot: &Snapshot) -> DVec3 {
+    let positions = &snapshot.pieces[0].1;
+    let low = positions.iter().fold(DVec3::MAX, |a, b| a.min(*b));
+    let high = positions.iter().fold(DVec3::MIN, |a, b| a.max(*b));
+    (low + high) / 2.0
+}
+
+/// With the Transform tool on and a piece selected the gizmo is drawn; while Simulate runs it is
+/// not, and it returns when the run ends.
+#[test]
+fn the_gizmo_is_hidden_while_simulating() {
+    let mut shell = shell_with_piece();
+    let piece = the_piece(&shell);
+    shell.select(&[piece]);
+    shell.run_command(CMD_TRANSFORM_TOOL);
+    assert!(!shell.app().view3d_drawn().unwrap().0.gizmo.lines.is_empty());
+    shell.run(CMD_SIMULATE, ParamValues::new());
+    snapshot_with_steps(&mut shell);
+    assert!(shell.app().view3d_drawn().unwrap().0.gizmo.lines.is_empty());
+    shell.run(CMD_SIMULATE, ParamValues::new());
+    assert!(!shell.app().view3d_drawn().unwrap().0.gizmo.lines.is_empty());
+}

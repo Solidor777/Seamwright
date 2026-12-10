@@ -11,6 +11,7 @@ mod cloth;
 mod commands;
 mod focus;
 mod gizmo;
+mod grab;
 mod menu;
 mod navigation;
 mod picking;

@@ -12,7 +12,7 @@ use egui::{Event, Key, Label, MouseWheelUnit, PointerButton, Pos2, Sense, Ui, Ui
 use glam::{DMat3, DVec2, DVec3, dvec2};
 use seamwright_cmd::builtin::CMD_TRANSFORM;
 use seamwright_cmd::builtin::pattern::{CMD_COPY, CMD_UNLOCK};
-use seamwright_cmd::{CommandId, Selection, Session};
+use seamwright_cmd::{CommandId, DocumentHandle, Selection, Session};
 use seamwright_doc::pattern::PieceView;
 use seamwright_doc::scene::{is_locked, placement_values, solid_of};
 use seamwright_doc::view::{DisplayMode, ViewCamera, ViewState};
@@ -23,9 +23,10 @@ use seamwright_render::view3d::{
     View3dScene, bounding_sphere, first_hit, frame, orbit, orbit_pivot, pan, pick,
     selection_centre, zoom,
 };
-use seamwright_sim::{CMD_RESET, SimControl, Snapshot};
+use seamwright_sim::{CMD_RESET, Grab, SimControl, Snapshot};
 
 use super::cloth::ClothLayer;
+use super::grab::GrabDrag;
 use super::paint::paint_gpu;
 use super::{CMD_TRANSFORM_TOOL, View3dShared, after_click};
 use crate::canvas::{CLICK_SLOP_POINTS, CanvasSettings, CanvasShared, wheel_factor};
@@ -217,9 +218,13 @@ pub(super) struct View3dView {
     built: Option<Built>,
     /// The drag that runs, if any.
     drag: Option<Drag>,
-    /// Whether the primary button went down on a gizmo handle and is still down, so its release
-    /// is not a click.
+    /// Whether the primary button went down on a gizmo handle or on cloth and is still down, so
+    /// its release is not a click.
     grabbed: bool,
+    /// Whether the active document runs: the Transform tool grabs cloth then and shows no gizmo.
+    running: bool,
+    /// The cloth grab that runs, with the index of its piece in the run's snapshot.
+    grab: Option<(GrabDrag, usize)>,
     /// The orbit or pan drag that runs, if any.
     nav: Option<NavDrag>,
     /// Where the secondary button went down on the view, in screen points, while it is down.
@@ -398,6 +403,8 @@ impl View3dView {
             built: None,
             drag: None,
             grabbed: false,
+            running: false,
+            grab: None,
             nav: None,
             menu_press: None,
             menu: MenuOn::Space,
@@ -728,7 +735,7 @@ impl View3dView {
     /// the centre of the primitives and is absent for pieces only. Relative axes are those of the
     /// last primitive or piece in the selection's order.
     fn idle_gizmo(&self, mode: GizmoMode, settings: &CanvasSettings) -> Option<Gizmo> {
-        if !self.shared.tool_on() {
+        if !self.shared.tool_on() || self.running {
             return None;
         }
         let built = self.built.as_ref()?;
@@ -786,6 +793,51 @@ impl View3dView {
             gesture: GestureId::fresh(),
             sent: false,
         });
+    }
+
+    /// Runs the grab of the Transform tool while the document runs: a press at `press` on cloth
+    /// holds the nearest vertex of the hit triangle, each frame sends the pointer's target in the
+    /// plane facing the camera, and a release, or the end of the run or of the tool, lets go. The
+    /// grab is sent every frame so a restarted run, which starts with none, picks it up again.
+    /// Points are in points from the top-left corner of the view.
+    fn step_grab(
+        &mut self,
+        handle: DocumentHandle,
+        (press, latest, down): (Option<DVec2>, Option<DVec2>, bool),
+        (camera, viewport): (&Camera, DVec2),
+        snapshot: Option<&Snapshot>,
+    ) {
+        if !self.running || !self.shared.tool_on() {
+            if self.grab.take().is_some() {
+                self.sim.set_grab(handle, None);
+            }
+            return;
+        }
+        if let Some(at) = press
+            && self.grab.is_none()
+            && let Some(snapshot) = snapshot
+            && let Some(hit) = self.cloth.hit(&camera.ray(at, viewport))
+            && let Some((triangle, positions)) = self.cloth.triangle(&hit)
+            && let Some(index) = snapshot.pieces.iter().position(|(id, _)| *id == hit.piece)
+        {
+            let forward = (camera.target - camera.eye).normalize();
+            self.grab = Some((GrabDrag::start(&hit, triangle, positions, forward), index));
+            self.grabbed = true;
+        }
+        if !down {
+            self.grab = None;
+        }
+        let grab = match (&self.grab, latest) {
+            (Some((drag, index)), Some(at)) => {
+                drag.target(&camera.ray(at, viewport)).map(|target| Grab {
+                    piece: *index,
+                    vertex: drag.vertex,
+                    target,
+                })
+            }
+            _ => None,
+        };
+        self.sim.set_grab(handle, grab);
     }
 
     /// Queues the transform runs for the pointer position `now` when it or the stepping state
@@ -907,6 +959,9 @@ impl PanelView for View3dView {
             step: input.modifiers.command,
             escape: input.key_pressed(Key::Escape),
         });
+        let handle = cx.session().active();
+        let snapshot = handle.and_then(|handle| self.sim.snapshot(handle));
+        self.running = handle.is_some_and(|handle| self.sim.is_running(handle));
 
         self.navigate(ui, cx, rect, &response, &settings);
         let menu_open = self.menu_command(ui, cx, rect, &response, (&camera, viewport));
@@ -914,6 +969,12 @@ impl PanelView for View3dView {
         if input.escape && !cx.keys_blocked() {
             match self.drag.take() {
                 Some(drag) => cx.cancel_gesture(drag.gesture),
+                None if self.grab.is_some() => {
+                    self.grab = None;
+                    if let Some(handle) = handle {
+                        self.sim.set_grab(handle, None);
+                    }
+                }
                 None if self.shared.tool_on() => cx.invoke(
                     CommandId::parse(CMD_TRANSFORM_TOOL)
                         .expect("the command id constant is a qualified name"),
@@ -940,6 +1001,13 @@ impl PanelView for View3dView {
         if let Some(now) = input.latest {
             self.step_drag(cx, local(now), input.step, &camera, viewport);
         }
+        if let Some(handle) = handle {
+            let press = input
+                .origin
+                .filter(|_| input.pressed && input.down && response.is_pointer_button_down_on());
+            let pointer = (press.map(local), input.latest.map(local), input.down);
+            self.step_grab(handle, pointer, (&camera, viewport), snapshot.as_deref());
+        }
         if !input.down {
             self.drag = None;
             self.grabbed = false;
@@ -955,10 +1023,6 @@ impl PanelView for View3dView {
             Some(drag) => Some(drag.gizmo),
             None => idle,
         };
-        let snapshot = cx
-            .session()
-            .active()
-            .and_then(|handle| self.sim.snapshot(handle));
         if snapshot.is_some() {
             ui.ctx().request_repaint_after(RUN_REPAINT);
         }

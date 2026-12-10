@@ -125,6 +125,16 @@ impl ClothLayer {
         }
     }
 
+    /// The corner indices of the triangle `hit` met and the vertex positions of its piece's last
+    /// built cloth, in millimetres.
+    pub(crate) fn triangle(&self, hit: &ClothHit) -> Option<([u32; 3], &[DVec3])> {
+        let (_, cloth) = self.cloths.iter().find(|(id, _)| *id == hit.piece)?;
+        Some((
+            *cloth.triangles.get(hit.triangle)?,
+            cloth.positions.as_slice(),
+        ))
+    }
+
     /// The nearest cloth triangle under `ray` among the last built cloths, from either side.
     /// Algorithm: Moller and Trumbore 1997, "Fast, minimum storage ray-triangle intersection",
     /// through `pick_cloth`.
