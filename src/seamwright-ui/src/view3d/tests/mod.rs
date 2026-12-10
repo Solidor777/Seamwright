@@ -14,6 +14,7 @@ mod gizmo;
 mod menu;
 mod navigation;
 mod picking;
+mod pieces;
 mod row;
 mod views;
 

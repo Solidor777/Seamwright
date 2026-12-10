@@ -158,13 +158,14 @@ fn the_rotate_mode_turns_about_world_y() {
     assert!(turned.x.abs() < 1e-9 && turned.z.abs() < 1e-9);
 }
 
-/// With only a piece selected no gizmo shows: a press where the X arrow would be selects by
-/// picking and runs no transform.
+/// With only a locked piece selected no gizmo shows: a press where the X arrow would be selects
+/// by picking and runs no transform.
 #[test]
-fn with_only_pattern_objects_selected_no_gizmo_shows() {
+fn with_only_a_locked_piece_selected_no_gizmo_shows() {
     let (mut shell, cone) = cone_shell();
     let (centre, _) = centre_and_unit(&shell, cone);
     let piece = shell_rect(&mut shell, DVec2::ZERO, DVec2::new(100.0, 50.0));
+    shell.run_pattern("pattern.lock", &[("objects", Value::RefList(vec![piece]))]);
     shell.select(&[piece]);
     shell.show_panel("view3d.main");
     let steps_before = undo_len(&shell);
