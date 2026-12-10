@@ -175,6 +175,7 @@ fn the_left_grid_keeps_only_its_tools() {
         "view3d.transform_tool",
         "sim.simulate",
         "sim.reset",
+        "view3d.pin_tool",
     ];
     assert_eq!(commands, expected);
 }

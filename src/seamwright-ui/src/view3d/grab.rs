@@ -11,6 +11,15 @@ use seamwright_doc::ObjectId;
 use seamwright_geom::Ray3;
 use seamwright_render::view3d::ClothHit;
 
+/// The corner of `triangle` whose position in `positions` lies nearest `point`, in millimetres.
+pub(crate) fn nearest_corner(point: DVec3, triangle: [u32; 3], positions: &[DVec3]) -> u32 {
+    let distance = |vertex: &u32| positions[*vertex as usize].distance_squared(point);
+    triangle
+        .into_iter()
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+        .expect("a triangle has three vertices")
+}
+
 /// A grab in progress: the piece and vertex held, and the plane the pointer drags it in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct GrabDrag {
@@ -34,11 +43,7 @@ impl GrabDrag {
         positions: &[DVec3],
         camera_forward: DVec3,
     ) -> GrabDrag {
-        let distance = |vertex: &u32| positions[*vertex as usize].distance_squared(hit.point);
-        let vertex = triangle
-            .into_iter()
-            .min_by(|a, b| distance(a).total_cmp(&distance(b)))
-            .expect("a triangle has three vertices");
+        let vertex = nearest_corner(hit.point, triangle, positions);
         GrabDrag {
             piece: hit.piece,
             vertex,

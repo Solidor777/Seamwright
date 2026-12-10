@@ -10,10 +10,10 @@ use crate::canvas::CanvasSettings;
 use crate::fixtures::Shell;
 use crate::view3d::{
     CMD_AXES_RELATIVE, CMD_AXES_WORLD, CMD_DISPLAY_LIT, CMD_DISPLAY_SHADED, CMD_DISPLAY_WIREFRAME,
-    CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE, CMD_PIVOT_ORIGIN, CMD_PIVOT_SELECTION,
-    CMD_PIVOT_SMART, CMD_PROJECTION_ORTHOGRAPHIC, CMD_PROJECTION_PERSPECTIVE, CMD_SET_MOVE_STEP,
-    CMD_SET_SCALE_STEP, CMD_SET_TURN_STEP, CMD_TOGGLE_MOVE_SNAP, CMD_TOGGLE_SCALE_SNAP,
-    CMD_TOGGLE_TURN_SNAP, CMD_TRANSFORM_TOOL, camera_command,
+    CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE, CMD_PIN_TOOL, CMD_PIVOT_ORIGIN,
+    CMD_PIVOT_SELECTION, CMD_PIVOT_SMART, CMD_PROJECTION_ORTHOGRAPHIC, CMD_PROJECTION_PERSPECTIVE,
+    CMD_SET_MOVE_STEP, CMD_SET_SCALE_STEP, CMD_SET_TURN_STEP, CMD_TOGGLE_MOVE_SNAP,
+    CMD_TOGGLE_SCALE_SNAP, CMD_TOGGLE_TURN_SNAP, CMD_TRANSFORM_TOOL, camera_command,
 };
 
 /// The check state the session reports for `command`.
@@ -99,6 +99,10 @@ pub(super) fn cases() -> Vec<Case> {
     vec![
         Case::new(CMD_TRANSFORM_TOOL).check(|shell, _| {
             state_of(shell, CMD_TRANSFORM_TOOL) == Some((CheckKind::Toggle, true))
+        }),
+        Case::new(CMD_PIN_TOOL).grid_only().check(|shell, _| {
+            state_of(shell, CMD_PIN_TOOL) == Some((CheckKind::Toggle, true))
+                && state_of(shell, CMD_TRANSFORM_TOOL) == Some((CheckKind::Toggle, false))
         }),
         Case::new(CMD_GIZMO_MOVE)
             .setup(|shell, _| {

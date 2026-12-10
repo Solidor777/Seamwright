@@ -16,6 +16,7 @@ mod menu;
 mod navigation;
 mod picking;
 mod pieces;
+mod pins;
 mod row;
 mod views;
 
