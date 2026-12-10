@@ -165,3 +165,42 @@ fn a_step_stays_within_its_newton_limit() {
         }
     }
 }
+
+/// A solver over a fully pinned sheet that steps with `settings`.
+fn pinned_sheet(settings: SolverSettings) -> Solver {
+    let mesh = rectangle(100.0, 100.0, 20.0);
+    let piece = piece(&mesh, |p| dvec3(p.x, 1000.0 + p.y, 0.0), |_| true);
+    Solver::with_settings(
+        SimScene {
+            pieces: vec![piece],
+            solids: vec![],
+            fabric: COTTON,
+        },
+        settings,
+    )
+}
+
+#[test]
+fn the_settle_window_is_a_quarter_second_at_either_time_step() {
+    for (settings, window) in [
+        (SolverSettings::FITTING, 60),
+        (SolverSettings::ANIMATION, 120),
+    ] {
+        let mut solver = pinned_sheet(settings);
+        for step in 1..window {
+            solver.step();
+            assert!(!solver.is_settled(), "settled after {step} steps");
+        }
+        solver.step();
+        assert!(solver.is_settled(), "not settled after {window} steps");
+    }
+}
+
+#[test]
+fn set_settings_changes_the_time_step_from_the_next_step() {
+    let mut solver = pinned_sheet(SolverSettings::NORMAL);
+    solver.step();
+    solver.set_settings(SolverSettings::ANIMATION);
+    solver.step();
+    assert!((solver.time_s() - (1.0 / 240.0 + 1.0 / 480.0)).abs() < 1e-12);
+}

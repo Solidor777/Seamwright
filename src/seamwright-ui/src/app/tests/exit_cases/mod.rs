@@ -105,6 +105,9 @@ pub(super) struct Case {
     pub(super) values: Values,
     /// Whether the command has no menu entry and is reached by its button in a panel's grid.
     pub(super) grid_only: bool,
+    /// The command whose grid button, pressed and held, opens a pop-up that has this command's
+    /// entry, when the case is reached that way.
+    pub(super) grid_hold: Option<String>,
 }
 
 impl Case {
@@ -116,6 +119,7 @@ impl Case {
             check: None,
             values: &[],
             grid_only: false,
+            grid_hold: None,
         }
     }
 
@@ -134,6 +138,14 @@ impl Case {
     /// The case, marked as a command that only a panel's grid button reaches.
     pub(super) fn grid_only(mut self) -> Case {
         self.grid_only = true;
+        self
+    }
+
+    /// The case, marked as a command reached by holding the grid button of `button` and clicking
+    /// the entry in the pop-up that opens.
+    pub(super) fn grid_hold(mut self, button: &str) -> Case {
+        self.grid_only = true;
+        self.grid_hold = Some(button.to_owned());
         self
     }
 

@@ -20,7 +20,7 @@ use crate::fixtures::{
     add_pin, add_rectangle, document, run, select, sim_session, snapshot, try_run, undo_len,
 };
 use crate::sim_mod::MSG_NO_PIECE;
-use crate::{FlatMeshes, SimControl, flat_positions, piece_cloths};
+use crate::{FlatMeshes, SimControl, SimMode, flat_positions, piece_cloths};
 
 /// The longest a test waits for the worker, seconds.
 const WAIT_BOUND_S: u64 = 10;
@@ -514,4 +514,58 @@ fn changing_the_particle_distance_with_the_preference_restarts_on_the_new_mesh()
         .len();
     let seen = s.control.snapshot(s.handle).unwrap();
     assert_eq!(seen.pieces[0].1.len(), expected);
+}
+
+/// Waits until the run of `handle` has taken `more` steps beyond the `steps` of `from`, and
+/// returns that snapshot.
+fn wait_after(
+    control: &SimControl,
+    handle: DocumentHandle,
+    from: u64,
+    more: u64,
+) -> std::sync::Arc<crate::Snapshot> {
+    wait_steps(control, handle, from + more);
+    control.snapshot(handle).unwrap()
+}
+
+#[test]
+fn a_run_starts_in_the_chosen_mode() {
+    let mut s = scene();
+    s.control.set_mode(SimMode::Animation);
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps(&s.control, s.handle, 10);
+    let seen = s.control.snapshot(s.handle).unwrap();
+    assert!((seen.time_s - seen.steps as f64 / 480.0).abs() < 1e-9);
+}
+
+#[test]
+fn changing_the_mode_while_running_keeps_the_run_and_its_new_time_step_applies() {
+    let mut s = scene();
+    s.control.set_mode(SimMode::Animation);
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps(&s.control, s.handle, 5);
+    s.control.set_mode(SimMode::Fitting);
+    let at_change = s.control.snapshot(s.handle).unwrap().steps;
+    // One step may be in flight when the mode changes; later steps use the new time step.
+    let first = wait_after(&s.control, s.handle, at_change, 3);
+    let later = wait_after(&s.control, s.handle, first.steps, 10);
+    assert!(simulate_on(&s.session));
+    assert!(s.control.is_running(s.handle));
+    let advanced = later.time_s - first.time_s;
+    let expected = (later.steps - first.steps) as f64 / 240.0;
+    assert!((advanced - expected).abs() < 1e-9, "advanced {advanced} s");
+}
+
+#[test]
+fn a_restart_after_an_edit_keeps_the_mode() {
+    let mut s = scene();
+    s.control.set_mode(SimMode::Animation);
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps(&s.control, s.handle, 5);
+    move_cube(&mut s.session, s.cube, 900.0, None);
+    s.control.sync(&mut s.session, false);
+    assert!(s.control.is_running(s.handle));
+    wait_steps(&s.control, s.handle, 10);
+    let seen = s.control.snapshot(s.handle).unwrap();
+    assert!((seen.time_s - seen.steps as f64 / 480.0).abs() < 1e-9);
 }

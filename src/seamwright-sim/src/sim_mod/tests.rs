@@ -7,9 +7,14 @@ use seamwright_doc::pattern::PieceView;
 use seamwright_doc::{KindId, Value};
 
 use super::{MSG_NO_PIECE, MSG_NOT_A_PIECE};
+use seamwright_cmd::{CheckKind, CommandId};
+
+use super::{CMD_MODE_ANIMATION, CMD_MODE_FITTING, CMD_MODE_NORMAL};
+use crate::SimControl;
+use crate::SimMode;
 use crate::fixtures::{
     add_pin, add_rectangle, cloth_view, document, document_session, drape, draped_piece,
-    draped_position, pin_view, run, select, snapshot, try_run, undo, undo_len,
+    draped_position, pin_view, run, select, sim_session, snapshot, try_run, undo, undo_len,
 };
 
 fn failed_with(error: &CommandError, key: &str) -> bool {
@@ -168,5 +173,56 @@ fn deleting_a_draped_pinned_piece_removes_its_cloth_and_pins_and_undo_restores_t
         assert!(document(&session).object(id).is_none());
     }
     undo(&mut session);
+    assert_eq!(document(&session).content(), before.content());
+}
+
+/// The check state of the mode command `id`.
+fn mode_check(session: &seamwright_cmd::Session, id: &str) -> Option<(CheckKind, bool)> {
+    session.check_state(&CommandId::parse(id).unwrap())
+}
+
+#[test]
+fn the_mode_commands_are_choices_with_normal_checked_first() {
+    let control = SimControl::new();
+    let mut session = sim_session(&control);
+    assert_eq!(
+        mode_check(&session, CMD_MODE_NORMAL),
+        Some((CheckKind::Choice, true))
+    );
+    assert_eq!(
+        mode_check(&session, CMD_MODE_FITTING),
+        Some((CheckKind::Choice, false))
+    );
+    assert_eq!(
+        mode_check(&session, CMD_MODE_ANIMATION),
+        Some((CheckKind::Choice, false))
+    );
+    run(&mut session, CMD_MODE_FITTING, &[]);
+    assert_eq!(control.mode(), SimMode::Fitting);
+    assert_eq!(
+        mode_check(&session, CMD_MODE_NORMAL),
+        Some((CheckKind::Choice, false))
+    );
+    assert_eq!(
+        mode_check(&session, CMD_MODE_FITTING),
+        Some((CheckKind::Choice, true))
+    );
+    assert_eq!(
+        mode_check(&session, CMD_MODE_ANIMATION),
+        Some((CheckKind::Choice, false))
+    );
+}
+
+#[test]
+fn picking_a_mode_records_no_undo_step_and_leaves_the_document_unmodified() {
+    let control = SimControl::new();
+    let mut session = sim_session(&control);
+    add_rectangle(&mut session, 10.0, 10.0);
+    let before = snapshot(&session);
+    let steps = undo_len(&session);
+    for id in [CMD_MODE_ANIMATION, CMD_MODE_FITTING, CMD_MODE_NORMAL] {
+        run(&mut session, id, &[]);
+    }
+    assert_eq!(undo_len(&session), steps);
     assert_eq!(document(&session).content(), before.content());
 }

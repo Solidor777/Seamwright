@@ -9,6 +9,7 @@ use seamwright_doc::ObjectId;
 use super::{Snapshot, Worker};
 use crate::fabric::COTTON;
 use crate::mesh::{PieceRings, mesh_rings};
+use crate::settings::SolverSettings;
 use crate::solver::{Grab, SimPiece, SimScene, TIME_STEP_S};
 
 /// The longest any test waits for the worker, seconds.
@@ -75,7 +76,7 @@ fn wait_for(worker: &Worker, done: impl Fn(&Snapshot) -> bool) -> std::sync::Arc
 fn the_first_snapshot_holds_the_start_positions() {
     let (scene, _) = square(|_| true);
     let start = scene.pieces[0].positions.clone();
-    let worker = Worker::start(scene);
+    let worker = Worker::start(scene, SolverSettings::NORMAL);
     let snapshot = worker.snapshot();
     assert_eq!(snapshot.pieces.len(), 1);
     assert_eq!(snapshot.pieces[0].0, ObjectId::from_raw(1).unwrap());
@@ -91,7 +92,7 @@ fn the_first_snapshot_holds_the_start_positions() {
 fn the_worker_steps_at_real_time_pace() {
     let (scene, _) = square(|p| p.y == 0.0);
     let begun = Instant::now();
-    let worker = Worker::start(scene);
+    let worker = Worker::start(scene, SolverSettings::NORMAL);
     std::thread::sleep(Duration::from_millis(600));
     let snapshot = worker.snapshot();
     let elapsed = begun.elapsed().as_secs_f64();
@@ -108,7 +109,7 @@ fn the_worker_steps_at_real_time_pace() {
 #[test]
 fn a_settled_run_stops_stepping() {
     let (scene, _) = square(|_| true);
-    let worker = Worker::start(scene);
+    let worker = Worker::start(scene, SolverSettings::NORMAL);
     let settled = wait_for(&worker, |s| s.settled);
     std::thread::sleep(Duration::from_millis(200));
     let later = worker.snapshot();
@@ -126,7 +127,7 @@ fn a_grab_wakes_a_settled_run() {
         .position(|p| p.x == 0.0 && p.y == 100.0)
         .unwrap() as u32;
     let start = scene.pieces[0].positions[bottom as usize];
-    let worker = Worker::start(scene);
+    let worker = Worker::start(scene, SolverSettings::NORMAL);
     let settled = wait_for(&worker, |s| s.settled);
     worker.set_grab(Some(Grab {
         piece: 0,
@@ -140,7 +141,7 @@ fn a_grab_wakes_a_settled_run() {
 #[test]
 fn stop_joins_the_thread_and_returns_the_last_snapshot() {
     let (scene, _) = square(|p| p.y == 0.0);
-    let worker = Worker::start(scene);
+    let worker = Worker::start(scene, SolverSettings::NORMAL);
     let seen = wait_for(&worker, |s| s.steps > 0);
     let last = worker.stop();
     assert!(last.steps >= seen.steps);
@@ -149,9 +150,36 @@ fn stop_joins_the_thread_and_returns_the_last_snapshot() {
 #[test]
 fn dropping_a_worker_stops_it() {
     let (scene, _) = square(|p| p.y == 0.0);
-    let worker = Worker::start(scene);
+    let worker = Worker::start(scene, SolverSettings::NORMAL);
     wait_for(&worker, |s| s.steps > 0);
     let begun = Instant::now();
     drop(worker);
     assert!(begun.elapsed() < Duration::from_secs(BOUND_S));
+}
+
+#[test]
+fn a_worker_steps_at_its_settings_time_step() {
+    let (scene, _) = square(|p| p.y == 0.0);
+    let worker = Worker::start(scene, SolverSettings::ANIMATION);
+    let snapshot = wait_for(&worker, |s| s.steps >= 10);
+    assert!((snapshot.time_s - snapshot.steps as f64 / 480.0).abs() < 1e-9);
+}
+
+#[test]
+fn set_settings_reaches_a_running_worker() {
+    let (scene, _) = square(|p| p.y == 0.0);
+    let worker = Worker::start(scene, SolverSettings::NORMAL);
+    wait_for(&worker, |s| s.steps >= 3);
+    worker.set_settings(SolverSettings::ANIMATION);
+    let changed_at = worker.snapshot().steps;
+    // One step may already be in flight when the settings are set; later ones use the new step.
+    let first = wait_for(&worker, |s| s.steps >= changed_at + 3);
+    let later = wait_for(&worker, |s| s.steps >= first.steps + 10);
+    let advanced = later.time_s - first.time_s;
+    let expected = (later.steps - first.steps) as f64 / 480.0;
+    assert!(
+        (advanced - expected).abs() < 1e-9,
+        "advanced {advanced} s over {} steps",
+        later.steps - first.steps
+    );
 }

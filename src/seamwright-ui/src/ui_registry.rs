@@ -240,7 +240,8 @@ pub enum UiRegistryError {
     #[error("the menu section `{0}` does not exist")]
     UnknownSection(String),
     /// The command or tool already sits in a menu, the command already has a toolbar button, or
-    /// the button already has a dropdown. The payload is the id of the command or tool.
+    /// the button already has a dropdown or hold choices. The payload is the id of the command or
+    /// tool.
     #[error("`{0}` is placed twice")]
     DuplicatePlacement(String),
     /// A dropdown was registered for a command that has no toolbar button.
@@ -768,10 +769,70 @@ impl UiRegistrar<'_> {
         {
             return Err(UiRegistryError::UnknownCommand(unknown.clone()));
         }
-        if self.ui.dropdowns.contains_key(command) {
+        if self.ui.dropdowns.contains_key(command) || self.ui.hold_choices.contains_key(command) {
             return Err(UiRegistryError::DuplicatePlacement(command.to_string()));
         }
         self.ui.dropdowns.insert(command.clone(), choices.to_vec());
+        Ok(())
+    }
+
+    /// Gives the toolbar button of `command` choices that open in a pop-up when the button is
+    /// pressed and held. A click still runs the command. Each choice is a command with the icon
+    /// the button shows while that choice is checked.
+    ///
+    /// The command must already have a button, in the shared row or in a panel's row
+    /// (`NoToolbarButton`), and every choice must be registered in the engine registry
+    /// (`UnknownCommand`). A button has one dropdown or one set of hold choices
+    /// (`DuplicatePlacement`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::CommandId;
+    /// use seamwright_cmd::builtin::{CMD_NEW, CMD_OPEN, CMD_SAVE, builtin_registry};
+    /// use seamwright_ui::{Icon, UiMod, UiRegistrar, UiRegistry, UiRegistryError};
+    ///
+    /// struct Bar;
+    ///
+    /// impl UiMod for Bar {
+    ///     fn namespace(&self) -> &str {
+    ///         "seamwright"
+    ///     }
+    ///
+    ///     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+    ///         let new = CommandId::parse(CMD_NEW).unwrap();
+    ///         registrar.toolbar_item(&new, Icon::NEW)?;
+    ///         let choices = [(CMD_OPEN, Icon::OPEN), (CMD_SAVE, Icon::SAVE)]
+    ///             .map(|(id, icon)| (CommandId::parse(id).unwrap(), icon));
+    ///         registrar.toolbar_hold_choices(&new, &choices)
+    ///     }
+    /// }
+    ///
+    /// let registry = builtin_registry().unwrap();
+    /// let ui = UiRegistry::build(&registry, &[&Bar as &dyn UiMod]).unwrap();
+    /// let new = CommandId::parse(CMD_NEW).unwrap();
+    /// assert_eq!(ui.toolbar_hold_choices(&new).len(), 2);
+    /// ```
+    pub fn toolbar_hold_choices(
+        &mut self,
+        command: &CommandId,
+        choices: &[(CommandId, Icon)],
+    ) -> Result<(), UiRegistryError> {
+        if !self.ui.has_button(command) {
+            return Err(UiRegistryError::NoToolbarButton(command.clone()));
+        }
+        if let Some((unknown, _)) = choices
+            .iter()
+            .find(|(choice, _)| self.registry.command(choice).is_none())
+        {
+            return Err(UiRegistryError::UnknownCommand(unknown.clone()));
+        }
+        if self.ui.dropdowns.contains_key(command) || self.ui.hold_choices.contains_key(command) {
+            return Err(UiRegistryError::DuplicatePlacement(command.to_string()));
+        }
+        self.ui
+            .hold_choices
+            .insert(command.clone(), choices.to_vec());
         Ok(())
     }
 
@@ -1067,6 +1128,9 @@ pub struct UiRegistry {
     panel_edges: BTreeMap<PanelId, PanelEdge>,
     /// The commands each button's dropdown lists.
     dropdowns: BTreeMap<CommandId, Vec<CommandId>>,
+    /// The choices each button opens when it is pressed and held, with the icon the button shows
+    /// while that choice is checked.
+    hold_choices: BTreeMap<CommandId, Vec<(CommandId, Icon)>>,
     /// The top bar items of each panel.
     bars: BTreeMap<PanelId, PanelBar>,
 }
@@ -1285,6 +1349,24 @@ impl UiRegistry {
         self.dropdowns.get(command).map_or(&[], Vec::as_slice)
     }
 
+    /// The choices that open when the toolbar button of `command` is pressed and held, with the
+    /// icon the button shows while each is checked, in registration order; empty when the button
+    /// has none.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::CommandId;
+    /// use seamwright_cmd::builtin::builtin_registry;
+    /// use seamwright_ui::UiRegistry;
+    ///
+    /// let ui = UiRegistry::build(&builtin_registry().unwrap(), &[]).unwrap();
+    /// assert!(ui.toolbar_hold_choices(&CommandId::parse("seamwright.new").unwrap()).is_empty());
+    /// ```
+    pub fn toolbar_hold_choices(&self, command: &CommandId) -> &[(CommandId, Icon)] {
+        self.hold_choices.get(command).map_or(&[], Vec::as_slice)
+    }
+
     /// The top bar items of `group` in the bar of `panel`, in registration order.
     ///
     /// # Examples
@@ -1339,12 +1421,20 @@ impl UiRegistry {
         self.placed.contains(command)
     }
 
-    /// Whether `command` is a button in the grid of any panel.
+    /// Whether `command` is a button in the grid of any panel, or a choice that a button opens
+    /// when it is pressed and held.
     pub(crate) fn is_in_a_grid(&self, command: &CommandId) -> bool {
-        self.panel_toolbars
+        let is_button = self
+            .panel_toolbars
             .values()
             .flatten()
-            .any(|(action, _)| matches!(action, Action::Command(id) if id == command))
+            .any(|(action, _)| matches!(action, Action::Command(id) if id == command));
+        is_button
+            || self
+                .hold_choices
+                .values()
+                .flatten()
+                .any(|(choice, _)| choice == command)
     }
 
     /// Whether a mod placed `tool` in a section.

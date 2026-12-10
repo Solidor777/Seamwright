@@ -2,6 +2,7 @@
 //! Preferences: the user's choices that hold across documents and runs.
 
 use seamwright_cmd::{Action, KeyChord, Keymap, Registry};
+use seamwright_sim::SimMode;
 
 use crate::{DisplayUnits, NavigationMap};
 
@@ -168,11 +169,13 @@ pub struct Preferences {
     pub navigation: NavigationMap,
     /// Whether a run of the cloth simulation carries on after a 2D edit that changes a flat shape.
     pub resume_simulation: bool,
+    /// The solver mode of the Simulate tool.
+    pub simulation_mode: SimMode,
 }
 
 impl Default for Preferences {
     /// The system theme, English, millimetres and degrees, the default keymap and the default
-    /// navigation, with the simulation stopping after a 2D edit.
+    /// navigation, with the simulation stopping after a 2D edit and in Normal mode.
     fn default() -> Preferences {
         Preferences {
             theme: ThemeChoice::default(),
@@ -181,6 +184,7 @@ impl Default for Preferences {
             keymap: KeymapOverrides::default(),
             navigation: NavigationMap::default(),
             resume_simulation: false,
+            simulation_mode: SimMode::Normal,
         }
     }
 }

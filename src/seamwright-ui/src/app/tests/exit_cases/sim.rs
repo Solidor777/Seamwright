@@ -9,7 +9,10 @@ use seamwright_cmd::CommandId;
 use seamwright_doc::cloth::{ClothKinds, ClothView};
 use seamwright_doc::pattern::{PatternGeometry, PieceView};
 use seamwright_doc::{KindId, ObjectId, Value};
-use seamwright_sim::{CMD_RESET, CMD_SIMULATE, FlatMeshes, flat_positions, piece_cloths};
+use seamwright_sim::{
+    CMD_MODE_ANIMATION, CMD_MODE_FITTING, CMD_MODE_NORMAL, CMD_RESET, CMD_SIMULATE, FlatMeshes,
+    SimMode, flat_positions, piece_cloths,
+};
 
 use super::{Before, Case};
 use crate::fixtures::{FakeDialogs, Shell};
@@ -116,6 +119,42 @@ fn cloth_is_flat(shell: &Shell, _before: &Before) -> bool {
     stored.next().is_none() && cloth.map(|cloth| cloth.positions) == flat
 }
 
+/// Puts the square over the cube with the mode Fitting on.
+fn square_with_fitting_on(shell: &mut Shell, dialogs: &FakeDialogs) {
+    square_over_a_cube(shell, dialogs);
+    shell.app().sim().set_mode(SimMode::Fitting);
+}
+
+/// Puts the square over the cube with the mode Normal on, so Fitting and Animation are off.
+fn square_with_normal_on(shell: &mut Shell, dialogs: &FakeDialogs) {
+    square_over_a_cube(shell, dialogs);
+    shell.app().sim().set_mode(SimMode::Normal);
+}
+
+/// Whether the command `command` is the checked choice, the run control is in `mode` and the
+/// command recorded no undo step.
+fn picked(shell: &Shell, before: &Before, command: &str, mode: SimMode) -> bool {
+    let id = CommandId::parse(command).unwrap();
+    shell.app().session().check_state(&id) == Some((CheckKind::Choice, true))
+        && shell.app().sim().mode() == mode
+        && Before::of(shell).undo_len == before.undo_len
+}
+
+/// Whether Normal is the picked mode.
+fn normal_picked(shell: &Shell, before: &Before) -> bool {
+    picked(shell, before, CMD_MODE_NORMAL, SimMode::Normal)
+}
+
+/// Whether Fitting is the picked mode.
+fn fitting_picked(shell: &Shell, before: &Before) -> bool {
+    picked(shell, before, CMD_MODE_FITTING, SimMode::Fitting)
+}
+
+/// Whether Animation is the picked mode.
+fn animation_picked(shell: &Shell, before: &Before) -> bool {
+    picked(shell, before, CMD_MODE_ANIMATION, SimMode::Animation)
+}
+
 /// The rows of the simulation commands that are not internal.
 pub(super) fn cases() -> Vec<Case> {
     vec![
@@ -131,5 +170,17 @@ pub(super) fn cases() -> Vec<Case> {
             .grid_only()
             .setup(stored_drape)
             .check(cloth_is_flat),
+        Case::new(CMD_MODE_NORMAL)
+            .grid_hold(CMD_SIMULATE)
+            .setup(square_with_fitting_on)
+            .check(normal_picked),
+        Case::new(CMD_MODE_FITTING)
+            .grid_hold(CMD_SIMULATE)
+            .setup(square_with_normal_on)
+            .check(fitting_picked),
+        Case::new(CMD_MODE_ANIMATION)
+            .grid_hold(CMD_SIMULATE)
+            .setup(square_with_normal_on)
+            .check(animation_picked),
     ]
 }

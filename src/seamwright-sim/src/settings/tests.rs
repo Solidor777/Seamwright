@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the solver settings.
 
-use super::SolverSettings;
+use super::{SimMode, SolverSettings};
 use crate::solver::TIME_STEP_S;
 
 #[test]
@@ -36,6 +36,29 @@ fn animation_is_fitting_at_half_the_time_step() {
         SolverSettings::ANIMATION,
         SolverSettings {
             time_step_s: 1.0 / 480.0,
+            ..SolverSettings::FITTING
+        }
+    );
+}
+
+#[test]
+fn each_mode_maps_to_its_settings() {
+    assert_eq!(SimMode::Normal.settings(), SolverSettings::NORMAL);
+    assert_eq!(SimMode::Fitting.settings(), SolverSettings::FITTING);
+    assert_eq!(SimMode::Animation.settings(), SolverSettings::ANIMATION);
+    assert_eq!(SimMode::default(), SimMode::Normal);
+    assert_eq!(
+        SimMode::ALL,
+        [SimMode::Normal, SimMode::Fitting, SimMode::Animation]
+    );
+}
+
+#[test]
+fn animation_halves_the_time_step_of_fitting() {
+    assert_eq!(
+        SolverSettings::ANIMATION,
+        SolverSettings {
+            time_step_s: SolverSettings::FITTING.time_step_s / 2.0,
             ..SolverSettings::FITTING
         }
     );

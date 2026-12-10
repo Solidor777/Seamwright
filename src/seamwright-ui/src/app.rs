@@ -460,6 +460,7 @@ impl ShellApp {
         };
         strings.set_language(&preferences.language);
         preferences.keymap.apply(session.keymap_mut(), &registry);
+        sim.set_mode(preferences.simulation_mode);
         let status = unusable.map(|detail| Self::unusable_text(&strings, file.path(), &detail));
 
         let mut canvas_file = SettingsFile::new(
@@ -615,6 +616,7 @@ impl ShellApp {
         for request in self.bus.drain() {
             self.handle(&request);
         }
+        self.keep_simulation_mode_preference();
         if self.dock.frame_pending() {
             ui.ctx().request_repaint();
         }
@@ -630,6 +632,22 @@ impl ShellApp {
         self.clipboard.request(ui.ctx());
         self.autosave_tick(ui.ctx());
         self.text_was_focused = ui.ctx().text_edit_focused();
+    }
+
+    /// Records the run control's mode in the preferences and saves the preferences file when a
+    /// command changed it.
+    fn keep_simulation_mode_preference(&mut self) {
+        let mode = self.sim.mode();
+        if mode == self.preferences.simulation_mode {
+            return;
+        }
+        self.preferences.simulation_mode = mode;
+        if let Err(error) = self
+            .preferences_file
+            .save(prefs::to_json(&self.preferences))
+        {
+            tracing::warn!(%error, "the preferences could not be saved");
+        }
     }
 
     /// Writes the canvas settings when a command changed them, and asks for a frame when a

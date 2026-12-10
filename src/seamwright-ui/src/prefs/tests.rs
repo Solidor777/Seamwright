@@ -48,6 +48,7 @@ fn preferences_round_trip_through_json() {
             ..NavigationMap::default()
         },
         resume_simulation: true,
+        simulation_mode: SimMode::Animation,
     };
     assert_eq!(from_json(&to_json(&p)), Ok(p));
 }
@@ -140,7 +141,8 @@ fn the_default_body_has_the_documented_shape() {
             "wheel": "zoom",
             "orbit_side_switches_free": false
         },
-        "resume_simulation": false
+        "resume_simulation": false,
+        "simulation_mode": "normal"
     });
     assert_eq!(
         serde_json::Value::Object(to_json(&Preferences::default())),
@@ -212,4 +214,27 @@ fn overrides_for_unregistered_actions_are_skipped() {
     };
     overrides.apply(&mut keymap, &registry);
     assert_eq!(keymap.lookup(&chord("Mod+K")), None);
+}
+
+/// A missing mode reads Normal, each mode is written and read back, and any other text is refused
+/// by name.
+#[test]
+fn simulation_mode_defaults_to_normal_and_round_trips() {
+    let mut body = to_json(&Preferences::default());
+    body.remove("simulation_mode");
+    assert_eq!(from_json(&body).unwrap().simulation_mode, SimMode::Normal);
+    for mode in SimMode::ALL {
+        let preferences = Preferences {
+            simulation_mode: mode,
+            ..Preferences::default()
+        };
+        assert_eq!(from_json(&to_json(&preferences)), Ok(preferences));
+    }
+    let fitting = Preferences {
+        simulation_mode: SimMode::Fitting,
+        ..Preferences::default()
+    };
+    assert_eq!(to_json(&fitting)["simulation_mode"], "fitting");
+    body.insert("simulation_mode".to_owned(), "fast".into());
+    assert!(from_json(&body).unwrap_err().contains("simulation_mode"));
 }

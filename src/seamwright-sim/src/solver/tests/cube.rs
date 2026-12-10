@@ -3,7 +3,11 @@
 
 use glam::dvec3;
 
-use super::{cube_on_the_ground, horizontal_square_over, min_signed_distance, steps_to_settle};
+use super::{
+    cube_on_the_ground, horizontal_square_over, horizontal_square_with, min_signed_distance,
+    steps_to_settle,
+};
+use crate::settings::SolverSettings;
 
 #[test]
 fn square_drapes_over_a_cube_and_settles() {
@@ -54,4 +58,28 @@ fn a_piece_starting_inside_a_cube_is_pushed_out_without_exploding() {
         far <= 1000.0,
         "farthest vertex {far} mm from the cube centre"
     );
+}
+
+#[test]
+fn the_fitting_and_animation_modes_drape_the_square_over_the_cube() {
+    // Pass: under Fitting settled within 2400 steps and under Animation within 4800 steps (the
+    // same 10 s); each meets the depth and top-face checks of the Fitting drape above.
+    for (settings, limit) in [
+        (SolverSettings::FITTING, 2400),
+        (SolverSettings::ANIMATION, 4800),
+    ] {
+        let cube = cube_on_the_ground();
+        let (_, mut solver) = horizontal_square_with(settings, vec![cube], 500.0, 300.0);
+        let steps = steps_to_settle(&mut solver, limit);
+        assert!(steps.is_some(), "not settled in {limit} steps");
+        let now = &solver.positions_mm()[0];
+        let min = min_signed_distance(&cube, now);
+        assert!(min >= -0.5, "deepest vertex is {min} mm inside");
+        for p in now
+            .iter()
+            .filter(|p| p.x.abs() <= 80.0 && p.z.abs() <= 80.0)
+        {
+            assert!((p.y - 202.0).abs() <= 8.0, "top vertex y {} mm", p.y);
+        }
+    }
 }

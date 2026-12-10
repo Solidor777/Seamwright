@@ -17,6 +17,7 @@ use std::collections::BTreeSet;
 use seamwright_cmd::{Action, CommandId, Key, KeyChord, Keymap, Modifiers};
 
 use super::exit_cases::{Before, Case, add_note, cases, click_menu};
+use crate::button_row::HOLD_SECONDS;
 use crate::fixtures::{FakeDialogs, Shell};
 
 /// The window size, in logical pixels, of the small-window runs.
@@ -47,7 +48,15 @@ fn commands_run_from_the_menu(size: Option<(f32, f32)>) {
             shell.show_panel("view3d.main");
         }
         let before = Before::of(&shell);
-        if case.grid_only {
+        if let Some(button) = &case.grid_hold {
+            let button = shell.palette_label(button);
+            let at = shell.rect_of(&button).center();
+            shell.press_view3d(at, false);
+            shell.advance(HOLD_SECONDS + 0.1);
+            shell.release_view3d(at);
+            let entry = shell.palette_label(&case.command);
+            shell.click(&entry);
+        } else if case.grid_only {
             let label = shell.palette_label(&case.command);
             shell.click(&label);
         } else {

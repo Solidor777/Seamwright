@@ -20,6 +20,7 @@ use seamwright_doc::{
     Document, EditError, Editor, GestureId, Message, ObjectId, ParamName, Transaction, Value,
 };
 
+use crate::SimMode;
 use crate::mesh::{PieceRings, piece_rings};
 use crate::rule::{flatten, particle_distance_of};
 use crate::sim_mod::{MSG_NO_PIECE, command_id, has_piece, qn};
@@ -65,6 +66,8 @@ struct Run {
 struct State {
     /// The run of each document that has one.
     runs: HashMap<DocumentHandle, Run>,
+    /// The mode every worker starts with. It is never written to a document.
+    mode: SimMode,
 }
 
 /// The cloth runs of a session's documents.
@@ -88,9 +91,9 @@ pub struct SimControl {
 }
 
 /// The cloth of `document` as a worker scene, or `None` when no piece has a cloth.
-fn worker_for(document: &Document, geometry: &PatternGeometry) -> Option<Worker> {
+fn worker_for(document: &Document, geometry: &PatternGeometry, mode: SimMode) -> Option<Worker> {
     let cloths = piece_cloths(document, geometry, &mut FlatMeshes::new());
-    (!cloths.is_empty()).then(|| Worker::start(sim_scene(document, &cloths)))
+    (!cloths.is_empty()).then(|| Worker::start(sim_scene(document, &cloths), mode.settings()))
 }
 
 /// The particle distance in millimetres and the sampled boundary of every piece of `geometry`.
@@ -190,6 +193,41 @@ impl SimControl {
             .expect("the simulation control lock is not poisoned")
     }
 
+    /// The mode new runs start in and running ones step with; Normal for a new control.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_sim::{SimControl, SimMode};
+    ///
+    /// assert_eq!(SimControl::new().mode(), SimMode::Normal);
+    /// ```
+    pub fn mode(&self) -> SimMode {
+        self.lock().mode
+    }
+
+    /// Sets the mode. Every running worker applies its settings from its next step; later runs
+    /// start with them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_sim::{SimControl, SimMode};
+    ///
+    /// let control = SimControl::new();
+    /// control.set_mode(SimMode::Fitting);
+    /// assert_eq!(control.mode(), SimMode::Fitting);
+    /// ```
+    pub fn set_mode(&self, mode: SimMode) {
+        let mut state = self.lock();
+        state.mode = mode;
+        for run in state.runs.values() {
+            if let Some(worker) = &run.worker {
+                worker.set_settings(mode.settings());
+            }
+        }
+    }
+
     /// Whether a worker is stepping the cloth of `document`.
     ///
     /// # Examples
@@ -284,6 +322,7 @@ impl SimControl {
     /// ```
     pub fn sync(&self, session: &mut Session, resume_after_2d_edit: bool) {
         let mut state = self.lock();
+        let mode = state.mode;
         state.runs.retain(|handle, _| {
             session
                 .document(*handle)
@@ -314,7 +353,7 @@ impl SimControl {
             } else {
                 let geometry = PatternGeometry::build(editor.document());
                 if resume_after_2d_edit || same_shape(&run.rings, editor.document(), &geometry) {
-                    worker_for(editor.document(), &geometry)
+                    worker_for(editor.document(), &geometry, mode)
                         .map(|worker| (worker, rings_of(editor.document(), &geometry)))
                 } else {
                     None
@@ -391,7 +430,8 @@ impl SimControl {
         }
         let editor = open.editor();
         let geometry = PatternGeometry::build(editor.document());
-        let Some(worker) = worker_for(editor.document(), &geometry) else {
+        let mode = self.lock().mode;
+        let Some(worker) = worker_for(editor.document(), &geometry, mode) else {
             return Ok(());
         };
         let run = Run {
