@@ -10,8 +10,10 @@ use super::{horizontal_square_over, min_signed_distance, steps_to_settle};
 fn sheet_drapes_over_a_sphere_and_settles() {
     // Pass: settled within 2400 steps (10 s); every vertex has signed distance >= -0.5 mm; the
     // vertex nearest the sheet centre has y within 1.5 mm of 302 mm (sphere top plus the 2 mm
-    // collision thickness); the drape is mirror-symmetric about each horizontal axis to within the
-    // uneven settling of its folds, |max x + min x| <= 20 mm and |max z + min z| <= 20 mm; the lowest vertex is below y = 150 mm. The x and z
+    // collision thickness); the drape is mirror-symmetric about each horizontal axis to within
+    // |max x + min x| <= 20 mm and |max z + min z| <= 20 mm; the lowest vertex is below y = 150 mm.
+    // Measured: the settled offset is about 15 mm. The mesh is not mirror-symmetric (about 104 of
+    // 787 vertices have a mirror partner), so the limit is set from that measurement. The x and z
     // extents themselves differ, because the fabric is stiffer along the weft (pattern y, world z)
     // than along the warp (pattern x, world x).
     let ball = Solid::new(

@@ -92,22 +92,28 @@ fn a_settled_scene_reports_settled() {
 
 #[test]
 fn a_turning_point_of_a_swinging_strip_does_not_read_as_settled() {
-    // A strip clamped at one end swings under gravity; the kinetic energy dips below the settle
-    // threshold at a turning point while the strip is still moving.
+    // A strip clamped at one end swings under gravity. Its kinetic energy per kilogram dips below
+    // the settle threshold, then rises above it again; the run never reads settled, so a single calm
+    // step does not count as settled.
     let mesh = rectangle(200.0, 50.0, 10.0);
     let strip = piece(&mesh, |p| dvec3(p.x, 0.0, p.y), |p| p.x <= 50.0 + 1e-6);
     let mut solver = cotton_solver(strip);
-    let mut dipped_while_unsettled = false;
-    for _ in 0..1200 {
+    let mut dipped = false;
+    let mut rose_after_dip = false;
+    for step in 0..1200 {
         let report = solver.step();
-        if report.kinetic_j_per_kg < SETTLE_J_PER_KG && !solver.is_settled() {
-            dipped_while_unsettled = true;
-        }
-        if solver.is_settled() {
-            break;
+        assert!(!solver.is_settled(), "read settled at step {step}");
+        if report.kinetic_j_per_kg < SETTLE_J_PER_KG {
+            dipped = true;
+        } else if dipped {
+            rose_after_dip = true;
         }
     }
-    assert!(dipped_while_unsettled);
+    assert!(dipped, "the energy never dipped below the settle threshold");
+    assert!(
+        rose_after_dip,
+        "the energy never rose above the threshold after a dip"
+    );
 }
 
 #[test]
