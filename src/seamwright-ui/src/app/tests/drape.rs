@@ -89,7 +89,7 @@ fn wait_until(shell: &mut Shell, what: &str, mut done: impl FnMut(&mut Shell) ->
 }
 
 /// The latest snapshot of the active document's run, if any.
-fn snapshot(shell: &Shell) -> Option<Arc<Snapshot>> {
+pub(super) fn snapshot(shell: &Shell) -> Option<Arc<Snapshot>> {
     let handle = shell.app().session().active()?;
     shell.app().sim().snapshot(handle)
 }
@@ -103,25 +103,25 @@ fn wait_for_steps(shell: &mut Shell, steps: u64) -> Arc<Snapshot> {
 }
 
 /// Whether Simulate is checked.
-fn simulate_on(shell: &Shell) -> bool {
+pub(super) fn simulate_on(shell: &Shell) -> bool {
     let command = CommandId::parse(CMD_SIMULATE).unwrap();
     shell.app().session().check_state(&command) == Some((CheckKind::Toggle, true))
 }
 
 /// Whether the active document has a run going.
-fn running(shell: &Shell) -> bool {
+pub(super) fn running(shell: &Shell) -> bool {
     let handle = shell.app().session().active().unwrap();
     shell.app().sim().is_running(handle)
 }
 
 /// Clicks the Simulate button of the 3D view with the pointer.
-fn click_simulate(shell: &mut Shell) {
+pub(super) fn click_simulate(shell: &mut Shell) {
     let at = shell.rect_of("Simulate").center();
     shell.click_view3d(at, false);
 }
 
 /// Turns Simulate off with a click when it is on, so no worker outlives the test.
-fn stop(shell: &mut Shell) {
+pub(super) fn stop(shell: &mut Shell) {
     if simulate_on(shell) {
         click_simulate(shell);
     }
@@ -150,7 +150,7 @@ fn largest_move(a: &[DVec3], b: &[DVec3]) -> f64 {
 }
 
 /// The stored cloths of the active document.
-fn stored_cloths(shell: &Shell) -> Vec<ClothView> {
+pub(super) fn stored_cloths(shell: &Shell) -> Vec<ClothView> {
     let open = shell.app().session().active_document().unwrap();
     let kinds = ClothKinds::new();
     let objects = open.editor().document().objects_of_kind(&kinds.cloth);
@@ -170,7 +170,7 @@ fn flat_vertex_count(shell: &Shell) -> usize {
 
 /// Presses the Simulate button, holds it for longer than the hold time so the pop-up opens, and
 /// lets go; the pop-up stays open.
-fn hold_simulate(shell: &mut Shell) {
+pub(super) fn hold_simulate(shell: &mut Shell) {
     let at = shell.rect_of("Simulate").center();
     shell.press_view3d(at, false);
     shell.advance(HOLD_SECONDS + 0.1);

@@ -52,7 +52,7 @@ fn saved_shell_with_cube() -> (Shell, FakeDialogs) {
 }
 
 /// Opens the Camera list of the 3D bar and clicks the entry `entry`.
-fn choose_camera_entry(shell: &mut Shell, entry: &str) {
+pub(super) fn choose_camera_entry(shell: &mut Shell, entry: &str) {
     shell.click("Camera");
     shell.click(entry);
 }
