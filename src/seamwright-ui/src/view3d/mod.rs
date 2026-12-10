@@ -99,6 +99,9 @@ struct State {
     /// The last scene the view built and the snapshot it drew running cloth from.
     #[cfg(test)]
     drawn: Option<(Arc<View3dScene>, Option<Arc<Snapshot>>)>,
+    /// Whether the view holds a cloth grab.
+    #[cfg(test)]
+    grab_held: bool,
 }
 
 impl Default for State {
@@ -110,6 +113,8 @@ impl Default for State {
             pin_on: false,
             #[cfg(test)]
             drawn: None,
+            #[cfg(test)]
+            grab_held: false,
         }
     }
 }
@@ -145,6 +150,18 @@ impl View3dShared {
     #[cfg(test)]
     pub(crate) fn drawn(&self) -> Option<(Arc<View3dScene>, Option<Arc<Snapshot>>)> {
         self.inner().drawn.clone()
+    }
+
+    /// Records whether the view holds a cloth grab.
+    #[cfg(test)]
+    pub(crate) fn set_grab_held(&self, held: bool) {
+        self.inner().grab_held = held;
+    }
+
+    /// Whether the view held a cloth grab in the last frame.
+    #[cfg(test)]
+    pub(crate) fn grab_held(&self) -> bool {
+        self.inner().grab_held
     }
 
     /// What the gizmo does to the selection.

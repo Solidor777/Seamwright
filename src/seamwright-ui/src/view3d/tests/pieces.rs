@@ -10,7 +10,7 @@ use seamwright_doc::{ObjectId, ParamValues};
 use seamwright_render::view3d::Camera;
 use seamwright_sim::CMD_SIMULATE;
 
-use super::cloth::{centre_of, drawn_cloths, shell_with_piece, the_piece};
+use super::cloth::{centre_of, drawn_cloths, lock_piece, shell_with_piece, the_piece};
 use super::picking::add;
 use crate::fixtures::{Shell, centre_and_unit, length, triple, undo_len};
 use crate::view3d::{CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE, CMD_TRANSFORM_TOOL};
@@ -132,6 +132,16 @@ fn a_draped_piece_keeps_its_drape_when_moved() {
             "{was:?} became {now:?}"
         );
     }
+}
+
+/// The gizmo is drawn for a selected piece and disappears once the piece is locked.
+#[test]
+fn the_gizmo_skips_a_locked_piece() {
+    let (mut shell, piece, ..) = piece_shell();
+    assert!(!shell.app().view3d_drawn().unwrap().0.gizmo.lines.is_empty());
+    lock_piece(&mut shell, piece);
+    shell.select(&[piece]);
+    assert!(shell.app().view3d_drawn().unwrap().0.gizmo.lines.is_empty());
 }
 
 /// With a piece and a cube selected, dragging the Y scale box doubles the cube's height and

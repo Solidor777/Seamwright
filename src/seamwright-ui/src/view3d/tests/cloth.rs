@@ -5,15 +5,17 @@
 use std::time::{Duration, Instant};
 
 use egui::Pos2;
-use glam::{DVec2, DVec3, dvec3};
+use glam::{DVec2, DVec3, dvec2, dvec3};
+use seamwright_cmd::Selection;
 use seamwright_doc::view::ViewCamera;
 use seamwright_doc::{KindId, ObjectId, ParamValues, Value};
-use seamwright_render::view3d::SceneCloth;
-use seamwright_sim::CMD_SIMULATE;
+use seamwright_render::view3d::{Camera, SceneCloth};
+use seamwright_sim::{CMD_SIMULATE, Snapshot};
 
 use super::picking::{add, selected, shell_with_view};
 use crate::fixtures::Shell;
 use crate::view3d::camera_command;
+use crate::view3d::cloth::ClothLayer;
 
 /// The longest a test waits for the worker, in seconds.
 const WAIT_BOUND_S: u64 = 10;
@@ -187,4 +189,88 @@ fn a_running_piece_is_drawn_at_its_snapshot_positions() {
     shell.run(CMD_SIMULATE, ParamValues::new());
     assert_eq!(drawn, snapshot.pieces[0].1);
     assert_ne!(drawn, flat);
+}
+
+/// The point `distance` millimetres from `target` toward the camera along the pointer ray
+/// through `target`: a point that hides `target` from the camera.
+pub(super) fn in_front_of(shell: &Shell, target: DVec3, distance: f64) -> DVec3 {
+    let open = shell.app().session().active_document().unwrap();
+    let camera = Camera::from_pose(open.view_state().active_pose());
+    let rect = shell.app().view3d_rect().unwrap();
+    let viewport = dvec2(f64::from(rect.width()), f64::from(rect.height()));
+    let at = shell.view3d_point(target) - rect.min;
+    let ray = camera.ray(dvec2(f64::from(at.x), f64::from(at.y)), viewport);
+    target - ray.dir * distance
+}
+
+/// Locks the piece `piece`.
+pub(super) fn lock_piece(shell: &mut Shell, piece: ObjectId) {
+    shell.run_pattern("pattern.lock", &[("objects", Value::RefList(vec![piece]))]);
+}
+
+/// A click on a locked piece selects nothing, and a click where a cube lies behind a locked
+/// piece selects the cube.
+#[test]
+fn a_primary_click_skips_a_locked_piece() {
+    let mut shell = shell_with_piece();
+    let piece = the_piece(&shell);
+    let cube = add(&mut shell, "cube", dvec3(300.0, 0.0, 0.0), None);
+    shell.select(&[]);
+    let front = dvec3(300.0, 100.0, 100.0);
+    let at = shell.view3d_point(front);
+    shell.click_view3d(at, false);
+    assert_eq!(
+        selected(&shell),
+        vec![piece],
+        "the unlocked piece is nearer"
+    );
+    lock_piece(&mut shell, piece);
+    shell.select(&[]);
+    shell.click_view3d(at, false);
+    assert_eq!(selected(&shell), vec![cube]);
+    let bare = shell.view3d_point(dvec3(500.0, 500.0, 300.0));
+    shell.click_view3d(bare, false);
+    assert!(selected(&shell).is_empty());
+}
+
+/// The right-click menu still reaches a locked piece: it selects the piece and offers Reset Cloth.
+#[test]
+fn the_right_click_menu_reaches_a_locked_piece() {
+    let mut shell = shell_with_piece();
+    let piece = the_piece(&shell);
+    lock_piece(&mut shell, piece);
+    shell.select(&[]);
+    let at = shell.view3d_point(centre_of(&drawn_cloths(&shell)[0]));
+    shell.right_click_view3d(at);
+    assert!(shell.has_in_menu("Reset Cloth"));
+    assert_eq!(selected(&shell), vec![piece]);
+}
+
+/// A run's snapshot whose vertex count differs from the piece's mesh is not drawn, so a
+/// triangle index never reaches past the positions; a snapshot of the same count is drawn.
+#[test]
+fn a_snapshot_of_another_mesh_is_not_drawn() {
+    let shell = shell_with_piece();
+    let piece = the_piece(&shell);
+    let flat = drawn_cloths(&shell)[0].clone();
+    let open = shell.app().session().active_document().unwrap();
+    let document = open.editor().document();
+    let nobody = Selection::from_ids(Vec::<ObjectId>::new());
+    let snapshot = |positions: Vec<DVec3>| Snapshot {
+        pieces: vec![(piece, positions)],
+        settled: false,
+        time_s: 0.0,
+        steps: 1,
+    };
+    let mut layer = ClothLayer::new();
+    let shorter = flat.positions[..flat.positions.len() - 1].to_vec();
+    let (cloths, _) = layer.build(document, &nobody, Some(&snapshot(shorter)));
+    assert_eq!(cloths[0].positions, flat.positions);
+    let mut longer = flat.positions.clone();
+    longer.push(DVec3::ZERO);
+    let (cloths, _) = layer.build(document, &nobody, Some(&snapshot(longer)));
+    assert_eq!(cloths[0].positions, flat.positions);
+    let lifted: Vec<DVec3> = flat.positions.iter().map(|p| *p + DVec3::Y).collect();
+    let (cloths, _) = layer.build(document, &nobody, Some(&snapshot(lifted.clone())));
+    assert_eq!(cloths[0].positions, lifted);
 }

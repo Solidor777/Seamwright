@@ -12,10 +12,10 @@ use super::grab::nearest_corner;
 use glam::{DVec2, DVec3};
 use seamwright_cmd::Selection;
 use seamwright_doc::cloth::{ClothKinds, PinView};
-use seamwright_doc::pattern::PatternGeometry;
+use seamwright_doc::pattern::{PatternGeometry, PieceView};
 use seamwright_doc::{Document, ObjectId};
 use seamwright_geom::{Aabb3, Ray3, Solid, SolidShape};
-use seamwright_render::view3d::{ClothHit, PIN_RADIUS_MM, SceneCloth, ScenePin, pick_cloth};
+use seamwright_render::view3d::{ClothHit, PIN_RADIUS_MM, SceneCloth, ScenePin, pick, pick_cloth};
 use seamwright_sim::mesh::PieceMesh;
 use seamwright_sim::{FlatMeshes, Snapshot, piece_cloths};
 
@@ -32,6 +32,8 @@ pub(crate) struct ClothLayer {
     meshes_built: Vec<(ObjectId, Arc<PieceMesh>)>,
     /// The last built pins.
     pins: Vec<PinBody>,
+    /// The pieces of the last built cloths that are locked.
+    locked: Vec<ObjectId>,
 }
 
 impl ClothLayer {
@@ -42,11 +44,14 @@ impl ClothLayer {
             cloths: Vec::new(),
             meshes_built: Vec::new(),
             pins: Vec::new(),
+            locked: Vec::new(),
         }
     }
 
     /// The cloth and pin draw lists of `document`: the positions of `snapshot` for a piece the
-    /// run holds, else the piece's stored or flat cloth. A cloth is drawn selected when the
+    /// run holds when they number the piece's mesh vertices, else the piece's stored or flat
+    /// cloth. A snapshot of another mesh (a run that started before an edit changed the mesh) is
+    /// never drawn or indexed against this mesh. A cloth is drawn selected when the
     /// selection holds its piece and a pin when it holds the pin. The lists are kept for
     /// [`ClothLayer::pick`] and [`ClothLayer::hit`].
     pub(crate) fn build(
@@ -61,11 +66,22 @@ impl ClothLayer {
             .iter()
             .map(|cloth| (cloth.piece, Arc::clone(&cloth.mesh)))
             .collect();
+        self.locked = built
+            .iter()
+            .filter(|cloth| {
+                document
+                    .object(cloth.piece)
+                    .and_then(|object| PieceView::read(object).ok())
+                    .is_some_and(|view| view.locked)
+            })
+            .map(|cloth| cloth.piece)
+            .collect();
         self.cloths = built
             .into_iter()
             .map(|cloth| {
                 let running = snapshot
                     .and_then(|snapshot| snapshot.pieces.iter().find(|(id, _)| *id == cloth.piece))
+                    .filter(|(_, positions)| positions.len() == cloth.positions.len())
                     .map(|(_, positions)| positions.clone());
                 let scene = SceneCloth {
                     positions: running.unwrap_or(cloth.positions),
@@ -123,9 +139,12 @@ impl ClothLayer {
     }
 
     /// The nearest piece or pin under `ray` among the last built lists, with the ray parameter
-    /// of the hit in millimetres. A pin wins a tie with the cloth it sits on.
-    pub(crate) fn pick(&self, ray: &Ray3) -> Option<(ObjectId, f64)> {
-        let cloth = self.hit(ray).map(|hit| (hit.piece, hit.distance));
+    /// of the hit in millimetres. A pin wins a tie with the cloth it sits on. A locked piece is
+    /// skipped when `unlocked_only` is set; a pin is never skipped.
+    pub(crate) fn pick(&self, ray: &Ray3, unlocked_only: bool) -> Option<(ObjectId, f64)> {
+        let cloth = self
+            .hit(ray, unlocked_only)
+            .map(|hit| (hit.piece, hit.distance));
         let pin = self
             .pins
             .iter()
@@ -156,13 +175,47 @@ impl ClothLayer {
         Some((*mesh.vertices.get(vertex)?, positions[vertex]))
     }
 
-    /// The nearest cloth triangle under `ray` among the last built cloths, from either side.
+    /// The nearest primitive of `solids`, piece or pin under `ray`, with the ray parameter of
+    /// the hit in millimetres: the smaller parameter wins, and a primitive wins a tie. A locked
+    /// piece is skipped when `unlocked_only` is set.
+    pub(crate) fn pick_nearest(
+        &self,
+        solids: &[(ObjectId, Solid)],
+        ray: &Ray3,
+        unlocked_only: bool,
+    ) -> Option<(ObjectId, f64)> {
+        let primitive = pick(solids, ray).and_then(|id| {
+            let (_, solid) = solids.iter().find(|(other, _)| *other == id)?;
+            Some((id, solid.ray_hit(ray)?))
+        });
+        match (primitive, self.pick(ray, unlocked_only)) {
+            (Some(primitive), Some(other)) => Some(if other.1 < primitive.1 {
+                other
+            } else {
+                primitive
+            }),
+            (primitive, other) => primitive.or(other),
+        }
+    }
+
+    /// The cloth triangle a grab along `ray` takes hold of: the nearest hit among the primitives
+    /// of `solids`, the pins and the cloths must be a cloth, so a primitive or a pin in front of
+    /// the cloth blocks the grab.
+    pub(crate) fn grab_hit(&self, solids: &[(ObjectId, Solid)], ray: &Ray3) -> Option<ClothHit> {
+        let (nearest, _) = self.pick_nearest(solids, ray, false)?;
+        let hit = self.hit(ray, false)?;
+        (hit.piece == nearest).then_some(hit)
+    }
+
+    /// The nearest cloth triangle under `ray` among the last built cloths, from either side; a
+    /// locked piece is skipped when `unlocked_only` is set.
     /// Algorithm: Moller and Trumbore 1997, "Fast, minimum storage ray-triangle intersection",
     /// through `pick_cloth`.
-    pub(crate) fn hit(&self, ray: &Ray3) -> Option<ClothHit> {
+    pub(crate) fn hit(&self, ray: &Ray3, unlocked_only: bool) -> Option<ClothHit> {
         let cloths: Vec<_> = self
             .cloths
             .iter()
+            .filter(|(id, _)| !(unlocked_only && self.locked.contains(id)))
             .map(|(id, cloth)| (*id, cloth.positions.as_slice(), cloth.triangles.as_slice()))
             .collect();
         pick_cloth(&cloths, ray)

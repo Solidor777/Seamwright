@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The 3D view panel view: it builds the solids of the active document, draws them with the
-//! transform gizmo, turns a click into a selection and a drag on a gizmo handle into transform
-//! runs. A secondary click that stays within `CLICK_SLOP_POINTS` opens a context menu on the
-//! primitive under it; locked primitives are skipped by primary clicks and by the gizmo. The gizmo
-//! also moves and turns selected pieces, which count as the box of their drawn cloth.
+//! The 3D view panel view: it builds the solids, cloths and pins of the active document, draws
+//! them with the transform gizmo, turns a primary click into a selection (or, with the pin tool
+//! on, into a pin added or removed) and a drag on a gizmo handle into transform runs. While the
+//! document runs, a press on cloth with the Transform tool grabs a vertex of it. A secondary click
+//! that stays within `CLICK_SLOP_POINTS` opens a context menu on the object under it, locked ones
+//! included. Locked primitives and locked pieces are skipped by primary clicks and by the gizmo.
+//! The gizmo also moves and turns selected pieces, which count as the box of their drawn cloth.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -20,8 +22,8 @@ use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};
 use seamwright_geom::{Aabb3, Ray3, Solid, rotation_matrix};
 use seamwright_render::view3d::{
     Camera, Gizmo, GizmoAxes, GizmoMode, GizmoPointer, GizmoSnap, Handle, PivotMode, SceneSolid,
-    View3dScene, bounding_sphere, first_hit, frame, orbit, orbit_pivot, pan, pick,
-    selection_centre, zoom,
+    View3dScene, bounding_sphere, first_hit, frame, orbit, orbit_pivot, pan, selection_centre,
+    zoom,
 };
 use seamwright_sim::{CMD_ADD_PIN, CMD_RESET, Grab, SimControl, Snapshot};
 
@@ -62,7 +64,8 @@ struct SceneKey {
 /// changed.
 #[derive(PartialEq)]
 struct DrawKey {
-    /// The gizmo shown, or `None` when the selection holds no primitive.
+    /// The gizmo drawn, or `None` when the Transform tool is off, the document runs or the
+    /// selection holds no unlocked primitive or piece.
     gizmo: Option<Gizmo>,
     /// The handle drawn highlighted.
     highlight: Option<Handle>,
@@ -375,23 +378,6 @@ fn drag_runs(
     (runs, changed)
 }
 
-/// The id of the nearest object under `ray` among the primitives `solids`, the cloths and the
-/// pins of `layer`: the one with the smallest ray parameter.
-fn pick_nearest(solids: &[(ObjectId, Solid)], layer: &ClothLayer, ray: &Ray3) -> Option<ObjectId> {
-    let primitive = pick(solids, ray).and_then(|id| {
-        let (_, solid) = solids.iter().find(|(other, _)| *other == id)?;
-        Some((id, solid.ray_hit(ray)?))
-    });
-    match (primitive, layer.pick(ray)) {
-        (Some(primitive), Some(other)) => Some(if other.1 < primitive.1 {
-            other.0
-        } else {
-            primitive.0
-        }),
-        (primitive, other) => primitive.or(other).map(|(id, _)| id),
-    }
-}
-
 impl View3dView {
     /// A view that shares state through `shared`, reads the gizmo's axes and snap steps from
     /// `canvas` and the snapshots of running cloth from `sim`.
@@ -459,9 +445,9 @@ impl View3dView {
         let Some(built) = &self.built else {
             return MenuOn::Space;
         };
-        match pick_nearest(&built.solids, &self.cloth, &ray) {
+        match self.cloth.pick_nearest(&built.solids, &ray, false) {
             None => MenuOn::Space,
-            Some(id) => {
+            Some((id, _)) => {
                 if !built.key.selection.contains(&id) {
                     cx.set_selection(Selection::from_ids([id]));
                 }
@@ -817,9 +803,15 @@ impl View3dView {
         if let Some(at) = press
             && self.grab.is_none()
             && let Some(snapshot) = snapshot
-            && let Some(hit) = self.cloth.hit(&camera.ray(at, viewport))
+            && let Some(built) = &self.built
+            && let Some(hit) = self
+                .cloth
+                .grab_hit(&built.solids, &camera.ray(at, viewport))
             && let Some((triangle, positions)) = self.cloth.triangle(&hit)
-            && let Some(index) = snapshot.pieces.iter().position(|(id, _)| *id == hit.piece)
+            && let Some(index) = snapshot
+                .pieces
+                .iter()
+                .position(|(id, run)| *id == hit.piece && run.len() == positions.len())
         {
             let forward = (camera.target - camera.eye).normalize();
             self.grab = Some((GrabDrag::start(&hit, triangle, positions, forward), index));
@@ -1018,6 +1010,9 @@ impl PanelView for View3dView {
             self.grabbed = false;
         }
 
+        #[cfg(test)]
+        self.shared.set_grab_held(self.grab.is_some());
+
         let idle = self.idle_gizmo(mode, &settings);
         let hovered = match (&self.drag, response.hover_pos(), idle) {
             (None, Some(at), Some(gizmo)) => gizmo.hit(&camera, viewport, local(at)),
@@ -1050,7 +1045,9 @@ impl PanelView for View3dView {
                     .session()
                     .active_document()
                     .map(|open| open.editor().document());
-                match document.and_then(|document| pin_click(&self.cloth, document, &ray)) {
+                match document
+                    .and_then(|document| pin_click(&self.cloth, document, &built.solids, &ray))
+                {
                     Some(PinClick::Remove(pin)) => {
                         let objects =
                             ParamValues::from([(name("objects"), Value::RefList(vec![pin]))]);
@@ -1075,7 +1072,10 @@ impl PanelView for View3dView {
                     None => {}
                 }
             } else {
-                let hit = pick_nearest(&built.pickable, &self.cloth, &ray);
+                let hit = self
+                    .cloth
+                    .pick_nearest(&built.pickable, &ray, true)
+                    .map(|(id, _)| id);
                 let toggle = ui.input(|input| {
                     input.events.iter().any(|event| {
                         matches!(

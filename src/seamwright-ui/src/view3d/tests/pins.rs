@@ -12,8 +12,8 @@ use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::{ParamValues, Value};
 use seamwright_sim::{CMD_SIMULATE, FlatMeshes, PieceCloth, Snapshot, piece_cloths};
 
-use super::cloth::{centre_of, drawn_cloths, shell_with_piece, the_piece};
-use super::picking::selected;
+use super::cloth::{centre_of, drawn_cloths, in_front_of, lock_piece, shell_with_piece, the_piece};
+use super::picking::{add, selected};
 use crate::fixtures::{Shell, undo_len};
 use crate::view3d::{CMD_PIN_TOOL, CMD_TRANSFORM_TOOL};
 
@@ -94,6 +94,37 @@ fn clicking_a_pin_with_the_pin_tool_removes_it() {
     shell.click_view3d(shell.view3d_point(held), false);
     assert!(pins_of(&shell).is_empty());
     assert_eq!(undo_len(&shell), steps + 1);
+}
+
+/// With the pin tool on, a click on a locked piece adds no pin.
+#[test]
+fn the_pin_tool_skips_a_locked_piece() {
+    let mut shell = shell_with_piece();
+    let piece = the_piece(&shell);
+    lock_piece(&mut shell, piece);
+    shell.run_command(CMD_PIN_TOOL);
+    let steps = undo_len(&shell);
+    let at = shell.view3d_point(centre_of(&drawn_cloths(&shell)[0]));
+    shell.click_view3d(at, false);
+    assert!(pins_of(&shell).is_empty());
+    assert_eq!(undo_len(&shell), steps);
+}
+
+/// With the pin tool on, a click where a sphere hides the cloth adds no pin, and a click on cloth
+/// nothing hides still adds one.
+#[test]
+fn a_primitive_in_front_of_the_cloth_blocks_the_pin_click() {
+    let mut shell = shell_with_piece();
+    let hidden = DVec3::new(300.0, 300.0, 300.0);
+    let blocker = in_front_of(&shell, hidden, 200.0);
+    add(&mut shell, "sphere", blocker, Some(50.0));
+    shell.run_command(CMD_PIN_TOOL);
+    let steps = undo_len(&shell);
+    shell.click_view3d(shell.view3d_point(hidden), false);
+    assert!(pins_of(&shell).is_empty());
+    assert_eq!(undo_len(&shell), steps);
+    shell.click_view3d(shell.view3d_point(DVec3::new(500.0, 100.0, 300.0)), false);
+    assert_eq!(pins_of(&shell).len(), 1);
 }
 
 /// The latest snapshot the view read, once it holds a step; waits at most the bound.

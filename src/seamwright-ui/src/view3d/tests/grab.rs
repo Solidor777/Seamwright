@@ -10,7 +10,8 @@ use seamwright_geom::Ray3;
 use seamwright_render::view3d::ClothHit;
 use seamwright_sim::{CMD_SIMULATE, Snapshot};
 
-use super::cloth::{shell_with_piece, the_piece};
+use super::cloth::{in_front_of, shell_with_piece, the_piece};
+use super::picking::add;
 use crate::fixtures::{Shell, undo_len};
 use crate::view3d::CMD_TRANSFORM_TOOL;
 use crate::view3d::grab::GrabDrag;
@@ -66,11 +67,24 @@ fn the_grab_target_lies_in_the_plane_facing_the_camera() {
     assert!(grab.target(&behind).is_none());
 }
 
+/// The point of the hanging cloth that the grab tests press on, in millimetres.
+const GRAB_TARGET: DVec3 = dvec3(300.0, 300.0, 300.0);
+
 /// A shell with the Transform tool on and a 600 mm square piece pinned at its two top corners,
 /// running: the cloth hangs.
 fn hanging_shell() -> Shell {
+    hanging_shell_with(false)
+}
+
+/// The hanging shell, with a sphere of radius 50 mm between the camera and `GRAB_TARGET` when
+/// `blocker` is set.
+fn hanging_shell_with(blocker: bool) -> Shell {
     let mut shell = shell_with_piece();
     let piece = the_piece(&shell);
+    if blocker {
+        let at = in_front_of(&shell, GRAB_TARGET, 200.0);
+        add(&mut shell, "sphere", at, Some(50.0));
+    }
     for (anchor, held) in [
         (DVec2::new(0.0, 600.0), dvec3(0.0, 600.0, 300.0)),
         (DVec2::new(600.0, 600.0), dvec3(600.0, 600.0, 300.0)),
@@ -141,24 +155,51 @@ fn dragging_cloth_pulls_the_grabbed_vertex_toward_the_pointer() {
     shell.run(CMD_SIMULATE, ParamValues::new());
 }
 
-/// A press, a drag and a release on cloth add no undo step.
+/// A press and a drag on cloth begin a grab, and its release lets go; none of it adds an undo
+/// step.
 #[test]
-fn a_grab_records_no_undo_step() {
+fn a_grab_records_no_undo_step_and_the_release_lets_go() {
     let mut shell = hanging_shell();
-    let snapshot = snapshot_with_steps(&mut shell);
+    snapshot_with_steps(&mut shell);
     let steps_before = undo_len(&shell);
-    let from = shell.view3d_point(snapshot.pieces[0].1[0].lerp(centre_of_snapshot(&snapshot), 0.5));
-    shell.drag_view3d(from, from + egui::vec2(60.0, 0.0), false, 5);
+    let from = shell.view3d_point(GRAB_TARGET);
+    shell.press_view3d(from, false);
+    assert!(shell.app().view3d_grab_held(), "the press began no grab");
+    shell.move_view3d(from + egui::vec2(60.0, 0.0));
+    assert!(shell.app().view3d_grab_held());
+    shell.release_view3d(from + egui::vec2(60.0, 0.0));
+    assert!(!shell.app().view3d_grab_held(), "the release kept the grab");
     assert_eq!(undo_len(&shell), steps_before);
     shell.run(CMD_SIMULATE, ParamValues::new());
 }
 
-/// The middle of the bounds of the first piece of `snapshot`, in millimetres.
-fn centre_of_snapshot(snapshot: &Snapshot) -> DVec3 {
-    let positions = &snapshot.pieces[0].1;
-    let low = positions.iter().fold(DVec3::MAX, |a, b| a.min(*b));
-    let high = positions.iter().fold(DVec3::MIN, |a, b| a.max(*b));
-    (low + high) / 2.0
+/// Escape during a grab lets the cloth go while the button is still down.
+#[test]
+fn escape_lets_go_of_a_grab() {
+    let mut shell = hanging_shell();
+    snapshot_with_steps(&mut shell);
+    let from = shell.view3d_point(GRAB_TARGET);
+    shell.press_view3d(from, false);
+    assert!(shell.app().view3d_grab_held(), "the press began no grab");
+    shell.press("Escape");
+    assert!(!shell.app().view3d_grab_held(), "Escape kept the grab");
+    shell.release_view3d(from);
+    shell.run(CMD_SIMULATE, ParamValues::new());
+}
+
+/// A sphere between the camera and the cloth blocks a grab at the pixel it covers; the same press
+/// without the sphere grabs.
+#[test]
+fn a_primitive_in_front_of_the_cloth_blocks_the_grab() {
+    for blocker in [false, true] {
+        let mut shell = hanging_shell_with(blocker);
+        snapshot_with_steps(&mut shell);
+        let from = shell.view3d_point(GRAB_TARGET);
+        shell.press_view3d(from, false);
+        assert_eq!(shell.app().view3d_grab_held(), !blocker);
+        shell.release_view3d(from);
+        shell.run(CMD_SIMULATE, ParamValues::new());
+    }
 }
 
 /// With the Transform tool on and a piece selected the gizmo is drawn; while Simulate runs it is
