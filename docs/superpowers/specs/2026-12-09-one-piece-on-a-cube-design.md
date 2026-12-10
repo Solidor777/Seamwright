@@ -129,6 +129,7 @@ The owner approved this addendum after the first tasks landed.
 ### Speed
 - Normal mode keeps real time on a 625-vertex piece in a release build (about 4.2 ms per step at 1/240 s). The way there: fewer Newton solves per step, an earlier stop for the conjugate-gradient refinement, and a stronger preconditioner than block Jacobi. Each change is measured against the 4.2 ms target and the drape tests.
 - If the CPU solver cannot reach that target, the owner decides whether the GPU solver is built early. The work stops and reports with measurements; it does not reach for a larger redesign on its own.
+- Measured outcome and the owner's ruling: no CPU setting reached 4.2 ms per step while passing the drape tests (the fastest passing settings took about 45 ms; one Newton solve with a loose stop took about 5.5 ms and failed them). This part ships on the CPU solver in slow motion. Normal mode uses two Newton solves per step with a conjugate-gradient stop of 1e-2 (about 16 ms per step, about three times faster than Fitting); its checks are that a drape settles and no vertex sinks more than 0.5 mm into a solid. The drape-shape checks run in Fitting mode. Real time moves to the GPU solver, which is the next piece of work after this part.
 
 ### Simulate modes
 - The 3D view has one Simulate tool. A click turns simulation on or off. Pressing and holding opens a small pop-up listing three modes:

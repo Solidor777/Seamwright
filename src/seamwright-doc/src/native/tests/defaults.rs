@@ -5,6 +5,7 @@ use glam::{DVec2, DVec3, dvec2};
 
 use super::{entries_of, section_patched};
 use crate::fixtures::{insert_rect_piece, msg, p, pattern_catalog};
+use crate::pattern::PieceView;
 use crate::{EditError, Editor, HistoryDiscardReason, LoadWarning, ObjectId, Value, native};
 
 /// Removes `position` and `rotation` from the values of one stored object.
@@ -88,6 +89,75 @@ fn a_history_stored_without_the_placement_is_kept_and_reads_the_defaults() {
     assert!(reopened.document().object(dropped).is_none());
     assert!(reopened.redo().unwrap());
     assert!(has_default_placement(&reopened, dropped));
+}
+
+/// A piece and its history stored without the particle distance open with the history kept and
+/// read 20 mm.
+#[test]
+fn a_piece_and_its_history_stored_without_the_particle_distance_read_20_mm() {
+    let mut editor = Editor::new(pattern_catalog());
+    let kept = editor
+        .edit(&msg("sim.edit"), None, |tx| {
+            Ok::<_, EditError>(insert_rect_piece(tx, DVec2::ZERO, dvec2(100.0, 100.0), "A"))
+        })
+        .unwrap();
+    let dropped = editor
+        .edit(&msg("sim.edit"), None, |tx| {
+            Ok::<_, EditError>(insert_rect_piece(tx, DVec2::ZERO, dvec2(50.0, 50.0), "B"))
+        })
+        .unwrap();
+    editor
+        .edit(&msg("sim.remove"), None, |tx| {
+            tx.remove(dropped).map(|_| ())
+        })
+        .unwrap();
+    let bytes = native::write(
+        editor.document(),
+        Some(editor.history()),
+        None,
+        &pattern_catalog(),
+    )
+    .unwrap();
+    let strip = |object: &mut serde_json::Value| {
+        let values = object["values"].as_object_mut().unwrap();
+        assert!(values.remove("particle_distance").is_some());
+    };
+    let stripped = section_patched(&bytes, "sections/pattern.json", |json| {
+        for object in json["objects"].as_array_mut().unwrap() {
+            if object["kind"] == "pattern.piece" {
+                strip(object);
+            }
+        }
+    });
+    let mut stripped_ops = 0;
+    let stripped = section_patched(&stripped, "history.json", |json| {
+        for step in json["undo"].as_array_mut().unwrap() {
+            for op in step["ops"].as_array_mut().unwrap() {
+                for key in ["insert", "remove"] {
+                    if let Some(object) = op.get_mut(key)
+                        && object["kind"] == "pattern.piece"
+                    {
+                        strip(object);
+                        stripped_ops += 1;
+                    }
+                }
+            }
+        }
+    });
+    assert!(stripped_ops >= 3);
+
+    let loaded = native::read(&stripped, &pattern_catalog()).unwrap();
+    assert_eq!(loaded.warnings, vec![]);
+    assert_eq!(loaded.history.undo_len(), editor.history().undo_len());
+    let mut reopened = Editor::from_parts(loaded.document, loaded.history, pattern_catalog());
+    let distance = |editor: &Editor, id: ObjectId| {
+        PieceView::read(editor.document().object(id).unwrap())
+            .unwrap()
+            .particle_distance_mm
+    };
+    assert_eq!(distance(&reopened, kept), 20.0);
+    assert!(reopened.undo().unwrap());
+    assert_eq!(distance(&reopened, dropped), 20.0);
 }
 
 /// Stores a history that inserts and removes a piece, patches the first stored object under

@@ -20,8 +20,8 @@ use seamwright_doc::{
     Document, EditError, Editor, GestureId, Message, ObjectId, ParamName, Transaction, Value,
 };
 
-use crate::mesh::{PARTICLE_DISTANCE_MM, PieceRings, piece_rings};
-use crate::rule::flatten;
+use crate::mesh::{PieceRings, piece_rings};
+use crate::rule::{flatten, particle_distance_of};
 use crate::sim_mod::{MSG_NO_PIECE, command_id, has_piece, qn};
 use crate::{FlatMeshes, Grab, Snapshot, Worker, piece_cloths, rigid_motion, sim_scene};
 
@@ -44,8 +44,9 @@ struct Run {
     /// The thread stepping the cloth; `None` between the pending edit that stopped it and the
     /// restart by [`SimControl::sync`].
     worker: Option<Worker>,
-    /// The sampled boundary of each piece when the run started, in geometry order.
-    rings: Vec<(ObjectId, PieceRings)>,
+    /// The particle distance in millimetres and the sampled boundary of each piece when the run
+    /// started, in geometry order.
+    rings: Vec<(ObjectId, f64, PieceRings)>,
     /// The undo depth below which the document counts as undone: the depth after the last write
     /// of the run, less the step of the open gesture the write joined, because cancelling that
     /// gesture drops the step.
@@ -92,22 +93,32 @@ fn worker_for(document: &Document, geometry: &PatternGeometry) -> Option<Worker>
     (!cloths.is_empty()).then(|| Worker::start(sim_scene(document, &cloths)))
 }
 
-/// The sampled boundary of every piece of `geometry`.
-fn rings_of(geometry: &PatternGeometry) -> Vec<(ObjectId, PieceRings)> {
+/// The particle distance in millimetres and the sampled boundary of every piece of `geometry`.
+fn rings_of(document: &Document, geometry: &PatternGeometry) -> Vec<(ObjectId, f64, PieceRings)> {
     geometry
         .pieces()
         .iter()
-        .map(|piece| (piece.id, piece_rings(piece, PARTICLE_DISTANCE_MM)))
+        .filter_map(|piece| {
+            let particle_mm = particle_distance_of(document, piece.id)?;
+            Some((piece.id, particle_mm, piece_rings(piece, particle_mm)))
+        })
         .collect()
 }
 
-/// Whether `geometry` has the pieces of the run, each with its recorded boundary up to one rigid
-/// 2D motion (Kabsch 1976, through [`rigid_motion`]).
-fn same_shape(rings: &[(ObjectId, PieceRings)], geometry: &PatternGeometry) -> bool {
+/// Whether `geometry` has the pieces of the run, each with its recorded particle distance and its
+/// recorded boundary up to one rigid 2D motion (Kabsch 1976, through [`rigid_motion`]).
+fn same_shape(
+    rings: &[(ObjectId, f64, PieceRings)],
+    document: &Document,
+    geometry: &PatternGeometry,
+) -> bool {
     rings.len() == geometry.pieces().len()
-        && rings.iter().all(|(id, was)| {
+        && rings.iter().all(|(id, was_mm, was)| {
             geometry.piece(*id).is_some_and(|piece| {
-                let is = piece_rings(piece, PARTICLE_DISTANCE_MM);
+                if particle_distance_of(document, *id) != Some(*was_mm) {
+                    return false;
+                }
+                let is = piece_rings(piece, *was_mm);
                 *was == is || rigid_motion(&flatten(was), &flatten(&is)).is_some()
             })
         })
@@ -254,8 +265,8 @@ impl SimControl {
     ///
     /// 1. An undo depth below the recorded one is an undo: the pending edit is removed and the run
     ///    forgotten.
-    /// 2. When every piece has the boundary it had up to one rigid 2D motion, a new worker starts
-    ///    from the cloth the edit left.
+    /// 2. When every piece has the particle distance it had and the boundary it had, up to one rigid
+    ///    2D motion, a new worker starts from the cloth the edit left.
     /// 3. Otherwise a 2D edit changed a flat shape: with `resume_after_2d_edit` a new worker starts
     ///    from the cloth the edit left, and without it the pending edit is removed and the run
     ///    forgotten. A document left with no piece never resumes.
@@ -302,9 +313,9 @@ impl SimControl {
                 None
             } else {
                 let geometry = PatternGeometry::build(editor.document());
-                if resume_after_2d_edit || same_shape(&run.rings, &geometry) {
+                if resume_after_2d_edit || same_shape(&run.rings, editor.document(), &geometry) {
                     worker_for(editor.document(), &geometry)
-                        .map(|worker| (worker, rings_of(&geometry)))
+                        .map(|worker| (worker, rings_of(editor.document(), &geometry)))
                 } else {
                     None
                 }
@@ -385,7 +396,7 @@ impl SimControl {
         };
         let run = Run {
             worker: Some(worker),
-            rings: rings_of(&geometry),
+            rings: rings_of(editor.document(), &geometry),
             undo_len: editor.history().undo_len(),
             written: false,
             revision: editor.document().revision(),
