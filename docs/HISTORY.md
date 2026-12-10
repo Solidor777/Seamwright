@@ -128,3 +128,14 @@
 
 - Made a right-click on a locked primitive in the 3D view select it when the selection does not hold it, and added Copy and Focus to its menu: Copy, Paste in Place, Unlock and Focus. Left clicks, the gizmo and Delete still skip or refuse a locked primitive.
 - Updated the interface skill's 3D view reference.
+
+## 2026-12-10 — Part 3.4: one piece draped on a cube
+
+- Added the `seamwright-sim` crate: piece meshing (constrained Delaunay triangulation of outlines, internal lines and holes at the piece's particle distance, with the `spade` crate as a new dependency of the crate), the CPU cloth solver (backward Euler with Newton steps and a line search, an orthotropic Saint Venant-Kirchhoff membrane, hinge bending, penalty contact with the primitives and smoothed Coulomb friction, conjugate gradients with a block Gauss-Seidel preconditioner), three modes (Normal, Fitting, Animation), the worker thread and the run control behind Simulate.
+- Added the cloth kinds `sim.cloth` and `sim.pin` to the document crate with a load check that drops a cloth that no longer fits its piece, and `Transaction::before`, `Transaction::touched` and `Editor::open_gesture`.
+- Added after-edit rules and pending edits to the command crate: a rigid 2D motion of a piece keeps it still in 3D, any other 2D edit flattens it, and a run's result is written as one undo step at the next command.
+- Added a typed 3D position and rotation of a piece, the particle distance per piece, pins, the Simulate button with a hold pop-up of the three modes, Reset Cloth, the Pin tool, the grab drag, cloth and pin drawing and picking, and the preferences for resuming after a 2D edit and for the solver mode.
+- Measured on the sheet scenes: a hanging sheet strains at most 0.0215 principal away from the pins; a sphere drape sits within 0.5 mm of the surface at worst and its mirror offset is about 15 mm; the cube top stays within 0.4 times the particle distance of the cube face (measured 5.2 mm in Normal mode at 20 mm and 8.9 mm in Fitting mode at 30 mm); the cantilever tip deflection is within 10 percent of beam theory (7.45 mm) and halves when the bending stiffness doubles.
+- Measured step time on a piece of 637 vertices in a release build: Normal mode about 8.3 ms, Fitting mode about 17.3 ms. The 4.2 ms target of Normal mode is not reached on the CPU and moves to the GPU solver milestone, which is now the next milestone after Milestone 3.
+- Added the skill `seamwright-codebase-sim` and updated the core, command, document, pattern, scene, render and interface skills.
+- Exit check through the window: a square piece drapes over a cube and settles.

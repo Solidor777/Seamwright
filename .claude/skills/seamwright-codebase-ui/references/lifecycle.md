@@ -28,3 +28,8 @@ Files: `recovery_ui` (`RecentFiles`, `SessionList`, `PendingSave`, `AfterSave`, 
 - **A dialog opening in a frame requests a repaint**, because the flag is set after the frame drew; without it the dialog appears only on the next input.
 - **Doc tests** build a `ShellApp`, which opens its recovery store at `<data>/recovery` (slots sit beneath it); they build the folders with `AppDirs::at` on the workspace `temp/` folder, so the slot is under `temp/data/recovery`, not under a relative path in the crate folder.
 - **Fixtures.** `Shell::start_quick_at` (1-second autosave), `advance`, `crash` (drops the app without quitting), `quit` (runs `shell.quit`, answers Quit Without Saving), `request_close` (the window's close button). The lifecycle tests call the private `ShellApp::run_command` to save a file the way the shell does, because `Shell::run` goes straight to the session and bypasses recent-files tracking.
+
+# Folders, settings and the shell bus
+
+- **Folders and settings.** `AppDirs` resolves the per-user `config` folder (preferences, layouts) and `data` folder (session, recent files, recovery copies, log) per platform. `SettingsFile` is the crate-private reader and writer of the small JSON files in them.
+- **`ShellBus`.** A shell command's body gets only the session, so it pushes a `ShellRequest` onto the bus; `ShellApp::frame` drains the bus after applying the panel effects and `handle` matches every request variant.

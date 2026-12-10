@@ -97,3 +97,7 @@
 ## Pattern annotation
 
 - Add notches placed while walking two edges, in Milestone 5 with the other notch work.
+
+## Simulation
+
+- Confirm the warp and weft order of the fabric source (Luible 2008 thesis, Annex G, cotton shirt) before a fabric panel cites its values; the solver reads the pattern x axis as warp and the y axis as weft.
