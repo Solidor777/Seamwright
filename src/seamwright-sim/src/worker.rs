@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use glam::DVec3;
 use seamwright_doc::ObjectId;
 
+use crate::settings::SolverSettings;
 use crate::solver::{Grab, SimScene, Solver};
 
 /// The most simulated time the run may fall behind the wall clock before the backlog is dropped,
@@ -36,6 +37,8 @@ struct Input {
     grab: Option<Grab>,
     /// Whether `grab` changed since the thread last read it.
     changed: bool,
+    /// The settings the thread has not applied yet. Setting them does not wake a settled run.
+    settings: Option<SolverSettings>,
     /// Whether the thread is asked to end.
     stop: bool,
 }
@@ -68,7 +71,7 @@ pub struct Worker {
 }
 
 impl Worker {
-    /// Starts a thread named `seamwright-sim` that steps a solver over `scene`.
+    /// Starts a thread named `seamwright-sim` that steps a solver over `scene` with `settings`.
     ///
     /// The thread keeps simulated time equal to the time since this call: it steps while simulated
     /// time is behind and sleeps until the next step is due. When it falls more than
@@ -80,7 +83,7 @@ impl Worker {
     /// ```
     /// # use glam::{dvec2, dvec3};
     /// # use seamwright_doc::ObjectId;
-    /// # use seamwright_sim::{COTTON, SimPiece, SimScene, Worker};
+    /// # use seamwright_sim::{COTTON, SimPiece, SimScene, SolverSettings, Worker};
     /// # let piece = SimPiece {
     /// #     piece: ObjectId::from_raw(1).unwrap(),
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
@@ -89,17 +92,18 @@ impl Worker {
     /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
     /// # };
     /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
-    /// let worker = Worker::start(scene);
+    /// let worker = Worker::start(scene, SolverSettings::NORMAL);
     /// assert_eq!(worker.snapshot().pieces.len(), 1);
     /// worker.stop();
     /// ```
-    pub fn start(scene: SimScene) -> Worker {
+    pub fn start(scene: SimScene, settings: SolverSettings) -> Worker {
         let ids: Vec<ObjectId> = scene.pieces.iter().map(|p| p.piece).collect();
-        let solver = Solver::new(scene);
+        let solver = Solver::with_settings(scene, settings);
         let shared = Arc::new(Shared {
             input: Mutex::new(Input {
                 grab: None,
                 changed: false,
+                settings: None,
                 stop: false,
             }),
             wake: Condvar::new(),
@@ -126,7 +130,7 @@ impl Worker {
     /// ```
     /// # use glam::{dvec2, dvec3};
     /// # use seamwright_doc::ObjectId;
-    /// # use seamwright_sim::{COTTON, SimPiece, SimScene, Worker};
+    /// # use seamwright_sim::{COTTON, SimPiece, SimScene, SolverSettings, Worker};
     /// # let piece = SimPiece {
     /// #     piece: ObjectId::from_raw(1).unwrap(),
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
@@ -135,7 +139,7 @@ impl Worker {
     /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
     /// # };
     /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
-    /// let worker = Worker::start(scene);
+    /// let worker = Worker::start(scene, SolverSettings::NORMAL);
     /// let snapshot = worker.snapshot();
     /// assert_eq!(snapshot.pieces[0].1.len(), 3);
     /// worker.stop();
@@ -157,7 +161,7 @@ impl Worker {
     /// ```
     /// # use glam::{dvec2, dvec3};
     /// # use seamwright_doc::ObjectId;
-    /// # use seamwright_sim::{COTTON, SimPiece, SimScene, Worker};
+    /// # use seamwright_sim::{COTTON, SimPiece, SimScene, SolverSettings, Worker};
     /// # let piece = SimPiece {
     /// #     piece: ObjectId::from_raw(1).unwrap(),
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
@@ -167,7 +171,7 @@ impl Worker {
     /// # };
     /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
     /// # use seamwright_sim::Grab;
-    /// let worker = Worker::start(scene);
+    /// let worker = Worker::start(scene, SolverSettings::NORMAL);
     /// worker.set_grab(Some(Grab { piece: 0, vertex: 1, target: dvec3(100.0, 50.0, 0.0) }));
     /// worker.set_grab(None);
     /// worker.stop();
@@ -180,6 +184,30 @@ impl Worker {
         self.shared.wake.notify_all();
     }
 
+    /// Sets the solver settings; they apply before the next step. A settled run stays asleep.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use glam::{dvec2, dvec3};
+    /// # use seamwright_doc::ObjectId;
+    /// # use seamwright_sim::{COTTON, SimPiece, SimScene, SolverSettings, Worker};
+    /// # let piece = SimPiece {
+    /// #     piece: ObjectId::from_raw(1).unwrap(),
+    /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
+    /// #     triangles: vec![[0, 1, 2]],
+    /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
+    /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
+    /// # };
+    /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
+    /// let worker = Worker::start(scene, SolverSettings::NORMAL);
+    /// worker.set_settings(SolverSettings::ANIMATION);
+    /// worker.stop();
+    /// ```
+    pub fn set_settings(&self, settings: SolverSettings) {
+        self.shared.lock_input().settings = Some(settings);
+    }
+
     /// Asks the thread to end after its current step, joins it and returns the last snapshot.
     ///
     /// A panic on the thread is resumed here.
@@ -189,7 +217,7 @@ impl Worker {
     /// ```
     /// # use glam::{dvec2, dvec3};
     /// # use seamwright_doc::ObjectId;
-    /// # use seamwright_sim::{COTTON, SimPiece, SimScene, Worker};
+    /// # use seamwright_sim::{COTTON, SimPiece, SimScene, SolverSettings, Worker};
     /// # let piece = SimPiece {
     /// #     piece: ObjectId::from_raw(1).unwrap(),
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
@@ -198,7 +226,7 @@ impl Worker {
     /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
     /// # };
     /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
-    /// let worker = Worker::start(scene);
+    /// let worker = Worker::start(scene, SolverSettings::NORMAL);
     /// let before = worker.snapshot();
     /// let last = worker.stop();
     /// assert!(last.steps >= before.steps);
@@ -252,6 +280,9 @@ fn run(shared: &Shared, mut solver: Solver, ids: &[ObjectId], begun: Instant) {
         let mut input = shared.lock_input();
         if input.stop {
             return;
+        }
+        if let Some(settings) = input.settings.take() {
+            solver.set_settings(settings);
         }
         if input.changed {
             solver.set_grab(input.grab);

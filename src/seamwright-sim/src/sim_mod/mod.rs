@@ -8,8 +8,8 @@
 use std::sync::Arc;
 
 use seamwright_cmd::{
-    CommandContext, CommandDef, CommandError, CommandId, DeleteRule, MessageDef, Mod, Registrar,
-    RegistryError,
+    CheckKind, CommandContext, CommandDef, CommandError, CommandId, DeleteRule, MessageDef, Mod,
+    Registrar, RegistryError,
 };
 use seamwright_doc::cloth::{ClothKinds, NAMESPACE, SECTION_VERSION, kind_schemas};
 use seamwright_doc::pattern::{KIND_PIECE, PatternGeometry};
@@ -18,6 +18,7 @@ use seamwright_doc::{
     QualifiedName, Value,
 };
 
+use crate::SimMode;
 use crate::control::{SimControl, simulate_def};
 use crate::flat_positions;
 use crate::mesh::PieceMesh;
@@ -31,6 +32,15 @@ pub const CMD_RESET: &str = "sim.reset";
 
 /// The id of the internal command that adds a pin.
 pub const CMD_ADD_PIN: &str = "sim.add_pin";
+
+/// The id of the command that picks the Normal mode.
+pub const CMD_MODE_NORMAL: &str = "sim.mode_normal";
+
+/// The id of the command that picks the Fitting mode.
+pub const CMD_MODE_FITTING: &str = "sim.mode_fitting";
+
+/// The id of the command that picks the Animation mode.
+pub const CMD_MODE_ANIMATION: &str = "sim.mode_animation";
 
 /// The key of the message that says why Reset is off.
 pub const MSG_NO_PIECE: &str = "sim.no_piece";
@@ -113,6 +123,19 @@ fn reset(context: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), 
             }
         }
         Ok(())
+    })
+}
+
+/// The command that picks `mode`: a radio choice, checked while the control is in that mode,
+/// always enabled. It edits no document.
+fn mode_def(control: &SimControl, id: &str, label: &str, mode: SimMode) -> CommandDef {
+    let (run_control, check_control) = (control.clone(), control.clone());
+    CommandDef::new(command_id(id), label, move |_context, _params| {
+        run_control.set_mode(mode);
+        Ok(())
+    })
+    .with_checked(CheckKind::Choice, move |_session| {
+        check_control.mode() == mode
     })
 }
 
@@ -206,7 +229,8 @@ pub(crate) fn register_document(registrar: &mut Registrar<'_>) -> Result<(), Reg
 }
 
 /// The simulation mod: the cloth and pin kinds, the commands that reset the cloth and add a pin,
-/// and the Simulate command that runs the cloth beside the interface.
+/// the Simulate command that runs the cloth beside the interface and the commands that pick its
+/// mode.
 pub struct SimMod {
     /// The runs the Simulate command starts and the interface reads.
     control: SimControl,
@@ -237,6 +261,14 @@ impl Mod for SimMod {
     fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
         registrar.section(SECTION_VERSION, None)?;
         register_document(registrar)?;
-        registrar.command(simulate_def(&self.control))
+        registrar.command(simulate_def(&self.control))?;
+        for (id, label, mode) in [
+            (CMD_MODE_NORMAL, "Normal", SimMode::Normal),
+            (CMD_MODE_FITTING, "Fitting", SimMode::Fitting),
+            (CMD_MODE_ANIMATION, "Animation", SimMode::Animation),
+        ] {
+            registrar.command(mode_def(&self.control, id, label, mode))?;
+        }
+        Ok(())
     }
 }

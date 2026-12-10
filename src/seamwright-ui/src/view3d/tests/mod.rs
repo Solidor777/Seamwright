@@ -18,6 +18,7 @@ mod picking;
 mod pieces;
 mod pins;
 mod row;
+mod sim_modes;
 mod views;
 
 /// The object with the raw id `raw`.

@@ -3,11 +3,15 @@
 //! are drawn from the same button.
 
 use egui::vec2;
-use seamwright_cmd::{Action, CommandId};
+use seamwright_cmd::{Action, CheckKind, CommandId, Session};
 
 use crate::icons::ICON_FAMILY;
 use crate::panel_context::{PanelEnv, command_entry};
 use crate::{Icon, Text, UiRegistry, labels};
+
+/// The seconds a primary press on a button with hold choices lasts before its pop-up opens: the
+/// usual press-and-hold threshold of desktop toolkits.
+pub(crate) const HOLD_SECONDS: f64 = 0.5;
 
 /// The side of a button in a panel's grid, in points.
 const BUTTON_POINTS: f32 = 28.0;
@@ -119,6 +123,77 @@ fn dropdown(
     opened.response.accessible_name(label);
 }
 
+/// The icon of the first of `choices` whose check state is a checked choice, or `None` when none
+/// is checked.
+pub(crate) fn checked_icon(session: &Session, choices: &[(CommandId, Icon)]) -> Option<Icon> {
+    choices
+        .iter()
+        .find(|(choice, _)| matches!(session.check_state(choice), Some((CheckKind::Choice, true))))
+        .map(|(_, icon)| *icon)
+}
+
+/// The choices that `registry` lists for a press and hold on the button of `action`.
+fn hold_choices_of<'a>(registry: &'a UiRegistry, action: &Action) -> &'a [(CommandId, Icon)] {
+    match action {
+        Action::Command(command) => registry.toolbar_hold_choices(command),
+        Action::Tool(_) => &[],
+    }
+}
+
+/// Opens the pop-up of `choices` beside the button whose `response` is given once its primary
+/// press has lasted `HOLD_SECONDS`, draws the pop-up while it is open and adds the commands
+/// clicked to `chosen`. The release of the press that opened the pop-up is not a click: the
+/// function returns whether this frame's click is that release, so the caller does not run the
+/// button's command for it.
+fn hold_popup(
+    ui: &mut egui::Ui,
+    env: PanelEnv<'_>,
+    response: &egui::Response,
+    name: &str,
+    choices: &[(CommandId, Icon)],
+    chosen: &mut Vec<Action>,
+) -> bool {
+    let memory = response.id.with("press_opened_popup");
+    let mut opened_by_press = ui
+        .data(|data| data.get_temp::<bool>(memory))
+        .unwrap_or(false);
+    let down = response.is_pointer_button_down_on();
+    let mut open = None;
+    if down && !opened_by_press {
+        let (now, start) = ui.input(|input| (input.time, input.pointer.press_start_time()));
+        if let Some(start) = start {
+            let held = now - start;
+            if held >= HOLD_SECONDS {
+                opened_by_press = true;
+                open = Some(egui::SetOpenCommand::Bool(true));
+            } else {
+                ui.ctx()
+                    .request_repaint_after_secs((HOLD_SECONDS - held) as f32);
+            }
+        }
+    }
+    let releases_the_opening_press = response.clicked() && opened_by_press;
+    if !down {
+        opened_by_press = false;
+    }
+    ui.data_mut(|data| data.insert_temp(memory, opened_by_press));
+    let label = env
+        .strings
+        .format(Text::ToolbarChoices, &[("command", name)]);
+    egui::Popup::menu(response)
+        .open_memory(open)
+        .accessible_name(label)
+        .show(|ui| {
+            for (choice, _) in choices {
+                if command_entry(ui, env, choice) {
+                    chosen.push(Action::Command(choice.clone()));
+                    ui.close();
+                }
+            }
+        });
+    releases_the_opening_press
+}
+
 /// The commands that `registry` lists in the dropdown of the button of `action`.
 fn choices_of<'a>(registry: &'a UiRegistry, action: &Action) -> &'a [CommandId] {
     match action {
@@ -131,7 +206,8 @@ fn choices_of<'a>(registry: &'a UiRegistry, action: &Action) -> &'a [CommandId] 
 /// entry in a button's dropdown, was clicked this frame.
 ///
 /// A button that `registry` gives a dropdown is followed by a small button that opens the choices
-/// as menu entries. The buttons wrap onto further rows when they pass the available width,
+/// as menu entries. A button with hold choices shows the icon of the checked choice and opens
+/// them in a pop-up when pressed and held. The buttons wrap onto further rows when they pass the available width,
 /// because a mod may add any number of them.
 pub(crate) fn show(
     ui: &mut egui::Ui,
@@ -142,10 +218,14 @@ pub(crate) fn show(
     let mut chosen = Vec::new();
     ui.horizontal_wrapped(|ui| {
         for (action, icon) in items {
-            let Some((response, name)) = draw_button(ui, env, (action, *icon), 0.0) else {
+            let hold = hold_choices_of(registry, action);
+            let icon = checked_icon(env.session, hold).unwrap_or(*icon);
+            let Some((response, name)) = draw_button(ui, env, (action, icon), 0.0) else {
                 continue;
             };
-            if response.clicked() {
+            let swallowed =
+                !hold.is_empty() && hold_popup(ui, env, &response, &name, hold, &mut chosen);
+            if response.clicked() && !swallowed {
                 chosen.push(action.clone());
             }
             let choices = choices_of(registry, action);
@@ -161,7 +241,9 @@ pub(crate) fn show(
 /// the actions whose button, or whose entry in a button's dropdown, was clicked this frame.
 ///
 /// A button that `registry` gives a dropdown takes two cells: the button and the small button
-/// that opens the choices. It starts a row, so the two stay together.
+/// that opens the choices. It starts a row, so the two stay together. A button with hold choices
+/// takes one cell, shows the icon of the checked choice and opens them in a pop-up when pressed and
+/// held.
 pub(crate) fn show_grid(
     ui: &mut egui::Ui,
     env: PanelEnv<'_>,
@@ -181,11 +263,14 @@ pub(crate) fn show_grid(
                 ui.end_row();
                 column = 0;
             }
-            let Some((response, name)) = draw_button(ui, env, (action, *icon), BUTTON_POINTS)
-            else {
+            let hold = hold_choices_of(registry, action);
+            let icon = checked_icon(env.session, hold).unwrap_or(*icon);
+            let Some((response, name)) = draw_button(ui, env, (action, icon), BUTTON_POINTS) else {
                 continue;
             };
-            if response.clicked() {
+            let swallowed =
+                !hold.is_empty() && hold_popup(ui, env, &response, &name, hold, &mut chosen);
+            if response.clicked() && !swallowed {
                 chosen.push(action.clone());
             }
             if !choices.is_empty() {

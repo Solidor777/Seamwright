@@ -440,8 +440,9 @@ impl MenuBar<'_> {
     /// One submenu for each namespace that has tools or commands no mod placed, in namespace
     /// order: its unplaced tools, then its unplaced commands, each in registration order. An
     /// internal command, the show-or-hide command of a panel, the use-layout command and a command
-    /// that is a button in a panel's grid are not listed: the first has no menu, the others are
-    /// reached through the lists the skeleton has or through the grid.
+    /// that is a button in a panel's grid, or a choice of such a button's press-and-hold pop-up, are
+    /// not listed: the first has no menu, the others are reached through the lists the skeleton has
+    /// or through the grid.
     fn unplaced_groups(&self) -> Vec<MenuEntry> {
         let registry = self.env.session.registry();
         let mut groups = Vec::new();

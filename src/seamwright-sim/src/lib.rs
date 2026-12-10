@@ -28,8 +28,11 @@ pub use control::{CMD_SIMULATE, SimControl};
 pub use fabric::{COTTON, Fabric};
 pub use rigid::{RIGID_TOLERANCE_MM, Rigid2d, rigid_motion};
 pub use scene::{nearest_vertex, sim_scene};
-pub use settings::SolverSettings;
-pub use sim_mod::{CMD_ADD_PIN, CMD_RESET, MSG_NO_PIECE, MSG_NOT_A_PIECE, SimMod};
+pub use settings::{SimMode, SolverSettings};
+pub use sim_mod::{
+    CMD_ADD_PIN, CMD_MODE_ANIMATION, CMD_MODE_FITTING, CMD_MODE_NORMAL, CMD_RESET, MSG_NO_PIECE,
+    MSG_NOT_A_PIECE, SimMod,
+};
 pub use solver::{
     DAMPING_PER_S, GRAB_STIFFNESS_N_M, GRAVITY_M_S2, Grab, SETTLE_J_PER_KG, SimPiece, SimScene,
     Solver, StepReport, TIME_STEP_S,

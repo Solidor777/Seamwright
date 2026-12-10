@@ -811,3 +811,89 @@ fn the_same_command_twice_in_one_bar_is_refused() {
         Some(UiRegistryError::DuplicatePlacement("view.wave".to_owned()))
     );
 }
+
+/// Hold choices for a command with no button.
+const HOLD_NO_BUTTON_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| registrar.toolbar_hold_choices(&wave(), &[]),
+};
+
+/// Hold choices that name a command no mod registered.
+const HOLD_GHOST_CHOICE_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        registrar.toolbar_item(&wave(), Icon::SAVE)?;
+        let ghost = CommandId::parse("view.ghost").unwrap();
+        registrar.toolbar_hold_choices(&wave(), &[(ghost, Icon::OPEN)])
+    },
+};
+
+/// Hold choices for a button that has a dropdown.
+const HOLD_AFTER_DROPDOWN_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        registrar.toolbar_item(&wave(), Icon::SAVE)?;
+        registrar.toolbar_dropdown(&wave(), &[])?;
+        registrar.toolbar_hold_choices(&wave(), &[])
+    },
+};
+
+/// A dropdown for a button that has hold choices.
+const DROPDOWN_AFTER_HOLD_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        registrar.toolbar_item(&wave(), Icon::SAVE)?;
+        registrar.toolbar_hold_choices(&wave(), &[])?;
+        registrar.toolbar_dropdown(&wave(), &[])
+    },
+};
+
+/// Two sets of hold choices for one button.
+const TWO_HOLDS_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        registrar.toolbar_item(&wave(), Icon::SAVE)?;
+        registrar.toolbar_hold_choices(&wave(), &[])?;
+        registrar.toolbar_hold_choices(&wave(), &[])
+    },
+};
+
+/// Hold choices for a button with a registered choice.
+const HOLD_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        registrar.toolbar_item(&wave(), Icon::SAVE)?;
+        registrar.toolbar_hold_choices(&wave(), &[(wave(), Icon::OPEN)])
+    },
+};
+
+/// Hold choices need a button, registered choices and no dropdown, and are read back in order.
+#[test]
+fn hold_choices_need_a_button_registered_choices_and_no_dropdown() {
+    let registry = Registry::from_mods([&PanelAndCommandsMod as &dyn Mod]).unwrap();
+    let ui = UiRegistry::build(&registry, &[&HOLD_UI as &dyn UiMod]).unwrap();
+    assert_eq!(ui.toolbar_hold_choices(&wave()), [(wave(), Icon::OPEN)]);
+    assert!(
+        ui.toolbar_hold_choices(&CommandId::parse("view.second").unwrap())
+            .is_empty()
+    );
+    let refused = |a_mod: &Ui| UiRegistry::build(&registry, &[a_mod as &dyn UiMod]).err();
+    assert!(matches!(
+        refused(&HOLD_NO_BUTTON_UI),
+        Some(UiRegistryError::NoToolbarButton(_))
+    ));
+    assert!(matches!(
+        refused(&HOLD_GHOST_CHOICE_UI),
+        Some(UiRegistryError::UnknownCommand(_))
+    ));
+    for duplicate in [
+        &HOLD_AFTER_DROPDOWN_UI,
+        &DROPDOWN_AFTER_HOLD_UI,
+        &TWO_HOLDS_UI,
+    ] {
+        assert!(matches!(
+            refused(duplicate),
+            Some(UiRegistryError::DuplicatePlacement(_))
+        ));
+    }
+}

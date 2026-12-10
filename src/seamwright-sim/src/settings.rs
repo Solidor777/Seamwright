@@ -49,5 +49,39 @@ impl SolverSettings {
     };
 }
 
+/// The solver mode the user picks for Simulate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SimMode {
+    /// The fastest: `SolverSettings::NORMAL`.
+    #[default]
+    Normal,
+    /// More accurate stretch, slower: `SolverSettings::FITTING`.
+    Fitting,
+    /// The most stable, smallest time step, slowest: `SolverSettings::ANIMATION`.
+    Animation,
+}
+
+impl SimMode {
+    /// Every mode, in the order the interface lists them.
+    pub const ALL: [SimMode; 3] = [SimMode::Normal, SimMode::Fitting, SimMode::Animation];
+
+    /// The solver settings of this mode.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_sim::{SimMode, SolverSettings};
+    ///
+    /// assert_eq!(SimMode::Fitting.settings(), SolverSettings::FITTING);
+    /// ```
+    pub fn settings(self) -> SolverSettings {
+        match self {
+            SimMode::Normal => SolverSettings::NORMAL,
+            SimMode::Fitting => SolverSettings::FITTING,
+            SimMode::Animation => SolverSettings::ANIMATION,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

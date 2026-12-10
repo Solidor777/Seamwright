@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The preferences as the body of a settings file.
 //!
-//! The body holds `theme`, `language`, `units`, `keymap`, `navigation` and `resume_simulation`. A chord is written
+//! The body holds `theme`, `language`, `units`, `keymap`, `navigation`, `resume_simulation` and
+//! `simulation_mode`. A chord is written
 //! as `KeyChord`'s canonical text, and an action as `command:<id>` or `tool:<id>`.
 
 use seamwright_cmd::{Action, CommandId, Key, KeyChord, Modifiers, ToolId};
 use serde_json::json;
 use serde_json::{Map, Value as Json};
+
+use seamwright_sim::SimMode;
 
 use super::{KeymapOverrides, Preferences, ThemeChoice};
 use crate::{
@@ -139,6 +142,7 @@ pub(crate) fn to_json(preferences: &Preferences) -> Map<String, Json> {
         keymap,
         navigation,
         resume_simulation,
+        simulation_mode,
     } = preferences;
     let bound = keymap.bound.iter().map(
         |(chord, action)| json!({ "chord": chord.to_string(), "action": action_text(action) }),
@@ -171,6 +175,10 @@ pub(crate) fn to_json(preferences: &Preferences) -> Map<String, Json> {
     body.insert(
         "resume_simulation".to_owned(),
         Json::from(*resume_simulation),
+    );
+    body.insert(
+        "simulation_mode".to_owned(),
+        Json::from(mode_id(*simulation_mode)),
     );
     body
 }
@@ -234,6 +242,26 @@ fn resume_simulation_from(body: &Map<String, Json>) -> Option<bool> {
     }
 }
 
+/// The file text of the simulation mode `mode`.
+fn mode_id(mode: SimMode) -> &'static str {
+    match mode {
+        SimMode::Normal => "normal",
+        SimMode::Fitting => "fitting",
+        SimMode::Animation => "animation",
+    }
+}
+
+/// The simulation mode in `body`: Normal when it is absent, so a file saved before the choice
+/// existed keeps its other values, and `None` when it is not one of the three mode names.
+fn simulation_mode_from(body: &Map<String, Json>) -> Option<SimMode> {
+    match body.get("simulation_mode") {
+        None => Some(SimMode::Normal),
+        Some(member) => SimMode::ALL
+            .into_iter()
+            .find(|mode| member.as_str() == Some(mode_id(*mode))),
+    }
+}
+
 /// The preferences in the body of a settings file.
 ///
 /// A field that is absent, or has a value outside its set, is an error that names the field.
@@ -248,5 +276,6 @@ pub(crate) fn from_json(body: &Map<String, Json>) -> Result<Preferences, String>
         navigation: navigation_from(body).ok_or_else(|| refused("navigation"))?,
         resume_simulation: resume_simulation_from(body)
             .ok_or_else(|| refused("resume_simulation"))?,
+        simulation_mode: simulation_mode_from(body).ok_or_else(|| refused("simulation_mode"))?,
     })
 }

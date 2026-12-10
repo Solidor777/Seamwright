@@ -41,9 +41,8 @@ pub const DAMPING_PER_S: f64 = 1.0;
 /// (a root-mean-square speed of 2 millimetres per second).
 pub const SETTLE_J_PER_KG: f64 = 2.0e-6;
 
-/// The steps in the window over which the kinetic energy must stay below `SETTLE_J_PER_KG`: 60
-/// steps, 0.25 s of simulated time.
-const SETTLE_STEPS: usize = 60;
+/// The simulated time over which the kinetic energy must stay below `SETTLE_J_PER_KG`, seconds.
+const SETTLE_WINDOW_S: f64 = 0.25;
 
 /// The stiffness of the spring from a grabbed vertex to its target, newtons per metre.
 pub const GRAB_STIFFNESS_N_M: f64 = 50.0;
@@ -308,6 +307,30 @@ impl Solver {
         self.settings
     }
 
+    /// Replaces the settings from the next step on. The velocities and the count of calm steps are
+    /// kept.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use glam::{dvec2, dvec3};
+    /// # use seamwright_doc::ObjectId;
+    /// # use seamwright_sim::{COTTON, SimPiece, SimScene, Solver, SolverSettings};
+    /// # let piece = SimPiece {
+    /// #     piece: ObjectId::from_raw(1).unwrap(),
+    /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
+    /// #     triangles: vec![[0, 1, 2]],
+    /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
+    /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
+    /// # };
+    /// # let mut solver = Solver::new(SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON });
+    /// solver.set_settings(SolverSettings::ANIMATION);
+    /// assert_eq!(solver.settings(), SolverSettings::ANIMATION);
+    /// ```
+    pub fn set_settings(&mut self, settings: SolverSettings) {
+        self.settings = settings;
+    }
+
     /// Sets or clears the grab. A grabbed vertex is pulled toward its target by a spring of
     /// `GRAB_STIFFNESS_N_M`; it is not fixed.
     ///
@@ -392,8 +415,8 @@ impl Solver {
     }
 
     /// Whether the kinetic energy per kilogram has stayed below `SETTLE_J_PER_KG` on every step of
-    /// the last 60 steps (0.25 s), so the turning point of an oscillation never counts
-    /// as rest. False before that many steps have run.
+    /// the last 0.25 s of simulated time (60 steps at 1/240 s, 120 at 1/480 s), so the turning
+    /// point of an oscillation never counts as rest. False before that many steps have run.
     ///
     /// # Examples
     ///
@@ -412,7 +435,8 @@ impl Solver {
     /// assert!(!solver.is_settled());
     /// ```
     pub fn is_settled(&self) -> bool {
-        self.calm_steps >= SETTLE_STEPS
+        let window = (SETTLE_WINDOW_S / self.settings.time_step_s - 1e-9).ceil() as usize;
+        self.calm_steps >= window
     }
 
     /// The time elapsed in the run, seconds.

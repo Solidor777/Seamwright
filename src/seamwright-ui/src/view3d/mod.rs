@@ -31,7 +31,9 @@ use seamwright_render::view3d::GizmoMode;
 use seamwright_render::view3d::View3dScene;
 #[cfg(test)]
 use seamwright_sim::Snapshot;
-use seamwright_sim::{CMD_RESET, CMD_SIMULATE, SimControl};
+use seamwright_sim::{
+    CMD_MODE_ANIMATION, CMD_MODE_FITTING, CMD_MODE_NORMAL, CMD_RESET, CMD_SIMULATE, SimControl,
+};
 
 use crate::canvas::CanvasShared;
 use crate::view_mod::CMD_FOCUS;
@@ -453,7 +455,15 @@ impl UiMod for View3dUiMod {
         registrar.panel_toolbar_item(&panel, &tool, Icon::TRANSFORM)?;
         let modes = [CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE].map(parse);
         registrar.toolbar_dropdown(&tool, &modes)?;
-        registrar.panel_toolbar_item(&panel, &parse(CMD_SIMULATE), Icon::PLAY)?;
+        let simulate = parse(CMD_SIMULATE);
+        registrar.panel_toolbar_item(&panel, &simulate, Icon::PLAY)?;
+        let sim_modes = [
+            (CMD_MODE_NORMAL, Icon::PLAY),
+            (CMD_MODE_FITTING, Icon::SHIRT),
+            (CMD_MODE_ANIMATION, Icon::PERSON_WALKING),
+        ]
+        .map(|(id, icon)| (parse(id), icon));
+        registrar.toolbar_hold_choices(&simulate, &sim_modes)?;
         registrar.panel_toolbar_item(&panel, &parse(CMD_RESET), Icon::ARROW_ROTATE_LEFT)?;
         registrar.panel_toolbar_item(&panel, &parse(CMD_PIN_TOOL), Icon::THUMBTACK)?;
         let dropdown = |name: &str| QualifiedName::parse(name).expect("the bar name is qualified");
