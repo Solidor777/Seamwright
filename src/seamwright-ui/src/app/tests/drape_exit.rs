@@ -9,10 +9,10 @@ use glam::{DVec3, dvec2};
 use seamwright_doc::ObjectId;
 use seamwright_doc::pattern::{PatternGeometry, PieceView};
 use seamwright_doc::scene::solid_of;
-use seamwright_geom::{Ray3, Solid};
-use seamwright_render::view3d::Camera;
-use seamwright_sim::TIME_STEP_S;
+use seamwright_geom::Solid;
+use seamwright_render::view3d::{Camera, pick_cloth};
 use seamwright_sim::mesh::{mesh_rings, piece_rings};
+use seamwright_sim::{SimMode, TIME_STEP_S};
 
 use super::camera_controls::choose_camera_entry;
 use super::drape::{click_simulate, hold_simulate, simulate_on, snapshot, stop, stored_cloths};
@@ -111,34 +111,10 @@ fn settle(shell: &mut Shell, full_steps: bool) -> f64 {
     }
 }
 
-/// The distance along `ray` to the nearest of the triangles that the ray crosses, in the units
-/// of the ray direction. Source: Moller and Trumbore 1997, "Fast, minimum storage ray-triangle
-/// intersection".
-fn nearest_triangle(ray: &Ray3, positions: &[DVec3], triangles: &[[u32; 3]]) -> Option<f64> {
-    triangles
-        .iter()
-        .filter_map(|triangle| {
-            let [a, b, c] = triangle.map(|i| positions[i as usize]);
-            let (e1, e2) = (b - a, c - a);
-            let p = ray.dir.cross(e2);
-            let det = e1.dot(p);
-            if det.abs() < 1e-12 {
-                return None;
-            }
-            let t_vec = ray.origin - a;
-            let u = t_vec.dot(p) / det;
-            let q = t_vec.cross(e1);
-            let v = ray.dir.dot(q) / det;
-            let t = e2.dot(q) / det;
-            (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > 0.0).then_some(t)
-        })
-        .min_by(f64::total_cmp)
-}
-
 /// Whether the surface drawn at the pixel above the cube's top centre is the cloth: the pixel's
-/// ray crosses a drawn cloth triangle before the cube. The cloth is the only thing drawn with
-/// the cloth colour, so this is the surface that decides the pixel's colour.
-fn cloth_covers_the_cube_top(shell: &Shell) -> bool {
+/// ray crosses a drawn cloth triangle of `piece` before it meets the cube. It checks geometry
+/// only, not the colour drawn.
+fn cloth_covers_the_cube_top(shell: &Shell, piece: ObjectId) -> bool {
     let at = shell.view3d_point(DVec3::new(0.0, CUBE_TOP_MM, 0.0));
     let rect = shell.app().view3d_rect().unwrap();
     let viewport = dvec2(f64::from(rect.width()), f64::from(rect.height()));
@@ -148,7 +124,12 @@ fn cloth_covers_the_cube_top(shell: &Shell) -> bool {
     let ray = camera.ray(pixel, viewport);
     let (scene, _) = shell.app().view3d_drawn().unwrap();
     let cloth = &scene.cloths[0];
-    let cloth_hit = nearest_triangle(&ray, &cloth.positions, &cloth.triangles);
+    let drawn = [(
+        piece,
+        cloth.positions.as_slice(),
+        cloth.triangles.as_slice(),
+    )];
+    let cloth_hit = pick_cloth(&drawn, &ray).map(|hit| hit.distance);
     let solid_hit = scene
         .solids
         .iter()
@@ -194,7 +175,7 @@ fn drape_and_check(shell: &mut Shell, piece: ObjectId, full_steps: bool) -> usiz
 
     choose_camera_entry(shell, "Top");
     shell.step();
-    assert!(cloth_covers_the_cube_top(shell));
+    assert!(cloth_covers_the_cube_top(shell, piece));
     cloths[0].vertices.len()
 }
 
@@ -205,6 +186,7 @@ fn drape_and_check(shell: &mut Shell, piece: ObjectId, full_steps: bool) -> usiz
 fn a_square_piece_drapes_over_a_cube_and_settles_through_the_window() {
     let (mut shell, piece) = exit_scene();
     assert!((particle_distance_mm(&shell, piece) - 20.0).abs() < 1e-9);
+    assert_eq!(shell.app().sim().mode(), SimMode::Normal);
     drape_and_check(&mut shell, piece, true);
 }
 
@@ -217,6 +199,7 @@ fn a_square_piece_at_30_mm_drapes_over_a_cube_in_fitting_mode_through_the_window
     assert!((particle_distance_mm(&shell, piece) - 30.0).abs() < 1e-9);
     hold_simulate(&mut shell);
     shell.click("Fitting");
+    assert_eq!(shell.app().sim().mode(), SimMode::Fitting);
     let count = drape_and_check(&mut shell, piece, false);
     let open = shell.app().session().active_document().unwrap();
     let geometry = PatternGeometry::build(open.editor().document());

@@ -17,7 +17,7 @@ use seamwright_cmd::builtin::{
 use seamwright_cmd::recovery::{CrashedRun, RecoveryStore};
 use seamwright_cmd::{
     Action, CommandDef, CommandError, CommandId, DocumentHandle, InterfaceSettings, Key, Keymap,
-    Mod, PanelId, PickKind, Platform, RegistryError, Session, ToolId, ToolInput,
+    Mod, OpenDocument, PanelId, PickKind, Platform, RegistryError, Session, ToolId, ToolInput,
 };
 use seamwright_doc::{ParamName, ParamType, ParamValues, Value};
 use seamwright_sim::SimControl;
@@ -359,6 +359,9 @@ pub struct ShellApp {
     autosave_failing: bool,
     /// Whether the dialog that asks what to do with unsaved documents on quitting is open.
     quit_dialog: bool,
+    /// The documents this quit has saved. A saved document whose run goes on keeps a pending
+    /// write, so the quit counts it as unsaved only until it is in this list.
+    quit_saved: Vec<DocumentHandle>,
     /// The document the open close dialog asks about, if any.
     close_dialog: Option<DocumentHandle>,
     /// The save the shell waits on before it closes a document or goes on quitting.
@@ -548,6 +551,7 @@ impl ShellApp {
             next_autosave: None,
             autosave_failing: false,
             quit_dialog: false,
+            quit_saved: Vec::new(),
             close_dialog: None,
             pending_save: None,
             picking: None,
@@ -1507,10 +1511,11 @@ impl ShellApp {
                 self.preferences_window.get_or_insert_with(PrefsWindow::new);
             }
             ShellRequest::Quit => {
+                self.quit_saved.clear();
                 let unsaved = self
                     .session
                     .documents()
-                    .any(|(_, open)| open.editor().is_modified());
+                    .any(|(handle, open)| self.unsaved_for_quit(handle, open));
                 if unsaved {
                     self.quit_dialog = true;
                 } else {
@@ -1806,12 +1811,21 @@ impl ShellApp {
         }
     }
 
-    /// Saves the first modified document, or finishes the quit when none is left.
+    /// Whether quitting must ask about the document `handle`: it has unsaved changes, or it has
+    /// a run whose result no edit has written yet and this quit has not saved it. A save writes
+    /// the run's result first.
+    fn unsaved_for_quit(&self, handle: DocumentHandle, open: &OpenDocument) -> bool {
+        open.editor().is_modified()
+            || (open.has_pending_edit() && !self.quit_saved.contains(&handle))
+    }
+
+    /// Saves the first document that quitting must ask about, or finishes the quit when none is
+    /// left.
     fn save_next_for_quit(&mut self) {
         let modified = self
             .session
             .documents()
-            .find(|(_, open)| open.editor().is_modified());
+            .find(|(handle, open)| self.unsaved_for_quit(*handle, open));
         match modified {
             Some((handle, _)) => self.begin_save(handle, AfterSave::NextDocument),
             None => self.finish_quit(),
@@ -1852,7 +1866,10 @@ impl ShellApp {
                 self.session.set_active(pending.handle);
                 self.invoke(&close);
             }
-            (true, AfterSave::NextDocument) => self.save_next_for_quit(),
+            (true, AfterSave::NextDocument) => {
+                self.quit_saved.push(pending.handle);
+                self.save_next_for_quit();
+            }
             (false, AfterSave::CloseDocument) => {
                 self.status = Some(self.strings.text(Text::StatusCloseCancelled).to_owned());
             }
@@ -2015,6 +2032,12 @@ impl ShellApp {
         Option<Arc<seamwright_sim::Snapshot>>,
     )> {
         self.view3d.drawn()
+    }
+
+    /// Whether the 3D view held a cloth grab in its last frame.
+    #[cfg(test)]
+    pub(crate) fn view3d_grab_held(&self) -> bool {
+        self.view3d.grab_held()
     }
 
     /// The screen rectangle the 3D view drew in last frame, or `None` before its first frame.

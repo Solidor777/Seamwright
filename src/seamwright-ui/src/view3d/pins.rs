@@ -8,7 +8,7 @@
 use glam::{DVec2, DVec3};
 use seamwright_doc::cloth::ClothKinds;
 use seamwright_doc::{Document, ObjectId};
-use seamwright_geom::Ray3;
+use seamwright_geom::{Ray3, Solid};
 
 use super::cloth::ClothLayer;
 
@@ -28,10 +28,16 @@ pub(crate) enum PinClick {
     },
 }
 
-/// The action of a click along `ray`: the nearest pin or cloth among the last built lists of
-/// `layer` decides, and a click that meets neither does nothing.
-pub(crate) fn pin_click(layer: &ClothLayer, document: &Document, ray: &Ray3) -> Option<PinClick> {
-    let (id, _) = layer.pick(ray)?;
+/// The action of a click along `ray`: the nearest primitive of `solids`, pin or unlocked cloth
+/// among the last built lists of `layer` decides, and a click that meets no pin or cloth first
+/// does nothing.
+pub(crate) fn pin_click(
+    layer: &ClothLayer,
+    document: &Document,
+    solids: &[(ObjectId, Solid)],
+    ray: &Ray3,
+) -> Option<PinClick> {
+    let (id, _) = layer.pick_nearest(solids, ray, true)?;
     let pin = &ClothKinds::new().pin;
     if document
         .object(id)
@@ -39,7 +45,7 @@ pub(crate) fn pin_click(layer: &ClothLayer, document: &Document, ray: &Ray3) -> 
     {
         return Some(PinClick::Remove(id));
     }
-    let hit = layer.hit(ray)?;
+    let hit = layer.hit(ray, true).filter(|hit| hit.piece == id)?;
     let (anchor, held) = layer.nearest_vertex(&hit)?;
     Some(PinClick::Add {
         piece: hit.piece,

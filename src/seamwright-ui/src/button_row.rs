@@ -141,7 +141,7 @@ fn hold_choices_of<'a>(registry: &'a UiRegistry, action: &Action) -> &'a [(Comma
 }
 
 /// Opens the pop-up of `choices` beside the button whose `response` is given once its primary
-/// press has lasted `HOLD_SECONDS`, draws the pop-up while it is open and adds the commands
+/// press has lasted `HOLD_SECONDS` (a held secondary or middle press opens nothing), draws the pop-up while it is open and adds the commands
 /// clicked to `chosen`. The release of the press that opened the pop-up is not a click: the
 /// function returns whether this frame's click is that release, so the caller does not run the
 /// button's command for it.
@@ -157,7 +157,8 @@ fn hold_popup(
     let mut opened_by_press = ui
         .data(|data| data.get_temp::<bool>(memory))
         .unwrap_or(false);
-    let down = response.is_pointer_button_down_on();
+    let down =
+        response.is_pointer_button_down_on() && ui.input(|input| input.pointer.primary_down());
     let mut open = None;
     if down && !opened_by_press {
         let (now, start) = ui.input(|input| (input.time, input.pointer.press_start_time()));

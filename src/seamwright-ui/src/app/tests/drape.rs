@@ -17,7 +17,7 @@ use seamwright_sim::{CMD_SIMULATE, FlatMeshes, SimMode, Snapshot, TIME_STEP_S, p
 use super::exit_cases::click_menu;
 use crate::Icon;
 use crate::button_row::{HOLD_SECONDS, checked_icon};
-use crate::fixtures::{FakeDialogs, Shell, scratch_dir, shell_rect, undo_len};
+use crate::fixtures::{FakeDialogs, Shell, piece_bounds, scratch_dir, shell_rect, undo_len};
 
 /// The longest any wait for the worker lasts, in seconds.
 const WAIT_BOUND_S: u64 = 10;
@@ -233,20 +233,30 @@ fn typing_a_3d_position_in_the_property_panel_moves_the_piece() {
     assert!((first - before[0] - DVec3::new(250.0, 200.0, -250.0)).length() < 1e-6);
 }
 
-/// A drag of the piece in the 2D view while Simulate is on is a rigid motion: Simulate stays on
-/// and the cloth the run draws next is where it was, to within 5 mm.
+/// A drag of the piece in the 2D view while Simulate is on is a rigid motion: the piece moves in
+/// one undo step, Simulate stays on and the cloth the run draws next is where it was, to within
+/// 5 mm.
 #[test]
 fn moving_a_piece_in_the_2d_view_while_simulating_keeps_it_running_and_still() {
-    let (mut shell, _dialogs, _piece) = scene(SMALL_MM, SMALL_HEIGHT_MM);
+    let (mut shell, _dialogs, piece) = scene(SMALL_MM, SMALL_HEIGHT_MM);
     click_simulate(&mut shell);
     wait_until(&mut shell, "the cloth to settle", |shell| {
         snapshot(shell).is_some_and(|snapshot| snapshot.steps > 0 && snapshot.settled)
     });
     let before = snapshot(&shell).unwrap();
+    let steps = undo_len(&shell);
+    let bounds = piece_bounds(&shell, piece);
     shell.show_panel("canvas.pattern");
     let middle = dvec2(SMALL_MM / 2.0, SMALL_MM / 2.0);
     shell.canvas_drag(middle, middle + dvec2(60.0, 30.0), Modifiers::default());
     shell.show_panel("view3d.main");
+    let shifted = piece_bounds(&shell, piece).min - bounds.min;
+    assert!(shifted.length() > 10.0, "the piece moved by {shifted}");
+    assert_eq!(
+        undo_len(&shell),
+        steps + 2,
+        "the run's drape and one move are the new undo steps"
+    );
     assert!(simulate_on(&shell));
     wait_until(&mut shell, "the restarted run", |shell| {
         snapshot(shell).is_some_and(|now| !Arc::ptr_eq(&now, &before) && now.steps > 0)
@@ -364,6 +374,48 @@ fn closing_a_document_while_simulating_asks_to_save_the_drape() {
     assert!(shell.has("Save and Close"));
     assert_eq!(shell.app().session().documents().count(), 1);
     shell.click("Cancel");
+    stop(&mut shell);
+}
+
+/// Quitting a saved document while Simulate is on asks first, and Save All writes the drape to
+/// the file before the program quits.
+#[test]
+fn quitting_while_simulating_asks_to_save_the_drape() {
+    let (mut shell, dialogs, _piece) = big_scene();
+    let path = shell.root().join("scene.seamwright");
+    dialogs.answer_save(Some(path.clone()));
+    click_menu(&mut shell, "seamwright.save_as");
+    click_simulate(&mut shell);
+    wait_for_steps(&mut shell, 24);
+    let editor = shell.app().session().active_document().unwrap().editor();
+    assert!(!editor.is_modified(), "only the run's result is unwritten");
+    click_menu(&mut shell, "shell.quit");
+    assert!(shell.app().quit_asked());
+    assert!(!shell.app().should_close());
+    shell.click("Save All");
+    assert!(shell.app().should_close());
+    let opened = Shell::start_with_document(std::fs::read(&path).unwrap());
+    let cloths = stored_cloths(&opened);
+    assert_eq!(cloths.len(), 1);
+    assert!(lowest(&cloths[0].positions) < BIG_HEIGHT_MM - 5.0);
+    stop(&mut shell);
+}
+
+/// The window's close button asks about a running drape as Quit does, and Cancel keeps the
+/// program open.
+#[test]
+fn closing_the_window_while_simulating_asks_to_save_the_drape() {
+    let (mut shell, dialogs, _piece) = big_scene();
+    let path = shell.root().join("scene.seamwright");
+    dialogs.answer_save(Some(path));
+    click_menu(&mut shell, "seamwright.save_as");
+    click_simulate(&mut shell);
+    wait_for_steps(&mut shell, 24);
+    shell.request_close();
+    assert!(shell.app().quit_asked());
+    assert!(!shell.app().should_close());
+    shell.click("Cancel");
+    assert!(!shell.app().should_close());
     stop(&mut shell);
 }
 
