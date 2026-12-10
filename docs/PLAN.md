@@ -12,17 +12,6 @@
 
 - Build in parts; design and plan each part when the part before it ends.
 
-### 3.4 One piece on a cube
-
-- Build piece meshing: constrained triangulation of outlines, internal lines and holes at a set particle distance.
-- Build the CPU reference solver: membrane, bending, gravity, pins, collision with primitives.
-- Add the Simulate switch: the 3D Transform tool becomes the grab tool while it is on and moves pieces while it is off; a 2D edit turns it off; a preference turns it back on after the edit, off by default.
-- Keep the 2D transform frame moving, scaling and rotating pieces while the Simulate switch is on.
-- Add reset of pieces to their placed positions.
-- Add typed 3D position and 3D rotation of a piece, beside its typed 2D position.
-- Add solver checks: energy derivative tests and the standard scenes named in the architecture document.
-- Exit: a square piece drapes over a cube and settles.
-
 ### 3.5 Two pieces sewn
 
 - Add sewing relations: segment to segment and free spans, direction reversal, length mismatch check, seam springs.
@@ -42,6 +31,17 @@
 - Add bounding volumes and arrangement points on primitives and imported meshes, and placement of pieces from them.
 
 - Inventory areas: simulation (core entries), sewing (core entries), arrangement (core entries), display (3D entries).
+
+## Milestone 9: GPU solver
+
+- Open choice: select the GPU solver method, with a written comparison against the reference solver.
+- Build the wgpu compute solver with GPU collision.
+- Reach a Normal-mode step of 4.2 ms on a piece of 637 vertices; the CPU solver measures about 8.3 ms.
+- Add solver selection and a fallback to the CPU solver when no suitable GPU exists.
+- Add accuracy tests that compare GPU results with the reference solver on the standard scenes.
+- Add high-resolution drape for final output.
+- Exit: a shirt at fine particle distance simulates at interactive rate and matches the reference solver within a stated tolerance.
+- Inventory areas: simulation (solver choice and preset entries).
 
 ## Milestone 4: Avatar and animation
 
@@ -107,23 +107,13 @@
 - Add tacks, pinching, freeze, deactivate, strengthen and solidify.
 - Add bonding with interlining, skiving, gluing, pressure, fill and quilting.
 - Add wind and ground collision.
-- Add mesh controls: particle distance per piece, triangle or quad mesh, local subdivision, quality presets.
+- Add mesh controls: triangle or quad mesh, local subdivision, quality presets.
 - Add a quasi-static drape mode.
 - Add strain, stress, pressure and fit maps, and saved 3D states.
 - Add the remaining sewing modes: one to many, many to many, sewing snapped to notches, automatic sewing from placement points.
 - Add the remaining placement tools: superimpose, fold placement, flip and reverse placement, re-drape on a resized avatar.
 - Exit: a multi-layer garment with pleats and elastic drapes without pass-through and reports a strain map.
 - Inventory areas: simulation, sewing, arrangement, measurement-fit (fit map entries).
-
-## Milestone 9: GPU solver
-
-- Open choice: select the GPU solver method, with a written comparison against the reference solver.
-- Build the wgpu compute solver with GPU collision.
-- Add solver selection and a fallback to the CPU solver when no suitable GPU exists.
-- Add accuracy tests that compare GPU results with the reference solver on the standard scenes.
-- Add high-resolution drape for final output.
-- Exit: a shirt at fine particle distance simulates at interactive rate and matches the reference solver within a stated tolerance.
-- Inventory areas: simulation (solver choice and preset entries).
 
 ## Milestone 10: Grading and fit
 
