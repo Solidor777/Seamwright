@@ -27,12 +27,17 @@ use seamwright_doc::{
     QualifiedName, Value,
 };
 use seamwright_render::view3d::GizmoMode;
-use seamwright_sim::{CMD_RESET, CMD_SIMULATE};
+#[cfg(test)]
+use seamwright_render::view3d::View3dScene;
+#[cfg(test)]
+use seamwright_sim::Snapshot;
+use seamwright_sim::{CMD_RESET, CMD_SIMULATE, SimControl};
 
 use crate::canvas::CanvasShared;
 use crate::view_mod::CMD_FOCUS;
 use crate::{BarEntries, BarEntry, BarGroup, Icon, PanelEdge, UiMod, UiRegistrar, UiRegistryError};
 
+mod cloth;
 mod commands;
 mod paint;
 mod view;
@@ -82,6 +87,9 @@ struct State {
     mode: GizmoMode,
     /// Whether the Transform tool is on, which is when the gizmo shows.
     tool_on: bool,
+    /// The last scene the view built and the snapshot it drew running cloth from.
+    #[cfg(test)]
+    drawn: Option<(Arc<View3dScene>, Option<Arc<Snapshot>>)>,
 }
 
 impl Default for State {
@@ -90,6 +98,8 @@ impl Default for State {
             rect: None,
             mode: GizmoMode::Move,
             tool_on: false,
+            #[cfg(test)]
+            drawn: None,
         }
     }
 }
@@ -113,6 +123,18 @@ impl View3dShared {
     /// The rectangle of the last frame, or `None` before the first frame.
     pub(crate) fn rect(&self) -> Option<egui::Rect> {
         self.inner().rect
+    }
+
+    /// Records the scene the view built and the snapshot it drew running cloth from.
+    #[cfg(test)]
+    pub(crate) fn set_drawn(&self, scene: Arc<View3dScene>, snapshot: Option<Arc<Snapshot>>) {
+        self.inner().drawn = Some((scene, snapshot));
+    }
+
+    /// The last scene the view built and the snapshot it drew running cloth from.
+    #[cfg(test)]
+    pub(crate) fn drawn(&self) -> Option<(Arc<View3dScene>, Option<Arc<Snapshot>>)> {
+        self.inner().drawn.clone()
     }
 
     /// What the gizmo does to the selection.
@@ -348,13 +370,19 @@ pub(crate) struct View3dUiMod {
     shared: View3dShared,
     /// The settings the views read the gizmo's axes and snap steps from.
     canvas: CanvasShared,
+    /// The cloth runs the views read snapshots from.
+    sim: SimControl,
 }
 
 impl View3dUiMod {
-    /// The interface mod whose views report through `shared` and read their settings from
-    /// `canvas`.
-    pub(crate) fn new(shared: View3dShared, canvas: CanvasShared) -> View3dUiMod {
-        View3dUiMod { shared, canvas }
+    /// The interface mod whose views report through `shared`, read their settings from `canvas`
+    /// and read the snapshots of running cloth from `sim`.
+    pub(crate) fn new(shared: View3dShared, canvas: CanvasShared, sim: SimControl) -> View3dUiMod {
+        View3dUiMod {
+            shared,
+            canvas,
+            sim,
+        }
     }
 }
 
@@ -366,9 +394,10 @@ impl UiMod for View3dUiMod {
     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
         let panel =
             PanelId::parse(PANEL_VIEW3D).expect("the panel id constant is a qualified name");
-        let (shared, canvas) = (self.shared.clone(), self.canvas.clone());
-        let factory =
-            Arc::new(move || Box::new(View3dView::new(shared.clone(), canvas.clone())) as _);
+        let (shared, canvas, sim) = (self.shared.clone(), self.canvas.clone(), self.sim.clone());
+        let factory = Arc::new(move || {
+            Box::new(View3dView::new(shared.clone(), canvas.clone(), sim.clone())) as _
+        });
         registrar.panel_view(&panel, factory)?;
         registrar.panel_toolbar_edge(&panel, PanelEdge::Left)?;
         let parse =

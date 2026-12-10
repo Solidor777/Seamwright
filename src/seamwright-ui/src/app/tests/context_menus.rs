@@ -96,6 +96,7 @@ fn the_3d_menu_copies_pastes_locks_and_unlocks_through_the_window() {
             "Delete",
             "Lock Selected",
             "Focus",
+            "Reset Cloth",
             "New",
             "Open…",
             "Command Palette…"
@@ -107,7 +108,13 @@ fn the_3d_menu_copies_pastes_locks_and_unlocks_through_the_window() {
     shell.right_click_view3d(space);
     assert_eq!(
         shell.menu_labels(),
-        ["Paste in Place", "New", "Open…", "Command Palette…"]
+        [
+            "Paste in Place",
+            "Reset Cloth",
+            "New",
+            "Open…",
+            "Command Palette…"
+        ]
     );
     shell.click("Paste in Place");
     let ids = object_ids(&shell);
@@ -133,6 +140,7 @@ fn the_3d_menu_copies_pastes_locks_and_unlocks_through_the_window() {
             "Paste in Place",
             "Unlock",
             "Focus",
+            "Reset Cloth",
             "New",
             "Open…",
             "Command Palette…"
@@ -410,4 +418,26 @@ fn mod_v_with_a_piece_and_a_cube_waits_for_the_placing_click() {
     assert_eq!(piece_count(&shell), 2);
     assert_eq!(cube_ids(&shell).len(), 2);
     assert_eq!(undo_len(&shell), undo + 1);
+}
+
+/// A piece drawn through the Piece menu is cloth in the 3D view: a right click on it selects it
+/// and offers Reset Cloth, and Reset Cloth is off once the piece is deleted.
+#[test]
+fn the_3d_menu_offers_reset_cloth_on_a_piece_through_the_window() {
+    let mut shell = Shell::start();
+    let piece = draw_rectangle(&mut shell);
+    shell.show_panel("view3d.main");
+    shell.select(&[]);
+    let bounds = piece_bounds(&shell, piece);
+    let middle = (bounds.min + bounds.max) / 2.0;
+    let at = shell.view3d_point(dvec3(middle.x, middle.y, 300.0));
+    shell.right_click_view3d(at);
+    assert_eq!(selected(&shell), vec![piece]);
+    assert!(shell.has_in_menu("Reset Cloth"));
+    assert!(shell.is_enabled("Reset Cloth"));
+    shell.click("Delete");
+    let space = on_space(&shell);
+    shell.right_click_view3d(space);
+    assert!(shell.has_in_menu("Reset Cloth"));
+    assert!(!shell.is_enabled("Reset Cloth"));
 }
