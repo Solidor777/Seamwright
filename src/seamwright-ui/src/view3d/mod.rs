@@ -39,6 +39,7 @@ use crate::{BarEntries, BarEntry, BarGroup, Icon, PanelEdge, UiMod, UiRegistrar,
 
 mod cloth;
 mod commands;
+mod grab;
 mod paint;
 mod view;
 
