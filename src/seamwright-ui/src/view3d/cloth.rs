@@ -11,7 +11,7 @@ use seamwright_cmd::Selection;
 use seamwright_doc::cloth::{ClothKinds, PinView};
 use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::{Document, ObjectId};
-use seamwright_geom::{Ray3, Solid, SolidShape};
+use seamwright_geom::{Aabb3, Ray3, Solid, SolidShape};
 use seamwright_render::view3d::{ClothHit, PIN_RADIUS_MM, SceneCloth, ScenePin, pick_cloth};
 use seamwright_sim::{FlatMeshes, Snapshot, piece_cloths};
 
@@ -84,6 +84,30 @@ impl ClothLayer {
             .collect();
         let cloths = self.cloths.iter().map(|(_, cloth)| cloth.clone()).collect();
         (cloths, pins)
+    }
+
+    /// The bounds, in world millimetres, of the drawn cloth of each piece of `pieces` that has
+    /// one: the stored drape, else the flat cloth at the piece's placement.
+    pub(crate) fn bounds(
+        &mut self,
+        document: &Document,
+        pieces: &[ObjectId],
+    ) -> Vec<(ObjectId, Aabb3)> {
+        let geometry = PatternGeometry::build(document);
+        piece_cloths(document, &geometry, &mut self.meshes)
+            .into_iter()
+            .filter(|cloth| pieces.contains(&cloth.piece))
+            .filter_map(|cloth| {
+                let first = *cloth.positions.first()?;
+                let (min, max) = cloth
+                    .positions
+                    .iter()
+                    .fold((first, first), |(low, high), at| {
+                        (low.min(*at), high.max(*at))
+                    });
+                Some((cloth.piece, Aabb3 { min, max }))
+            })
+            .collect()
     }
 
     /// The nearest piece or pin under `ray` among the last built lists, with the ray parameter

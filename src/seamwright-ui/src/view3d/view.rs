@@ -2,7 +2,8 @@
 //! The 3D view panel view: it builds the solids of the active document, draws them with the
 //! transform gizmo, turns a click into a selection and a drag on a gizmo handle into transform
 //! runs. A secondary click that stays within `CLICK_SLOP_POINTS` opens a context menu on the
-//! primitive under it; locked primitives are skipped by primary clicks and by the gizmo.
+//! primitive under it; locked primitives are skipped by primary clicks and by the gizmo. The gizmo
+//! also moves and turns selected pieces, which count as the box of their drawn cloth.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,10 +13,11 @@ use glam::{DMat3, DVec2, DVec3, dvec2};
 use seamwright_cmd::builtin::CMD_TRANSFORM;
 use seamwright_cmd::builtin::pattern::{CMD_COPY, CMD_UNLOCK};
 use seamwright_cmd::{CommandId, Selection, Session};
+use seamwright_doc::pattern::PieceView;
 use seamwright_doc::scene::{is_locked, placement_values, solid_of};
 use seamwright_doc::view::{DisplayMode, ViewCamera, ViewState};
 use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};
-use seamwright_geom::{Ray3, Solid, rotation_matrix};
+use seamwright_geom::{Aabb3, Ray3, Solid, rotation_matrix};
 use seamwright_render::view3d::{
     Camera, Gizmo, GizmoAxes, GizmoMode, GizmoPointer, GizmoSnap, Handle, PivotMode, SceneSolid,
     View3dScene, bounding_sphere, first_hit, frame, orbit, orbit_pivot, pan, pick,
@@ -96,11 +98,22 @@ struct Built {
     /// The selected primitives that are not locked, in the selection's order: what the gizmo
     /// moves.
     targets: Vec<(ObjectId, Solid)>,
-    /// The centre of the bounds of the `targets`, in millimetres, or `None` when there are none.
+    /// The selected pieces that are not locked and have a drawn cloth, in the selection's order,
+    /// with their placement (position in millimetres, rotation in radians about world X, then Y,
+    /// then Z): what the gizmo moves and turns besides the `targets`.
+    pieces: Vec<(ObjectId, (DVec3, DVec3))>,
+    /// The centre of the joined bounds of the `targets` and the drawn cloths of the `pieces`, in
+    /// millimetres, or `None` when there are none.
     centre: Option<DVec3>,
-    /// The rotation angles of the last of the `targets`, in radians about world X, then Y, then
-    /// Z, or `None` when there are none.
+    /// The centre of the bounds of the `targets` alone, in millimetres, or `None` when there
+    /// are none: the pivot of the scale gizmo, which leaves pieces alone.
+    solid_centre: Option<DVec3>,
+    /// The rotation angles of the last of the `targets` and `pieces` in the selection's order, in
+    /// radians about world X, then Y, then Z, or `None` when there are none.
     last_rotation: Option<DVec3>,
+    /// The rotation angles of the last of the `targets` alone, in radians, or `None` when there
+    /// are none.
+    last_solid_rotation: Option<DVec3>,
     /// The scene of the last frame, or `None` before this frame drew one.
     drawn: Option<Drawn>,
 }
@@ -126,6 +139,9 @@ struct Drag {
     gizmo: Gizmo,
     /// The selected primitives at the press.
     start: Vec<(ObjectId, Solid)>,
+    /// The selected pieces' placements at the press; empty for a scale drag, which leaves pieces
+    /// alone.
+    pieces: Vec<(ObjectId, (DVec3, DVec3))>,
     /// The press point, in points from the top-left corner of the view.
     from: DVec2,
     /// The pointer position and the stepping state of the last step sent, so an unchanged
@@ -296,10 +312,11 @@ fn lists_of(handle: Handle) -> &'static [&'static str] {
     }
 }
 
-/// The parameters of the transform runs that take the primitives of `drag` to where the pointer
-/// is now: one run for each list the handle can change, holding every dragged primitive that has
-/// the list with its value for the pointer position, and whether any value differs from the one
-/// at the press.
+/// The parameters of the transform runs that take the primitives and pieces of `drag` to where
+/// the pointer is now: one run for each list the handle can change, holding every dragged
+/// primitive that has the list, then every dragged piece for the position and rotation lists,
+/// with its value for the pointer position, and whether any value differs from the one at the
+/// press.
 fn drag_runs(
     drag: &Drag,
     pointer: GizmoPointer,
@@ -312,12 +329,16 @@ fn drag_runs(
         .drag(drag.handle, &start, pointer, camera, viewport);
     let before: Vec<ParamValues> = start.iter().map(placement_values).collect();
     let after: Vec<ParamValues> = moved.iter().map(placement_values).collect();
+    let placements: Vec<(DVec3, DVec3)> = drag.pieces.iter().map(|(_, at)| *at).collect();
+    let turned = drag
+        .gizmo
+        .drag_placements(drag.handle, &placements, pointer, camera, viewport);
     let mut changed = false;
     let runs = lists_of(drag.handle)
         .iter()
         .filter_map(|list| {
             let key = name(list);
-            let (objects, values): (Vec<ObjectId>, Vec<Value>) = drag
+            let (mut objects, mut values): (Vec<ObjectId>, Vec<Value>) = drag
                 .start
                 .iter()
                 .zip(before.iter().zip(&after))
@@ -327,6 +348,16 @@ fn drag_runs(
                     Some((*id, value.clone()))
                 })
                 .unzip();
+            for ((id, was), now) in drag.pieces.iter().zip(&turned) {
+                let (was, now, wrap): (DVec3, DVec3, fn(DVec3) -> Value) = match *list {
+                    "position" => (was.0, now.0, Value::Point3),
+                    "rotation" => (was.1, now.1, Value::Rotation),
+                    _ => continue,
+                };
+                changed |= was != now;
+                objects.push(*id);
+                values.push(wrap(now));
+            }
             (!objects.is_empty()).then(|| {
                 ParamValues::from([
                     (name("objects"), Value::RefList(objects)),
@@ -614,15 +645,48 @@ impl View3dView {
             .copied()
             .collect();
         let bodies: Vec<Solid> = targets.iter().map(|(_, solid)| *solid).collect();
-        let last_rotation = targets.last().map(|(_, solid)| solid.rotation());
+        let document = open.editor().document();
+        let placed: Vec<(ObjectId, (DVec3, DVec3))> = key
+            .selection
+            .iter()
+            .filter_map(|id| {
+                let view = PieceView::read(document.object(*id)?).ok()?;
+                let at = (view.placement.position, view.placement.rotation);
+                (!view.locked).then_some((*id, at))
+            })
+            .collect();
+        let placed_ids: Vec<ObjectId> = placed.iter().map(|(id, _)| *id).collect();
+        let boxes = self.cloth.bounds(document, &placed_ids);
+        let pieces: Vec<(ObjectId, (DVec3, DVec3))> = placed
+            .into_iter()
+            .filter(|(id, _)| boxes.iter().any(|(other, _)| other == id))
+            .collect();
+        let solid_bounds: Option<Aabb3> =
+            bodies.iter().map(Solid::bounds).reduce(|a, b| a.union(&b));
+        let joined = boxes
+            .iter()
+            .map(|(_, bounds)| *bounds)
+            .chain(solid_bounds)
+            .reduce(|a, b| a.union(&b));
+        let rotation_of = |id: &ObjectId| {
+            let primitive = targets.iter().find(|(other, _)| other == id);
+            let piece = pieces.iter().find(|(other, _)| other == id);
+            primitive
+                .map(|(_, solid)| solid.rotation())
+                .or(piece.map(|(_, at)| at.1))
+        };
+        let last_rotation = key.selection.iter().rev().find_map(rotation_of);
         self.built = Some(Built {
             key,
             solids,
             pickable,
             locked,
             selected,
+            last_solid_rotation: targets.last().map(|(_, solid)| solid.rotation()),
             targets,
-            centre: selection_centre(&bodies),
+            pieces,
+            centre: joined.map(|bounds| bounds.centre()),
+            solid_centre: selection_centre(&bodies),
             last_rotation,
             drawn: None,
         });
@@ -658,21 +722,27 @@ impl View3dView {
         cx.set_view_state(state);
     }
 
-    /// The gizmo of `mode` at the centre of the selected primitives, with the axes and snap
-    /// steps of `settings`, or `None` while the Transform tool is off or no primitive is selected.
-    /// Relative axes are those of the last primitive in the selection's order.
+    /// The gizmo of `mode` at the centre of the selected primitives and the drawn cloths of the
+    /// selected pieces, with the axes and snap steps of `settings`, or `None` while the Transform
+    /// tool is off or nothing it moves is selected. Scale leaves pieces alone, so its gizmo sits at
+    /// the centre of the primitives and is absent for pieces only. Relative axes are those of the
+    /// last primitive or piece in the selection's order.
     fn idle_gizmo(&self, mode: GizmoMode, settings: &CanvasSettings) -> Option<Gizmo> {
         if !self.shared.tool_on() {
             return None;
         }
         let built = self.built.as_ref()?;
-        let axes = match (settings.gizmo_axes, built.last_rotation) {
+        let (centre, rotation) = match mode {
+            GizmoMode::Scale => (built.solid_centre?, built.last_solid_rotation),
+            _ => (built.centre?, built.last_rotation),
+        };
+        let axes = match (settings.gizmo_axes, rotation) {
             (GizmoAxes::Relative, Some(rotation)) => rotation_matrix(rotation),
             _ => DMat3::IDENTITY,
         };
         Some(Gizmo {
             mode,
-            centre: built.centre?,
+            centre,
             axes,
             snap: GizmoSnap {
                 move_on: settings.move_snap,
@@ -707,6 +777,10 @@ impl View3dView {
             handle,
             gizmo,
             start: built.targets.clone(),
+            pieces: match mode {
+                GizmoMode::Scale => Vec::new(),
+                _ => built.pieces.clone(),
+            },
             from: origin,
             last: (origin, step),
             gesture: GestureId::fresh(),
