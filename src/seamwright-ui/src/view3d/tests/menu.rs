@@ -2,15 +2,19 @@
 //! Tests of the 3D view's context menu: when it opens, what it offers over a primitive, a locked
 //! primitive and empty space, and what its entries do.
 
+use std::time::{Duration, Instant};
+
 use egui::{Pos2, vec2};
 use glam::{DVec3, dvec3};
 use seamwright_doc::scene::{is_locked, placement_values, solid_of};
 use seamwright_doc::view::CameraPose;
 use seamwright_doc::{ObjectId, ParamValues};
 
+use super::cloth::{centre_of, drawn_cloths, shell_with_piece, the_piece};
 use super::picking::{add, selected, shell_with_view};
 use crate::fixtures::{Shell, undo_len};
 use crate::view3d::CMD_PIVOT_SELECTION;
+use seamwright_sim::CMD_SIMULATE;
 
 /// The cube's position in millimetres: its centre is at (0, 100, 0).
 const CUBE_AT: DVec3 = DVec3::ZERO;
@@ -77,6 +81,7 @@ fn a_right_click_on_a_primitive_offers_its_entries_in_order() {
             "Delete",
             "Lock Selected",
             "Focus",
+            "Reset Cloth",
             "New",
             "Open…",
             "Command Palette…"
@@ -93,7 +98,13 @@ fn a_right_click_on_empty_space_offers_paste_and_the_shared_entries() {
     shell.right_click_view3d(at);
     assert_eq!(
         shell.menu_labels(),
-        ["Paste in Place", "New", "Open…", "Command Palette…"]
+        [
+            "Paste in Place",
+            "Reset Cloth",
+            "New",
+            "Open…",
+            "Command Palette…"
+        ]
     );
     assert_eq!(selected(&shell), vec![sphere]);
 }
@@ -178,6 +189,7 @@ fn lock_from_the_menu_locks_the_primitive_and_offers_unlock() {
             "Paste in Place",
             "Unlock",
             "Focus",
+            "Reset Cloth",
             "New",
             "Open…",
             "Command Palette…"
@@ -206,4 +218,57 @@ fn focus_from_the_menu_frames_the_3d_view_after_another_pane_had_the_focus() {
         "{:?}",
         after.target
     );
+}
+
+/// The longest a test waits for the worker, in seconds.
+const WAIT_BOUND_S: u64 = 10;
+
+/// A right click on a piece selects it and offers the selection entries and Reset Cloth.
+#[test]
+fn a_right_click_on_a_piece_selects_it_and_offers_reset_cloth() {
+    let mut shell = shell_with_piece();
+    let piece = the_piece(&shell);
+    shell.select(&[]);
+    let at = shell.view3d_point(centre_of(&drawn_cloths(&shell)[0]));
+    shell.right_click_view3d(at);
+    assert_eq!(selected(&shell), vec![piece]);
+    assert!(shell.has_in_menu("Reset Cloth"));
+    assert!(shell.is_enabled("Reset Cloth"));
+}
+
+/// Reset Cloth from the menu puts a draped piece back to flat at its placement.
+#[test]
+fn reset_cloth_from_the_menu_flattens_a_draped_piece() {
+    let mut shell = shell_with_piece();
+    let flat = drawn_cloths(&shell)[0].positions.clone();
+    shell.run_command(CMD_SIMULATE);
+    let handle = shell.app().session().active().unwrap();
+    let bound = Instant::now() + Duration::from_secs(WAIT_BOUND_S);
+    while !shell
+        .app()
+        .sim()
+        .snapshot(handle)
+        .is_some_and(|snapshot| snapshot.steps >= 24)
+    {
+        assert!(Instant::now() < bound, "no 24 steps within the bound");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    shell.run_command(CMD_SIMULATE);
+    shell.select(&[]);
+    let draped = drawn_cloths(&shell)[0].positions.clone();
+    assert_ne!(draped, flat);
+    let at = shell.view3d_point(centre_of(&drawn_cloths(&shell)[0]));
+    shell.right_click_view3d(at);
+    shell.click("Reset Cloth");
+    assert_eq!(drawn_cloths(&shell)[0].positions, flat);
+}
+
+/// With no piece in the document, Reset Cloth is in the menu but off.
+#[test]
+fn reset_cloth_is_off_in_a_document_with_no_piece() {
+    let (mut shell, _, _) = shell_with_two();
+    let space = on_space(&shell);
+    shell.right_click_view3d(space);
+    assert!(shell.has_in_menu("Reset Cloth"));
+    assert!(!shell.is_enabled("Reset Cloth"));
 }

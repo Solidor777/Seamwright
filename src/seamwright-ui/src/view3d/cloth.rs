@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The cloth layer of the 3D view: the draw lists of the pieces and pins of the active document
+//! and the ray picking over them.
+//!
+//! Every piece is cloth, flat at its 3D placement until a drape is stored. While a run is on the
+//! positions of the run's latest snapshot replace the stored ones, so the view shows the running
+//! cloth without the document changing. A pin is a sphere of `PIN_RADIUS_MM` at its held point.
+
+use glam::DVec3;
+use seamwright_cmd::Selection;
+use seamwright_doc::cloth::{ClothKinds, PinView};
+use seamwright_doc::pattern::PatternGeometry;
+use seamwright_doc::{Document, ObjectId};
+use seamwright_geom::{Ray3, Solid, SolidShape};
+use seamwright_render::view3d::{ClothHit, PIN_RADIUS_MM, SceneCloth, ScenePin, pick_cloth};
+use seamwright_sim::{FlatMeshes, Snapshot, piece_cloths};
+
+/// One pin as picked: its id, its centre in world millimetres and its marker sphere.
+type PinBody = (ObjectId, DVec3, Solid);
+
+/// The draw lists of the last build, kept for picking, and the cache of flat piece meshes.
+pub(crate) struct ClothLayer {
+    /// The flat meshes of the pieces, reused while a piece's sampled boundary is unchanged.
+    meshes: FlatMeshes,
+    /// The last built cloths with the id of their piece.
+    cloths: Vec<(ObjectId, SceneCloth)>,
+    /// The last built pins.
+    pins: Vec<PinBody>,
+}
+
+impl ClothLayer {
+    /// A layer with nothing built.
+    pub(crate) fn new() -> ClothLayer {
+        ClothLayer {
+            meshes: FlatMeshes::new(),
+            cloths: Vec::new(),
+            pins: Vec::new(),
+        }
+    }
+
+    /// The cloth and pin draw lists of `document`: the positions of `snapshot` for a piece the
+    /// run holds, else the piece's stored or flat cloth. A cloth is drawn selected when the
+    /// selection holds its piece and a pin when it holds the pin. The lists are kept for
+    /// [`ClothLayer::pick`] and [`ClothLayer::hit`].
+    pub(crate) fn build(
+        &mut self,
+        document: &Document,
+        selection: &Selection,
+        snapshot: Option<&Snapshot>,
+    ) -> (Vec<SceneCloth>, Vec<ScenePin>) {
+        let geometry = PatternGeometry::build(document);
+        self.cloths = piece_cloths(document, &geometry, &mut self.meshes)
+            .into_iter()
+            .map(|cloth| {
+                let running = snapshot
+                    .and_then(|snapshot| snapshot.pieces.iter().find(|(id, _)| *id == cloth.piece))
+                    .map(|(_, positions)| positions.clone());
+                let scene = SceneCloth {
+                    positions: running.unwrap_or(cloth.positions),
+                    triangles: cloth.mesh.triangles.clone(),
+                    selected: selection.contains(cloth.piece),
+                };
+                (cloth.piece, scene)
+            })
+            .collect();
+        self.pins = document
+            .objects_of_kind(&ClothKinds::new().pin)
+            .filter_map(|object| {
+                let held = PinView::read(object).ok()?.held;
+                let marker = SolidShape::Sphere {
+                    radius: PIN_RADIUS_MM,
+                };
+                let solid = Solid::new(marker, held, DVec3::ZERO, 1.0).ok()?;
+                Some((object.id(), held, solid))
+            })
+            .collect();
+        let pins = self
+            .pins
+            .iter()
+            .map(|(id, at, _)| ScenePin {
+                at: *at,
+                selected: selection.contains(*id),
+            })
+            .collect();
+        let cloths = self.cloths.iter().map(|(_, cloth)| cloth.clone()).collect();
+        (cloths, pins)
+    }
+
+    /// The nearest piece or pin under `ray` among the last built lists, with the ray parameter
+    /// of the hit in millimetres. A pin wins a tie with the cloth it sits on.
+    pub(crate) fn pick(&self, ray: &Ray3) -> Option<(ObjectId, f64)> {
+        let cloth = self.hit(ray).map(|hit| (hit.piece, hit.distance));
+        let pin = self
+            .pins
+            .iter()
+            .filter_map(|(id, _, solid)| Some((*id, solid.ray_hit(ray)?)))
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        match (cloth, pin) {
+            (Some(cloth), Some(pin)) => Some(if cloth.1 < pin.1 { cloth } else { pin }),
+            (cloth, pin) => pin.or(cloth),
+        }
+    }
+
+    /// The nearest cloth triangle under `ray` among the last built cloths, from either side.
+    /// Algorithm: Moller and Trumbore 1997, "Fast, minimum storage ray-triangle intersection",
+    /// through `pick_cloth`.
+    pub(crate) fn hit(&self, ray: &Ray3) -> Option<ClothHit> {
+        let cloths: Vec<_> = self
+            .cloths
+            .iter()
+            .map(|(id, cloth)| (*id, cloth.positions.as_slice(), cloth.triangles.as_slice()))
+            .collect();
+        pick_cloth(&cloths, ray)
+    }
+}

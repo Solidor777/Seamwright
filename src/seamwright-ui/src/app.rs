@@ -439,7 +439,11 @@ impl ShellApp {
         let mut ui_mods: Vec<Box<dyn UiMod>> = vec![
             Box::new(ShellUiMod),
             Box::new(CanvasUiMod::new(canvas.clone())),
-            Box::new(View3dUiMod::new(view3d.clone(), canvas.clone())),
+            Box::new(View3dUiMod::new(
+                view3d.clone(),
+                canvas.clone(),
+                sim.clone(),
+            )),
             Box::new(SceneUiMod),
         ];
         ui_mods.extend(config.ui_mods);
@@ -1982,6 +1986,17 @@ impl ShellApp {
     #[cfg(test)]
     pub(crate) fn sim(&self) -> &SimControl {
         &self.sim
+    }
+
+    /// The last scene the 3D view built and the snapshot it drew running cloth from.
+    #[cfg(test)]
+    pub(crate) fn view3d_drawn(
+        &self,
+    ) -> Option<(
+        Arc<seamwright_render::view3d::View3dScene>,
+        Option<Arc<seamwright_sim::Snapshot>>,
+    )> {
+        self.view3d.drawn()
     }
 
     /// The screen rectangle the 3D view drew in last frame, or `None` before its first frame.

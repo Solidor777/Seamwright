@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests of the cloth layer in the 3D view: what is drawn for a piece and a pin, what a click
+//! picks and what a running cloth shows.
+
+use std::time::{Duration, Instant};
+
+use egui::Pos2;
+use glam::{DVec2, DVec3, dvec3};
+use seamwright_doc::view::ViewCamera;
+use seamwright_doc::{KindId, ObjectId, ParamValues, Value};
+use seamwright_render::view3d::SceneCloth;
+use seamwright_sim::CMD_SIMULATE;
+
+use super::picking::{add, selected, shell_with_view};
+use crate::fixtures::Shell;
+use crate::view3d::camera_command;
+
+/// The longest a test waits for the worker, in seconds.
+const WAIT_BOUND_S: u64 = 10;
+
+/// A shell whose 3D view shows one 600 mm square piece at its default placement, seen from
+/// the front camera.
+pub(super) fn shell_with_piece() -> Shell {
+    let mut shell = shell_with_view();
+    let size = [("width", Value::mm(600.0)), ("height", Value::mm(600.0))];
+    shell.run_pattern("pattern.create_rectangle", &size);
+    shell.run_command(camera_command(ViewCamera::Front));
+    shell
+}
+
+/// The only piece of the active document.
+pub(super) fn the_piece(shell: &Shell) -> ObjectId {
+    let kind = KindId::parse("pattern.piece").unwrap();
+    let open = shell.app().session().active_document().unwrap();
+    let id = open.editor().document().objects_of_kind(&kind).next();
+    id.unwrap().id()
+}
+
+/// The cloths of the last scene the view built.
+pub(super) fn drawn_cloths(shell: &Shell) -> Vec<SceneCloth> {
+    shell.app().view3d_drawn().unwrap().0.cloths.clone()
+}
+
+/// The middle of the bounds of the vertices of `cloth`, in millimetres.
+pub(super) fn centre_of(cloth: &SceneCloth) -> DVec3 {
+    let low = cloth.positions.iter().fold(DVec3::MAX, |a, b| a.min(*b));
+    let high = cloth.positions.iter().fold(DVec3::MIN, |a, b| a.max(*b));
+    (low + high) / 2.0
+}
+
+/// Whether `point` lies inside or on the triangle `a`, `b`, `c`, all in screen points.
+fn inside(point: Pos2, [a, b, c]: [Pos2; 3]) -> bool {
+    let side = |p: Pos2, q: Pos2| (q.x - p.x) * (point.y - p.y) - (q.y - p.y) * (point.x - p.x);
+    let signs = [side(a, b), side(b, c), side(c, a)];
+    signs.iter().all(|s| *s >= 0.0) || signs.iter().all(|s| *s <= 0.0)
+}
+
+/// Whether a triangle of the drawn cloth covers the screen position `at`.
+fn covered(shell: &Shell, at: Pos2) -> bool {
+    drawn_cloths(shell).iter().any(|cloth| {
+        cloth.triangles.iter().any(|triangle| {
+            inside(
+                at,
+                triangle.map(|i| shell.view3d_point(cloth.positions[i as usize])),
+            )
+        })
+    })
+}
+
+/// A piece is drawn as one cloth flat at its placement, and the screen position of its middle is
+/// covered by it under the front camera.
+#[test]
+fn a_new_piece_shows_as_flat_cloth_facing_the_front_camera() {
+    let shell = shell_with_piece();
+    let cloths = drawn_cloths(&shell);
+    assert_eq!(cloths.len(), 1);
+    assert!(
+        cloths[0]
+            .positions
+            .iter()
+            .all(|p| (p.z - 300.0).abs() < 1e-9)
+    );
+    assert!(covered(&shell, shell.view3d_point(centre_of(&cloths[0]))));
+}
+
+/// The same piece is covered from the back camera, and a ray from behind hits it: the cloth is
+/// drawn and picked from both sides.
+#[test]
+fn the_back_of_a_piece_is_drawn() {
+    let mut shell = shell_with_piece();
+    shell.run_command(camera_command(ViewCamera::Back));
+    let middle = centre_of(&drawn_cloths(&shell)[0]);
+    let at = shell.view3d_point(middle);
+    assert!(covered(&shell, at));
+    shell.click_view3d(at, false);
+    assert_eq!(selected(&shell), vec![the_piece(&shell)]);
+}
+
+/// A click on the cloth selects its piece.
+#[test]
+fn clicking_a_piece_selects_it() {
+    let mut shell = shell_with_piece();
+    let at = shell.view3d_point(centre_of(&drawn_cloths(&shell)[0]));
+    shell.click_view3d(at, false);
+    assert_eq!(selected(&shell), vec![the_piece(&shell)]);
+}
+
+/// A pin in front of the cloth is picked before it, and a click on it selects the pin.
+#[test]
+fn clicking_a_pin_selects_it() {
+    let mut shell = shell_with_piece();
+    let piece = the_piece(&shell);
+    let middle = centre_of(&drawn_cloths(&shell)[0]);
+    let params = [
+        ("piece", Value::Ref(Some(piece))),
+        ("anchor", Value::Point(DVec2::ZERO)),
+        ("held", Value::Point3(middle + DVec3::Z * 20.0)),
+    ];
+    shell.run_pattern("sim.add_pin", &params);
+    let pin = shell
+        .app()
+        .session()
+        .active_document()
+        .unwrap()
+        .editor()
+        .document()
+        .objects()
+        .last()
+        .unwrap()
+        .id();
+    assert_eq!(shell.app().view3d_drawn().unwrap().0.pins.len(), 1);
+    let at = shell.view3d_point(middle + DVec3::Z * 20.0);
+    shell.click_view3d(at, false);
+    assert_eq!(selected(&shell), vec![pin]);
+}
+
+/// A cube between the camera and the piece is the nearest hit, and a click on the piece where no
+/// cube covers it selects the piece.
+#[test]
+fn a_cube_in_front_of_a_piece_is_picked_first() {
+    let mut shell = shell_with_piece();
+    let piece = the_piece(&shell);
+    let cube = add(&mut shell, "cube", DVec3::ZERO, None);
+    let middle = centre_of(&drawn_cloths(&shell)[0]);
+    let moved = [
+        ("objects", Value::RefList(vec![piece])),
+        (
+            "position",
+            Value::List(vec![Value::Point3(dvec3(
+                -middle.x,
+                100.0 - middle.y,
+                -300.0,
+            ))]),
+        ),
+    ];
+    shell.run_pattern("scene.transform", &moved);
+    shell.select(&[]);
+    let behind = shell.view3d_point(dvec3(0.0, 100.0, 100.0));
+    assert!(covered(&shell, behind));
+    shell.click_view3d(behind, false);
+    assert_eq!(selected(&shell), vec![cube]);
+    let bare = shell.view3d_point(dvec3(0.0, 280.0, 0.0));
+    assert!(covered(&shell, bare));
+    shell.click_view3d(bare, false);
+    assert_eq!(selected(&shell), vec![piece]);
+}
+
+/// With Simulate on, the cloth is drawn at the positions of the snapshot the view read, and
+/// those positions are not the flat ones.
+#[test]
+fn a_running_piece_is_drawn_at_its_snapshot_positions() {
+    let mut shell = shell_with_piece();
+    let flat = drawn_cloths(&shell)[0].positions.clone();
+    shell.run(CMD_SIMULATE, ParamValues::new());
+    let bound = Instant::now() + Duration::from_secs(WAIT_BOUND_S);
+    let (drawn, snapshot) = loop {
+        shell.step();
+        let (scene, snapshot) = shell.app().view3d_drawn().unwrap();
+        if let Some(snapshot) = snapshot
+            && snapshot.steps > 0
+        {
+            break (scene.cloths[0].positions.clone(), snapshot);
+        }
+        assert!(Instant::now() < bound, "no step was drawn within the bound");
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    shell.run(CMD_SIMULATE, ParamValues::new());
+    assert_eq!(drawn, snapshot.pieces[0].1);
+    assert_ne!(drawn, flat);
+}

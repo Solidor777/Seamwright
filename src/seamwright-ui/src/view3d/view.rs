@@ -11,17 +11,19 @@ use egui::{Event, Key, Label, MouseWheelUnit, PointerButton, Pos2, Sense, Ui, Ui
 use glam::{DMat3, DVec2, DVec3, dvec2};
 use seamwright_cmd::builtin::CMD_TRANSFORM;
 use seamwright_cmd::builtin::pattern::{CMD_COPY, CMD_UNLOCK};
-use seamwright_cmd::{CommandId, Selection};
+use seamwright_cmd::{CommandId, Selection, Session};
 use seamwright_doc::scene::{is_locked, placement_values, solid_of};
 use seamwright_doc::view::{DisplayMode, ViewCamera, ViewState};
 use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};
-use seamwright_geom::{Solid, rotation_matrix};
+use seamwright_geom::{Ray3, Solid, rotation_matrix};
 use seamwright_render::view3d::{
     Camera, Gizmo, GizmoAxes, GizmoMode, GizmoPointer, GizmoSnap, Handle, PivotMode, SceneSolid,
     View3dScene, bounding_sphere, first_hit, frame, orbit, orbit_pivot, pan, pick,
     selection_centre, zoom,
 };
+use seamwright_sim::{CMD_RESET, SimControl, Snapshot};
 
+use super::cloth::ClothLayer;
 use super::paint::paint_gpu;
 use super::{CMD_TRANSFORM_TOOL, View3dShared, after_click};
 use crate::canvas::{CLICK_SLOP_POINTS, CanvasSettings, CanvasShared, wheel_factor};
@@ -29,6 +31,11 @@ use crate::document_area::{paste_entry, selection_entries, show_context_menu_ope
 use crate::menu::plain_entry;
 use crate::view_mod::CMD_FOCUS;
 use crate::{DragGesture, PanelContext, PanelView, Text};
+
+/// How long after a frame that shows a running cloth the next frame is asked for: one solver
+/// step of 1/240 s rounded to milliseconds. It is a delayed request so that a frame does not
+/// spin; at the display's rate the view still repaints every frame while a run is on.
+const RUN_REPAINT: std::time::Duration = std::time::Duration::from_millis(4);
 
 /// The next generation number. A generation is unique across every scene the process builds,
 /// so a renderer never mistakes a new scene for the one it holds.
@@ -59,6 +66,9 @@ struct DrawKey {
     size: egui::Vec2,
     /// The camera the gizmo is drawn through.
     camera: Camera,
+    /// The step count and the time bits of the snapshot the running cloth is drawn from, or
+    /// `None` when no run is on.
+    run: Option<(u64, u64)>,
 }
 
 /// A scene the renderer draws and what it was drawn from.
@@ -102,6 +112,8 @@ enum MenuOn {
     Space,
     /// An unlocked primitive.
     Primitive,
+    /// A piece's cloth or a pin.
+    Cloth,
     /// A locked primitive.
     Locked(ObjectId),
 }
@@ -181,6 +193,10 @@ pub(super) struct View3dView {
     shared: View3dShared,
     /// The settings the gizmo's axes and snap steps are read from.
     canvas: CanvasShared,
+    /// The cloth runs, which hold the snapshot of a running document.
+    sim: SimControl,
+    /// The cloth and pin draw lists of the last scene, kept for picking.
+    cloth: ClothLayer,
     /// The solids of the last frame, or `None` when no document was active.
     built: Option<Built>,
     /// The drag that runs, if any.
@@ -322,13 +338,32 @@ fn drag_runs(
     (runs, changed)
 }
 
+/// The id of the nearest object under `ray` among the primitives `solids`, the cloths and the
+/// pins of `layer`: the one with the smallest ray parameter.
+fn pick_nearest(solids: &[(ObjectId, Solid)], layer: &ClothLayer, ray: &Ray3) -> Option<ObjectId> {
+    let primitive = pick(solids, ray).and_then(|id| {
+        let (_, solid) = solids.iter().find(|(other, _)| *other == id)?;
+        Some((id, solid.ray_hit(ray)?))
+    });
+    match (primitive, layer.pick(ray)) {
+        (Some(primitive), Some(other)) => Some(if other.1 < primitive.1 {
+            other.0
+        } else {
+            primitive.0
+        }),
+        (primitive, other) => primitive.or(other).map(|(id, _)| id),
+    }
+}
+
 impl View3dView {
-    /// A view that shares state through `shared` and reads the gizmo's axes and snap steps from
-    /// `canvas`.
-    pub(super) fn new(shared: View3dShared, canvas: CanvasShared) -> View3dView {
+    /// A view that shares state through `shared`, reads the gizmo's axes and snap steps from
+    /// `canvas` and the snapshots of running cloth from `sim`.
+    pub(super) fn new(shared: View3dShared, canvas: CanvasShared, sim: SimControl) -> View3dView {
         View3dView {
             shared,
             canvas,
+            sim,
+            cloth: ClothLayer::new(),
             built: None,
             drag: None,
             grabbed: false,
@@ -378,13 +413,14 @@ impl View3dView {
         open
     }
 
-    /// What lies under `ray` among every primitive, locked ones included. A primitive that the
-    /// selection does not hold becomes the whole selection, locked or not.
-    fn open_menu_on(&self, cx: &mut PanelContext<'_>, ray: seamwright_geom::Ray3) -> MenuOn {
+    /// What lies under `ray` among every primitive, locked ones included, the cloths and the
+    /// pins. An object that the selection does not hold becomes the whole selection, locked or
+    /// not.
+    fn open_menu_on(&self, cx: &mut PanelContext<'_>, ray: Ray3) -> MenuOn {
         let Some(built) = &self.built else {
             return MenuOn::Space;
         };
-        match pick(&built.solids, &ray) {
+        match pick_nearest(&built.solids, &self.cloth, &ray) {
             None => MenuOn::Space,
             Some(id) => {
                 if !built.key.selection.contains(&id) {
@@ -392,8 +428,10 @@ impl View3dView {
                 }
                 if built.locked.contains(&id) {
                     MenuOn::Locked(id)
-                } else {
+                } else if built.solids.iter().any(|(other, _)| *other == id) {
                     MenuOn::Primitive
+                } else {
+                    MenuOn::Cloth
                 }
             }
         }
@@ -401,13 +439,22 @@ impl View3dView {
 
     /// The entries of the context menu for what it is on, above the shared ones.
     fn menu_entries(on: MenuOn, ui: &mut Ui, cx: &mut PanelContext<'_>) {
+        let reset = CommandId::parse(CMD_RESET).expect("the command id constant is qualified");
         match on {
-            MenuOn::Space => paste_entry(ui, cx),
+            MenuOn::Space => {
+                paste_entry(ui, cx);
+                cx.command_menu_item(ui, &reset);
+            }
+            MenuOn::Cloth => {
+                selection_entries(ui, cx);
+                cx.command_menu_item(ui, &reset);
+            }
             MenuOn::Primitive => {
                 selection_entries(ui, cx);
                 let focus =
                     CommandId::parse(CMD_FOCUS).expect("the command id constant is qualified");
                 cx.command_menu_item(ui, &focus);
+                cx.command_menu_item(ui, &reset);
             }
             MenuOn::Locked(id) => {
                 let copy =
@@ -425,6 +472,7 @@ impl View3dView {
                 let focus =
                     CommandId::parse(CMD_FOCUS).expect("the command id constant is qualified");
                 cx.command_menu_item(ui, &focus);
+                cx.command_menu_item(ui, &reset);
             }
         }
     }
@@ -699,16 +747,18 @@ impl View3dView {
         }
     }
 
-    /// Builds the scene of the solids and `gizmo` when it differs from the last frame's.
+    /// Builds the scene of the solids, the cloths and pins of the active document in `session`
+    /// and `gizmo` when it differs from the last frame's. `snapshot` is the latest of the run
+    /// of the document, if one is on.
     fn refresh_scene(
         &mut self,
         gizmo: Option<Gizmo>,
         highlight: Option<Handle>,
         size: egui::Vec2,
-        camera: &Camera,
-        viewport: DVec2,
+        (camera, viewport): (&Camera, DVec2),
+        (session, snapshot): (&Session, Option<&Arc<Snapshot>>),
     ) {
-        let Some(built) = &mut self.built else {
+        let (Some(built), Some(open)) = (&mut self.built, session.active_document()) else {
             return;
         };
         let key = DrawKey {
@@ -716,10 +766,16 @@ impl View3dView {
             highlight,
             size,
             camera: *camera,
+            run: snapshot.map(|snapshot| (snapshot.steps, snapshot.time_s.to_bits())),
         };
         if built.drawn.as_ref().is_some_and(|drawn| drawn.key == key) {
             return;
         }
+        let (cloths, pins) = self.cloth.build(
+            open.editor().document(),
+            open.selection(),
+            snapshot.map(|snapshot| &**snapshot),
+        );
         let scene = View3dScene {
             solids: built
                 .solids
@@ -729,16 +785,20 @@ impl View3dView {
                     selected: built.key.selection.contains(id),
                 })
                 .collect(),
-            cloths: Vec::new(),
-            pins: Vec::new(),
+            cloths,
+            pins,
             gizmo: gizmo
                 .map(|gizmo| gizmo.drawing(camera, viewport, highlight))
                 .unwrap_or_default(),
             display: built.key.display,
         };
+        let scene = Arc::new(scene);
+        #[cfg(test)]
+        self.shared
+            .set_drawn(Arc::clone(&scene), snapshot.map(Arc::clone));
         built.drawn = Some(Drawn {
             key,
-            scene: Arc::new(scene),
+            scene,
             generation: GENERATION.fetch_add(1, Ordering::Relaxed),
         });
     }
@@ -821,7 +881,20 @@ impl PanelView for View3dView {
             Some(drag) => Some(drag.gizmo),
             None => idle,
         };
-        self.refresh_scene(gizmo, highlight, rect.size(), &camera, viewport);
+        let snapshot = cx
+            .session()
+            .active()
+            .and_then(|handle| self.sim.snapshot(handle));
+        if snapshot.is_some() {
+            ui.ctx().request_repaint_after(RUN_REPAINT);
+        }
+        self.refresh_scene(
+            gizmo,
+            highlight,
+            rect.size(),
+            (&camera, viewport),
+            (cx.session(), snapshot.as_ref()),
+        );
 
         if response.clicked()
             && !was_grabbed
@@ -829,7 +902,7 @@ impl PanelView for View3dView {
             && let Some(built) = &self.built
         {
             let ray = camera.ray(local(at), viewport);
-            let hit = pick(&built.pickable, &ray);
+            let hit = pick_nearest(&built.pickable, &self.cloth, &ray);
             let toggle = ui.input(|input| {
                 input.events.iter().any(|event| {
                     matches!(

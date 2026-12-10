@@ -7,6 +7,7 @@ use super::after_click;
 
 mod bar;
 mod camera;
+mod cloth;
 mod commands;
 mod focus;
 mod gizmo;
