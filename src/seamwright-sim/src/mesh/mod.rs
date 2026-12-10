@@ -38,6 +38,20 @@ const FRAME_MARGIN_PARTICLES: f64 = 2.0;
 const MERGE_DISTANCE_MM: f64 = 1e-9;
 
 /// A chain of points, in millimetres.
+///
+/// # Examples
+///
+/// ```
+/// use glam::dvec2;
+/// use seamwright_sim::mesh::Polyline;
+///
+/// let line = Polyline {
+///     points: vec![dvec2(0.0, 0.0), dvec2(10.0, 0.0), dvec2(10.0, 10.0)],
+///     closed: false,
+/// };
+/// assert_eq!(line.points.len(), 3);
+/// assert!(!line.closed);
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct Polyline {
     /// The points in travel order. A closed chain lists each point once.
@@ -47,6 +61,21 @@ pub struct Polyline {
 }
 
 /// The sampled boundary of a piece, in millimetres.
+///
+/// # Examples
+///
+/// ```
+/// use glam::dvec2;
+/// use seamwright_sim::mesh::PieceRings;
+///
+/// let rings = PieceRings {
+///     outline: vec![dvec2(0.0, 0.0), dvec2(10.0, 0.0), dvec2(0.0, 10.0)],
+///     holes: vec![],
+///     lines: vec![],
+/// };
+/// assert_eq!(rings.outline.len(), 3);
+/// assert!(rings.holes.is_empty() && rings.lines.is_empty());
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct PieceRings {
     /// The outline, listing each point once.
@@ -58,6 +87,23 @@ pub struct PieceRings {
 }
 
 /// A triangle mesh of a flat piece.
+///
+/// # Examples
+///
+/// ```
+/// use glam::dvec2;
+/// use seamwright_sim::mesh::{PieceMesh, PieceRings, mesh_rings};
+///
+/// let rings = PieceRings {
+///     outline: vec![dvec2(0.0, 0.0), dvec2(10.0, 0.0), dvec2(0.0, 10.0)],
+///     holes: vec![],
+///     lines: vec![],
+/// };
+/// let mesh: PieceMesh = mesh_rings(&rings, 20.0).unwrap();
+/// assert_eq!(mesh.vertices.len(), 3);
+/// assert_eq!(mesh.triangles.len(), 1);
+/// assert_eq!(mesh.boundary, 3);
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct PieceMesh {
     /// The vertices in pattern millimetres: the sampled boundary first, then the refinement vertices.
@@ -69,6 +115,20 @@ pub struct PieceMesh {
 }
 
 /// Why a piece could not be meshed.
+///
+/// # Examples
+///
+/// ```
+/// use glam::dvec2;
+/// use seamwright_sim::mesh::{MeshError, PieceRings, mesh_rings};
+///
+/// let rings = PieceRings {
+///     outline: vec![dvec2(0.0, 0.0), dvec2(10.0, 0.0)],
+///     holes: vec![],
+///     lines: vec![],
+/// };
+/// assert_eq!(mesh_rings(&rings, 20.0), Err(MeshError::TooFewPoints));
+/// ```
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum MeshError {
     /// The outline holds too few points to enclose an area.
