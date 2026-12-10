@@ -9,6 +9,8 @@ Files: `prefs_window` (the window), `theme` (colours), `prefs` (the data and its
 - The file is saved through the `SettingsFile` kept from start. A file found unusable at start has `writable == false`, so `save` writes nothing and the start message stands. A save error is logged only.
 - Keymap changes go to `Session::keymap_mut`; `preferences.keymap` is then `KeymapOverrides::diff(defaults, current)` with `defaults = Keymap::from_registry(registry, Platform::current()).0`. Reset rebuilds the keymap from the same defaults.
 - The Units preference (`DisplayUnits`) is the default of every property's unit list: a property with no pick shows its lengths in the preference's length unit, and the angle unit is never overridden (`references/schema-editors.md`, `references/dock.md`). `preferences.json` stays at settings version 1.
+- The Simulation page (`Page::Simulation`, `prefs_window.rs`) holds one check box, `resume_simulation` (default off, `PrefsChange::ResumeSimulation`): whether Simulate resumes after a 2D edit that changes a piece. `ShellApp::frame` passes it to `SimControl::sync` before the frame's commands. It has no control for `simulation_mode`.
+- `simulation_mode` (`normal`, `fitting` or `animation`; default `normal`) is set by the three `sim.mode_*` commands, not by the window. `ShellApp::new` applies the stored value with `SimControl::set_mode`; each frame `keep_simulation_mode_preference` copies a changed `SimControl::mode` into the preferences and saves `preferences.json`. Both keys are optional in the file (a missing key takes the default) and a value of the wrong form refuses the file.
 - `labels::command_name`, `tool_name` and `action_text` name an action; the window and `ShellApp` both use them.
 
 ## Invariants
