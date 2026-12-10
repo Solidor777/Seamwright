@@ -121,3 +121,28 @@ The exit test is the plan's: a square piece drapes over a cube and settles.
 - The pass criteria of the three standard scenes and the exit thresholds, each stated in the test.
 - Picking of cloth (ray against the drawn triangles).
 - How the worker thread and the interface exchange data.
+
+## Addendum: speed, simulation modes and particle distance per piece
+
+The owner approved this addendum after the first tasks landed.
+
+### Speed
+- Normal mode keeps real time on a 625-vertex piece in a release build (about 4.2 ms per step at 1/240 s). The way there: fewer Newton solves per step, an earlier stop for the conjugate-gradient refinement, and a stronger preconditioner than block Jacobi. Each change is measured against the 4.2 ms target and the drape tests.
+- If the CPU solver cannot reach that target, the owner decides whether the GPU solver is built early. The work stops and reports with measurements; it does not reach for a larger redesign on its own.
+
+### Simulate modes
+- The 3D view has one Simulate tool. A click turns simulation on or off. Pressing and holding opens a small pop-up listing three modes:
+  - Normal, the default and fastest.
+  - Fitting: more accurate stretch, with more solver passes per step, so slower.
+  - Animation: the most stable, with smaller time steps, so slowest.
+- The button's icon shows the chosen mode. The mode is a preference that is remembered across sessions and is not saved in the project file.
+- There is no CPU or GPU choice until a GPU solver exists. That choice joins the same pop-up when it does.
+
+### Particle distance per piece
+- Every piece has a particle distance in millimetres in the property panel, under a Simulation heading, saved with the piece. Default 20 mm, range 5 to 50 mm. A stored piece without the value reads the default.
+- Changing it is a 2D edit to that piece's cloth: the stored cloth is dropped and the piece re-meshes, and pins keep their anchors.
+- The rest of the mesh controls (quad mesh, local subdivision, quality presets) stay in the later simulation milestone.
+
+### Approaches
+- Modes as separate buttons, one per mode, were rejected: the hold-to-pick pop-up keeps the grid small and matches the reference program's layout as the owner showed it.
+- A visible GPU option that does nothing was rejected: it would be a control with no effect.
