@@ -2,24 +2,8 @@
 //! A square of fabric dropped over a cube on the ground comes to rest draped over it.
 
 use glam::dvec3;
-use seamwright_geom::{Solid, SolidShape};
 
-use super::{horizontal_square_over, min_signed_distance, steps_to_settle};
-
-/// A cube of side 200 mm standing on the ground, centred on the Y axis.
-fn cube() -> Solid {
-    Solid::new(
-        SolidShape::Cuboid {
-            width: 200.0,
-            height: 200.0,
-            depth: 200.0,
-        },
-        dvec3(0.0, 0.0, 0.0),
-        dvec3(0.0, 0.0, 0.0),
-        1.0,
-    )
-    .unwrap()
-}
+use super::{cube_on_the_ground, horizontal_square_over, min_signed_distance, steps_to_settle};
 
 #[test]
 fn square_drapes_over_a_cube_and_settles() {
@@ -27,7 +11,7 @@ fn square_drapes_over_a_cube_and_settles() {
     // vertex with |x| <= 80 mm and |z| <= 80 mm has y within 8 mm of 202 mm (top face plus the
     // 2 mm collision thickness). Measured: the cube-top vertices lie up to about 6 mm above 202 mm,
     // so 8 mm bounds that measurement.
-    let cube = cube();
+    let cube = cube_on_the_ground();
     let (_, mut solver) = horizontal_square_over(vec![cube], 500.0, 300.0);
     let steps = steps_to_settle(&mut solver, 2400);
     assert!(steps.is_some(), "not settled in 2400 steps");
@@ -48,7 +32,7 @@ fn square_drapes_over_a_cube_and_settles() {
 fn a_piece_starting_inside_a_cube_is_pushed_out_without_exploding() {
     // Pass: every position finite after every step; after 480 steps (2 s) every vertex has signed
     // distance >= -0.5 mm and lies within 1000 mm of the cube centre.
-    let cube = cube();
+    let cube = cube_on_the_ground();
     let (_, mut solver) = horizontal_square_over(vec![cube], 300.0, 120.0);
     for step in 0..480 {
         solver.step();

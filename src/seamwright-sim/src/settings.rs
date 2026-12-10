@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The numerical settings of one solver run: the time step and the limits of the Newton and
+//! conjugate gradient loops.
+//!
+//! Normal takes fewer Newton solves per step and stops the conjugate gradient earlier, so a step
+//! costs less wall time; Fitting keeps the values the drape scenes were tuned with; Animation is
+//! Fitting at half the time step.
+
+use crate::solver::TIME_STEP_S;
+
+/// The settings of one solver run.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SolverSettings {
+    /// The time step, seconds.
+    pub time_step_s: f64,
+    /// The most Newton iterations of one step.
+    pub max_newton_iterations: usize,
+    /// The conjugate gradient stops when the free-row residual norm is at most this times the
+    /// free-row right-hand-side norm, dimensionless.
+    pub cg_tolerance: f64,
+    /// The most conjugate gradient iterations of one solve.
+    pub cg_max_iterations: usize,
+}
+
+impl SolverSettings {
+    /// The settings of real-time stepping: two Newton iterations per step and a conjugate
+    /// gradient tolerance of 1e-2.
+    pub const NORMAL: SolverSettings = SolverSettings {
+        time_step_s: TIME_STEP_S,
+        max_newton_iterations: 2,
+        cg_tolerance: 1e-2,
+        cg_max_iterations: 400,
+    };
+
+    /// The settings every drape-shape test was tuned with: four Newton iterations, a conjugate
+    /// gradient tolerance of 1e-4 and at most 400 conjugate gradient iterations.
+    pub const FITTING: SolverSettings = SolverSettings {
+        time_step_s: TIME_STEP_S,
+        max_newton_iterations: 4,
+        cg_tolerance: 1e-4,
+        cg_max_iterations: 400,
+    };
+
+    /// Fitting at a time step of 1/480 s.
+    pub const ANIMATION: SolverSettings = SolverSettings {
+        time_step_s: 1.0 / 480.0,
+        ..SolverSettings::FITTING
+    };
+}
+
+#[cfg(test)]
+mod tests;

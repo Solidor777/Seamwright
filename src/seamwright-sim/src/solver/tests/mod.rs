@@ -4,16 +4,19 @@
 mod cantilever;
 mod cube;
 mod hanging;
+mod normal;
 mod sphere;
 mod stepping;
+mod timing;
 
 use glam::{DVec2, DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
-use seamwright_geom::Solid;
+use seamwright_geom::{Solid, SolidShape};
 
 use super::{SimPiece, SimScene, Solver};
 use crate::fabric::{COTTON, Fabric};
 use crate::mesh::{PieceMesh, PieceRings, mesh_rings};
+use crate::settings::SolverSettings;
 
 /// The mesh of a rectangle with a corner at the origin, millimetres.
 pub(super) fn rectangle(width_mm: f64, height_mm: f64, particle_mm: f64) -> PieceMesh {
@@ -54,24 +57,37 @@ pub(super) fn piece(
     }
 }
 
-/// A solver over one piece of `fabric` with no solids.
+/// A Fitting solver over one piece of `fabric` with no solids.
 pub(super) fn solver(piece: SimPiece, fabric: Fabric) -> Solver {
-    Solver::new(SimScene {
-        pieces: vec![piece],
-        solids: vec![],
-        fabric,
-    })
+    Solver::with_settings(
+        SimScene {
+            pieces: vec![piece],
+            solids: vec![],
+            fabric,
+        },
+        SolverSettings::FITTING,
+    )
 }
 
-/// A solver over one piece of the default fabric with no solids.
+/// A Fitting solver over one piece of the default fabric with no solids.
 pub(super) fn cotton_solver(piece: SimPiece) -> Solver {
     solver(piece, COTTON)
 }
 
-/// A solver over a horizontal square of side `side_mm` at height `height_mm` (millimetres) in the
-/// default fabric, with `solids` and no pins. Pattern (x, y) maps to world (x - side/2, height,
-/// -(y - side/2)).
+/// A Fitting solver over a horizontal square of side `side_mm` at height `height_mm`
+/// (millimetres) in the default fabric, with `solids` and no pins. Pattern (x, y) maps to world
+/// (x - side/2, height, -(y - side/2)).
 pub(super) fn horizontal_square_over(
+    solids: Vec<Solid>,
+    side_mm: f64,
+    height_mm: f64,
+) -> (PieceMesh, Solver) {
+    horizontal_square_with(SolverSettings::FITTING, solids, side_mm, height_mm)
+}
+
+/// The scene of `horizontal_square_over` stepped with `settings`.
+pub(super) fn horizontal_square_with(
+    settings: SolverSettings,
     solids: Vec<Solid>,
     side_mm: f64,
     height_mm: f64,
@@ -83,12 +99,30 @@ pub(super) fn horizontal_square_over(
         |p| dvec3(p.x - half, height_mm, -(p.y - half)),
         |_| false,
     );
-    let solver = Solver::new(SimScene {
-        pieces: vec![piece],
-        solids,
-        fabric: COTTON,
-    });
+    let solver = Solver::with_settings(
+        SimScene {
+            pieces: vec![piece],
+            solids,
+            fabric: COTTON,
+        },
+        settings,
+    );
     (mesh, solver)
+}
+
+/// A cube of side 200 mm standing on the ground, centred on the Y axis.
+pub(super) fn cube_on_the_ground() -> Solid {
+    Solid::new(
+        SolidShape::Cuboid {
+            width: 200.0,
+            height: 200.0,
+            depth: 200.0,
+        },
+        dvec3(0.0, 0.0, 0.0),
+        dvec3(0.0, 0.0, 0.0),
+        1.0,
+    )
+    .unwrap()
 }
 
 /// The smallest signed distance from any of `positions` to `solid`, millimetres.

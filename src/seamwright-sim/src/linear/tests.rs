@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the block matrix and the preconditioned conjugate gradient solve.
 
-use super::{BlockMatrix, pcg};
+use super::{BlockMatrix, SymmetricGaussSeidel, pcg};
 use glam::{DMat3, DVec3, dvec3};
 
 /// The number of vertices of the chain system.
@@ -158,4 +158,64 @@ fn pcg_reports_its_iterations_and_convergence() {
     let exact = pcg(&decoupled, &b, &[false; N], &mut y, 1e-10, 50);
     assert!(exact.converged);
     assert_eq!(exact.iterations, 1);
+}
+
+/// A 4-vertex matrix with every off-diagonal pair stored and dense blocks, symmetric positive
+/// definite by diagonal dominance.
+fn full_matrix() -> BlockMatrix {
+    let pairs: Vec<(u32, u32)> = (0..4u32)
+        .flat_map(|i| (i + 1..4).map(move |j| (i, j)))
+        .collect();
+    let mut m = BlockMatrix::new(4, &pairs);
+    for i in 0..4 {
+        m.add(
+            i,
+            i,
+            diagonal_block(i as usize) + DMat3::from_diagonal(DVec3::splat(10.0)),
+        );
+    }
+    for &(i, j) in &pairs {
+        m.add(i, j, link_block((i + j) as usize));
+    }
+    m
+}
+
+#[test]
+fn the_symmetric_gauss_seidel_preconditioner_is_symmetric() {
+    let matrix = full_matrix();
+    let fixed = [false, false, false, true];
+    let sgs = SymmetricGaussSeidel::new(&matrix, &fixed);
+    let apply = |row: usize, axis: usize| {
+        let mut r = vec![DVec3::ZERO; 4];
+        r[row][axis] = 1.0;
+        let mut z = vec![DVec3::ZERO; 4];
+        sgs.apply(&r, &mut z);
+        z
+    };
+    let mut entries = Vec::new();
+    for (i, a) in (0..3).flat_map(|i| (0..3).map(move |a| (i, a))) {
+        for (j, b) in (0..3).flat_map(|j| (0..3).map(move |b| (j, b))) {
+            let ij = apply(j, b)[i][a];
+            let ji = apply(i, a)[j][b];
+            entries.push((ij, ji));
+        }
+    }
+    let largest = entries.iter().map(|e| e.0.abs()).fold(0.0, f64::max);
+    assert!(largest > 0.0);
+    for (ij, ji) in entries {
+        assert!((ij - ji).abs() <= 1e-12 * largest, "{ij} against {ji}");
+    }
+}
+
+#[test]
+fn the_preconditioner_is_zero_on_fixed_rows() {
+    let matrix = full_matrix();
+    let fixed = [false, true, false, true];
+    let sgs = SymmetricGaussSeidel::new(&matrix, &fixed);
+    let r = vec![dvec3(1.0, 2.0, 3.0); 4];
+    let mut z = vec![dvec3(9.0, 9.0, 9.0); 4];
+    sgs.apply(&r, &mut z);
+    assert_eq!(z[1], DVec3::ZERO);
+    assert_eq!(z[3], DVec3::ZERO);
+    assert!(z[0] != DVec3::ZERO && z[2] != DVec3::ZERO);
 }

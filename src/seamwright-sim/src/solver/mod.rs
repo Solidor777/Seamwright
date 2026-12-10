@@ -25,9 +25,10 @@ use seamwright_geom::Solid;
 use crate::contact::{Friction, penalty, targets};
 use crate::energy::{Hinge, Membrane, hinges};
 use crate::fabric::Fabric;
-use crate::linear::{BlockMatrix, pcg};
+use crate::linear::{BlockMatrix, pcg, sorted_pairs};
+use crate::settings::SolverSettings;
 
-/// The time step, seconds.
+/// The time step of the Normal and Fitting settings, seconds.
 pub const TIME_STEP_S: f64 = 1.0 / 240.0;
 
 /// The gravitational acceleration along -Y, metres per second squared.
@@ -47,17 +48,8 @@ const SETTLE_STEPS: usize = 60;
 /// The stiffness of the spring from a grabbed vertex to its target, newtons per metre.
 pub const GRAB_STIFFNESS_N_M: f64 = 50.0;
 
-/// The most Newton iterations of one step.
-const MAX_NEWTON_ITERATIONS: usize = 4;
-
 /// A step ends when no vertex moves farther than this in one Newton iteration, metres.
 const UPDATE_TOLERANCE_M: f64 = 1e-5;
-
-/// The conjugate gradient stopping ratio of the residual norm to the right-hand side norm.
-const CG_TOLERANCE: f64 = 1e-4;
-
-/// The most conjugate gradient iterations of one solve.
-const CG_MAX_ITERATIONS: usize = 400;
 
 /// The Armijo sufficient-decrease constant of the line search, dimensionless.
 const ARMIJO: f64 = 1e-4;
@@ -134,6 +126,8 @@ struct StepData {
 
 /// The deterministic cloth solver of one scene.
 pub struct Solver {
+    /// The time step and the Newton and conjugate gradient limits.
+    settings: SolverSettings,
     /// The fabric of every piece.
     fabric: Fabric,
     /// The solids the cloth collides with, in millimetres.
@@ -152,7 +146,7 @@ pub struct Solver {
     membranes: Vec<([u32; 3], Membrane)>,
     /// The bending hinges with global vertex indices.
     hinges: Vec<Hinge>,
-    /// The vertex pairs that share an element, for the sparse matrix.
+    /// The sorted distinct vertex pairs that share an element, for the sparse matrix.
     pairs: Vec<(u32, u32)>,
     /// The grabbed global vertex and its target, metres.
     grab: Option<(usize, DVec3)>,
@@ -177,7 +171,7 @@ fn block(h: &[[f64; 9]; 9], k: usize, l: usize) -> DMat3 {
 }
 
 impl Solver {
-    /// A solver for `scene`. Pinned vertices start at their held positions and every velocity is zero.
+    /// A solver for `scene` with the Normal settings; see `Solver::with_settings`. Pinned vertices start at their held positions and every velocity is zero.
     ///
     /// Mass is lumped: each vertex gets a third of the rest area of each triangle it belongs to times
     /// the fabric density. A triangle whose rest area is below 1e-12 square metres carries no
@@ -200,6 +194,30 @@ impl Solver {
     /// assert_eq!(solver.positions_mm()[0].len(), 3);
     /// ```
     pub fn new(scene: SimScene) -> Solver {
+        Solver::with_settings(scene, SolverSettings::NORMAL)
+    }
+
+    /// A solver for `scene` that steps with `settings`. Pinned vertices start at their held
+    /// positions and every velocity is zero; mass is lumped as in `Solver::new`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use glam::{dvec2, dvec3};
+    /// # use seamwright_doc::ObjectId;
+    /// # use seamwright_sim::{COTTON, SimPiece, SimScene, Solver, SolverSettings};
+    /// # let piece = SimPiece {
+    /// #     piece: ObjectId::from_raw(1).unwrap(),
+    /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
+    /// #     triangles: vec![[0, 1, 2]],
+    /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
+    /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
+    /// # };
+    /// let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
+    /// let solver = Solver::with_settings(scene, SolverSettings::FITTING);
+    /// assert_eq!(solver.settings(), SolverSettings::FITTING);
+    /// ```
+    pub fn with_settings(scene: SimScene, settings: SolverSettings) -> Solver {
         let mut x = Vec::new();
         let mut mass = Vec::new();
         let mut fixed = Vec::new();
@@ -250,6 +268,7 @@ impl Solver {
         }
         let count = x.len();
         Solver {
+            settings,
             fabric: scene.fabric,
             solids: scene.solids,
             ranges,
@@ -259,12 +278,34 @@ impl Solver {
             fixed,
             membranes,
             hinges: all_hinges,
-            pairs,
+            pairs: sorted_pairs(&pairs),
             grab: None,
             time_s: 0.0,
             calm_steps: 0,
             kinetic: 0.0,
         }
+    }
+
+    /// The settings this solver steps with.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use glam::{dvec2, dvec3};
+    /// # use seamwright_doc::ObjectId;
+    /// # use seamwright_sim::{COTTON, SimPiece, SimScene, Solver, SolverSettings};
+    /// # let piece = SimPiece {
+    /// #     piece: ObjectId::from_raw(1).unwrap(),
+    /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
+    /// #     triangles: vec![[0, 1, 2]],
+    /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
+    /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
+    /// # };
+    /// # let solver = Solver::new(SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON });
+    /// assert_eq!(solver.settings(), SolverSettings::NORMAL);
+    /// ```
+    pub fn settings(&self) -> SolverSettings {
+        self.settings
     }
 
     /// Sets or clears the grab. A grabbed vertex is pulled toward its target by a spring of
@@ -396,10 +437,11 @@ impl Solver {
         self.time_s
     }
 
-    /// Advances the run by `TIME_STEP_S`.
+    /// Advances the run by the settings' time step.
     ///
-    /// Newton minimises the incremental potential: at most 4 iterations, each a preconditioned
-    /// conjugate gradient solve (stop at 1e-4 relative residual or 400 iterations) and a backtracking
+    /// Newton minimises the incremental potential: at most the settings' Newton iterations, each a
+    /// preconditioned conjugate gradient solve (stop at the settings' relative residual or iteration
+    /// limit) and a backtracking
     /// line search (Armijo constant 1e-4, at most 12 halvings). The step ends when the largest vertex
     /// update is below 1e-5 metres. Velocity is then (x - xn) / h.
     ///
@@ -418,11 +460,11 @@ impl Solver {
     /// # };
     /// # let mut solver = Solver::new(SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON });
     /// let report = solver.step();
-    /// assert!(report.newton_iterations <= 4);
+    /// assert!(report.newton_iterations <= solver.settings().max_newton_iterations);
     /// assert!(solver.time_s() > 0.0);
     /// ```
     pub fn step(&mut self) -> StepReport {
-        let h = TIME_STEP_S;
+        let h = self.settings.time_step_s;
         let start = self.x.clone();
         let mut predicted = start.clone();
         for i in 0..self.x.len() {
@@ -464,7 +506,7 @@ impl Solver {
         let mut x = data.predicted.clone();
         let mut newton_iterations = 0;
         let mut cg_iterations = 0;
-        for _ in 0..MAX_NEWTON_ITERATIONS {
+        for _ in 0..self.settings.max_newton_iterations {
             newton_iterations += 1;
             let (gradient, matrix) = self.assemble(&x, &data);
             let rhs: Vec<DVec3> = gradient.iter().map(|g| -*g).collect();
@@ -474,8 +516,8 @@ impl Solver {
                 &rhs,
                 &self.fixed,
                 &mut dx,
-                CG_TOLERANCE,
-                CG_MAX_ITERATIONS,
+                self.settings.cg_tolerance,
+                self.settings.cg_max_iterations,
             );
             if !report.converged {
                 tracing::debug!(
@@ -532,7 +574,7 @@ impl Solver {
 
     /// The incremental potential at `x` (metres), joules.
     fn energy(&self, x: &[DVec3], data: &StepData) -> f64 {
-        let h = TIME_STEP_S;
+        let h = self.settings.time_step_s;
         let mut energy = 0.0;
         for (i, &xi) in x.iter().enumerate() {
             let m = self.mass[i];
@@ -560,7 +602,7 @@ impl Solver {
     /// blocks are projected positive semi-definite, the other terms are positive semi-definite
     /// as they stand.
     fn assemble(&self, x: &[DVec3], data: &StepData) -> (Vec<DVec3>, BlockMatrix) {
-        let h = TIME_STEP_S;
+        let h = self.settings.time_step_s;
         let mut gradient = vec![DVec3::ZERO; x.len()];
         let mut matrix = BlockMatrix::new(x.len(), &self.pairs);
         for i in 0..x.len() {
