@@ -18,10 +18,25 @@ fn fitting_keeps_the_values_the_drape_tests_were_tuned_with() {
 }
 
 #[test]
-fn normal_does_no_more_work_per_step_than_fitting() {
-    let (normal, fitting) = (SolverSettings::NORMAL, SolverSettings::FITTING);
-    assert_eq!(normal.time_step_s, TIME_STEP_S);
-    assert!(normal.max_newton_iterations <= fitting.max_newton_iterations);
-    assert!(normal.cg_tolerance >= fitting.cg_tolerance);
-    assert_eq!(normal.cg_max_iterations, 400);
+fn normal_is_two_newton_solves_with_a_loose_conjugate_gradient_stop() {
+    assert_eq!(
+        SolverSettings::NORMAL,
+        SolverSettings {
+            time_step_s: TIME_STEP_S,
+            max_newton_iterations: 2,
+            cg_tolerance: 1e-2,
+            cg_max_iterations: 400,
+        }
+    );
+}
+
+#[test]
+fn animation_is_fitting_at_half_the_time_step() {
+    assert_eq!(
+        SolverSettings::ANIMATION,
+        SolverSettings {
+            time_step_s: 1.0 / 480.0,
+            ..SolverSettings::FITTING
+        }
+    );
 }

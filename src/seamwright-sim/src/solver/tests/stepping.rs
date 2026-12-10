@@ -132,7 +132,14 @@ fn newton_and_pcg_stay_within_their_limits() {
 
 #[test]
 fn solver_new_uses_the_normal_settings() {
-    assert_eq!(sheet(|_| false).settings(), SolverSettings::NORMAL);
+    let mesh = rectangle(100.0, 100.0, 20.0);
+    let piece = piece(&mesh, |p| dvec3(p.x, 1000.0 + p.y, 0.0), |_| false);
+    let solver = Solver::new(SimScene {
+        pieces: vec![piece],
+        solids: vec![],
+        fabric: COTTON,
+    });
+    assert_eq!(solver.settings(), SolverSettings::NORMAL);
 }
 
 #[test]
