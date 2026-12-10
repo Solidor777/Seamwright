@@ -138,12 +138,15 @@ Five inputs the design implies but its test list does not exercise, most likely 
 | `src/seamwright-ui/src/app/tests/drape.rs` (new) | interface tests | 22 |
 | `src/seamwright-ui/src/app/tests/drape_exit.rs` (new) | the exit check through the window | 23 |
 | `.claude/skills/`, `docs/PLAN.md`, `docs/HISTORY.md`, `docs/TODO.md` | skills and tracking | 24 |
+| `src/seamwright-sim/src/settings.rs` (new), `solver/mod.rs`, `linear.rs`, `solver/tests/timing.rs` (new) | `SolverSettings`, the symmetric Gauss–Seidel preconditioner, Normal settings, the release timing check | 25 |
+| `src/seamwright-doc/src/pattern/kinds.rs`, `pattern/views.rs`; `src/seamwright-sim/src/cloth.rs`, `rule.rs`, `control.rs`, `mesh/mod.rs` | particle distance per piece | 26 |
+| `src/seamwright-sim/src/settings.rs`, `worker.rs`, `control.rs`, `sim_mod/mod.rs`; `src/seamwright-ui/src/ui_registry.rs`, `button_row.rs`, `view3d/mod.rs`, `prefs*`, `app.rs`, `icons.rs` | simulation modes and the hold pop-up | 27 |
 
 ## Lanes
 
 Each lane runs in its own git worktree, builds with its own cargo target folder, and merges with `--no-ff`. The project instruction file has no Shared resources section and no task needs an editor, device or test database, so no task holds a one-at-a-time resource. Only Task 5 changes dependencies, so only Task 5 writes `Cargo.lock`. The GPU tests use the software adapter in each worktree's own process; the worker threads live inside each test process.
 
-Phases: Phase 1 is Tasks 1, 2, 3, 4 and 5. Phase 2 is Tasks 6, 7, 8 and 9. Phase 3 is Task 10. Phase 4 is Task 11. Phase 5 is Tasks 12 and 13. Phases 6 to 16 are Tasks 14 to 24, one each: the `seamwright-sim` tasks share `src/seamwright-sim/src/lib.rs`, and Tasks 17 to 23 share `view3d/view.rs`, `view3d/mod.rs`, `en.json` or the app test module list. A group marked "phase end" is reviewed at the end of the phase in which its last task lands.
+Phases: Phase 1 is Tasks 1, 2, 3, 4 and 5. Phase 2 is Tasks 6, 7, 8 and 9. Phase 3 is Task 10. Phase 4 is Task 11. Phase 5 is Tasks 12 and 13. Phases 6 to 16 are Tasks 14 to 24, one each: the `seamwright-sim` tasks share `src/seamwright-sim/src/lib.rs`, and Tasks 17 to 23 share `view3d/view.rs`, `view3d/mod.rs`, `en.json` or the app test module list. A group marked "phase end" is reviewed at the end of the phase in which its last task lands. Tasks 25, 26 and 27 run after Task 21 and before Task 22, one phase each, in that order (Task 22 now waits on Task 27).
 
 | Task | Writes | Shared resources | Waits on | Review group | Review timing | Risky |
 |---|---|---|---|---|---|---|
@@ -168,11 +171,14 @@ Phases: Phase 1 is Tasks 1, 2, 3, 4 and 5. Phase 2 is Tasks 6, 7, 8 and 9. Phase
 | T19 Gizmo on pieces | `src/seamwright-ui/src/view3d/view.rs`, `view3d/cloth.rs`, `view3d/tests/pieces.rs`, `view3d/tests/mod.rs` | none | T18 | G13 | on landing | no |
 | T20 Grab tool | `src/seamwright-ui/src/view3d/grab.rs`, `view3d/view.rs`, `view3d/mod.rs`, `view3d/tests/grab.rs`, `view3d/tests/mod.rs` | none | T19 | G14 | on landing of T21 | no |
 | T21 Pin tool | `src/seamwright-ui/src/view3d/pins.rs`, `view3d/mod.rs`, `view3d/view.rs`, `view3d/tests/pins.rs`, `view3d/tests/mod.rs`, `builtin_tree.rs`, `icons.rs`, `strings/en.json`, `app/tests/exit_cases/view3d.rs`, `app/tests/menu_tree.rs` | none | T20 | G14 | on landing | no |
-| T22 Interface tests | `src/seamwright-ui/src/app/tests/drape.rs`, `app/tests/mod.rs` | none | T21 | G15 | on landing of T23 | no |
+| T22 Interface tests | `src/seamwright-ui/src/app/tests/drape.rs`, `app/tests/mod.rs` | none | T27 | G15 | on landing of T23 | no |
 | T23 Exit check | `src/seamwright-ui/src/app/tests/drape_exit.rs`, `app/tests/mod.rs` | none | T22 | G15 | on landing | no |
 | T24 Skills, tracking, push gate | `.claude/skills/seamwright-codebase-*/` (`seamwright-codebase-sim` new), `.claude/skills/seamwright-codebase-core/skill-map.json`, `docs/PLAN.md`, `docs/HISTORY.md`, `docs/TODO.md`, `docs/OPEN_BUGS.md`, `docs/POST_WORK_FINDINGS.md` | none | T23 | G16 | on landing | no |
+| T25 Normal-mode speed | `src/seamwright-sim/src/settings.rs`, `settings/tests.rs`, `solver/mod.rs`, `solver/tests/mod.rs`, `solver/tests/timing.rs`, `solver/tests/stepping.rs`, `solver/tests/cube.rs`, `linear.rs`, `linear/tests.rs`, `src/seamwright-sim/src/lib.rs` | the machine, idle, during its timing check | T21 | G17 | on landing | no |
+| T26 Particle distance per piece | `src/seamwright-doc/src/pattern/kinds.rs`, `pattern/kinds/tests.rs`, `pattern/views.rs`, `pattern/views/tests.rs`, `pattern/mod.rs`, `native/tests/defaults.rs`, `src/seamwright-sim/src/mesh/mod.rs`, `mesh/tests.rs`, `cloth.rs`, `cloth/tests.rs`, `rule.rs`, `rule/tests.rs`, `control.rs`, `control/tests.rs`, `src/seamwright-ui/strings/en.json`, `src/seamwright-ui/src/properties/tests.rs`, `src/seamwright-ui/src/view3d/cloth.rs` (only if it calls `FlatMeshes::mesh`) | none | T25 (landed or stopped) | G18 | on landing | no |
+| T27 Simulation modes | `src/seamwright-sim/src/settings.rs`, `settings/tests.rs`, `solver/mod.rs`, `solver/tests/stepping.rs`, `solver/tests/cube.rs`, `worker.rs`, `worker/tests.rs`, `control.rs`, `control/tests.rs`, `sim_mod/mod.rs`, `sim_mod/tests.rs`, `src/seamwright-sim/src/lib.rs`, `src/seamwright-ui/src/ui_registry.rs`, `ui_registry/tests.rs`, `button_row.rs`, `view3d/mod.rs`, `view3d/tests/mod.rs`, `view3d/tests/sim_modes.rs`, `icons.rs`, `prefs.rs`, `prefs/json.rs`, `prefs/tests.rs`, `app.rs`, `strings/en.json`, `app/tests/exit.rs`, `app/tests/exit_cases/mod.rs`, `app/tests/exit_cases/sim.rs` | none | T25 (landed), T26 | G19 | on landing | yes |
 
-**Why the waits.** T8 edits the `view3d/mod.rs` re-exports T4 edits. T9 to T16 share `src/seamwright-sim/src/lib.rs` and build on each other: T10's contact reads T1's signed distance and T9's fabric; T11 uses the energies, contact and PCG; T12 runs T11's solver; T13 reads T6's placement and T7's cloth views and builds T11's `SimScene`; T14 drives T11's solver over T13's scene; T15 registers T7's kinds and uses T2's transaction reads, T3's after-edit rules and T13's `cloth_state` and `rigid_motion`; T16 adds T3's pending edit over T14's worker and T15's mod. T17 registers T16's mod in the shell and needs T8's scene types; T18 to T23 share `view3d/view.rs`, `view3d/mod.rs` or the app test list.
+**Why the waits.** T8 edits the `view3d/mod.rs` re-exports T4 edits. T9 to T16 share `src/seamwright-sim/src/lib.rs` and build on each other: T10's contact reads T1's signed distance and T9's fabric; T11 uses the energies, contact and PCG; T12 runs T11's solver; T13 reads T6's placement and T7's cloth views and builds T11's `SimScene`; T14 drives T11's solver over T13's scene; T15 registers T7's kinds and uses T2's transaction reads, T3's after-edit rules and T13's `cloth_state` and `rigid_motion`; T16 adds T3's pending edit over T14's worker and T15's mod. T17 registers T16's mod in the shell and needs T8's scene types; T18 to T23 share `view3d/view.rs`, `view3d/mod.rs` or the app test list. T25 needs the machine idle while its timing check runs, so T26 starts only once T25 has landed or stopped; T26 and T27 share `control.rs` and its tests; T27 builds on T25's `SolverSettings`, so it cannot start while T25 is stopped; T22 and T23 test what T26 and T27 add.
 
 | Stop | Where | Kind |
 |---|---|---|
@@ -185,8 +191,22 @@ Phases: Phase 1 is Tasks 1, 2, 3, 4 and 5. Phase 2 is Tasks 6, 7, 8 and 9. Phase
 | A worker thread outlives its test or a test hangs at its bound | T14, T16, T17, T22, T23 | stops this lane |
 | The menu size test reports a menu or submenu in more than one column | T17, T21 | stops this lane |
 | A default shortcut or mouse gesture clashes with an existing one | T20, T21 | stops this lane |
+| No Normal candidate (A to D) meets 4.2 ms per step in the release timing check with every `seamwright-sim` test passing | T25 | stops this lane; the owner decides whether the GPU solver is built early |
+| A project file written before this part, or a fixture file in the tests, stops opening or loses its history | T26 | stops everything |
+| A stated pass criterion, threshold or tolerance fails | T25, T26, T27 | stops this lane |
+| A worker thread outlives its test or a test hangs at its bound | T27 | stops this lane |
+| The menu size test reports a menu or submenu in more than one column | T27 | stops this lane |
 
 ## Tasks
+
+## Owner rulings during execution
+
+These rulings come after the plan's approval and override any task text that says otherwise.
+
+- Simulate, Reset Cloth and the Pin tool have no menu-bar entry: they are tools in the 3D view's grid only ("Simulate and reset cloth should be tools in the 3d view since they only affect the 3d view"). The `tools.simulation` section, the Tools-menu tests and the Pin tool's menu entry and `menu_tree.rs` placement test are dropped from Tasks 17 and 21.
+- Reset Cloth is also in the 3D view's right-click menu ("Reset should also be something we can do via right click in the 3d view"): Task 18 adds it, with the grid button's targets (the selected pieces, or every piece when none is selected) and its disabled reason.
+- Task 25's timing check uses a piece that meshes to about 625 vertices, the figure the design states.
+- Task 24's skill steps also record the solver settings per mode, the modes and the hold pop-up (`toolbar_hold_choices`), and the particle distance per piece, in the sim, ui, doc and pattern skills.
 
 ### Task 1: Signed distance to the solids
 
@@ -1436,6 +1456,335 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 Done looks like: pins are placed and removed by click, with and without Simulate on, and are undoable.
 
+> **Execution order.** Tasks 25, 26 and 27 build the design's addendum (speed, simulation modes and particle distance per piece). They run after Task 21 and before Task 22, in the order 25, 26, 27. Tasks 22 and 23 also cover the modes and the per-piece particle distance: their added test lines name Tasks 26 and 27's items.
+
+### Task 25: Normal-mode speed
+
+The owner asked that Normal mode keep real time on the exit piece in a release build, reached by fewer Newton solves per step, an earlier stop for the conjugate-gradient refinement and a stronger preconditioner than block Jacobi, each measured against the 4.2 ms target and the drape tests; and that if the CPU solver cannot reach the target, the work stops and reports measurements so the owner can decide whether to build the GPU solver early. This task delivers solver settings, the stronger preconditioner, the Normal settings that meet the target, and a release-mode timing check.
+
+Measured before this task (release build, the exit scene below, block Jacobi, 4 Newton iterations at most, CG tolerance 1e-4): 75 ms per step over steps 101 to 400, of which assembly 31 ms and CG 42 ms; 3.02 Newton iterations per step; 267 CG iterations per solve. The target is 4.2 ms per step (one step of 1/240 s is 4.17 ms of real time).
+
+**Files:**
+- Create: `src/seamwright-sim/src/settings.rs`, `src/seamwright-sim/src/settings/tests.rs`, `src/seamwright-sim/src/solver/tests/timing.rs`
+- Modify: `src/seamwright-sim/src/solver/mod.rs` (the step reads its settings), `src/seamwright-sim/src/linear.rs` (the preconditioner), `src/seamwright-sim/src/linear/tests.rs`, `src/seamwright-sim/src/solver/tests/mod.rs` (`mod timing;` and the shared cube builder), `src/seamwright-sim/src/solver/tests/cube.rs` (uses the shared cube builder), `src/seamwright-sim/src/solver/tests/stepping.rs`, `src/seamwright-sim/src/lib.rs` (`mod settings;`, re-export `SolverSettings`)
+
+**Interfaces:**
+- Consumes: `Solver`, `SimScene`, `StepReport`, `TIME_STEP_S` in `src/seamwright-sim/src/solver/mod.rs`; `BlockMatrix` and `pcg` in `src/seamwright-sim/src/linear.rs`; the test builders `horizontal_square_over` and `steps_to_settle` in `src/seamwright-sim/src/solver/tests/mod.rs`.
+- Produces:
+
+```rust
+// settings.rs, re-exported from the crate root
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SolverSettings {
+    pub time_step_s: f64,             // seconds
+    pub max_newton_iterations: usize,
+    pub cg_tolerance: f64,            // stop when the free-row residual norm <= cg_tolerance x the free-row right-hand-side norm
+    pub cg_max_iterations: usize,
+}
+impl SolverSettings {
+    pub const NORMAL: SolverSettings;  // the first passing candidate of the table below
+    pub const FITTING: SolverSettings = SolverSettings {
+        time_step_s: 1.0 / 240.0, max_newton_iterations: 4, cg_tolerance: 1e-4, cg_max_iterations: 400,
+    };
+}
+// solver/mod.rs
+impl Solver {
+    pub fn with_settings(scene: SimScene, settings: SolverSettings) -> Solver;
+    pub fn settings(&self) -> SolverSettings;
+}
+// Solver::new(scene) is Solver::with_settings(scene, SolverSettings::NORMAL).
+// linear.rs, crate-private
+pub(crate) struct SymmetricGaussSeidel { /* inverse diagonal blocks and the stored blocks of each row */ }
+impl SymmetricGaussSeidel {
+    pub(crate) fn new(matrix: &BlockMatrix, fixed: &[bool]) -> SymmetricGaussSeidel;
+    pub(crate) fn apply(&self, r: &[DVec3], z: &mut [DVec3]); // z = M^-1 r over the free rows; zero on fixed rows
+}
+// pcg keeps its signature and preconditions with SymmetricGaussSeidel.
+// solver/tests/mod.rs (tests only)
+pub(super) fn cube_on_the_ground() -> Solid; // side 200 mm, centred on the Y axis, y from 0 to 200 mm: the cube cube.rs builds today
+```
+
+Rules the code must keep:
+- **Settings.** `SolverSettings` replaces the constants `MAX_NEWTON_ITERATIONS`, `CG_TOLERANCE` and `CG_MAX_ITERATIONS`, and the time step used inside `step`, `energy` and `assemble`. Every other constant (update tolerance 1e-5 m, Armijo 1e-4, 12 halvings, contact, damping, the settle rule) is unchanged. `TIME_STEP_S` stays public at 1/240 s, documented as the time step of the Normal and Fitting settings. `FITTING` holds the values every drape test was tuned with.
+- **Preconditioner.** Block symmetric Gauss–Seidel on the 3 x 3 blocks of the free rows: M = (D + L) D⁻¹ (D + U), applied as a forward block sweep then a backward block sweep. Source: Saad 2003, "Iterative Methods for Sparse Linear Systems", 2nd edition, section 10.2 (SSOR preconditioning with ω = 1). Chosen because it is symmetric positive definite whenever the matrix is (so conjugate gradients stay valid), needs no setup beyond the diagonal-block inverses, cannot break down as an incomplete factorisation can, and is deterministic. Block Jacobi is removed; no switch between the two is kept.
+- **What else may change.** Changes to how the Newton matrix is stored or allocated that change no computed value, such as sorting and deduplicating the vertex pairs once in `Solver::new` instead of in every assembly. Nothing else: the energies, the Newton matrix, contact, friction, the line search and the settle rule stay as they are, because the design names only the three levers above and asks for a stop, not a redesign, when they fall short.
+- **Normal candidates**, tried in this order, each with the new preconditioner, a time step of 1/240 s and at most 400 CG iterations:
+
+| Candidate | Most Newton iterations per step | CG tolerance |
+|---|---|---|
+| A | 2 | 1e-3 |
+| B | 2 | 1e-2 |
+| C | 1 | 1e-3 |
+| D | 1 | 1e-2 |
+
+  `NORMAL` is the first candidate for which the timing check passes and `cargo test -p seamwright-sim` passes in full. The order puts the more accurate settings first, so Normal gives up only as much accuracy as the target needs.
+- **The timing check** steps the exit scene, `horizontal_square_over(vec![cube_on_the_ground()], 500.0, 300.0)` (a 500 mm square meshed at 20 mm, 787 vertices, 300 mm above the cube), with `Solver::new` 400 times on the machine that runs the lane, with no other lane building or testing. Pass: the mean wall time per step over steps 101 to 400 (the contact phase, the slowest part of the drape) is at most 4.2 ms.
+- **Stop.** When no candidate passes, commit nothing, leave the work in the worktree, and report: one row per measured configuration (the baseline, after the storage changes, after the preconditioner with the Fitting values, and candidates A to D) with mean milliseconds per step over steps 101 to 400, Newton iterations per step, CG iterations per Newton iteration, assembly and CG milliseconds per step, and which drape tests passed. Measure the assembly and CG split with a scratch probe test and move it to the recycle bin with `trash` afterwards. The owner decides from this report whether the GPU solver is built early.
+
+- [ ] **Step 1: Write the failing tests:**
+
+```rust
+// settings/tests.rs
+#[test] fn fitting_keeps_the_values_the_drape_tests_were_tuned_with() {
+    // assert_eq!(SolverSettings::FITTING, SolverSettings { time_step_s: 1.0 / 240.0, max_newton_iterations: 4, cg_tolerance: 1e-4, cg_max_iterations: 400 })
+}
+#[test] fn normal_does_no_more_work_per_step_than_fitting() {
+    // NORMAL.time_step_s == TIME_STEP_S; NORMAL.max_newton_iterations <= FITTING.max_newton_iterations;
+    // NORMAL.cg_tolerance >= FITTING.cg_tolerance; NORMAL.cg_max_iterations == 400
+}
+// solver/tests/stepping.rs
+#[test] fn solver_new_uses_the_normal_settings() { /* Solver::new(scene).settings() == SolverSettings::NORMAL */ }
+#[test] fn a_step_stays_within_its_newton_limit() { /* hanging sheet, 100 steps under NORMAL and under FITTING: every newton_iterations <= that setting's max_newton_iterations */ }
+// linear/tests.rs
+#[test] fn the_symmetric_gauss_seidel_preconditioner_is_symmetric() {
+    // a 4-vertex matrix with every off-diagonal pair stored and dense SPD blocks, vertex 3 fixed:
+    // for unit vectors e_i, e_j over the free rows, |<e_i, M^-1 e_j> - <e_j, M^-1 e_i>| <= 1e-12 x the largest |<e_i, M^-1 e_j>|
+}
+#[test] fn the_preconditioner_is_zero_on_fixed_rows() {}
+// solver/tests/timing.rs
+#[test]
+#[ignore = "release-build timing check: cargo test --release -p seamwright-sim -- --ignored normal_mode_keeps_real_time"]
+fn normal_mode_keeps_real_time_on_the_exit_square() {
+    // assert!(!cfg!(debug_assertions)): the check measures release code only.
+    // The exit scene with Solver::new, 400 steps, each of steps 101..=400 timed with Instant.
+    // Prints the vertex count, the mean ms per step over steps 101..=400 and over 1..=400,
+    // the mean Newton iterations per step and the mean CG iterations per Newton iteration.
+    // Pass: the mean over steps 101..=400 is at most 4.2 ms.
+}
+```
+
+- [ ] **Step 2: Run** `cargo test -p seamwright-sim settings:: solver::tests::stepping linear::` (three filters): the tests fail to compile.
+- [ ] **Step 3: Add the settings** with `NORMAL` equal to `FITTING` for now and block Jacobi still in place. Run `cargo test --release -p seamwright-sim -- --ignored normal_mode_keeps_real_time`: it fails and prints the baseline (expected near 75 ms per step). Record it.
+- [ ] **Step 4: Make the storage changes** that change no value (if any apply), then **the preconditioner**. After each, run `cargo test -p seamwright-sim` (all pass) and the timing check, and record the numbers.
+- [ ] **Step 5: Try candidates A to D in order.** For each, set `NORMAL` to it, run the timing check, and when it passes run `cargo test -p seamwright-sim`. Keep the first candidate for which both pass. When none does, follow the Stop rule above.
+- [ ] **Step 6: Run** `cargo test -p seamwright-sim` three times in a row (all pass each time), `cargo test -p seamwright-sim --doc`, the timing check (passes; put its printed numbers and the table of Steps 3 to 5 in the task report), and both clippy runs on the crate (no warnings).
+- [ ] **Step 7: Commit.** `pnpm gate:commit` (exit 0), then:
+
+```
+Bring the cloth solver's Normal settings to real time
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+```
+
+Done looks like: `SolverSettings::NORMAL` is one of candidates A to D, the release timing check reports at most 4.2 ms per step on the exit scene, and every existing solver test passes under it; or the lane has stopped with the measurement table.
+
+### Task 26: Particle distance per piece
+
+The owner asked that pieces can set their own simulation particle distance: every piece has a particle distance in millimetres in the property panel under a Simulation heading, saved with the piece, default 20 mm, range 5 to 50 mm; a stored piece without the value reads the default; changing it is a 2D edit to that piece's cloth, so the stored cloth is dropped, the piece re-meshes, and pins keep their anchors. This task delivers the parameter and makes every meshing site read the piece's own value.
+
+**Files:**
+- Modify: `src/seamwright-doc/src/pattern/kinds.rs` (the parameter, its group and the constants), `src/seamwright-doc/src/pattern/kinds/tests.rs`, `src/seamwright-doc/src/pattern/views.rs` (`PieceView::particle_distance_mm`), `src/seamwright-doc/src/pattern/views/tests.rs`, `src/seamwright-doc/src/pattern/mod.rs` (re-exports), `src/seamwright-doc/src/native/tests/defaults.rs`
+- Modify: `src/seamwright-sim/src/mesh/mod.rs` (remove `PARTICLE_DISTANCE_MM`), `src/seamwright-sim/src/mesh/tests.rs`, `src/seamwright-sim/src/cloth.rs`, `src/seamwright-sim/src/cloth/tests.rs`, `src/seamwright-sim/src/rule.rs`, `src/seamwright-sim/src/rule/tests.rs`, `src/seamwright-sim/src/control.rs`, `src/seamwright-sim/src/control/tests.rs`
+- Modify: `src/seamwright-ui/strings/en.json`, `src/seamwright-ui/src/properties/tests.rs`, and `src/seamwright-ui/src/view3d/cloth.rs` only if it calls `FlatMeshes::mesh`
+
+**Interfaces:**
+- Consumes: the `pattern.piece` kind schema and `PieceView` (`src/seamwright-doc/src/pattern/kinds.rs`, `views.rs`); the schema-default read of stored objects and history (`with_schema_defaults` in `src/seamwright-doc/src/native/history_json.rs`); `piece_rings`, `mesh_rings`, `FlatMeshes`, `piece_cloths`, `keep_cloth_in_step`, `SimControl::sync` in `src/seamwright-sim/src/`; `seamwright.set_param`.
+- Produces:
+
+```rust
+// seamwright_doc::pattern (defined in kinds.rs, re-exported from pattern/mod.rs)
+pub const GROUP_SIMULATION: &str = "pattern.simulation";
+pub const DEFAULT_PARTICLE_DISTANCE_MM: f64 = 20.0;
+pub const MIN_PARTICLE_DISTANCE_MM: f64 = 5.0;
+pub const MAX_PARTICLE_DISTANCE_MM: f64 = 50.0;
+pub struct PieceView { /* existing fields */ pub particle_distance_mm: f64 }
+// seamwright_sim
+impl FlatMeshes {
+    pub fn mesh(&mut self, piece: &PieceGeom, particle_mm: f64) -> Result<Arc<PieceMesh>, MeshError>; // re-meshes when the rings or the distance changed
+}
+pub(crate) fn particle_distance_of(document: &Document, piece: ObjectId) -> Option<f64>; // rule.rs, beside placement_of
+// Removed: seamwright_sim::mesh::PARTICLE_DISTANCE_MM. Tests use DEFAULT_PARTICLE_DISTANCE_MM.
+```
+
+Rules the code must keep:
+- **Schema.** `pattern.piece` gains `particle_distance`: label "Particle distance", `ParamType::Number { unit: Unit::Millimetre, min: MIN_PARTICLE_DISTANCE_MM, max: MAX_PARTICLE_DISTANCE_MM }`, default `DEFAULT_PARTICLE_DISTANCE_MM`, in the group `GROUP_SIMULATION` labelled "Simulation", placed after the 3D placement group and before the lock group. The pattern section stays at version 1: a stored piece or history entry without the value reads the default through the existing schema-default read. A typed value outside 5 to 50 mm is refused by the schema check of `seamwright.set_param` and records no undo step.
+- **Every meshing site reads the piece's own value**: `piece_cloths` for flat meshes, the rule's ring comparison (each document at its own value for the piece), and `SimControl`'s run record and shape comparison.
+- **The rule.** Before the ring comparison, a piece whose particle distance differs between the document before and after the edit loses its `sim.cloth`; its pins keep their anchors and held positions. The ring test alone cannot catch this, because two distances can sample a boundary into the same points (a 500 mm edge gives 25 parts at both 20 mm and 20.5 mm) while the interior refinement differs.
+- **Runs.** A run records each piece's particle distance beside its rings; in `sync` a changed distance counts as a 2D edit (Simulate turns off, or a new run starts on the new mesh with the resume preference).
+- **Strings.** `en.json` gains `param.kind.pattern.piece.particle_distance` "Particle distance" and `property.pattern.simulation` "Simulation".
+- No exit-case row: the field writes through `seamwright.set_param`, which already has its row; the property-panel tests below and Task 22's re-mesh test drive it through the window.
+
+- [ ] **Step 1: Write the failing tests:**
+
+```rust
+// seamwright-doc: pattern/kinds/tests.rs
+#[test] fn piece_schema_has_the_simulation_group_with_the_particle_distance() {
+    /* the group GROUP_SIMULATION, label "Simulation", holds ["particle_distance"] and follows GROUP_PLACEMENT;
+       the type is Number in millimetres from 5.0 to 50.0; the default is Value::mm(20.0) */
+}
+// pattern/views/tests.rs
+#[test] fn a_piece_view_reads_its_particle_distance() { /* set to 35 mm: particle_distance_mm == 35.0 */ }
+// native/tests/defaults.rs
+#[test] fn a_piece_and_its_history_stored_without_the_particle_distance_read_20_mm() {
+    /* as a_history_stored_without_the_placement_is_kept_and_reads_the_defaults does: remove the key from the stored
+       piece and from its history entries; open: PieceView reads 20.0; undo_len equals the stored history's length */
+}
+// seamwright-sim: cloth/tests.rs
+#[test] fn flat_meshes_follow_each_pieces_particle_distance() {
+    /* two 200 mm squares at 20 and 40 mm: the 40 mm mesh has fewer than half the vertices of the 20 mm mesh;
+       the same piece meshed again at a new distance gives a new Arc (not Arc::ptr_eq) */
+}
+// rule/tests.rs
+#[test] fn changing_the_particle_distance_makes_the_piece_flat_and_keeps_its_pins() {
+    /* stored cloth and a pin; seamwright.set_param particle_distance 30 mm: no sim.cloth of the piece; the pin's anchor and held unchanged;
+       one undo step; undo brings the cloth back (compare with the document before) */
+}
+#[test] fn a_distance_change_that_keeps_the_boundary_samples_still_drops_the_cloth() { /* 500 mm square with stored cloth, 20 -> 20.5 mm: no sim.cloth */ }
+// control/tests.rs
+#[test] fn changing_the_particle_distance_while_running_turns_simulate_off() { /* set_param 40 mm; sync(.., false): Simulate off; the piece is flat */ }
+#[test] fn changing_the_particle_distance_with_the_preference_restarts_on_the_new_mesh() {
+    /* sync(.., true): is_running; the snapshot's vertex count equals mesh_rings at 40 mm */
+}
+// seamwright-ui: properties/tests.rs
+#[test] fn a_piece_shows_its_particle_distance_under_the_simulation_heading() { /* the heading "Simulation", under it the field "Particle distance" showing 20 */ }
+#[test] fn typing_a_particle_distance_sets_it_as_one_step() { /* type 35: the stored value is Value::mm(35.0); undo_len + 1 */ }
+#[test] fn a_particle_distance_outside_5_to_50_mm_is_refused() { /* type 60, then 4: the value stays 20 mm; undo_len unchanged */ }
+```
+
+- [ ] **Step 2: Run** `cargo test -p seamwright-doc pattern:: native::`, `cargo test -p seamwright-sim cloth:: rule:: control::` and `cargo test -p seamwright-ui properties::`: the new tests fail (compile errors count).
+- [ ] **Step 3: Implement** the parameter, the constants, the view field, the meshing sites, the rule, the run record and the strings. Update every caller that `cargo build --all-targets` reports.
+- [ ] **Step 4: Run** `cargo test -p seamwright-doc`, `cargo test -p seamwright-sim` three times in a row, `cargo test -p seamwright-ui` (all pass, the strings tests included), doc tests of the three crates, and both clippy runs on the three crates (no warnings).
+- [ ] **Step 5: Commit.** `pnpm gate:commit` (exit 0), then:
+
+```
+Give each piece its own particle distance
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+```
+
+Done looks like: each piece carries a particle distance from 5 to 50 mm (20 mm by default and for older files), shown under Simulation in the property panel; changing it drops the piece's drape and re-meshes it, with or without Simulate on.
+
+### Task 27: Simulation modes on one Simulate tool
+
+The owner asked for one Simulate tool in the 3D view: a click turns simulation on or off; pressing and holding opens a small pop-up listing Normal (the default and fastest), Fitting (more accurate stretch, more solver passes per step, slower) and Animation (the most stable, smaller time steps, slowest); the button's icon shows the chosen mode; the mode is a preference remembered across sessions and not saved in the project file; no CPU or GPU choice until a GPU solver exists. The owner's rule for the 3D view also holds: commands that only affect the 3D view are 3D view tools, not menu entries. This task delivers the modes in the solver, the worker and the run control, the three mode commands, the hold pop-up on the Simulate button, the icons and the preference.
+
+**Files:**
+- Modify: `src/seamwright-sim/src/settings.rs` (`ANIMATION`, `SimMode`), `src/seamwright-sim/src/settings/tests.rs`, `src/seamwright-sim/src/solver/mod.rs` (settle window by time, `set_settings`), `src/seamwright-sim/src/solver/tests/stepping.rs`, `src/seamwright-sim/src/solver/tests/cube.rs`, `src/seamwright-sim/src/worker.rs`, `src/seamwright-sim/src/worker/tests.rs`, `src/seamwright-sim/src/control.rs`, `src/seamwright-sim/src/control/tests.rs`, `src/seamwright-sim/src/sim_mod/mod.rs`, `src/seamwright-sim/src/sim_mod/tests.rs`, `src/seamwright-sim/src/lib.rs`
+- Modify: `src/seamwright-ui/src/ui_registry.rs`, `src/seamwright-ui/src/ui_registry/tests.rs`, `src/seamwright-ui/src/button_row.rs`, `src/seamwright-ui/src/view3d/mod.rs`, `src/seamwright-ui/src/view3d/tests/mod.rs` (`mod sim_modes;`), `src/seamwright-ui/src/icons.rs`, `src/seamwright-ui/src/prefs.rs`, `src/seamwright-ui/src/prefs/json.rs`, `src/seamwright-ui/src/prefs/tests.rs`, `src/seamwright-ui/src/app.rs`, `src/seamwright-ui/strings/en.json`, `src/seamwright-ui/src/app/tests/exit.rs`, `src/seamwright-ui/src/app/tests/exit_cases/mod.rs`, `src/seamwright-ui/src/app/tests/exit_cases/sim.rs`
+- Create: `src/seamwright-ui/src/view3d/tests/sim_modes.rs`
+
+**Interfaces:**
+- Consumes: Task 25's `SolverSettings` (`NORMAL`, `FITTING`), `Solver::with_settings`, `Solver::settings`; Task 26's run record in `control.rs`; `Worker`, `SimControl`, `SimMod`, `CMD_SIMULATE`; the Simulate grid button (`registrar.panel_toolbar_item(&panel, CMD_SIMULATE, Icon::PLAY)` in `View3dUiMod::register_ui`); `UiRegistrar::toolbar_dropdown` and `command_entry` (the dropdown entries' drawing, reused for the pop-up); `CheckKind::Choice`; `ShellApp::answer_preferences`'s save of the preferences file; `Case::grid_only` in the exit cases.
+- Produces:
+
+```rust
+// seamwright_sim, settings.rs
+impl SolverSettings {
+    pub const ANIMATION: SolverSettings = SolverSettings {
+        time_step_s: 1.0 / 480.0, max_newton_iterations: 4, cg_tolerance: 1e-4, cg_max_iterations: 400,
+    };
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SimMode { #[default] Normal, Fitting, Animation }
+impl SimMode {
+    pub const ALL: [SimMode; 3] = [SimMode::Normal, SimMode::Fitting, SimMode::Animation];
+    pub fn settings(self) -> SolverSettings; // NORMAL, FITTING, ANIMATION
+}
+// solver/mod.rs
+impl Solver { pub fn set_settings(&mut self, settings: SolverSettings); } // from the next step
+// worker.rs (start gains its settings)
+impl Worker {
+    pub fn start(scene: SimScene, settings: SolverSettings) -> Worker;
+    pub fn set_settings(&self, settings: SolverSettings);
+}
+// sim_mod/mod.rs, re-exported
+pub const CMD_MODE_NORMAL: &str = "sim.mode_normal";
+pub const CMD_MODE_FITTING: &str = "sim.mode_fitting";
+pub const CMD_MODE_ANIMATION: &str = "sim.mode_animation";
+// control.rs
+impl SimControl {
+    pub fn mode(&self) -> SimMode;
+    pub fn set_mode(&self, mode: SimMode);
+}
+// seamwright_ui
+impl UiRegistrar<'_> {
+    pub fn toolbar_hold_choices(&mut self, command: &CommandId, choices: &[(CommandId, Icon)]) -> Result<(), UiRegistryError>;
+}
+impl UiRegistry { pub fn toolbar_hold_choices(&self, command: &CommandId) -> &[(CommandId, Icon)]; }
+impl Icon { pub const SHIRT: Icon = Icon('\u{f553}'); pub const PERSON_WALKING: Icon = Icon('\u{f554}'); }
+pub struct Preferences { /* existing fields */ pub simulation_mode: SimMode }
+// button_row.rs, crate-private
+pub(crate) const HOLD_SECONDS: f64 = 0.5;
+pub(crate) fn checked_icon(session: &Session, choices: &[(CommandId, Icon)]) -> Option<Icon>; // the icon of the first choice whose check state is (Choice, true)
+// exit_cases/mod.rs, tests only
+impl Case { pub(super) fn grid_hold(self, button: &str) -> Case; } // reached by holding the grid button of `button` and clicking the entry
+```
+
+The modes map to these solver settings:
+
+| Mode | Time step | Most Newton iterations per step | CG tolerance | Most CG iterations |
+|---|---|---|---|---|
+| Normal | `SolverSettings::NORMAL`: 1/240 s | as Task 25 chose: 2 or 1 | as Task 25 chose: 1e-3 or 1e-2 | 400 |
+| Fitting | 1/240 s | 4 | 1e-4 | 400 |
+| Animation | 1/480 s | 4 | 1e-4 | 400 |
+
+Fitting keeps the values every drape test was tuned with, which converge the stretch further than Normal. Animation halves Fitting's time step, which makes each step more stable and the run about twice as slow.
+
+Rules the code must keep:
+- **Settle window by time.** The solver is settled when the kinetic energy per kilogram has stayed below `SETTLE_J_PER_KG` over the last 0.25 s of simulated time: ceil(0.25 s / time step − 1e-9) steps (60 at 1/240 s, 120 at 1/480 s). `set_settings` keeps the count of calm steps and the velocities.
+- **Worker.** `Worker::start` builds `Solver::with_settings`. `set_settings` passes through the worker's input lock like the grab and applies before the next step; it does not wake a settled run. Pacing is unchanged: it already compares the solver's simulated time with the wall clock.
+- **Run control.** `SimControl` holds the mode (Normal on creation). Every worker it starts (Simulate on, and restarts in `sync`) starts with `mode.settings()`. `set_mode` also calls `set_settings` on every running worker, so a mode picked during a run applies from its next step. The mode is never written to a document.
+- **Mode commands.** `SimMod` registers the three commands with labels "Normal", "Fitting" and "Animation", each `CheckKind::Choice` checked when `control.mode()` is its mode, always enabled, running `set_mode`. They edit no document and record no undo step. No default shortcut and no menu entry: they only affect the 3D view, so they are reached from the Simulate tool's pop-up (and the command palette, which lists every command that is not internal).
+- **Hold choices in the registry.** `toolbar_hold_choices` refuses a command without a toolbar button (`NoToolbarButton`), an unregistered choice (`UnknownCommand`), and a button that already has a dropdown or hold choices (`DuplicatePlacement`). Its doc comment has an example, as `toolbar_dropdown`'s has.
+- **The button.** A button with hold choices takes one grid cell (no caret cell) and shows `checked_icon`, or its registered icon when no choice is checked. A primary press released before `HOLD_SECONDS` on the button runs the button's command. A press held for `HOLD_SECONDS` opens a pop-up beside the button listing the choices in registration order as menu entries drawn by `command_entry` (so the chosen mode carries the choice mark); the release of that press runs nothing. A click on an entry runs its command and closes the pop-up; Escape or a click outside closes it. The pop-up's accessible name is `Text::ToolbarChoices` with the button's name. A disabled button opens nothing, as every disabled button. 0.5 s is the usual press-and-hold threshold of desktop toolkits; the click threshold of egui stays as it is.
+- **The Simulate button** gets `toolbar_hold_choices(CMD_SIMULATE, [(CMD_MODE_NORMAL, Icon::PLAY), (CMD_MODE_FITTING, Icon::SHIRT), (CMD_MODE_ANIMATION, Icon::PERSON_WALKING)])` in `View3dUiMod::register_ui`; `Icon::ALL` gains the two new icons (Font Awesome Free, solid).
+- **Preference.** `Preferences::simulation_mode` is stored under the key `simulation_mode` as `"normal"`, `"fitting"` or `"animation"`; a file without the key reads Normal; any other value is refused naming the field, as the other fields are. `ShellApp` calls `sim.set_mode(preferences.simulation_mode)` when it starts; after each frame's commands and bus messages have run, when `sim.mode()` differs from the preference it sets the preference and saves the preferences file the way `answer_preferences` does.
+- **Strings.** `en.json` gains `command.sim.mode_normal` "Normal", `command.sim.mode_fitting` "Fitting", `command.sim.mode_animation` "Animation".
+- **Exit rows.** One row per mode command in `exit_cases/sim.rs`, `.grid_hold(CMD_SIMULATE)`, setup: the square over the cube with `sim().set_mode` to a mode other than the row's; check: the command's check state is `(CheckKind::Choice, true)`, `sim().mode()` is the row's mode, and `undo_len` is unchanged. `exit.rs` reaches a `grid_hold` row by pressing the button, waiting `HOLD_SECONDS` plus 0.1 s, releasing, and clicking the entry.
+
+- [ ] **Step 1: Write the failing tests:**
+
+```rust
+// seamwright-sim: settings/tests.rs
+#[test] fn each_mode_maps_to_its_settings() { /* Normal -> NORMAL, Fitting -> FITTING, Animation -> ANIMATION; SimMode::default() == Normal */ }
+#[test] fn animation_halves_the_time_step_of_fitting() { /* ANIMATION equals FITTING with time_step_s / 2 */ }
+// solver/tests/stepping.rs
+#[test] fn the_settle_window_is_a_quarter_second_at_either_time_step() { /* every vertex pinned: under FITTING settled after 60 steps and not after 59; under ANIMATION after 120 and not 119 */ }
+#[test] fn set_settings_changes_the_time_step_from_the_next_step() { /* one step under NORMAL, set ANIMATION, one step: time_s within 1e-12 of 1/240 + 1/480 */ }
+// solver/tests/cube.rs
+#[test] fn the_fitting_and_animation_modes_drape_the_square_over_the_cube() {
+    /* the scene of square_drapes_over_a_cube_and_settles under FITTING (at most 2400 steps) and ANIMATION (at most 4800 steps, the same 10 s):
+       each settles and meets the same depth and top-face checks as that test */
+}
+// worker/tests.rs
+#[test] fn a_worker_steps_at_its_settings_time_step() { /* ANIMATION: once steps >= 10, time_s within 1e-9 of steps / 480 */ }
+#[test] fn set_settings_reaches_a_running_worker() { /* start NORMAL; set ANIMATION; later snapshots advance time_s by 1/480 per step */ }
+// control/tests.rs
+#[test] fn a_run_starts_in_the_chosen_mode() { /* set_mode(Animation); Simulate on: time_s within 1e-9 of steps / 480 */ }
+#[test] fn changing_the_mode_while_running_keeps_the_run_and_its_new_time_step_applies() { /* Simulate stays on; is_running; steps after the change advance by 1/240 under Fitting */ }
+#[test] fn a_restart_after_an_edit_keeps_the_mode() { /* Animation; move the cube with scene.transform; sync: the new run steps at 1/480 s */ }
+// sim_mod/tests.rs
+#[test] fn the_mode_commands_are_choices_with_normal_checked_first() { /* check states: (Choice, true) for sim.mode_normal, (Choice, false) for the other two; after sim.mode_fitting runs, only it is checked */ }
+#[test] fn picking_a_mode_records_no_undo_step_and_leaves_the_document_unmodified() {}
+// seamwright-ui: ui_registry/tests.rs
+#[test] fn hold_choices_need_a_button_registered_choices_and_no_dropdown() { /* NoToolbarButton, UnknownCommand, DuplicatePlacement after toolbar_dropdown and after a second toolbar_hold_choices */ }
+// prefs/tests.rs
+#[test] fn simulation_mode_defaults_to_normal_and_round_trips() { /* missing key -> Normal; each mode written and read back; "fast" refused naming simulation_mode */ }
+// view3d/tests/sim_modes.rs (the Shell fixture; real pointer presses and releases on the Simulate grid button; the square over the cube)
+#[test] fn a_click_on_simulate_toggles_it() { /* press and release at once: Simulate on; again: off */ }
+#[test] fn holding_simulate_opens_the_three_modes_without_toggling() {
+    /* press, run frames until 0.6 s of input time has passed: the pop-up lists Normal, Fitting, Animation in that order, Normal marked;
+       release: the pop-up stays open and Simulate's check state is unchanged */
+}
+#[test] fn picking_a_mode_changes_the_button_icon() { /* Fitting: checked_icon == Some(Icon::SHIRT); Animation: Some(Icon::PERSON_WALKING); Normal: Some(Icon::PLAY) */ }
+#[test] fn escape_closes_the_mode_pop_up() {}
+#[test] fn the_chosen_mode_is_saved_and_read_by_the_next_window() { /* pick Fitting: the preferences file holds "simulation_mode": "fitting"; a new ShellApp over the same folders has sim().mode() == SimMode::Fitting */ }
+```
+
+  Add the three exit rows and `Case::grid_hold` as the Rules say.
+- [ ] **Step 2: Run** `cargo test -p seamwright-sim` and `cargo test -p seamwright-ui`: the new tests fail (compile errors count).
+- [ ] **Step 3: Implement** the settings, the solver's settle window and `set_settings`, the worker, the control's mode, the commands, the registry method, the button, the icons, the preference, the strings and the exit rows.
+- [ ] **Step 4: Run** `cargo test -p seamwright-sim` three times in a row and `cargo test -p seamwright-ui` three times in a row (all pass each time, the menu size, exit and strings tests included), `cargo test -p seamwright`, doc tests of both crates, both clippy runs on both crates (no warnings), and `pnpm lint:crate-deps` (exit 0).
+- [ ] **Step 5: Commit.** `pnpm gate:commit` (exit 0), then:
+
+```
+Add Normal, Fitting and Animation modes to the Simulate tool
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+```
+
+Done looks like: a click on Simulate toggles it, a press and hold opens Normal, Fitting and Animation, the button shows the chosen mode's icon, the mode drives the solver settings of every run including one already going, and it is remembered across sessions without touching the project file.
+
 ### Task 22: Interface tests of the playback
 
 The owner approved a playback of how Simulate, edits, undo, save and Reset behave in the window. Engine tests cover each rule headless; this task drives the real application through egui_kittest to show each step of the playback works through the window.
@@ -1463,6 +1812,16 @@ The owner approved a playback of how Simulate, edits, undo, save and Reset behav
 #[test] fn closing_a_document_while_simulating_asks_to_save_the_drape() { /* a saved document; Simulate on; close: the unsaved-changes dialog shows */ }
 #[test] fn reset_while_simulating_puts_the_piece_flat_and_keeps_running() {}
 #[test] fn the_interface_keeps_drawing_frames_while_simulating() { /* 30 frames while running: each frame returns within 500 ms */ }
+```
+
+  Add these tests for the simulation modes and the per-piece particle distance (they use Task 26's "Particle distance" field and Task 27's `HOLD_SECONDS`, `checked_icon`, `SimMode`, `Icon::SHIRT` and `Icon::PERSON_WALKING`):
+
+```rust
+#[test] fn holding_simulate_and_picking_animation_runs_at_half_the_time_step() { /* hold the Simulate grid button for HOLD_SECONDS + 0.1 s and click "Animation": checked_icon is Some(Icon::PERSON_WALKING); click Simulate: within the bound a snapshot with steps >= 48 has time_s within 1e-9 of steps x TIME_STEP_S / 2 */ }
+#[test] fn picking_fitting_while_simulating_keeps_the_run_on() { /* Simulate on; hold and click "Fitting": Simulate stays on; undo_len unchanged */ }
+#[test] fn the_chosen_mode_survives_a_new_window() { /* pick Fitting; a new window over the same preferences folder: sim().mode() == SimMode::Fitting and checked_icon is Some(Icon::SHIRT) */ }
+#[test] fn typing_a_particle_distance_re_meshes_the_piece() { /* type 40 in "Particle distance" under "Simulation": the piece's flat mesh (piece_cloths) has fewer than half its vertices at 20 mm; one undo step */ }
+#[test] fn typing_a_particle_distance_while_simulating_turns_simulate_off() { /* Simulate on; type 30: Simulate off; the piece is flat at its placement */ }
 ```
 
 - [ ] **Step 2: Run** `cargo test -p seamwright-ui app::tests::drape` three times in a row: all pass each time.
@@ -1504,6 +1863,18 @@ fn a_square_piece_drapes_over_a_cube_and_settles_through_the_window() {
 }
 ```
 
+  Add to the test above: every snapshot it reads has `time_s` within 1e-9 of `steps` x `TIME_STEP_S` (the default Normal mode), and the piece's particle distance reads 20 mm. Add a second test:
+
+```rust
+#[test]
+fn a_square_piece_at_30_mm_drapes_over_a_cube_in_fitting_mode_through_the_window() {
+    // As the test above, and before clicking Simulate: type 30 in the piece's "Particle distance" field under "Simulation",
+    // and pick Fitting from the Simulate tool's pop-up (hold the button HOLD_SECONDS + 0.1 s, click "Fitting").
+    // Pass: the pass criteria of the test above, and the stored cloth's vertex count equals that of mesh_rings
+    // of the piece's rings at 30 mm.
+}
+```
+
 - [ ] **Step 2: Run** `cargo test -p seamwright-ui drape_exit` three times: passes each time. A failure is a fault in an earlier task: report the measured values and stop the lane.
 - [ ] **Step 3: Run** `cargo test --all` (all pass) and both clippy runs on `seamwright-ui` (no warnings).
 - [ ] **Step 4: Commit.** `pnpm gate:commit` (exit 0), then:
@@ -1531,7 +1902,7 @@ The project's rules require that a finished plan updates every skill whose seams
 
 - [ ] **Step 1: Create the sim skill** by the procedure in `seamwright-codebase-core` ("creating a domain skill"): its seams (`mesh_piece`, the energies, `Solver`, `Worker`, `SimControl`, `SimMod` and the after-edit rule), its invariants (the flat pattern is the rest state; SI inside, millimetres at the boundary; deterministic stepping; one pending edit per running document), its gotchas (the pending edit writes under the open gesture to keep a drag one step; `sync` reads an undo by the undo depth; the dev profile optimises this crate), and where its tests and fixtures are. Describe only what the merged code does (`.claude/doc-truthfulness-rules.md`).
 - [ ] **Step 2: Update** each skill listed above. Measure every changed `SKILL.md` with `(Get-Item <path>).Length` in PowerShell: each is below 20,000 characters; move detail into a reference file when one is not.
-- [ ] **Step 3: Update the tracking documents.** In `docs/PLAN.md` remove the part 3.4 items that are built and keep the part 3.6 item "Keep the 3D mesh in step with 2D edits, carrying the draped shape onto the rebuilt mesh." In `docs/HISTORY.md` append a dated section for part 3.4 (what was built, the spade dependency, the measured exit values from Tasks 12 and 23). Log any deferral in `docs/TODO.md`. Keep each document's purpose statement unchanged.
+- [ ] **Step 3: Update the tracking documents.** In `docs/PLAN.md` remove the part 3.4 items that are built and keep the part 3.6 item "Keep the 3D mesh in step with 2D edits, carrying the draped shape onto the rebuilt mesh." In `docs/HISTORY.md` append a dated section for part 3.4 (what was built, the spade dependency, the measured exit values from Tasks 12 and 23). Log any deferral in `docs/TODO.md`. Keep each document's purpose statement unchanged. Also in `docs/PLAN.md`, remove "particle distance per piece" from Milestone 8's mesh-controls line, so it reads "- Add mesh controls: triangle or quad mesh, local subdivision, quality presets."
 - [ ] **Step 4: Run** `pnpm gate:commit` (exit 0) and commit:
 
 ```
@@ -1548,4 +1919,5 @@ Done looks like: a sim skill exists and is mapped, every changed skill is curren
 
 - **Spec coverage.** Goal 1 (meshing, stored mesh, load check): Tasks 5, 7. Goal 2 (placement, both faces, picking): Tasks 6, 8, 18. Goal 3 (default placement): Task 6. Goal 4 (gizmo on pieces, scale skipped, drape carried): Tasks 4, 6, 15, 19. Goal 5 (typed fields): Task 6, tested through the window in Task 22. Goal 6 (solver): Tasks 1, 9, 10, 11. Goal 7 (Simulate): Tasks 3, 16, 17. Goal 8 (2D edits, compensation, how edits meet a run, undo and redo, the preference): Tasks 3, 15, 16, 17, 22. Goal 9 (grab): Task 20. Goal 10 (pins): Tasks 7, 13, 15, 21. Goal 11 (Reset): Tasks 15, 16. Goal 12 (solver checks): Tasks 9, 10, 11, 12. Goal 13 (exit): Tasks 12, 23. The run notes (worker, pace, settling, save while on, documents not shown, menus and no shortcuts): Tasks 14, 16, 17, 21. The spade row and consent: Task 5. Skills and tracking: Task 24.
 - **Placeholder scan.** No step leaves a value open; every threshold, constant and name is stated.
+- **Addendum coverage.** Speed: Task 25 (the plan stop hands the GPU question to the owner). Simulate modes (one tool, click toggles, hold pop-up, icon shows the mode, preference not saved in the project, no CPU or GPU choice): Task 27. Particle distance per piece (field, heading, default, range, old files, 2D-edit rule, pins keep anchors): Task 26. Through the window: Tasks 22 and 23.
 - **Type consistency.** `Placement`, `ClothView`, `PinView`, `PieceMesh`, `SimScene`, `SimPiece`, `Grab`, `Snapshot`, `Worker`, `SimControl`, `SimMod`, `SceneCloth`, `ScenePin`, `ClothHit`, `ClothLayer` and `GrabDrag` are each defined once, in the task that produces them, and consumed under the same names and signatures.
