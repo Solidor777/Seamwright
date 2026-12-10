@@ -139,3 +139,10 @@
 - Measured step time on a piece of 637 vertices in a release build: Normal mode about 8.3 ms, Fitting mode about 17.3 ms. The 4.2 ms target of Normal mode is not reached on the CPU and moves to the GPU solver milestone, which is now the next milestone after Milestone 3.
 - Added the skill `seamwright-codebase-sim` and updated the core, command, document, pattern, scene, render and interface skills.
 - Exit check through the window: a square piece drapes over a cube and settles.
+
+## 2026-12-10 — Part 3.4: corrections to the measured values
+
+- The hanging sheet's 0.0215 is the largest principal strain over every triangle; away from the pins the measured strains are |E11| 0.00086 and |E22| 0.00340.
+- The sphere drape check is that no vertex sits deeper than 0.5 mm inside the sphere; it does not bound the distance above the surface.
+- The cantilever's 7.45 mm tip deflection is at a bending stiffness of 1e-2 N·m.
+- The GPU solver is the next work after part 3.4, ahead of the remaining parts of Milestone 3.
