@@ -8,6 +8,17 @@
 - Feature source: `docs/research/commercial-capabilities/manual-inventory.md`. Each milestone names the inventory areas it covers.
 - Every milestone ends with a runnable program, passing gates on all three operating systems, and an entry appended to the work log.
 
+## Milestone 9: GPU solver
+
+- Open choice: select the GPU solver method, with a written comparison against the reference solver.
+- Build the wgpu compute solver with GPU collision.
+- Reach a Normal-mode step of 4.2 ms on a piece of 637 vertices; the CPU solver measures about 8.3 ms.
+- Add solver selection and a fallback to the CPU solver when no suitable GPU exists.
+- Add accuracy tests that compare GPU results with the reference solver on the standard scenes.
+- Add high-resolution drape for final output.
+- Exit: a shirt at fine particle distance simulates at interactive rate and matches the reference solver within a stated tolerance.
+- Inventory areas: simulation (solver choice and preset entries).
+
 ## Milestone 3: First drape
 
 - Build in parts; design and plan each part when the part before it ends.
@@ -31,17 +42,6 @@
 - Add bounding volumes and arrangement points on primitives and imported meshes, and placement of pieces from them.
 
 - Inventory areas: simulation (core entries), sewing (core entries), arrangement (core entries), display (3D entries).
-
-## Milestone 9: GPU solver
-
-- Open choice: select the GPU solver method, with a written comparison against the reference solver.
-- Build the wgpu compute solver with GPU collision.
-- Reach a Normal-mode step of 4.2 ms on a piece of 637 vertices; the CPU solver measures about 8.3 ms.
-- Add solver selection and a fallback to the CPU solver when no suitable GPU exists.
-- Add accuracy tests that compare GPU results with the reference solver on the standard scenes.
-- Add high-resolution drape for final output.
-- Exit: a shirt at fine particle distance simulates at interactive rate and matches the reference solver within a stated tolerance.
-- Inventory areas: simulation (solver choice and preset entries).
 
 ## Milestone 4: Avatar and animation
 
