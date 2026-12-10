@@ -471,3 +471,47 @@ fn a_drag_merges_into_one_undo_step_when_simulate_is_off() {
     assert_eq!(undo_len(&s.session), steps + 1);
     assert!(try_run(&mut s.session, CMD_UNDO, &[]).is_ok());
 }
+
+/// Sets the particle distance of `piece` to `mm` millimetres.
+fn set_particle_distance(session: &mut Session, piece: ObjectId, mm: f64) {
+    run(
+        session,
+        "seamwright.set_param",
+        &[
+            ("objects", Value::RefList(vec![piece])),
+            ("param", Value::Text("particle_distance".into())),
+            ("value", Value::mm(mm)),
+        ],
+    );
+}
+
+#[test]
+fn changing_the_particle_distance_while_running_turns_simulate_off() {
+    let mut s = scene();
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps(&s.control, s.handle, 24);
+    set_particle_distance(&mut s.session, s.piece, 40.0);
+    s.control.sync(&mut s.session, false);
+    assert!(!s.control.is_running(s.handle));
+    assert!(!simulate_on(&s.session));
+    assert!(cloths(&s.session).is_empty());
+}
+
+#[test]
+fn changing_the_particle_distance_with_the_preference_restarts_on_the_new_mesh() {
+    let mut s = scene();
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps(&s.control, s.handle, 24);
+    set_particle_distance(&mut s.session, s.piece, 40.0);
+    s.control.sync(&mut s.session, true);
+    assert!(s.control.is_running(s.handle));
+    assert!(simulate_on(&s.session));
+    wait_steps(&s.control, s.handle, 1);
+    let geometry = PatternGeometry::build(document(&s.session));
+    let expected = crate::mesh::mesh_piece(&geometry.pieces()[0], 40.0)
+        .unwrap()
+        .vertices
+        .len();
+    let seen = s.control.snapshot(s.handle).unwrap();
+    assert_eq!(seen.pieces[0].1.len(), expected);
+}

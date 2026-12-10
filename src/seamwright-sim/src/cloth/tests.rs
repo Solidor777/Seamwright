@@ -3,7 +3,7 @@
 
 use glam::DVec3;
 use seamwright_doc::cloth::{ClothView, KIND_CLOTH};
-use seamwright_doc::pattern::{PatternGeometry, PieceView};
+use seamwright_doc::pattern::{DEFAULT_PARTICLE_DISTANCE_MM, PatternGeometry, PieceView};
 
 use super::{FlatMeshes, flat_positions, piece_cloths};
 use crate::fixtures::{add_rectangle, document, insert_sim, session};
@@ -76,14 +76,35 @@ fn flat_meshes_reuse_the_mesh_until_the_piece_changes() {
     let mut first = session();
     let piece = add_rectangle(&mut first, 100.0, 60.0);
     let geometry = PatternGeometry::build(document(&first));
-    let a = meshes.mesh(&geometry.pieces()[0]).unwrap();
-    let b = meshes.mesh(&geometry.pieces()[0]).unwrap();
+    let a = meshes
+        .mesh(&geometry.pieces()[0], DEFAULT_PARTICLE_DISTANCE_MM)
+        .unwrap();
+    let b = meshes
+        .mesh(&geometry.pieces()[0], DEFAULT_PARTICLE_DISTANCE_MM)
+        .unwrap();
     assert!(std::sync::Arc::ptr_eq(&a, &b));
 
     let mut second = session();
     assert_eq!(add_rectangle(&mut second, 120.0, 60.0), piece);
     let wider = PatternGeometry::build(document(&second));
-    let c = meshes.mesh(&wider.pieces()[0]).unwrap();
+    let c = meshes
+        .mesh(&wider.pieces()[0], DEFAULT_PARTICLE_DISTANCE_MM)
+        .unwrap();
     assert!(!std::sync::Arc::ptr_eq(&a, &c));
     assert_ne!(a.vertices, c.vertices);
+}
+
+#[test]
+fn flat_meshes_follow_each_pieces_particle_distance() {
+    let mut session = session();
+    add_rectangle(&mut session, 200.0, 200.0);
+    let geometry = PatternGeometry::build(document(&session));
+    let piece = &geometry.pieces()[0];
+    let mut meshes = FlatMeshes::new();
+    let fine = meshes.mesh(piece, 20.0).unwrap();
+    let coarse = meshes.mesh(piece, 40.0).unwrap();
+    assert!(coarse.vertices.len() * 2 < fine.vertices.len());
+    let again = meshes.mesh(piece, 20.0).unwrap();
+    assert!(!std::sync::Arc::ptr_eq(&fine, &again));
+    assert_eq!(fine.vertices, again.vertices);
 }

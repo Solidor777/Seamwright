@@ -20,6 +20,18 @@ pub const NAMESPACE: &str = "pattern";
 /// The version of the pattern section as stored in a file.
 pub const SECTION_VERSION: u32 = 1;
 
+/// The id of the property group that holds the simulation settings of a piece.
+pub const GROUP_SIMULATION: &str = "pattern.simulation";
+
+/// The particle distance of a piece that stores none, in millimetres.
+pub const DEFAULT_PARTICLE_DISTANCE_MM: f64 = 20.0;
+
+/// The smallest particle distance a piece accepts, in millimetres.
+pub const MIN_PARTICLE_DISTANCE_MM: f64 = 5.0;
+
+/// The largest particle distance a piece accepts, in millimetres.
+pub const MAX_PARTICLE_DISTANCE_MM: f64 = 50.0;
+
 /// The id of the point kind.
 pub const KIND_POINT: &str = "pattern.point";
 
@@ -456,11 +468,22 @@ pub fn kind_schemas() -> Vec<KindSchema> {
                         ParamType::Rotation,
                         Some(Value::Rotation(DVec3::ZERO)),
                     ),
+                    def(
+                        "particle_distance",
+                        "Particle distance",
+                        ParamType::Number {
+                            unit: Unit::Millimetre,
+                            min: MIN_PARTICLE_DISTANCE_MM,
+                            max: MAX_PARTICLE_DISTANCE_MM,
+                        },
+                        Some(Value::mm(DEFAULT_PARTICLE_DISTANCE_MM)),
+                    ),
                     locked_def(),
                 ],
                 vec![
                     group("pattern.piece", "Piece", &["name", "outline", "internals"]),
                     group(GROUP_PLACEMENT, "3D placement", &["position", "rotation"]),
+                    group(GROUP_SIMULATION, "Simulation", &["particle_distance"]),
                     lock_group(),
                 ],
             ),

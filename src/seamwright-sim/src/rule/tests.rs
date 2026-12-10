@@ -197,3 +197,42 @@ fn an_edit_to_a_primitive_leaves_cloth_alone() {
     assert_eq!(document(&session).object(cloth), before.object(cloth));
     assert_eq!(document(&session).object(pin), before.object(pin));
 }
+
+/// Sets the particle distance of `piece` to `mm` millimetres through the shared property command.
+fn set_particle_distance(session: &mut seamwright_cmd::Session, piece: ObjectId, mm: f64) {
+    run(
+        session,
+        "seamwright.set_param",
+        &[
+            ("objects", Value::RefList(vec![piece])),
+            ("param", Value::Text("particle_distance".into())),
+            ("value", Value::mm(mm)),
+        ],
+    );
+}
+
+#[test]
+fn changing_the_particle_distance_makes_the_piece_flat_and_keeps_its_pins() {
+    let (mut session, piece, cloth, pin) = draped_piece();
+    let before = snapshot(&session);
+    let old_pin = pin_view(&session, pin);
+    let steps = undo_len(&session);
+    set_particle_distance(&mut session, piece, 30.0);
+    assert!(document(&session).object(cloth).is_none());
+    let pin_now = pin_view(&session, pin);
+    assert_eq!(pin_now.anchor, old_pin.anchor);
+    assert_eq!(pin_now.held, old_pin.held);
+    assert_eq!(undo_len(&session), steps + 1);
+    undo(&mut session);
+    assert_eq!(document(&session).content(), before.content());
+    assert!(document(&session).object(cloth).is_some());
+}
+
+#[test]
+fn a_distance_change_that_keeps_the_boundary_samples_still_drops_the_cloth() {
+    let mut session = document_session();
+    let piece = add_rectangle(&mut session, 500.0, 500.0);
+    let cloth = crate::fixtures::drape(&mut session, piece);
+    set_particle_distance(&mut session, piece, 20.5);
+    assert!(document(&session).object(cloth).is_none());
+}

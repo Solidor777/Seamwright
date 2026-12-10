@@ -7,13 +7,10 @@ use std::sync::Arc;
 use glam::{DVec2, dvec2};
 use seamwright_cmd::builtin::builtin_registry;
 use seamwright_cmd::{CommandId, Session};
-use seamwright_doc::pattern::{PatternGeometry, PieceGeom};
+use seamwright_doc::pattern::{DEFAULT_PARTICLE_DISTANCE_MM, PatternGeometry, PieceGeom};
 use seamwright_doc::{ParamName, ParamValues, Value};
 
-use super::{
-    MAX_AREA_FACTOR, MIN_ANGLE_DEG, PARTICLE_DISTANCE_MM, PieceMesh, mesh_piece, mesh_rings,
-    piece_rings,
-};
+use super::{MAX_AREA_FACTOR, MIN_ANGLE_DEG, PieceMesh, mesh_piece, mesh_rings, piece_rings};
 
 /// A session over the built-in registry with one new document.
 fn session() -> Session {
@@ -59,7 +56,7 @@ fn square_500() -> Session {
 
 /// The mesh of the first piece of `session`.
 fn mesh_of(session: &Session) -> PieceMesh {
-    mesh_piece(&first_piece(session), PARTICLE_DISTANCE_MM).unwrap()
+    mesh_piece(&first_piece(session), DEFAULT_PARTICLE_DISTANCE_MM).unwrap()
 }
 
 /// The three corner positions of triangle `t` of `mesh`.
@@ -93,7 +90,7 @@ fn vertex_at(mesh: &PieceMesh, p: DVec2) -> u32 {
 fn a_square_meshes_with_its_outline_as_the_first_vertices() {
     let s = square_500();
     let piece = first_piece(&s);
-    let rings = piece_rings(&piece, PARTICLE_DISTANCE_MM);
+    let rings = piece_rings(&piece, DEFAULT_PARTICLE_DISTANCE_MM);
     let mesh = mesh_of(&s);
     assert_eq!(mesh.boundary, 100);
     assert_eq!(&mesh.vertices[..100], &rings.outline[..]);
@@ -104,7 +101,7 @@ fn a_square_meshes_with_its_outline_as_the_first_vertices() {
             || (p.y - 500.0).abs() < 1e-9;
         assert!(on_edge, "vertex {i} at {p}");
         let next = rings.outline[(i + 1) % 100];
-        assert!(p.distance(next) <= PARTICLE_DISTANCE_MM + 1e-9);
+        assert!(p.distance(next) <= DEFAULT_PARTICLE_DISTANCE_MM + 1e-9);
         let (a, b) = (vertex_at(&mesh, *p), vertex_at(&mesh, next));
         assert!(edges(&mesh).contains(&(a.min(b), a.max(b))), "edge {i}");
     }
@@ -128,7 +125,7 @@ fn assert_meets_particle_distance(mesh: &PieceMesh) {
         "mean interior edge {mean} mm over {count} edges, {} vertices",
         mesh.vertices.len()
     );
-    let max_area = MAX_AREA_FACTOR * 3.0_f64.sqrt() / 4.0 * PARTICLE_DISTANCE_MM.powi(2);
+    let max_area = MAX_AREA_FACTOR * 3.0_f64.sqrt() / 4.0 * DEFAULT_PARTICLE_DISTANCE_MM.powi(2);
     for &t in &mesh.triangles {
         let c = corners(mesh, t);
         let area2 = (c[1] - c[0]).perp_dot(c[2] - c[0]);
@@ -140,7 +137,7 @@ fn assert_meets_particle_distance(mesh: &PieceMesh) {
         for i in 0..3 {
             let (p, q, r) = (c[i], c[(i + 1) % 3], c[(i + 2) % 3]);
             assert!(
-                p.distance(q) <= 2.0 * PARTICLE_DISTANCE_MM,
+                p.distance(q) <= 2.0 * DEFAULT_PARTICLE_DISTANCE_MM,
                 "edge of {t:?} {c:?}"
             );
             let angle = (q - p).angle_to(r - p).abs().to_degrees();
@@ -241,7 +238,7 @@ fn a_hole_has_no_triangle_inside() {
     ];
     run(&mut s, "pattern.add_internal_rectangle", &hole);
     let piece = first_piece(&s);
-    let rings = piece_rings(&piece, PARTICLE_DISTANCE_MM);
+    let rings = piece_rings(&piece, DEFAULT_PARTICLE_DISTANCE_MM);
     assert_eq!(rings.holes.len(), 1);
     let mesh = mesh_of(&s);
     for &t in &mesh.triangles {
@@ -273,7 +270,7 @@ fn an_internal_line_is_a_chain_of_mesh_edges() {
         ("closed", Value::Bool(false)),
     ];
     run(&mut s, "pattern.add_internal_polygon", &line);
-    let rings = piece_rings(&first_piece(&s), PARTICLE_DISTANCE_MM);
+    let rings = piece_rings(&first_piece(&s), DEFAULT_PARTICLE_DISTANCE_MM);
     assert_eq!(rings.lines.len(), 1);
     let mesh = mesh_of(&s);
     let all = edges(&mesh);
@@ -292,7 +289,7 @@ fn curved_edges_are_sampled_on_the_curve() {
     let size = [("width", Value::mm(300.0)), ("height", Value::mm(180.0))];
     run(&mut s, "pattern.create_ellipse", &size);
     let piece = first_piece(&s);
-    let mesh = mesh_piece(&piece, PARTICLE_DISTANCE_MM).unwrap();
+    let mesh = mesh_piece(&piece, DEFAULT_PARTICLE_DISTANCE_MM).unwrap();
     assert!(mesh.boundary > 20);
     for p in &mesh.vertices[..mesh.boundary] {
         let distance = piece.outline.path.closest(*p).distance;
@@ -333,8 +330,11 @@ fn bezier_piece(angle: f64, offset: DVec2) -> PieceGeom {
 fn boundary_samples_follow_a_rigid_motion() {
     let angle = 30.0_f64.to_radians();
     let offset = dvec2(300.0, -40.0);
-    let before = piece_rings(&bezier_piece(0.0, DVec2::ZERO), PARTICLE_DISTANCE_MM);
-    let after = piece_rings(&bezier_piece(angle, offset), PARTICLE_DISTANCE_MM);
+    let before = piece_rings(
+        &bezier_piece(0.0, DVec2::ZERO),
+        DEFAULT_PARTICLE_DISTANCE_MM,
+    );
+    let after = piece_rings(&bezier_piece(angle, offset), DEFAULT_PARTICLE_DISTANCE_MM);
     assert_eq!(before.outline.len(), after.outline.len());
     let rotation = DVec2::from_angle(angle);
     for (b, a) in before.outline.iter().zip(&after.outline) {
@@ -370,7 +370,7 @@ fn an_outline_of_two_points_is_refused() {
         lines: vec![],
     };
     assert_eq!(
-        mesh_rings(&rings, PARTICLE_DISTANCE_MM),
+        mesh_rings(&rings, DEFAULT_PARTICLE_DISTANCE_MM),
         Err(super::MeshError::TooFewPoints)
     );
 }

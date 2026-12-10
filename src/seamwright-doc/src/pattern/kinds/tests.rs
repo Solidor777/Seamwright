@@ -67,6 +67,7 @@ fn every_pattern_kind_groups_its_parameters_as_listed() {
             &[
                 ("pattern.piece", &["name", "outline", "internals"]),
                 ("pattern.placement", &["position", "rotation"]),
+                ("pattern.simulation", &["particle_distance"]),
                 ("pattern.lock", &["locked"]),
             ],
         ),
@@ -125,4 +126,29 @@ fn piece_schema_has_the_placement_group_with_its_defaults() {
         Some(Value::Rotation(DVec3::ZERO))
     );
     assert_eq!(SECTION_VERSION, 1);
+}
+
+/// The piece schema holds the simulation group, after the placement group, with the particle
+/// distance in millimetres.
+#[test]
+fn piece_schema_has_the_simulation_group_with_the_particle_distance() {
+    let cat = pattern_catalog();
+    let schema = &cat.kind(&PatternKinds::new().piece).unwrap().params;
+    let ids: Vec<String> = schema.groups().iter().map(|g| g.id.to_string()).collect();
+    let placement = ids.iter().position(|id| id == GROUP_PLACEMENT).unwrap();
+    assert_eq!(ids[placement + 1], GROUP_SIMULATION);
+    let group = &schema.groups()[placement + 1];
+    assert_eq!(group.label, "Simulation");
+    let names: Vec<String> = group.params.iter().map(|p| p.to_string()).collect();
+    assert_eq!(names, ["particle_distance"]);
+    let def = schema.get(&pn("particle_distance")).unwrap();
+    assert_eq!(
+        def.ty,
+        ParamType::Number {
+            unit: Unit::Millimetre,
+            min: 5.0,
+            max: 50.0
+        }
+    );
+    assert_eq!(def.default, Some(Value::mm(20.0)));
 }
