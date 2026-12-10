@@ -20,6 +20,7 @@ use seamwright_cmd::{
     Mod, PanelId, PickKind, Platform, RegistryError, Session, ToolId, ToolInput,
 };
 use seamwright_doc::{ParamName, ParamType, ParamValues, Value};
+use seamwright_sim::SimControl;
 
 use crate::button_row;
 use crate::canvas::{
@@ -303,6 +304,8 @@ pub struct ShellApp {
     /// What the 3D view reported in its last frame.
     #[cfg(test)]
     view3d: View3dShared,
+    /// The cloth runs of the open documents.
+    sim: SimControl,
     /// The file the canvas settings are saved to. It stays untouched when it could not be read.
     canvas_file: SettingsFile,
     /// The panel each show-or-hide command belongs to.
@@ -430,7 +433,8 @@ impl ShellApp {
         let canvas = CanvasShared::default();
         let view3d = View3dShared::default();
         let extra: Vec<&dyn Mod> = config.mods.iter().map(|a_mod| a_mod.as_ref()).collect();
-        let (registry, toggles) = assemble_registry(&extra, &bus, &canvas, &view3d)?;
+        let sim = SimControl::new();
+        let (registry, toggles) = assemble_registry(&extra, &bus, &canvas, &view3d, &sim)?;
         let registry = Arc::new(registry);
         let mut ui_mods: Vec<Box<dyn UiMod>> = vec![
             Box::new(ShellUiMod),
@@ -514,6 +518,7 @@ impl ShellApp {
             canvas,
             #[cfg(test)]
             view3d,
+            sim,
             canvas_file,
             toggles,
             dock,
@@ -578,6 +583,10 @@ impl ShellApp {
             .input(|input| input.pointer.latest_pos())
             .filter(|at| ctx.layer_id_at(*at) == Some(layer));
         self.sync_theme(ui.ctx());
+        // Runs before any command of this frame so that a command sees the run as the last
+        // frame's edits left it; a command's own pending edit stops the worker first.
+        self.sim
+            .sync(&mut self.session, self.preferences.resume_simulation);
         self.dispatch_shortcuts(ui.ctx());
         let mut effects = Vec::new();
         let drawn = self.draw(ui, &mut effects);
@@ -827,7 +836,10 @@ impl ShellApp {
         let on_top = self.prompt.is_none() && self.palette.is_none() && !dialog_open;
         let theme = self.preferences.theme;
         let preferences = match self.preferences_window.as_mut() {
-            Some(window) => window.show(ui.ctx(), env, theme, on_top),
+            Some(window) => {
+                let resume = self.preferences.resume_simulation;
+                window.show(ui.ctx(), env, theme, resume, on_top)
+            }
             None => PrefsAnswer::default(),
         };
         let strings = env.strings;
@@ -924,6 +936,7 @@ impl ShellApp {
             PrefsChange::Length(unit) => self.preferences.units.length = unit,
             PrefsChange::Angle(unit) => self.preferences.units.angle = unit,
             PrefsChange::Navigation(map) => self.preferences.navigation = map,
+            PrefsChange::ResumeSimulation(resume) => self.preferences.resume_simulation = resume,
             PrefsChange::Bind { chord, action } => {
                 self.session.keymap_mut().bind(chord, action);
                 self.record_keymap();
@@ -1963,6 +1976,12 @@ impl ShellApp {
     #[cfg(test)]
     pub(crate) fn canvas_status(&self) -> Option<crate::canvas::CanvasStatus> {
         self.canvas.status()
+    }
+
+    /// The cloth runs of the open documents.
+    #[cfg(test)]
+    pub(crate) fn sim(&self) -> &SimControl {
+        &self.sim
     }
 
     /// The screen rectangle the 3D view drew in last frame, or `None` before its first frame.

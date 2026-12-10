@@ -214,6 +214,19 @@ fn the_navigation_page_toggles_the_orbit_side_switch() {
     assert!(!stored_prefs(&shell).navigation.orbit_side_switches_free);
 }
 
+/// The Simulation page's check box turns the resume preference on and off.
+#[test]
+fn the_resume_simulation_box_sets_the_preference() {
+    let mut shell = Shell::start();
+    open_page(&mut shell, "Simulation");
+    let label = "Resume simulation after a 2D edit";
+    assert!(!shell.app().preferences().resume_simulation);
+    shell.click(label);
+    assert!(stored_prefs(&shell).resume_simulation);
+    shell.click(label);
+    assert!(!stored_prefs(&shell).resume_simulation);
+}
+
 /// A preferences file that could not be read is not written after changes.
 #[test]
 fn an_unwritable_preferences_file_is_left_alone_after_changes() {

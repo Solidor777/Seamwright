@@ -14,6 +14,8 @@ use seamwright_doc::{
 use super::*;
 use crate::canvas::CanvasShared;
 use crate::fixtures::{Shell, kind_grouped};
+use seamwright_sim::SimControl;
+
 use crate::shell_mod::{CMD_TOGGLE_PANEL_PREFIX, ShellBus, assemble_registry};
 use crate::view3d::View3dShared;
 use crate::{AngleUnit, LengthUnit};
@@ -30,6 +32,7 @@ fn program_registry() -> Registry {
         &ShellBus::default(),
         &CanvasShared::default(),
         &View3dShared::default(),
+        &SimControl::new(),
     )
     .unwrap()
     .0

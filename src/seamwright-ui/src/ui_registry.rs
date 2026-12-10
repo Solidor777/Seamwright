@@ -1339,6 +1339,14 @@ impl UiRegistry {
         self.placed.contains(command)
     }
 
+    /// Whether `command` is a button in the grid of any panel.
+    pub(crate) fn is_in_a_grid(&self, command: &CommandId) -> bool {
+        self.panel_toolbars
+            .values()
+            .flatten()
+            .any(|(action, _)| matches!(action, Action::Command(id) if id == command))
+    }
+
     /// Whether a mod placed `tool` in a section.
     ///
     /// # Examples

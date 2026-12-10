@@ -16,6 +16,7 @@ use seamwright_doc::{
     Message, ParamDef, ParamName, ParamSchema, ParamType, ParamValues, QualifiedName, SchemaError,
     Value,
 };
+use seamwright_sim::{SimControl, SimMod};
 
 use crate::canvas::{CanvasMod, CanvasShared};
 use crate::view_mod::ViewMod;
@@ -137,7 +138,7 @@ pub(crate) fn toggle_panel_command(panel: &PanelId) -> CommandId {
 
 /// The registry the program runs on, and the panel each show-or-hide command belongs to.
 ///
-/// The registry holds the built-in mods, the shell mod, the canvas mod, the 3D view mod, the view mod and then `extra`. The shell mod can list
+/// The registry holds the built-in mods, the simulation mod, the shell mod, the canvas mod, the 3D view mod, the view mod and then `extra`. The shell mod can list
 /// the panels of the mods after it only once they have registered, so the registry is built
 /// twice: once to read the panels outside the centre, and again with one show-or-hide command
 /// for each.
@@ -146,20 +147,23 @@ pub(crate) fn assemble_registry(
     bus: &ShellBus,
     canvas: &CanvasShared,
     view3d: &View3dShared,
+    sim: &SimControl,
 ) -> Result<(Registry, BTreeMap<CommandId, PanelId>), RegistryError> {
     let builtin = builtin_mods();
+    let sim_mod = SimMod::new(sim.clone());
     let canvas_mod = CanvasMod::new(canvas.clone());
     let view3d_mod = View3dMod::new(view3d.clone(), canvas.clone());
     let view_mod = ViewMod::new(bus.clone());
     let build = |shell: &ShellMod| {
         let before = builtin.iter().map(|a_mod| a_mod.as_ref());
         let shell: &dyn Mod = shell;
+        let sim_mod: &dyn Mod = &sim_mod;
         let canvas_mod: &dyn Mod = &canvas_mod;
         let view3d_mod: &dyn Mod = &view3d_mod;
         let view_mod: &dyn Mod = &view_mod;
         Registry::from_mods(
             before
-                .chain([shell, canvas_mod, view3d_mod, view_mod])
+                .chain([sim_mod, shell, canvas_mod, view3d_mod, view_mod])
                 .chain(extra.iter().copied()),
         )
     };

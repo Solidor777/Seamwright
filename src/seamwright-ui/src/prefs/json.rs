@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The preferences as the body of a settings file.
 //!
-//! The body holds `theme`, `language`, `units`, `keymap` and `navigation`. A chord is written
+//! The body holds `theme`, `language`, `units`, `keymap`, `navigation` and `resume_simulation`. A chord is written
 //! as `KeyChord`'s canonical text, and an action as `command:<id>` or `tool:<id>`.
 
 use seamwright_cmd::{Action, CommandId, Key, KeyChord, Modifiers, ToolId};
@@ -138,6 +138,7 @@ pub(crate) fn to_json(preferences: &Preferences) -> Map<String, Json> {
         units,
         keymap,
         navigation,
+        resume_simulation,
     } = preferences;
     let bound = keymap.bound.iter().map(
         |(chord, action)| json!({ "chord": chord.to_string(), "action": action_text(action) }),
@@ -166,6 +167,10 @@ pub(crate) fn to_json(preferences: &Preferences) -> Map<String, Json> {
             "wheel": wheel_id(navigation.wheel),
             "orbit_side_switches_free": navigation.orbit_side_switches_free,
         }),
+    );
+    body.insert(
+        "resume_simulation".to_owned(),
+        Json::from(*resume_simulation),
     );
     body
 }
@@ -220,6 +225,15 @@ fn navigation_from(body: &Map<String, Json>) -> Option<NavigationMap> {
     })
 }
 
+/// The resume-simulation choice in `body`: `Some(false)` when it is absent, so a file saved
+/// before the choice existed keeps its other values, and `None` when it is not a boolean.
+fn resume_simulation_from(body: &Map<String, Json>) -> Option<bool> {
+    match body.get("resume_simulation") {
+        None => Some(false),
+        Some(member) => member.as_bool(),
+    }
+}
+
 /// The preferences in the body of a settings file.
 ///
 /// A field that is absent, or has a value outside its set, is an error that names the field.
@@ -232,5 +246,7 @@ pub(crate) fn from_json(body: &Map<String, Json>) -> Result<Preferences, String>
         units: units_from(body).ok_or_else(|| refused("units"))?,
         keymap: keymap_from(body).ok_or_else(|| refused("keymap"))?,
         navigation: navigation_from(body).ok_or_else(|| refused("navigation"))?,
+        resume_simulation: resume_simulation_from(body)
+            .ok_or_else(|| refused("resume_simulation"))?,
     })
 }
