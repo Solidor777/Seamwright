@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use egui::{Event, Key, Label, MouseWheelUnit, PointerButton, Pos2, Sense, Ui, UiBuilder};
 use glam::{DMat3, DVec2, DVec3, dvec2};
-use seamwright_cmd::builtin::CMD_TRANSFORM;
 use seamwright_cmd::builtin::pattern::{CMD_COPY, CMD_UNLOCK};
+use seamwright_cmd::builtin::{CMD_DELETE, CMD_TRANSFORM};
 use seamwright_cmd::{CommandId, DocumentHandle, Selection, Session};
 use seamwright_doc::pattern::PieceView;
 use seamwright_doc::scene::{is_locked, placement_values, solid_of};
@@ -23,12 +23,13 @@ use seamwright_render::view3d::{
     View3dScene, bounding_sphere, first_hit, frame, orbit, orbit_pivot, pan, pick,
     selection_centre, zoom,
 };
-use seamwright_sim::{CMD_RESET, Grab, SimControl, Snapshot};
+use seamwright_sim::{CMD_ADD_PIN, CMD_RESET, Grab, SimControl, Snapshot};
 
 use super::cloth::ClothLayer;
 use super::grab::GrabDrag;
 use super::paint::paint_gpu;
-use super::{CMD_TRANSFORM_TOOL, View3dShared, after_click};
+use super::pins::{PinClick, pin_click};
+use super::{CMD_PIN_TOOL, CMD_TRANSFORM_TOOL, View3dShared, after_click};
 use crate::canvas::{CLICK_SLOP_POINTS, CanvasSettings, CanvasShared, wheel_factor};
 use crate::document_area::{paste_entry, selection_entries, show_context_menu_opened};
 use crate::menu::plain_entry;
@@ -979,6 +980,10 @@ impl PanelView for View3dView {
                     CommandId::parse(CMD_TRANSFORM_TOOL)
                         .expect("the command id constant is a qualified name"),
                 ),
+                None if self.shared.pin_on() => cx.invoke(
+                    CommandId::parse(CMD_PIN_TOOL)
+                        .expect("the command id constant is a qualified name"),
+                ),
                 None => {}
             }
         }
@@ -1040,22 +1045,53 @@ impl PanelView for View3dView {
             && let Some(built) = &self.built
         {
             let ray = camera.ray(local(at), viewport);
-            let hit = pick_nearest(&built.pickable, &self.cloth, &ray);
-            let toggle = ui.input(|input| {
-                input.events.iter().any(|event| {
-                    matches!(
-                        event,
-                        Event::PointerButton {
-                            button: PointerButton::Primary,
-                            pressed: false,
-                            modifiers,
-                            ..
-                        } if modifiers.shift
-                    )
-                })
-            });
-            let selection = after_click(&built.key.selection, hit, toggle);
-            cx.set_selection(Selection::from_ids(selection));
+            if self.shared.pin_on() {
+                let document = cx
+                    .session()
+                    .active_document()
+                    .map(|open| open.editor().document());
+                match document.and_then(|document| pin_click(&self.cloth, document, &ray)) {
+                    Some(PinClick::Remove(pin)) => {
+                        let objects =
+                            ParamValues::from([(name("objects"), Value::RefList(vec![pin]))]);
+                        let command = CommandId::parse(CMD_DELETE)
+                            .expect("the command id constant is a qualified name");
+                        cx.run_command(command, objects, None);
+                    }
+                    Some(PinClick::Add {
+                        piece,
+                        anchor,
+                        held,
+                    }) => {
+                        let params = ParamValues::from([
+                            (name("piece"), Value::Ref(Some(piece))),
+                            (name("anchor"), Value::Point(anchor)),
+                            (name("held"), Value::Point3(held)),
+                        ]);
+                        let command = CommandId::parse(CMD_ADD_PIN)
+                            .expect("the command id constant is a qualified name");
+                        cx.run_command(command, params, None);
+                    }
+                    None => {}
+                }
+            } else {
+                let hit = pick_nearest(&built.pickable, &self.cloth, &ray);
+                let toggle = ui.input(|input| {
+                    input.events.iter().any(|event| {
+                        matches!(
+                            event,
+                            Event::PointerButton {
+                                button: PointerButton::Primary,
+                                pressed: false,
+                                modifiers,
+                                ..
+                            } if modifiers.shift
+                        )
+                    })
+                });
+                let selection = after_click(&built.key.selection, hit, toggle);
+                cx.set_selection(Selection::from_ids(selection));
+            }
         }
 
         let on = self.menu;

@@ -41,6 +41,7 @@ mod cloth;
 mod commands;
 mod grab;
 mod paint;
+mod pins;
 mod view;
 
 #[cfg(test)]
@@ -59,6 +60,9 @@ pub(crate) const PANEL_VIEW3D: &str = "view3d.main";
 
 /// The id of the command that turns the Transform tool on and off.
 pub(crate) const CMD_TRANSFORM_TOOL: &str = "view3d.transform_tool";
+
+/// The id of the command that turns the pin tool on and off.
+pub(crate) const CMD_PIN_TOOL: &str = "view3d.pin_tool";
 
 /// The id of the command that makes the gizmo move the selection.
 pub(crate) const CMD_GIZMO_MOVE: &str = "view3d.gizmo_move";
@@ -88,6 +92,8 @@ struct State {
     mode: GizmoMode,
     /// Whether the Transform tool is on, which is when the gizmo shows.
     tool_on: bool,
+    /// Whether the pin tool is on. It and the Transform tool are never both on.
+    pin_on: bool,
     /// The last scene the view built and the snapshot it drew running cloth from.
     #[cfg(test)]
     drawn: Option<(Arc<View3dScene>, Option<Arc<Snapshot>>)>,
@@ -99,6 +105,7 @@ impl Default for State {
             rect: None,
             mode: GizmoMode::Move,
             tool_on: false,
+            pin_on: false,
             #[cfg(test)]
             drawn: None,
         }
@@ -148,17 +155,38 @@ impl View3dShared {
         self.inner().tool_on
     }
 
-    /// Sets what the gizmo does to the selection and turns the Transform tool on.
+    /// Whether the pin tool is on.
+    pub(crate) fn pin_on(&self) -> bool {
+        self.inner().pin_on
+    }
+
+    /// Sets what the gizmo does to the selection and turns the Transform tool on and the pin tool
+    /// off.
     fn select_mode(&self, mode: GizmoMode) {
         let mut state = self.inner();
         state.mode = mode;
         state.tool_on = true;
+        state.pin_on = false;
     }
 
-    /// Turns the Transform tool off when it is on and on when it is off.
+    /// Turns the Transform tool off when it is on and on when it is off; turning it on turns the
+    /// pin tool off.
     fn toggle_tool(&self) {
         let mut state = self.inner();
         state.tool_on = !state.tool_on;
+        if state.tool_on {
+            state.pin_on = false;
+        }
+    }
+
+    /// Turns the pin tool off when it is on and on when it is off; turning it on turns the
+    /// Transform tool off.
+    fn toggle_pin(&self) {
+        let mut state = self.inner();
+        state.pin_on = !state.pin_on;
+        if state.pin_on {
+            state.tool_on = false;
+        }
     }
 }
 
@@ -286,6 +314,16 @@ impl Mod for View3dMod {
                 Ok(())
             })
             .with_checked(CheckKind::Toggle, move |_session| reader.tool_on()),
+        )?;
+        let (pin_toggler, pin_reader) = (self.shared.clone(), self.shared.clone());
+        let pin =
+            CommandId::parse(CMD_PIN_TOOL).expect("the command id constants are qualified names");
+        registrar.command(
+            CommandDef::new(pin, "Pin Tool", move |_context, _params| {
+                pin_toggler.toggle_pin();
+                Ok(())
+            })
+            .with_checked(CheckKind::Toggle, move |_session| pin_reader.pin_on()),
         )?;
         let apply =
             CommandId::parse(CMD_APPLY_VIEW).expect("the command id constants are qualified names");
@@ -417,6 +455,7 @@ impl UiMod for View3dUiMod {
         registrar.toolbar_dropdown(&tool, &modes)?;
         registrar.panel_toolbar_item(&panel, &parse(CMD_SIMULATE), Icon::PLAY)?;
         registrar.panel_toolbar_item(&panel, &parse(CMD_RESET), Icon::ARROW_ROTATE_LEFT)?;
+        registrar.panel_toolbar_item(&panel, &parse(CMD_PIN_TOOL), Icon::THUMBTACK)?;
         let dropdown = |name: &str| QualifiedName::parse(name).expect("the bar name is qualified");
         let camera = BarEntries::Built(Arc::new(camera_entries));
         registrar.bar_dropdown(

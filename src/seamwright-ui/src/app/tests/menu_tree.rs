@@ -211,11 +211,12 @@ fn the_tools_menu_is_laid_out_as_designed() {
     assert_eq!(menu_outline(Menu::Tools), expected);
 }
 
-/// Simulate and Reset Cloth are in the 3D view's grid and in no menu.
+/// Simulate, Reset Cloth and the pin tool are in the 3D view's grid and in no menu.
 #[test]
-fn simulate_and_reset_are_in_the_3d_grid_and_no_menu() {
+fn simulate_reset_and_pin_are_in_the_3d_grid_and_no_menu() {
     let lines = menu_outline(Menu::Tools);
     assert!(!lines.iter().any(|line| line.contains("sim.")));
+    assert!(!lines.iter().any(|line| line.contains("pin_tool")));
     let shell = Shell::start();
     let panel = PanelId::parse("view3d.main").unwrap();
     let items = shell.app().ui_registry().panel_toolbar_items(&panel);
@@ -226,7 +227,8 @@ fn simulate_and_reset_are_in_the_3d_grid_and_no_menu() {
             Action::Tool(id) => id.to_string(),
         })
         .collect();
-    assert!(grid.ends_with(&["sim.simulate".to_owned(), "sim.reset".to_owned()]));
+    let tail = ["sim.simulate", "sim.reset", "view3d.pin_tool"].map(str::to_owned);
+    assert!(grid.ends_with(&tail));
 }
 
 /// The Piece menu: creation, transforms with the Nudge submenu, locking.

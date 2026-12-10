@@ -117,9 +117,11 @@ impl Icon {
     pub const PLAY: Icon = Icon('\u{f04b}');
     /// A circular arrow turning back, for the Reset Cloth button.
     pub const ARROW_ROTATE_LEFT: Icon = Icon('\u{f0e2}');
+    /// Thumbtack, the pin tool.
+    pub const THUMBTACK: Icon = Icon('\u{f08d}');
 
     /// Every icon the interface ships.
-    pub const ALL: [Icon; 38] = [
+    pub const ALL: [Icon; 39] = [
         Icon::NEW,
         Icon::OPEN,
         Icon::SAVE,
@@ -158,6 +160,7 @@ impl Icon {
         Icon::EXPAND,
         Icon::PLAY,
         Icon::ARROW_ROTATE_LEFT,
+        Icon::THUMBTACK,
     ];
 }
 

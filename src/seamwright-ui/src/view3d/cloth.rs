@@ -6,13 +6,17 @@
 //! positions of the run's latest snapshot replace the stored ones, so the view shows the running
 //! cloth without the document changing. A pin is a sphere of `PIN_RADIUS_MM` at its held point.
 
-use glam::DVec3;
+use std::sync::Arc;
+
+use super::grab::nearest_corner;
+use glam::{DVec2, DVec3};
 use seamwright_cmd::Selection;
 use seamwright_doc::cloth::{ClothKinds, PinView};
 use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::{Document, ObjectId};
 use seamwright_geom::{Aabb3, Ray3, Solid, SolidShape};
 use seamwright_render::view3d::{ClothHit, PIN_RADIUS_MM, SceneCloth, ScenePin, pick_cloth};
+use seamwright_sim::mesh::PieceMesh;
 use seamwright_sim::{FlatMeshes, Snapshot, piece_cloths};
 
 /// One pin as picked: its id, its centre in world millimetres and its marker sphere.
@@ -24,6 +28,8 @@ pub(crate) struct ClothLayer {
     meshes: FlatMeshes,
     /// The last built cloths with the id of their piece.
     cloths: Vec<(ObjectId, SceneCloth)>,
+    /// The meshes of the last built cloths, which give the pattern position of each vertex.
+    meshes_built: Vec<(ObjectId, Arc<PieceMesh>)>,
     /// The last built pins.
     pins: Vec<PinBody>,
 }
@@ -34,6 +40,7 @@ impl ClothLayer {
         ClothLayer {
             meshes: FlatMeshes::new(),
             cloths: Vec::new(),
+            meshes_built: Vec::new(),
             pins: Vec::new(),
         }
     }
@@ -49,7 +56,12 @@ impl ClothLayer {
         snapshot: Option<&Snapshot>,
     ) -> (Vec<SceneCloth>, Vec<ScenePin>) {
         let geometry = PatternGeometry::build(document);
-        self.cloths = piece_cloths(document, &geometry, &mut self.meshes)
+        let built = piece_cloths(document, &geometry, &mut self.meshes);
+        self.meshes_built = built
+            .iter()
+            .map(|cloth| (cloth.piece, Arc::clone(&cloth.mesh)))
+            .collect();
+        self.cloths = built
             .into_iter()
             .map(|cloth| {
                 let running = snapshot
@@ -133,6 +145,15 @@ impl ClothLayer {
             *cloth.triangles.get(hit.triangle)?,
             cloth.positions.as_slice(),
         ))
+    }
+
+    /// The mesh vertex of the triangle `hit` met that lies nearest the hit point: its position in
+    /// the piece's pattern plane and its drawn position in the world, both in millimetres.
+    pub(crate) fn nearest_vertex(&self, hit: &ClothHit) -> Option<(DVec2, DVec3)> {
+        let (triangle, positions) = self.triangle(hit)?;
+        let (_, mesh) = self.meshes_built.iter().find(|(id, _)| *id == hit.piece)?;
+        let vertex = nearest_corner(hit.point, triangle, positions) as usize;
+        Some((*mesh.vertices.get(vertex)?, positions[vertex]))
     }
 
     /// The nearest cloth triangle under `ray` among the last built cloths, from either side.
