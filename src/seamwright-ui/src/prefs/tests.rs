@@ -47,6 +47,7 @@ fn preferences_round_trip_through_json() {
             wheel: WheelAction::Pan,
             ..NavigationMap::default()
         },
+        resume_simulation: true,
     };
     assert_eq!(from_json(&to_json(&p)), Ok(p));
 }
@@ -74,6 +75,24 @@ fn a_preferences_file_without_the_orbit_side_switch_reads_it_as_off() {
     let read = from_json(&body).unwrap();
     assert!(!read.navigation.orbit_side_switches_free);
     assert_eq!(read, p);
+}
+
+/// A file without the resume-simulation value reads it as off, a written value reads back, and
+/// a value that is not a boolean is refused by name.
+#[test]
+fn resume_simulation_defaults_to_off_and_round_trips() {
+    let mut body = to_json(&Preferences::default());
+    body.remove("resume_simulation");
+    assert!(!from_json(&body).unwrap().resume_simulation);
+    let on = Preferences {
+        resume_simulation: true,
+        ..Preferences::default()
+    };
+    let written = to_json(&on);
+    assert_eq!(written["resume_simulation"], true);
+    assert_eq!(from_json(&written), Ok(on));
+    body.insert("resume_simulation".to_owned(), "yes".into());
+    assert!(from_json(&body).unwrap_err().contains("resume_simulation"));
 }
 
 /// Preferences saved to their settings file load back the same.
@@ -120,7 +139,8 @@ fn the_default_body_has_the_documented_shape() {
             "orbit": { "button": "secondary", "command": false, "control": false, "alt": false, "shift": false, "held_key": null },
             "wheel": "zoom",
             "orbit_side_switches_free": false
-        }
+        },
+        "resume_simulation": false
     });
     assert_eq!(
         serde_json::Value::Object(to_json(&Preferences::default())),

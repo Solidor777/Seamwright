@@ -43,12 +43,20 @@ fn commands_run_from_the_menu(size: Option<(f32, f32)>) {
     for case in cases() {
         let (mut shell, dialogs) = start(size);
         (case.setup)(&mut shell, &dialogs);
+        if case.grid_only {
+            shell.show_panel("view3d.main");
+        }
         let before = Before::of(&shell);
-        click_menu(&mut shell, &case.command);
+        if case.grid_only {
+            let label = shell.palette_label(&case.command);
+            shell.click(&label);
+        } else {
+            click_menu(&mut shell, &case.command);
+        }
         answer_if_prompted(&mut shell, &case);
         assert!(
             case.passes(&shell, &before),
-            "{} from the menu in {size:?}",
+            "{} from the menu or grid in {size:?}",
             case.command
         );
     }

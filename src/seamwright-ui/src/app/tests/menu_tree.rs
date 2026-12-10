@@ -2,7 +2,7 @@
 //! Pins the built-in menu tree: each menu's entries, their order, the separators between groups
 //! and which submenu holds what.
 
-use seamwright_cmd::Action;
+use seamwright_cmd::{Action, PanelId};
 
 use crate::Menu;
 use crate::fixtures::Shell;
@@ -209,6 +209,24 @@ fn the_tools_menu_is_laid_out_as_designed() {
         "  Fail [command pad.fail]",
     ];
     assert_eq!(menu_outline(Menu::Tools), expected);
+}
+
+/// Simulate and Reset Cloth are in the 3D view's grid and in no menu.
+#[test]
+fn simulate_and_reset_are_in_the_3d_grid_and_no_menu() {
+    let lines = menu_outline(Menu::Tools);
+    assert!(!lines.iter().any(|line| line.contains("sim.")));
+    let shell = Shell::start();
+    let panel = PanelId::parse("view3d.main").unwrap();
+    let items = shell.app().ui_registry().panel_toolbar_items(&panel);
+    let grid: Vec<String> = items
+        .iter()
+        .map(|(action, _)| match action {
+            Action::Command(id) => id.to_string(),
+            Action::Tool(id) => id.to_string(),
+        })
+        .collect();
+    assert!(grid.ends_with(&["sim.simulate".to_owned(), "sim.reset".to_owned()]));
 }
 
 /// The Piece menu: creation, transforms with the Nudge submenu, locking.

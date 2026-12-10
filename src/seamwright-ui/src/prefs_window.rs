@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The preferences window: pages for the theme, the language, the display units, the keyboard
-//! shortcuts and the navigation gestures.
+//! shortcuts, the navigation gestures and the simulation.
 //!
 //! A frame draws the window while the session is borrowed read-only. What the user changed is
 //! returned as data, and the shell applies and saves it after the frame.
@@ -37,15 +37,18 @@ enum Page {
     Keyboard,
     /// The navigation gestures.
     Navigation,
+    /// The cloth simulation.
+    Simulation,
 }
 
 /// The pages in the order the list shows them, each with the text of its entry.
-const PAGES: [(Page, Text); 5] = [
+const PAGES: [(Page, Text); 6] = [
     (Page::Appearance, Text::PrefsAppearance),
     (Page::Language, Text::PrefsLanguage),
     (Page::Units, Text::PrefsUnits),
     (Page::Keyboard, Text::PrefsKeyboard),
     (Page::Navigation, Text::PrefsNavigation),
+    (Page::Simulation, Text::PrefsSimulation),
 ];
 
 /// One change the user made in the window.
@@ -61,6 +64,8 @@ pub(crate) enum PrefsChange {
     Angle(AngleUnit),
     /// Use this navigation mapping.
     Navigation(NavigationMap),
+    /// Carry a simulation run on after a 2D edit that changes a flat shape, or stop it.
+    ResumeSimulation(bool),
     /// Bind the chord to the action, taking the chord from any other action that has it.
     Bind {
         /// The chord.
@@ -136,7 +141,7 @@ impl PrefsWindow {
 
     /// Draws the window over `ctx` and returns what the user decided.
     ///
-    /// `theme` is the theme in use. While a chord is being captured, the first key press that
+    /// `theme` is the theme in use and `resume_simulation` the stored simulation choice. While a chord is being captured, the first key press that
     /// makes a chord is taken from the frame's input: Escape cancels the capture, Enter, Space
     /// and Tab are refused, a chord nothing has is bound at once, and a chord another action has waits for the user's
     /// answer. Otherwise Escape closes the window when `escape_closes` is true.
@@ -145,6 +150,7 @@ impl PrefsWindow {
         ctx: &egui::Context,
         env: PanelEnv<'_>,
         theme: ThemeChoice,
+        resume_simulation: bool,
         escape_closes: bool,
     ) -> PrefsAnswer {
         let mut answer = PrefsAnswer::default();
@@ -180,6 +186,9 @@ impl PrefsWindow {
                             Page::Units => units(ui, env, &mut answer),
                             Page::Keyboard => self.keyboard(ui, env, &mut answer),
                             Page::Navigation => navigation(ui, env, &mut answer),
+                            Page::Simulation => {
+                                simulation(ui, env.strings, resume_simulation, &mut answer);
+                            }
                         }
                     });
                 });
@@ -486,6 +495,20 @@ impl ModifierKey {
             ModifierKey::Alt => Text::ModifierAlt,
             ModifierKey::Shift => Text::ModifierShift,
         }
+    }
+}
+
+/// The simulation page: the check box that carries a run on after a 2D edit.
+fn simulation(
+    ui: &mut egui::Ui,
+    strings: &Strings,
+    resume_simulation: bool,
+    answer: &mut PrefsAnswer,
+) {
+    let mut resume = resume_simulation;
+    ui.checkbox(&mut resume, strings.text(Text::PrefsResumeSimulation));
+    if resume != resume_simulation {
+        answer.changes.push(PrefsChange::ResumeSimulation(resume));
     }
 }
 

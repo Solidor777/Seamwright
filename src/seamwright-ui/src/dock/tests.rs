@@ -10,6 +10,8 @@ use super::*;
 use crate::builtin_tables;
 use crate::canvas::CanvasShared;
 use crate::fixtures::{PadMod, ScratchDir, scratch_dir};
+use seamwright_sim::SimControl;
+
 use crate::shell_mod::{ShellBus, assemble_registry};
 use crate::view3d::View3dShared;
 
@@ -61,6 +63,7 @@ fn registry_with(extra: &[&dyn Mod]) -> Registry {
         &ShellBus::default(),
         &CanvasShared::default(),
         &View3dShared::default(),
+        &SimControl::new(),
     )
     .unwrap()
     .0

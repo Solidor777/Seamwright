@@ -439,8 +439,9 @@ impl MenuBar<'_> {
 
     /// One submenu for each namespace that has tools or commands no mod placed, in namespace
     /// order: its unplaced tools, then its unplaced commands, each in registration order. An
-    /// internal command, the show-or-hide command of a panel and the use-layout command are not
-    /// listed: the first has no menu, the others are reached through the lists the skeleton has.
+    /// internal command, the show-or-hide command of a panel, the use-layout command and a command
+    /// that is a button in a panel's grid are not listed: the first has no menu, the others are
+    /// reached through the lists the skeleton has or through the grid.
     fn unplaced_groups(&self) -> Vec<MenuEntry> {
         let registry = self.env.session.registry();
         let mut groups = Vec::new();
@@ -451,6 +452,7 @@ impl MenuBar<'_> {
             let commands = registry.commands().filter(|def| {
                 def.id.namespace() == namespace
                     && !self.placements.is_placed(&def.id)
+                    && !self.placements.is_in_a_grid(&def.id)
                     && !self.env.toggles.contains_key(&def.id)
                     && !is_use_layout(&Action::Command(def.id.clone()))
             });

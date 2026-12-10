@@ -16,6 +16,7 @@ fn shell_session() -> (Session, ShellBus) {
         &bus,
         &CanvasShared::default(),
         &View3dShared::default(),
+        &SimControl::new(),
     )
     .unwrap();
     let mut session = Session::new(Arc::new(registry));
@@ -149,6 +150,7 @@ fn every_non_central_panel_gets_one_stable_toggle_command() {
         &ShellBus::default(),
         &CanvasShared::default(),
         &View3dShared::default(),
+        &SimControl::new(),
     )
     .unwrap();
     let expected: BTreeMap<CommandId, PanelId> = [
@@ -190,6 +192,7 @@ fn layout_and_focus_commands_post_their_requests() {
         &bus,
         &CanvasShared::default(),
         &View3dShared::default(),
+        &SimControl::new(),
     )
     .unwrap();
     let mut s = Session::new(Arc::new(registry));

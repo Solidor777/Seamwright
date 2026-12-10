@@ -173,6 +173,8 @@ fn the_left_grid_keeps_only_its_tools() {
         "scene.add_capsule",
         "scene.add_sphere",
         "view3d.transform_tool",
+        "sim.simulate",
+        "sim.reset",
     ];
     assert_eq!(commands, expected);
 }

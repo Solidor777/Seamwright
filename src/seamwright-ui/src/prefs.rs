@@ -166,11 +166,13 @@ pub struct Preferences {
     pub keymap: KeymapOverrides,
     /// The gestures that move a view.
     pub navigation: NavigationMap,
+    /// Whether a run of the cloth simulation carries on after a 2D edit that changes a flat shape.
+    pub resume_simulation: bool,
 }
 
 impl Default for Preferences {
     /// The system theme, English, millimetres and degrees, the default keymap and the default
-    /// navigation.
+    /// navigation, with the simulation stopping after a 2D edit.
     fn default() -> Preferences {
         Preferences {
             theme: ThemeChoice::default(),
@@ -178,6 +180,7 @@ impl Default for Preferences {
             units: DisplayUnits::default(),
             keymap: KeymapOverrides::default(),
             navigation: NavigationMap::default(),
+            resume_simulation: false,
         }
     }
 }

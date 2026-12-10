@@ -18,6 +18,7 @@ mod canvas;
 mod pattern;
 mod scene;
 mod shell;
+mod sim;
 mod view;
 mod view3d;
 
@@ -102,6 +103,8 @@ pub(super) struct Case {
     /// The typed text for each labelled parameter of the prompt the command opens, if it opens
     /// one.
     pub(super) values: Values,
+    /// Whether the command has no menu entry and is reached by its button in a panel's grid.
+    pub(super) grid_only: bool,
 }
 
 impl Case {
@@ -112,6 +115,7 @@ impl Case {
             setup: |_, _| {},
             check: None,
             values: &[],
+            grid_only: false,
         }
     }
 
@@ -124,6 +128,12 @@ impl Case {
     /// The case, with `values` typed into the prompt the command opens.
     pub(super) fn values(mut self, values: Values) -> Case {
         self.values = values;
+        self
+    }
+
+    /// The case, marked as a command that only a panel's grid button reaches.
+    pub(super) fn grid_only(mut self) -> Case {
+        self.grid_only = true;
         self
     }
 
@@ -145,11 +155,12 @@ impl Case {
 }
 
 /// One case for every command that is not internal: the shell's rows, then the pattern rows,
-/// the scene rows, the 3D view rows, the view rows and the canvas rows.
+/// the scene rows, the simulation rows, the 3D view rows, the view rows and the canvas rows.
 pub(super) fn cases() -> Vec<Case> {
     let mut all = shell::cases();
     all.extend(pattern::cases());
     all.extend(scene::cases());
+    all.extend(sim::cases());
     all.extend(view3d::cases());
     all.extend(view::cases());
     all.extend(canvas::cases());

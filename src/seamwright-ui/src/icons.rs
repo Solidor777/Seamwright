@@ -113,9 +113,13 @@ impl Icon {
     pub const UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER: Icon = Icon('\u{f424}');
     /// Four arrows pointing outwards to the corners, for the Focus button.
     pub const EXPAND: Icon = Icon('\u{f065}');
+    /// A right-pointing triangle, for the Simulate button.
+    pub const PLAY: Icon = Icon('\u{f04b}');
+    /// A circular arrow turning back, for the Reset Cloth button.
+    pub const ARROW_ROTATE_LEFT: Icon = Icon('\u{f0e2}');
 
     /// Every icon the interface ships.
-    pub const ALL: [Icon; 36] = [
+    pub const ALL: [Icon; 38] = [
         Icon::NEW,
         Icon::OPEN,
         Icon::SAVE,
@@ -152,6 +156,8 @@ impl Icon {
         Icon::ROTATE,
         Icon::UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER,
         Icon::EXPAND,
+        Icon::PLAY,
+        Icon::ARROW_ROTATE_LEFT,
     ];
 }
 

@@ -9,6 +9,8 @@ use seamwright_doc::{Message, ParamValues};
 use super::*;
 use crate::builtin_tables;
 use crate::canvas::CanvasShared;
+use seamwright_sim::SimControl;
+
 use crate::shell_mod::{PANEL_PROPERTIES, ShellBus, assemble_registry};
 use crate::view3d::View3dShared;
 
@@ -19,6 +21,7 @@ fn labels_session() -> Session {
         &ShellBus::default(),
         &CanvasShared::default(),
         &View3dShared::default(),
+        &SimControl::new(),
     )
     .unwrap();
     let mut session = Session::new(Arc::new(registry));
