@@ -6,10 +6,11 @@ mod cube;
 mod hanging;
 mod sphere;
 mod stepping;
+mod timing;
 
 use glam::{DVec2, DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
-use seamwright_geom::Solid;
+use seamwright_geom::{Solid, SolidShape};
 
 use super::{SimPiece, SimScene, Solver};
 use crate::fabric::{COTTON, Fabric};
@@ -89,6 +90,21 @@ pub(super) fn horizontal_square_over(
         fabric: COTTON,
     });
     (mesh, solver)
+}
+
+/// A cube of side 200 mm standing on the ground, centred on the Y axis.
+pub(super) fn cube_on_the_ground() -> Solid {
+    Solid::new(
+        SolidShape::Cuboid {
+            width: 200.0,
+            height: 200.0,
+            depth: 200.0,
+        },
+        dvec3(0.0, 0.0, 0.0),
+        dvec3(0.0, 0.0, 0.0),
+        1.0,
+    )
+    .unwrap()
 }
 
 /// The smallest signed distance from any of `positions` to `solid`, millimetres.

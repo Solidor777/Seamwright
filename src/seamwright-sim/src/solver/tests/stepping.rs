@@ -4,7 +4,11 @@
 use glam::{DVec2, dvec3};
 
 use super::{cotton_solver, mean_y, piece, rectangle};
-use crate::solver::{DAMPING_PER_S, GRAVITY_M_S2, Grab, SETTLE_J_PER_KG, TIME_STEP_S};
+use crate::fabric::COTTON;
+use crate::settings::SolverSettings;
+use crate::solver::{
+    DAMPING_PER_S, GRAVITY_M_S2, Grab, SETTLE_J_PER_KG, SimScene, Solver, TIME_STEP_S,
+};
 
 /// A 100 mm square sheet high above any solid, placed upright, with the vertices chosen by `pinned`.
 fn sheet(pinned: impl Fn(DVec2) -> bool) -> crate::solver::Solver {
@@ -123,5 +127,34 @@ fn newton_and_pcg_stay_within_their_limits() {
         let report = solver.step();
         assert!(report.newton_iterations <= 4);
         assert!(report.cg_iterations <= 1600);
+    }
+}
+
+#[test]
+fn solver_new_uses_the_normal_settings() {
+    assert_eq!(sheet(|_| false).settings(), SolverSettings::NORMAL);
+}
+
+#[test]
+fn a_step_stays_within_its_newton_limit() {
+    for settings in [SolverSettings::NORMAL, SolverSettings::FITTING] {
+        let mesh = rectangle(100.0, 100.0, 20.0);
+        let piece = piece(
+            &mesh,
+            |p| dvec3(p.x, 1000.0 + p.y, 0.0),
+            |p| p.y > 99.0 && (p.x < 1.0 || p.x > 99.0),
+        );
+        let mut solver = Solver::with_settings(
+            SimScene {
+                pieces: vec![piece],
+                solids: vec![],
+                fabric: COTTON,
+            },
+            settings,
+        );
+        for _ in 0..100 {
+            let report = solver.step();
+            assert!(report.newton_iterations <= settings.max_newton_iterations);
+        }
     }
 }
