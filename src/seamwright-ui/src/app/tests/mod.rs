@@ -4,6 +4,7 @@
 mod accessibility;
 mod camera_controls;
 mod context_menus;
+mod drape;
 mod exit;
 mod exit_cases;
 mod layouts;
