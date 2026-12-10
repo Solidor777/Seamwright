@@ -119,6 +119,30 @@ fn a_short_press_opens_no_pop_up() {
     assert!(simulate_on(&shell));
 }
 
+/// A held secondary press on the button opens no pop-up and runs nothing.
+#[test]
+fn a_held_secondary_press_opens_no_pop_up() {
+    let mut shell = shell_with_square();
+    let at = shell.rect_of("Simulate").center();
+    shell.press_button_view3d(at, egui::PointerButton::Secondary);
+    shell.advance(HOLD_SECONDS + 0.1);
+    assert!(!shell.has_in_menu("Fitting"));
+    shell.release_button_view3d(at, egui::PointerButton::Secondary);
+    assert!(!shell.has_in_menu("Fitting"));
+    assert!(!simulate_on(&shell));
+}
+
+/// A held press on a disabled Simulate button (no piece to simulate) opens no pop-up.
+#[test]
+fn a_held_press_on_a_disabled_simulate_opens_no_pop_up() {
+    let mut shell = shell_with_view();
+    let at = press_simulate(&mut shell, HOLD_SECONDS + 0.1);
+    assert!(!shell.has_in_menu("Fitting"));
+    shell.release_view3d(at);
+    assert!(!shell.has_in_menu("Fitting"));
+    assert!(!simulate_on(&shell));
+}
+
 /// Picking a mode from the pop-up changes the icon the button shows.
 #[test]
 fn picking_a_mode_changes_the_button_icon() {
