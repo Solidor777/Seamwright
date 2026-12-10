@@ -205,6 +205,7 @@ These rulings come after the plan's approval and override any task text that say
 
 - Simulate, Reset Cloth and the Pin tool have no menu-bar entry: they are tools in the 3D view's grid only ("Simulate and reset cloth should be tools in the 3d view since they only affect the 3d view"). The `tools.simulation` section, the Tools-menu tests and the Pin tool's menu entry and `menu_tree.rs` placement test are dropped from Tasks 17 and 21.
 - Reset Cloth is also in the 3D view's right-click menu ("Reset should also be something we can do via right click in the 3d view"): Task 18 adds it, with the grid button's targets (the selected pieces, or every piece when none is selected) and its disabled reason.
+- `SimControl::sync` runs at the top of `ShellApp::frame`, before the frame's commands, not after them. The `TOOLS_SIMULATION` section does not exist; Task 21 and Task 24 do not use or record it.
 - Task 25's timing check uses a piece that meshes to about 625 vertices, the figure the design states.
 - Task 24's skill steps also record the solver settings per mode, the modes and the hold pop-up (`toolbar_hold_choices`), and the particle distance per piece, in the sim, ui, doc and pattern skills.
 
