@@ -55,6 +55,9 @@ pnpm gate:push
 | `pnpm lint:binary-size` | push | the release binary passes its size budget |
 
 - Gates are retroactive. Nothing is grandfathered: a violation already in the tree is a defect to fix, not a precedent.
+- A gate that changes the state other checks read (a compile, a migration, an asset validation that recompiles) runs after them.
+- The test run at the end of a phase covers the phase's own tests plus the earlier tests that read what it changed, and finishes within 20 minutes. Trim or combine tests to fit.
+- The 20-minute limit is an estimate. Once real phase runs are timed, calibrate it to them.
 - On a crash, read the crash output yourself before reporting.
 
 ## Cross-Platform
