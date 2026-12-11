@@ -83,6 +83,12 @@ Part 3.4 built a pin as a cloth vertex fixed at a point in space (`sim.pin`: `pi
 - Escape or a tool change cancels a started pin. One pin is one undo step.
 - A click on an existing pin selects it (the property panel shows its strength); Delete removes it. The rest of the tool's rules (blocked by a primitive in front, locked pieces) stay as part 3.4 built them.
 
+### Flipping a pin
+
+- A Flip Pin command swaps the two sides of the selected pin: the cloth it held becomes what it is pinned to, and the other cloth becomes the held side, each keeping its own pattern point. One undo step; strength unchanged.
+- It is enabled only when the selected pins are all cloth pinned to cloth (owner: "Only active when cloth is pinned to cloth, since only cloth needs to be able to be pinned to an object, whereas non cloth should never be pulled by a pin"). A pin to a primitive or to space cannot be flipped, so nothing but cloth is ever pulled.
+- It is a button in the 3D view's tool grid, with no menu-bar entry (the 3D-only tools rule); designer's call on placement.
+
 ### Drawing
 
 - Each pin is drawn at its place (its pinned-to point), as now. The held spot is drawn joined to it by a line, so it is clear what is pinned where.
@@ -99,6 +105,7 @@ Part 3.4 built a pin as a cloth vertex fixed at a point in space (`sim.pin`: `pi
 - A second piece is pinned to the first; when both have settled, its pinned spot rests within 1 mm of its place on the first.
 - A piece dropped beside the cube settles on the floor with no vertex below height 0 less the collision thickness.
 - A weak pin lets its corner hang visibly lower than a strong one under the same load.
+- A cloth-to-cloth pin is flipped with the button, and after the next run the other piece's spot is the one that moved; the button is disabled with a pin to the sphere selected.
 - The project is saved and reopened with every pin's target and strength.
 
 ## Calls made by the designer, open to the owner
