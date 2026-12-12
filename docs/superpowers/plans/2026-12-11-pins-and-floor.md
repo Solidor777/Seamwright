@@ -23,9 +23,11 @@
 
 Execution method: parallel
 
-## Buddy-check offer
+## Buddy-check directives
 
-- Task 2 changes the on-disk format (a section version, a migration, a new unit key in the file). The owner decides whether its diff gets the two-reviewer check; no other task changes the file format or concurrency.
+- Plan buddy check: not run (not recommended to the owner at the hand-off).
+- Flagged tasks: 2 (the file format and its migration), 4 (the solver) — the buddy check replaces the group review.
+- Unflagged tasks showing risk signals: single-review.
 
 ## Choices this plan makes
 
@@ -197,7 +199,7 @@ The owner asked that a pin have two sides (the cloth it holds and what it is pin
 pub enum Unit { Dimensionless, Millimetre, Radian, NewtonPerMetre } // symbol "N/m"; file key "n_per_m"
 // seamwright_doc::cloth
 pub const SECTION_VERSION: u32 = 2;
-pub const DEFAULT_PIN_STRENGTH_N_M: f64 = /* S */;
+pub const DEFAULT_PIN_STRENGTH_N_M: f64 = 1_000.0;
 pub const MIN_PIN_STRENGTH_N_M: f64 = 1.0;
 pub const MAX_PIN_STRENGTH_N_M: f64 = 100_000.0;
 pub struct PinView {
