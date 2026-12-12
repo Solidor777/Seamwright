@@ -4,10 +4,12 @@
 //! Every command edit runs the rule, so no command declares what kind of edit it made; the rule
 //! reads it from the document. A piece whose sampled boundary moved as one rigid motion of the
 //! pattern plane stays where it is in the world: the placement absorbs the motion and the stored
-//! mesh and the pins' anchors follow it in the pattern plane. Any other change to a piece's
-//! outline, holes or internal lines puts the piece back to flat at its placement. A placement
-//! changed by the edit itself carries the drape and the pins' pinned points rigidly with the
-//! piece. The flat pattern stays the rest state: the rule never derives a rest shape from a drape.
+//! mesh and the anchors of the pins held on it follow it in the pattern plane, as do the pinned
+//! points of the pins pinned to it. Any other change to a piece's outline, holes or internal lines
+//! puts the piece back to flat at its placement. A placement changed by the edit itself carries the
+//! drape rigidly with the piece and leaves every pin alone, since a pin moves only with what it is
+//! pinned to. A pin whose target no longer exists is removed. The flat pattern stays the rest
+//! state: the rule never derives a rest shape from a drape.
 
 use glam::{DVec2, DVec3};
 use seamwright_cmd::CommandError;
@@ -65,6 +67,15 @@ pub(crate) fn pins_of(document: &Document, piece: ObjectId) -> Vec<(ObjectId, Pi
         .collect()
 }
 
+/// The pin objects pinned to the object `target` in `document` that read, with their ids.
+pub(crate) fn pins_pinned_to(document: &Document, target: ObjectId) -> Vec<(ObjectId, PinView)> {
+    document
+        .objects_of_kind(&ClothKinds::new().pin)
+        .filter_map(|object| Some((object.id(), PinView::read(object).ok()?)))
+        .filter(|(_, view)| view.to == Some(target))
+        .collect()
+}
+
 /// Every point of the sampled boundary of a piece in order: the outline, the holes, then the
 /// internal lines, in millimetres.
 pub(crate) fn flatten(rings: &PieceRings) -> Vec<DVec2> {
@@ -102,7 +113,25 @@ fn remove_orphans(tx: &mut Transaction<'_>) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// Carries the drape and the pins of `piece` from the placement `old` to `new`.
+/// Removes the pins whose target names no object.
+fn remove_pins_without_target(tx: &mut Transaction<'_>) -> Result<(), CommandError> {
+    let to = pn("to");
+    let dangling: Vec<ObjectId> = tx
+        .document()
+        .objects_of_kind(&ClothKinds::new().pin)
+        .filter(|object| match object.value(&to) {
+            Some(Value::Ref(Some(id))) => tx.document().object(*id).is_none(),
+            _ => false,
+        })
+        .map(|object| object.id())
+        .collect();
+    for id in dangling {
+        tx.remove(id)?;
+    }
+    Ok(())
+}
+
+/// Carries the drape of `piece` from the placement `old` to `new`.
 fn carry_with_placement(
     tx: &mut Transaction<'_>,
     piece: ObjectId,
@@ -113,14 +142,13 @@ fn carry_with_placement(
         let positions = points3(view.positions.iter().map(|p| old.carry(new, *p)));
         tx.set(id, &pn("positions"), positions)?;
     }
-    for (id, view) in pins_of(tx.document(), piece) {
-        tx.set(id, &pn("at"), Value::Point3(old.carry(new, view.at)))?;
-    }
     Ok(())
 }
 
 /// Absorbs the rigid 2D motion `motion` of the piece `piece` into its placement and moves the
-/// mesh vertices and pin anchors by it, leaving every world position alone.
+/// mesh vertices, the anchors of the pins held on it and the pinned points of the pins pinned to
+/// it by it, leaving every world position alone. A pinned point keeps its z, which a piece target
+/// does not read.
 fn absorb_motion(
     tx: &mut Transaction<'_>,
     piece: ObjectId,
@@ -144,18 +172,24 @@ fn absorb_motion(
     for (id, view) in pins_of(tx.document(), piece) {
         tx.set(id, &pn("anchor"), Value::Point(motion.apply(view.anchor)))?;
     }
+    for (id, view) in pins_pinned_to(tx.document(), piece) {
+        let moved = motion.apply(view.at.truncate());
+        tx.set(id, &pn("at"), Value::Point3(moved.extend(view.at.z)))?;
+    }
     Ok(())
 }
 
 /// Keeps stored cloth and pins consistent with what the edit did to the pattern.
 ///
-/// Returns at once when no touched object is of a pattern or simulation kind, now or before the
-/// edit. Otherwise it removes the cloth and pins of removed pieces, carries the drape and the
-/// pins' pinned points with a placement the edit changed, removes the cloth of a piece whose
+/// First, when a touched id names no object now, it removes every pin whose target names no
+/// object, whatever the kinds touched. Then it returns when no touched object is of a pattern or
+/// simulation kind, now or before the edit. Otherwise it removes the cloth and pins of removed
+/// pieces, carries the drape with a placement the edit changed (pins stay), removes the cloth of a piece whose
 /// particle distance changed (the interior refinement differs even when the boundary samples do
-/// not), and, for a piece whose sampled boundary changed, either absorbs one rigid 2D motion of every boundary point into the placement (the
-/// piece stays still in 3D) or removes the piece's cloth (the piece is flat at its placement).
-/// Pins keep their anchors in that second case. Nothing is written when nothing changes. Source of
+/// not), and, for a piece whose sampled boundary changed, either absorbs one rigid 2D motion of
+/// every boundary point into the placement (the piece stays still in 3D; its pins' anchors and the
+/// pinned points of the pins pinned to it follow) or removes the piece's cloth (the piece is flat
+/// at its placement). Pins keep their anchors and pinned points in that second case. Nothing is written when nothing changes. Source of
 /// the rigid fit: Kabsch 1976, "A solution for the best rotation to relate two sets of vectors",
 /// through [`rigid_motion`].
 ///
@@ -171,6 +205,9 @@ pub(crate) fn keep_cloth_in_step(tx: &mut Transaction<'_>) -> Result<(), Command
     });
     let mut before = None;
     let any_missing = touched.iter().any(|id| tx.document().object(*id).is_none());
+    if any_missing {
+        remove_pins_without_target(tx)?;
+    }
     if !relevant && any_missing {
         let document = tx.before();
         relevant = touched.iter().any(|id| {

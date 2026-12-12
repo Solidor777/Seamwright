@@ -270,12 +270,25 @@ pub(crate) fn add_pin(
     anchor: DVec2,
     at: DVec3,
 ) -> ObjectId {
+    add_pin_to(session, piece, anchor, None, at)
+}
+
+/// Adds a pin on `piece` at `anchor` (millimetres in the pattern plane) pinned to `to` (or to
+/// space) at `at` (millimetres in the frame of `to`) and returns its id.
+pub(crate) fn add_pin_to(
+    session: &mut Session,
+    piece: ObjectId,
+    anchor: DVec2,
+    to: Option<ObjectId>,
+    at: DVec3,
+) -> ObjectId {
     run(
         session,
         "sim.add_pin",
         &[
             ("piece", Value::Ref(Some(piece))),
             ("anchor", Value::Point(anchor)),
+            ("to", Value::Ref(to)),
             ("at", Value::Point3(at)),
         ],
     );
