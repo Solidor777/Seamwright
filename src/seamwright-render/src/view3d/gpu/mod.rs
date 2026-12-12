@@ -4,7 +4,8 @@
 //! A [`View3dRenderer`] draws a [`View3dScene`] into a render pass its caller supplies, so it runs
 //! inside an egui paint callback or into an offscreen texture. The pass has a depth attachment of
 //! [`DEPTH_FORMAT`] and one sample. Order: the solids and pin markers, then the cloths (lit,
-//! shaded or as wireframe edges, by [`View3dScene::display`]), the ground grid, then the gizmo over
+//! shaded or as wireframe edges, by [`View3dScene::display`]), the scene lines in the pin colour with
+//! depth testing in every display mode, the ground grid, then the gizmo over
 //! all. A cloth has no face culling and its lit normal is turned toward the eye, so both faces are
 //! lit; a vertex normal is the normalised sum of the cross products of the triangles around it,
 //! which weights each triangle by its area (Max 1999, "Weights for computing vertex normals from
@@ -142,6 +143,25 @@ pub struct ScenePin {
     pub selected: bool,
 }
 
+/// A line to draw in world millimetres, depth-tested, in the pin colour.
+///
+/// # Examples
+///
+/// ```
+/// use glam::DVec3;
+/// use seamwright_render::view3d::SceneLine;
+///
+/// let line = SceneLine { from: DVec3::ZERO, to: DVec3::X };
+/// assert_eq!(line.to, DVec3::X);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SceneLine {
+    /// One end of the line, in world millimetres.
+    pub from: DVec3,
+    /// The other end of the line, in world millimetres.
+    pub to: DVec3,
+}
+
 /// Everything the 3D renderer draws: the solids, the cloths, the pins, the gizmo and how they
 /// are shaded.
 ///
@@ -162,6 +182,8 @@ pub struct View3dScene {
     pub cloths: Vec<SceneCloth>,
     /// The pins, drawn as spheres with depth testing.
     pub pins: Vec<ScenePin>,
+    /// The lines, drawn in the pin colour with depth testing in every display mode.
+    pub lines: Vec<SceneLine>,
     /// The gizmo, drawn over the solids.
     pub gizmo: GizmoDrawing,
     /// How the solids are drawn.
@@ -175,6 +197,7 @@ impl Default for View3dScene {
             solids: Vec::new(),
             cloths: Vec::new(),
             pins: Vec::new(),
+            lines: Vec::new(),
             gizmo: GizmoDrawing::default(),
             display: DisplayMode::Lit,
         }
@@ -219,6 +242,8 @@ pub struct View3dRenderer {
     cloths: GrowBuffer,
     /// The edge line list of every solid, cloth and pin, filled only for wireframe display.
     wires: GrowBuffer,
+    /// The line list of the scene's lines, drawn in every display mode.
+    lines: GrowBuffer,
     /// How the uploaded scene draws its solids.
     display: DisplayMode,
     /// The grid line list, written once.
@@ -597,6 +622,7 @@ impl View3dRenderer {
             solids: GrowBuffer::new("view3d solids", SOLID_STRIDE),
             cloths: GrowBuffer::new("view3d cloths", SOLID_STRIDE),
             wires: GrowBuffer::new("view3d wires", FLAT_STRIDE),
+            lines: GrowBuffer::new("view3d lines", FLAT_STRIDE),
             display: DisplayMode::Lit,
             grid,
             grid_count: (grid_data.len() as u64 / FLAT_STRIDE) as u32,
@@ -637,6 +663,13 @@ impl View3dRenderer {
             Vec::new()
         };
         self.wires.write(device, queue, &edges);
+        let mut scene_lines = Vec::new();
+        let line_colour = Rgba(colour_bytes(PIN_COLOUR));
+        for line in &scene.lines {
+            push_flat(&mut scene_lines, line.from, line_colour);
+            push_flat(&mut scene_lines, line.to, line_colour);
+        }
+        self.lines.write(device, queue, &scene_lines);
         let mut lines = Vec::new();
         for line in &scene.gizmo.lines {
             push_flat(&mut lines, line.from, line.colour);
@@ -678,7 +711,7 @@ impl View3dRenderer {
         queue.write_buffer(&self.uniform, 0, &bytes);
     }
 
-    /// Draws the solids and pins, the cloths, the ground grid, then the gizmo into `pass`, which must have a depth
+    /// Draws the solids and pins, the cloths, the wireframe edges, the lines, the ground grid, then the gizmo into `pass`, which must have a depth
     /// attachment of the depth format given to [`View3dRenderer::new`].
     ///
     /// # Examples
@@ -712,6 +745,11 @@ impl View3dRenderer {
             pass.set_pipeline(&self.wire_pipeline);
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..self.wires.count, 0..1);
+        }
+        if let (Some(buffer), true) = (&self.lines.buffer, self.lines.count > 0) {
+            pass.set_pipeline(&self.wire_pipeline);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..self.lines.count, 0..1);
         }
         pass.set_pipeline(&self.grid_pipeline);
         pass.set_vertex_buffer(0, self.grid.slice(..));
