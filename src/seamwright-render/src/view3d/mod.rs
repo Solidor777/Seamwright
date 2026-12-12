@@ -16,7 +16,7 @@ pub use gizmo::{
     Axis, Gizmo, GizmoDrawing, GizmoLine, GizmoMode, GizmoPointer, GizmoSnap, GizmoTriangle, Handle,
 };
 pub use gpu::{
-    DEPTH_FORMAT, MESH_TOLERANCE_MM, PIN_RADIUS_MM, SceneCloth, ScenePin, SceneSolid,
+    DEPTH_FORMAT, MESH_TOLERANCE_MM, PIN_RADIUS_MM, SceneCloth, SceneLine, ScenePin, SceneSolid,
     View3dRenderer, View3dScene,
 };
 pub use navigate::{

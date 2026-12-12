@@ -906,6 +906,7 @@ impl View3dView {
                 .collect(),
             cloths,
             pins,
+            lines: Vec::new(),
             gizmo: gizmo
                 .map(|gizmo| gizmo.drawing(camera, viewport, highlight))
                 .unwrap_or_default(),
