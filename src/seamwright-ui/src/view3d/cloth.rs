@@ -4,7 +4,7 @@
 //!
 //! Every piece is cloth, flat at its 3D placement until a drape is stored. While a run is on the
 //! positions of the run's latest snapshot replace the stored ones, so the view shows the running
-//! cloth without the document changing. A pin is a sphere of `PIN_RADIUS_MM` at its held point.
+//! cloth without the document changing. A pin is a sphere of `PIN_RADIUS_MM` at its pinned point.
 
 use std::sync::Arc;
 
@@ -94,12 +94,12 @@ impl ClothLayer {
         self.pins = document
             .objects_of_kind(&ClothKinds::new().pin)
             .filter_map(|object| {
-                let held = PinView::read(object).ok()?.held;
+                let at = PinView::read(object).ok()?.at;
                 let marker = SolidShape::Sphere {
                     radius: PIN_RADIUS_MM,
                 };
-                let solid = Solid::new(marker, held, DVec3::ZERO, 1.0).ok()?;
-                Some((object.id(), held, solid))
+                let solid = Solid::new(marker, at, DVec3::ZERO, 1.0).ok()?;
+                Some((object.id(), at, solid))
             })
             .collect();
         let pins = self

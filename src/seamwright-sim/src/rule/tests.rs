@@ -81,7 +81,7 @@ fn rotating_a_piece_in_2d_keeps_its_drape_and_pins() {
     let turn = |p: DVec2| pivot + DMat2::from_angle(angle) * (p - pivot);
     let (cloth, pin) = (cloth_view(&session, cloth), pin_view(&session, pin));
     assert_all_close(&cloth.positions, &old_cloth.positions);
-    assert!(pin.held.distance(old_pin.held) <= TOLERANCE_MM);
+    assert!(pin.at.distance(old_pin.at) <= TOLERANCE_MM);
     assert_eq!(cloth.vertices.len(), old_cloth.vertices.len());
     for (new, old) in cloth.vertices.iter().zip(&old_cloth.vertices) {
         assert!(new.distance(turn(*old)) <= TOLERANCE_MM);
@@ -151,7 +151,7 @@ fn typing_a_new_placement_carries_the_drape_and_pins() {
     let (cloth, pin) = (cloth_view(&session, cloth), pin_view(&session, pin));
     let expected: Vec<DVec3> = old_cloth.positions.iter().map(|p| *p + offset).collect();
     assert_all_close(&cloth.positions, &expected);
-    assert!(pin.held.distance(old_pin.held + offset) <= TOLERANCE_MM);
+    assert!(pin.at.distance(old_pin.at + offset) <= TOLERANCE_MM);
     assert_eq!(cloth.vertices, old_cloth.vertices);
     assert_eq!(pin.anchor, old_pin.anchor);
 }
@@ -221,7 +221,7 @@ fn changing_the_particle_distance_makes_the_piece_flat_and_keeps_its_pins() {
     assert!(document(&session).object(cloth).is_none());
     let pin_now = pin_view(&session, pin);
     assert_eq!(pin_now.anchor, old_pin.anchor);
-    assert_eq!(pin_now.held, old_pin.held);
+    assert_eq!(pin_now.at, old_pin.at);
     assert_eq!(undo_len(&session), steps + 1);
     undo(&mut session);
     assert_eq!(document(&session).content(), before.content());

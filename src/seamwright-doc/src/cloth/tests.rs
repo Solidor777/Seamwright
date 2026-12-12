@@ -3,10 +3,14 @@
 
 use glam::{DVec2, DVec3, dvec2};
 
-use super::{ClothError, ClothKinds, ClothView, PinView, cloth_fits};
+use super::{
+    ClothError, ClothKinds, ClothView, DEFAULT_PIN_STRENGTH_N_M, PinView, cloth_fits,
+    migrate_section,
+};
 use crate::fixtures::{cloth_catalog, insert_polygon_piece, insert_rect_piece, msg, square_cloth};
 use crate::pattern::PatternGeometry;
-use crate::{EditError, Editor, ObjectId};
+use crate::scene::{SceneKinds, default_values};
+use crate::{EditError, Editor, KindId, ObjectId, ParamName, ParamValues, Value};
 
 /// An editor on the cloth catalog holding a 100 mm square piece at the corner `min`.
 fn square_editor(min: DVec2) -> (Editor, ObjectId) {
@@ -39,7 +43,9 @@ fn cloth_and_pin_values_round_trip_through_their_views() {
     let pin = PinView {
         piece,
         anchor: dvec2(100.0, 50.0),
-        held: DVec3::new(1.0, 2.0, 3.0),
+        to: None,
+        at: DVec3::new(1.0, 2.0, 3.0),
+        strength_n_m: 250.0,
     };
     let values = pin.values();
     let id = editor
@@ -127,4 +133,129 @@ fn a_cloth_does_not_fit_after_a_corner_moves() {
         &geometry,
         &square_cloth(piece, DVec2::ZERO, 100.0)
     ));
+}
+
+/// Inserts an object of `kind` with its default values and returns its id.
+fn insert_default(editor: &mut Editor, kind: &KindId) -> ObjectId {
+    let values = default_values(kind).unwrap_or_default();
+    editor
+        .edit(&msg("sim.edit"), None, |tx| tx.insert(kind, values))
+        .unwrap()
+}
+
+/// A pin with the target `to` and the strength `strength_n_m` on `piece`.
+fn pin_on(piece: ObjectId, to: Option<ObjectId>, strength_n_m: f64) -> PinView {
+    PinView {
+        piece,
+        anchor: DVec2::ZERO,
+        to,
+        at: DVec3::new(1.0, 2.0, 3.0),
+        strength_n_m,
+    }
+}
+
+/// Inserts `pin` and reads it back, or returns the edit error.
+fn insert_pin(editor: &mut Editor, pin: &PinView) -> Result<PinView, EditError> {
+    let values = pin.values();
+    let id = editor.edit(&msg("sim.edit"), None, |tx| {
+        tx.insert(&ClothKinds::new().pin, values)
+    })?;
+    Ok(PinView::read(editor.document().object(id).unwrap()).unwrap())
+}
+
+/// A pin stores the primitive it is pinned to, the point in that primitive's frame and its strength.
+#[test]
+fn a_pin_reads_its_target_point_and_strength() {
+    let (mut editor, piece) = square_editor(DVec2::ZERO);
+    let cube = insert_default(&mut editor, &SceneKinds::new().cube);
+    let view = insert_pin(&mut editor, &pin_on(piece, Some(cube), 250.0)).unwrap();
+    assert_eq!(
+        view,
+        PinView {
+            piece,
+            anchor: DVec2::ZERO,
+            to: Some(cube),
+            at: DVec3::new(1.0, 2.0, 3.0),
+            strength_n_m: 250.0,
+        }
+    );
+}
+
+/// A pin inserted with only its piece has no target and the default strength.
+#[test]
+fn a_pin_without_a_target_reads_as_a_space_pin_at_default_strength() {
+    let (mut editor, piece) = square_editor(DVec2::ZERO);
+    let values = ParamValues::from([(ParamName::new("piece").unwrap(), Value::Ref(Some(piece)))]);
+    let id = editor
+        .edit(&msg("sim.edit"), None, |tx| {
+            tx.insert(&ClothKinds::new().pin, values)
+        })
+        .unwrap();
+    let view = PinView::read(editor.document().object(id).unwrap()).unwrap();
+    assert_eq!(view.to, None);
+    assert_eq!(view.strength_n_m, DEFAULT_PIN_STRENGTH_N_M);
+}
+
+/// A strength below 1 or above 100,000 newtons per metre is refused and leaves the document alone.
+#[test]
+fn a_pin_strength_outside_one_to_one_hundred_thousand_is_refused() {
+    let (mut editor, piece) = square_editor(DVec2::ZERO);
+    let before = editor.document().clone();
+    for strength in [0.5, 100_001.0] {
+        assert!(insert_pin(&mut editor, &pin_on(piece, None, strength)).is_err());
+    }
+    assert_eq!(editor.document().content(), before.content());
+}
+
+/// A named view is not a place a pin can be pinned to.
+#[test]
+fn a_pin_cannot_be_pinned_to_a_named_view() {
+    let (mut editor, piece) = square_editor(DVec2::ZERO);
+    let view = insert_default(
+        &mut editor,
+        &KindId::parse(crate::scene::KIND_VIEW).unwrap(),
+    );
+    let result = insert_pin(&mut editor, &pin_on(piece, Some(view), 250.0));
+    assert!(matches!(result, Err(EditError::RefTarget { .. })));
+}
+
+/// The values of a pin read back as the same view, for a piece target too.
+#[test]
+fn pin_values_read_back_to_the_same_view() {
+    let (mut editor, piece) = square_editor(DVec2::ZERO);
+    let other = editor
+        .edit(&msg("sim.edit"), None, |tx| {
+            Ok::<_, EditError>(insert_rect_piece(
+                tx,
+                dvec2(500.0, 0.0),
+                dvec2(10.0, 10.0),
+                "B",
+            ))
+        })
+        .unwrap();
+    let pin = pin_on(piece, Some(other), 5_000.0);
+    assert_eq!(insert_pin(&mut editor, &pin), Ok(pin));
+}
+
+/// A version-1 section entry has its pins' `held` renamed to `at`; the cloth entry is untouched.
+#[test]
+fn migrating_version_one_renames_held_to_at() {
+    let cloth = serde_json::json!({
+        "id": 2,
+        "kind": "sim.cloth",
+        "values": {"boundary": {"int": 0}, "positions": {"list": []}},
+    });
+    let json = serde_json::json!({"objects": [
+        {"id": 1, "kind": "sim.pin", "values": {
+            "anchor": {"point_mm": [0.0, 0.0]},
+            "held": {"point3_mm": [4.0, 5.0, 6.0]},
+        }},
+        cloth.clone(),
+    ]});
+    let migrated = migrate_section(1, json).unwrap();
+    let pin = &migrated["objects"][0]["values"];
+    assert_eq!(pin["at"], serde_json::json!({"point3_mm": [4.0, 5.0, 6.0]}));
+    assert!(pin.get("held").is_none());
+    assert_eq!(pin["anchor"], serde_json::json!({"point_mm": [0.0, 0.0]}));
+    assert_eq!(migrated["objects"][1], cloth);
 }

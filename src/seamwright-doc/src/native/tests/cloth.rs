@@ -5,9 +5,12 @@
 use glam::{DVec2, DVec3, dvec2};
 
 use super::section_patched;
-use crate::cloth::{ClothKinds, ClothView, PinView};
+use crate::cloth::{self, ClothKinds, ClothView, DEFAULT_PIN_STRENGTH_N_M, PinView};
 use crate::fixtures::{cloth_catalog, insert_rect_piece, msg, p, pattern_catalog, square_cloth};
-use crate::{EditError, Editor, HistoryDiscardReason, LoadWarning, ObjectId, Value, native};
+use crate::{
+    Catalog, EditError, Editor, HistoryDiscardReason, KindSchema, LoadWarning, Namespace, ObjectId,
+    ParamDef, ParamSchema, ParamType, ParamValues, SectionSchema, Value, native,
+};
 
 /// An editor holding a square piece, its cloth and two pins, with the cloth's positions edited
 /// once so the history touches the cloth. Returns the piece, the cloth and the pins.
@@ -29,7 +32,9 @@ fn draped_editor() -> (Editor, ObjectId, ObjectId, Vec<ObjectId>) {
                 let pin = PinView {
                     piece,
                     anchor,
-                    held,
+                    to: None,
+                    at: held,
+                    strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
                 };
                 pins.push(tx.insert(&kinds.pin, pin.values())?);
             }
@@ -86,7 +91,7 @@ fn cloth_and_pins_round_trip_through_the_native_format() {
         square_cloth(piece, DVec2::ZERO, 100.0).vertices
     );
     let held = PinView::read(loaded.document.object(pins[1]).unwrap()).unwrap();
-    assert_eq!(held.held, DVec3::new(100.0, 0.0, 250.0));
+    assert_eq!(held.at, DVec3::new(100.0, 0.0, 250.0));
     assert_eq!(loaded.history.undo_len(), editor.history().undo_len());
 }
 
@@ -160,4 +165,74 @@ fn a_file_without_the_sim_section_opens_unchanged() {
     assert!(loaded.warnings.is_empty());
     assert_eq!(loaded.document.content(), editor.document().content());
     assert_eq!(loaded.history.undo_len(), editor.history().undo_len());
+}
+
+/// A catalog with the simulation section at version 1 and the earlier pin kind, whose pinned point
+/// is the parameter `held`.
+fn version_one_catalog() -> std::sync::Arc<Catalog> {
+    let mut catalog = (*pattern_catalog()).clone();
+    catalog
+        .add_section(SectionSchema::new(
+            Namespace::new(cloth::NAMESPACE).unwrap(),
+            1,
+        ))
+        .unwrap();
+    let def = |name: &str, ty, default| ParamDef {
+        name: p(name),
+        label: name.to_owned(),
+        ty,
+        default,
+    };
+    let piece = ParamType::Ref {
+        kinds: vec![crate::KindId::parse(crate::pattern::KIND_PIECE).unwrap()],
+        optional: false,
+    };
+    let params = ParamSchema::new(vec![
+        def("piece", piece, None),
+        def("anchor", ParamType::Point, Some(Value::Point(DVec2::ZERO))),
+        def("held", ParamType::Point3, Some(Value::Point3(DVec3::ZERO))),
+    ])
+    .unwrap();
+    catalog
+        .add_kind(KindSchema {
+            id: ClothKinds::new().pin,
+            label: "Pin".to_owned(),
+            params,
+        })
+        .unwrap();
+    std::sync::Arc::new(catalog)
+}
+
+/// A file saved with the earlier pin layout opens its pins as space pins at the default strength,
+/// and its history is dropped with the warning for a migrated section.
+#[test]
+fn a_version_one_file_opens_its_pins_as_space_pins_at_default_strength() {
+    let old = version_one_catalog();
+    let mut editor = Editor::new(old.clone());
+    let pin = editor
+        .edit(&msg("sim.edit"), None, |tx| {
+            let piece = insert_rect_piece(tx, DVec2::ZERO, dvec2(100.0, 100.0), "Square");
+            let values = ParamValues::from([
+                (p("piece"), Value::Ref(Some(piece))),
+                (p("held"), Value::Point3(DVec3::new(10.0, 20.0, 30.0))),
+            ]);
+            tx.insert(&ClothKinds::new().pin, values)
+        })
+        .unwrap();
+    let bytes = native::write(editor.document(), Some(editor.history()), None, &old).unwrap();
+    assert_eq!(editor.history().undo_len(), 1);
+    let loaded = native::read(&bytes, &cloth_catalog()).unwrap();
+    let view = PinView::read(loaded.document.object(pin).unwrap()).unwrap();
+    assert_eq!(view.to, None);
+    assert_eq!(view.at, DVec3::new(10.0, 20.0, 30.0));
+    assert_eq!(view.strength_n_m, DEFAULT_PIN_STRENGTH_N_M);
+    assert_eq!(loaded.history.undo_len(), 0);
+    assert_eq!(
+        loaded.warnings,
+        vec![LoadWarning::HistoryDiscarded {
+            reason: HistoryDiscardReason::SectionMigrated {
+                namespace: Namespace::new(cloth::NAMESPACE).unwrap()
+            }
+        }]
+    );
 }

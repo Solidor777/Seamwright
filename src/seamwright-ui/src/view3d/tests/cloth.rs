@@ -116,7 +116,7 @@ fn clicking_a_pin_selects_it() {
     let params = [
         ("piece", Value::Ref(Some(piece))),
         ("anchor", Value::Point(DVec2::ZERO)),
-        ("held", Value::Point3(middle + DVec3::Z * 20.0)),
+        ("at", Value::Point3(middle + DVec3::Z * 20.0)),
     ];
     shell.run_pattern("sim.add_pin", &params);
     let pin = shell

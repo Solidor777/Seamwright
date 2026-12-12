@@ -95,3 +95,25 @@ fn display_number_shows_decimals_and_suffix() {
     );
     assert_eq!(display_number(&cm, Unit::Dimensionless, 0.5), "0.500");
 }
+
+/// A strength in newtons per metre shows as it is stored, with its symbol and three decimals, under
+/// every length and angle unit.
+#[test]
+fn a_newton_per_metre_value_shows_unconverted_with_its_symbol() {
+    for length in LengthUnit::ALL {
+        for angle in AngleUnit::ALL {
+            let units = DisplayUnits { length, angle };
+            assert_eq!(units.to_display(Unit::NewtonPerMetre, 250.0), 250.0);
+            assert_eq!(units.from_display(Unit::NewtonPerMetre, 250.0), 250.0);
+            assert_eq!(units.suffix(Unit::NewtonPerMetre), "N/m");
+            assert_eq!(
+                units.decimals(Unit::NewtonPerMetre),
+                units.decimals(Unit::Dimensionless)
+            );
+            assert_eq!(
+                crate::units::display_number(&units, Unit::NewtonPerMetre, 250.0),
+                "250.000 N/m"
+            );
+        }
+    }
+}

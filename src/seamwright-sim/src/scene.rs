@@ -45,7 +45,7 @@ pub fn nearest_vertex(mesh: &PieceMesh, anchor: DVec2) -> u32 {
 /// The scene a run starts from: one piece per cloth with its pins bound to vertices, every
 /// primitive of `document` as a solid in object order, and the cotton fabric.
 ///
-/// A `sim.pin` holds the vertex nearest its anchor ([`nearest_vertex`]) at its held position,
+/// A `sim.pin` holds the vertex nearest its anchor ([`nearest_vertex`]) at its pinned point,
 /// millimetres. When two pins bind to one vertex, the pin with the smaller object id holds it.
 ///
 /// # Examples
@@ -69,7 +69,7 @@ pub fn sim_scene(document: &Document, cloths: &[PieceCloth]) -> SimScene {
             for pin in pins.iter().filter(|pin| pin.piece == cloth.piece) {
                 let vertex = nearest_vertex(&cloth.mesh, pin.anchor);
                 if bound.iter().all(|&(held, _)| held != vertex) {
-                    bound.push((vertex, pin.held));
+                    bound.push((vertex, pin.at));
                 }
             }
             SimPiece {

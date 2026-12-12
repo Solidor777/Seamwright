@@ -4,16 +4,19 @@
 //! A `sim.cloth` object stores the mesh of one piece: the 2D vertices in pattern millimetres,
 //! the triangles as vertex indices, the number of leading vertices that lie on the piece's outline
 //! and internal contours, and the draped world positions in millimetres. A `sim.pin` object
-//! stores a held point: the anchor on the piece in pattern millimetres and the world position it is
-//! held at in millimetres. Typed views read both, and [`cloth_fits`] decides whether a stored mesh
-//! still lies on its piece, which the file reader uses to drop a stale mesh.
+//! stores the held spot (the anchor on the piece in pattern millimetres), what the pin is pinned
+//! to (a primitive, another piece or nothing for a point in space), the pinned point in the frame of
+//! that target in millimetres, and the pull strength in newtons per metre. Typed views read both
+//! kinds, [`migrate_section`] reads the layout of an older file, and [`cloth_fits`] decides whether
+//! a stored mesh still lies on its piece, which the file reader uses to drop a stale mesh.
 
 use glam::{DVec2, DVec3};
 
 use crate::pattern::{KIND_PIECE, PatternGeometry};
+use crate::scene::SceneKinds;
 use crate::{
-    KindId, KindSchema, Object, ObjectId, ParamDef, ParamGroup, ParamName, ParamSchema, ParamType,
-    ParamValues, QualifiedName, Value,
+    KindId, KindSchema, Message, Object, ObjectId, ParamDef, ParamGroup, ParamName, ParamSchema,
+    ParamType, ParamValues, QualifiedName, Unit, Value,
 };
 
 #[cfg(test)]
@@ -23,7 +26,16 @@ mod tests;
 pub const NAMESPACE: &str = "sim";
 
 /// The version of the simulation section as stored in a file.
-pub const SECTION_VERSION: u32 = 1;
+pub const SECTION_VERSION: u32 = 2;
+
+/// The strength a new pin pulls with, in newtons per metre.
+pub const DEFAULT_PIN_STRENGTH_N_M: f64 = 1_000.0;
+
+/// The smallest strength a pin may store, in newtons per metre.
+pub const MIN_PIN_STRENGTH_N_M: f64 = 1.0;
+
+/// The largest strength a pin may store, in newtons per metre.
+pub const MAX_PIN_STRENGTH_N_M: f64 = 100_000.0;
 
 /// The id of the cloth kind.
 pub const KIND_CLOTH: &str = "sim.cloth";
@@ -106,6 +118,16 @@ fn piece_ref() -> ParamType {
     }
 }
 
+/// An optional reference to a primitive or a piece: what a pin is pinned to.
+fn pin_target() -> ParamType {
+    let mut kinds: Vec<KindId> = SceneKinds::new().all().into_iter().cloned().collect();
+    kinds.push(kind_id(KIND_PIECE));
+    ParamType::Ref {
+        kinds,
+        optional: true,
+    }
+}
+
 /// A list of `item` values with up to [`MAX_MESH_ITEMS`] items.
 fn list(item: ParamType) -> ParamType {
     ParamType::List {
@@ -129,6 +151,14 @@ fn schema(defs: Vec<ParamDef>, group: ParamGroup) -> ParamSchema {
     ParamSchema::new(defs)
         .and_then(|schema| schema.with_groups(vec![group]))
         .expect("the cloth parameter tables are valid")
+}
+
+/// A strength of `value` newtons per metre as a stored number.
+fn strength_value(value: f64) -> Value {
+    Value::Number {
+        value,
+        unit: Unit::NewtonPerMetre,
+    }
 }
 
 /// The schemas of the cloth kind and the pin kind, in that order.
@@ -181,14 +211,29 @@ pub fn kind_schemas() -> Vec<KindSchema> {
                 ParamType::Point,
                 Some(Value::Point(DVec2::ZERO)),
             ),
+            def("to", "Pinned to", pin_target(), Some(Value::Ref(None))),
             def(
-                "held",
-                "Held at",
+                "at",
+                "Pinned at",
                 ParamType::Point3,
                 Some(Value::Point3(DVec3::ZERO)),
             ),
+            def(
+                "strength",
+                "Strength",
+                ParamType::Number {
+                    unit: Unit::NewtonPerMetre,
+                    min: MIN_PIN_STRENGTH_N_M,
+                    max: MAX_PIN_STRENGTH_N_M,
+                },
+                Some(strength_value(DEFAULT_PIN_STRENGTH_N_M)),
+            ),
         ],
-        group(KIND_PIN, "Pin", &["piece", "anchor", "held"]),
+        group(
+            KIND_PIN,
+            "Pin",
+            &["piece", "anchor", "to", "at", "strength"],
+        ),
     );
     vec![
         KindSchema {
@@ -417,26 +462,37 @@ impl ClothView {
     }
 }
 
-/// A point of a piece held at a world position.
+/// A point of a piece pulled toward a place: a primitive, another piece or a point in space.
 ///
 /// # Examples
 ///
 /// ```
 /// use glam::{DVec2, DVec3};
 /// use seamwright_doc::ObjectId;
-/// use seamwright_doc::cloth::PinView;
+/// use seamwright_doc::cloth::{DEFAULT_PIN_STRENGTH_N_M, PinView};
 ///
-/// let pin = PinView { piece: ObjectId::from_raw(1).unwrap(), anchor: DVec2::ZERO, held: DVec3::Z };
-/// assert_eq!(pin.held.z, 1.0);
+/// let pin = PinView {
+///     piece: ObjectId::from_raw(1).unwrap(),
+///     anchor: DVec2::ZERO,
+///     to: None,
+///     at: DVec3::Z,
+///     strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+/// };
+/// assert_eq!(pin.at.z, 1.0);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PinView {
     /// The piece the pin holds.
     pub piece: ObjectId,
-    /// The held point in the piece's pattern plane, millimetres.
+    /// The held spot in the piece's pattern plane, millimetres.
     pub anchor: DVec2,
-    /// The world position the point is held at, millimetres.
-    pub held: DVec3,
+    /// The primitive or piece the pin is pinned to; `None` pins to a point in space.
+    pub to: Option<ObjectId>,
+    /// The pinned point in millimetres, in the frame of the target: the world for no target, the
+    /// primitive's own frame for a primitive, the target piece's pattern plane (z is 0) for a piece.
+    pub at: DVec3,
+    /// How strongly the pin pulls its spot toward its place, in newtons per metre.
+    pub strength_n_m: f64,
 }
 
 impl PinView {
@@ -471,7 +527,9 @@ impl PinView {
     ///     })
     ///     .unwrap();
     /// let view = cloth::PinView::read(editor.document().object(id).unwrap()).unwrap();
-    /// assert_eq!(view.held, glam::DVec3::ZERO);
+    /// assert_eq!(view.at, glam::DVec3::ZERO);
+    /// assert_eq!(view.to, None);
+    /// assert_eq!(view.strength_n_m, cloth::DEFAULT_PIN_STRENGTH_N_M);
     /// ```
     pub fn read(object: &Object) -> Result<PinView, ClothError> {
         check_kind(object, KIND_PIN)?;
@@ -480,14 +538,27 @@ impl PinView {
             Value::Point(point) => *point,
             _ => return Err(ClothError::BadValue { param: "anchor" }),
         };
-        let held = match value(object, "held")? {
+        let to = match value(object, "to")? {
+            Value::Ref(target) => *target,
+            _ => return Err(ClothError::BadValue { param: "to" }),
+        };
+        let at = match value(object, "at")? {
             Value::Point3(point) => *point,
-            _ => return Err(ClothError::BadValue { param: "held" }),
+            _ => return Err(ClothError::BadValue { param: "at" }),
+        };
+        let strength_n_m = match value(object, "strength")? {
+            Value::Number {
+                value,
+                unit: Unit::NewtonPerMetre,
+            } => *value,
+            _ => return Err(ClothError::BadValue { param: "strength" }),
         };
         Ok(PinView {
             piece,
             anchor,
-            held,
+            to,
+            at,
+            strength_n_m,
         })
     }
 
@@ -498,18 +569,65 @@ impl PinView {
     /// ```
     /// use glam::{DVec2, DVec3};
     /// use seamwright_doc::ObjectId;
-    /// use seamwright_doc::cloth::PinView;
+    /// use seamwright_doc::cloth::{DEFAULT_PIN_STRENGTH_N_M, PinView};
     ///
-    /// let pin = PinView { piece: ObjectId::from_raw(1).unwrap(), anchor: DVec2::ZERO, held: DVec3::Z };
-    /// assert_eq!(pin.values().len(), 3);
+    /// let pin = PinView {
+    ///     piece: ObjectId::from_raw(1).unwrap(),
+    ///     anchor: DVec2::ZERO,
+    ///     to: None,
+    ///     at: DVec3::Z,
+    ///     strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+    /// };
+    /// assert_eq!(pin.values().len(), 5);
     /// ```
     pub fn values(&self) -> ParamValues {
         ParamValues::from([
             (name("piece"), Value::Ref(Some(self.piece))),
             (name("anchor"), Value::Point(self.anchor)),
-            (name("held"), Value::Point3(self.held)),
+            (name("to"), Value::Ref(self.to)),
+            (name("at"), Value::Point3(self.at)),
+            (name("strength"), strength_value(self.strength_n_m)),
         ])
     }
+}
+
+/// Brings the stored simulation section of an older file up to the current layout.
+///
+/// A section of version 1 stores a pin's pinned point as `held`; this renames that member to `at`
+/// in the values of every stored `sim.pin` object and leaves the rest of the entry unchanged. The
+/// pin's `to` and `strength` then take their defaults, so the pin reads as a space pin at the
+/// default strength.
+///
+/// # Errors
+///
+/// None: every stored section of an older version has this layout.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_doc::cloth::migrate_section;
+///
+/// let old = serde_json::json!({"objects": [
+///     {"id": 1, "kind": "sim.pin", "values": {"held": {"point3_mm": [1.0, 2.0, 3.0]}}}
+/// ]});
+/// let new = migrate_section(1, old).unwrap();
+/// assert_eq!(new["objects"][0]["values"]["at"], serde_json::json!({"point3_mm": [1.0, 2.0, 3.0]}));
+/// ```
+pub fn migrate_section(
+    _stored_version: u32,
+    mut json: serde_json::Value,
+) -> Result<serde_json::Value, Message> {
+    for object in json["objects"].as_array_mut().into_iter().flatten() {
+        if object["kind"] != KIND_PIN {
+            continue;
+        }
+        if let Some(values) = object["values"].as_object_mut()
+            && let Some(held) = values.remove("held")
+        {
+            values.insert("at".to_owned(), held);
+        }
+    }
+    Ok(json)
 }
 
 /// Whether the mesh `cloth` still lies on its piece in `geometry`.

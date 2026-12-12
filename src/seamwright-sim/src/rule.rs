@@ -6,7 +6,7 @@
 //! pattern plane stays where it is in the world: the placement absorbs the motion and the stored
 //! mesh and the pins' anchors follow it in the pattern plane. Any other change to a piece's
 //! outline, holes or internal lines puts the piece back to flat at its placement. A placement
-//! changed by the edit itself carries the drape and the pins' held positions rigidly with the
+//! changed by the edit itself carries the drape and the pins' pinned points rigidly with the
 //! piece. The flat pattern stays the rest state: the rule never derives a rest shape from a drape.
 
 use glam::{DVec2, DVec3};
@@ -114,7 +114,7 @@ fn carry_with_placement(
         tx.set(id, &pn("positions"), positions)?;
     }
     for (id, view) in pins_of(tx.document(), piece) {
-        tx.set(id, &pn("held"), Value::Point3(old.carry(new, view.held)))?;
+        tx.set(id, &pn("at"), Value::Point3(old.carry(new, view.at)))?;
     }
     Ok(())
 }
@@ -151,7 +151,7 @@ fn absorb_motion(
 ///
 /// Returns at once when no touched object is of a pattern or simulation kind, now or before the
 /// edit. Otherwise it removes the cloth and pins of removed pieces, carries the drape and the
-/// pins' held positions with a placement the edit changed, removes the cloth of a piece whose
+/// pins' pinned points with a placement the edit changed, removes the cloth of a piece whose
 /// particle distance changed (the interior refinement differs even when the boundary samples do
 /// not), and, for a piece whose sampled boundary changed, either absorbs one rigid 2D motion of every boundary point into the placement (the
 /// piece stays still in 3D) or removes the piece's cloth (the piece is flat at its placement).

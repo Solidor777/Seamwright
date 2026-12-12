@@ -32,6 +32,12 @@ fn constructors_carry_units() {
     assert_eq!(Unit::Dimensionless.symbol(), "");
 }
 
+/// The newton-per-metre unit names itself `N/m`.
+#[test]
+fn newton_per_metre_has_the_symbol_n_per_m() {
+    assert_eq!(Unit::NewtonPerMetre.symbol(), "N/m");
+}
+
 /// Two blobs with the same bytes are equal, whichever allocation holds them.
 #[test]
 fn blobs_compare_by_content() {

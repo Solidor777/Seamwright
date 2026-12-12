@@ -338,14 +338,24 @@ pub(crate) fn insert_internal_polygon(
     contour
 }
 
-/// A catalog with the pattern section and kinds and the simulation section and kinds.
+/// A catalog with the pattern section and kinds, the scene section and kinds, and the simulation
+/// section (with its migration) and kinds.
 pub(crate) fn cloth_catalog() -> Arc<Catalog> {
     let mut catalog = (*pattern_catalog()).clone();
     catalog
-        .add_section(SectionSchema::new(
-            Namespace::new(crate::cloth::NAMESPACE).unwrap(),
-            crate::cloth::SECTION_VERSION,
-        ))
+        .add_section(SectionSchema::new(Namespace::new("scene").unwrap(), 1))
+        .unwrap();
+    for kind in crate::scene::kind_schemas() {
+        catalog.add_kind(kind).unwrap();
+    }
+    catalog
+        .add_section(SectionSchema {
+            migrate: Some(Arc::new(crate::cloth::migrate_section)),
+            ..SectionSchema::new(
+                Namespace::new(crate::cloth::NAMESPACE).unwrap(),
+                crate::cloth::SECTION_VERSION,
+            )
+        })
         .unwrap();
     for kind in crate::cloth::kind_schemas() {
         catalog.add_kind(kind).unwrap();

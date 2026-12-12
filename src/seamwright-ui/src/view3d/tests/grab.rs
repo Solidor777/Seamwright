@@ -85,14 +85,14 @@ fn hanging_shell_with(blocker: bool) -> Shell {
         let at = in_front_of(&shell, GRAB_TARGET, 200.0);
         add(&mut shell, "sphere", at, Some(50.0));
     }
-    for (anchor, held) in [
+    for (anchor, at) in [
         (DVec2::new(0.0, 600.0), dvec3(0.0, 600.0, 300.0)),
         (DVec2::new(600.0, 600.0), dvec3(600.0, 600.0, 300.0)),
     ] {
         let params = [
             ("piece", Value::Ref(Some(piece))),
             ("anchor", Value::Point(anchor)),
-            ("held", Value::Point3(held)),
+            ("at", Value::Point3(at)),
         ];
         shell.run_pattern("sim.add_pin", &params);
     }

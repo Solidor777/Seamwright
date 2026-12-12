@@ -17,14 +17,14 @@ use super::cloth::ClothLayer;
 pub(crate) enum PinClick {
     /// Remove the pin.
     Remove(ObjectId),
-    /// Add a pin on `piece` at the pattern position `anchor`, held at `held` in the world.
+    /// Add a pin on `piece` at the pattern position `anchor`, pinned in space at `at` in the world.
     Add {
         /// The piece whose vertex is pinned.
         piece: ObjectId,
         /// The vertex's position in the piece's pattern plane, in millimetres.
         anchor: DVec2,
         /// The vertex's drawn position in the world, in millimetres.
-        held: DVec3,
+        at: DVec3,
     },
 }
 
@@ -46,10 +46,10 @@ pub(crate) fn pin_click(
         return Some(PinClick::Remove(id));
     }
     let hit = layer.hit(ray, true).filter(|hit| hit.piece == id)?;
-    let (anchor, held) = layer.nearest_vertex(&hit)?;
+    let (anchor, at) = layer.nearest_vertex(&hit)?;
     Some(PinClick::Add {
         piece: hit.piece,
         anchor,
-        held,
+        at,
     })
 }
