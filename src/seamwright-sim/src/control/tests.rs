@@ -20,7 +20,7 @@ use crate::fixtures::{
     add_pin, add_rectangle, document, run, select, sim_session, snapshot, try_run, undo_len,
 };
 use crate::sim_mod::MSG_NO_PIECE;
-use crate::{FlatMeshes, SimControl, SimMode, flat_positions, piece_cloths};
+use crate::{FlatMeshes, SimControl, SimMode, flat_positions, piece_cloths, pin_places};
 
 /// The longest a test waits for the worker, seconds.
 const WAIT_BOUND_S: u64 = 10;
@@ -203,7 +203,7 @@ fn simulate_on_starts_a_run_and_off_writes_one_undo_step() {
 }
 
 #[test]
-fn simulate_off_with_no_change_records_no_step() {
+fn simulate_off_with_every_vertex_pinned_records_one_step_with_the_cloth_at_its_pins() {
     let control = SimControl::new();
     let mut session = sim_session(&control);
     let piece = add_rectangle(&mut session, 40.0, 40.0);
@@ -228,8 +228,19 @@ fn simulate_off_with_no_change_records_no_step() {
     run(&mut session, CMD_SIMULATE, &[]);
     wait_steps(&control, handle, 5);
     run(&mut session, CMD_SIMULATE, &[]);
-    assert_eq!(undo_len(&session), steps);
-    assert!(cloths(&session).is_empty());
+    assert_eq!(undo_len(&session), steps + 1);
+    let document_ref = document(&session);
+    let geometry = PatternGeometry::build(document_ref);
+    let cloths = piece_cloths(document_ref, &geometry, &mut FlatMeshes::new());
+    let placed = pin_places(document_ref, &cloths);
+    assert_eq!(placed.len(), cloths[0].mesh.vertices.len());
+    for pin in placed {
+        assert!(
+            pin.spot.distance(pin.place) < 1.0,
+            "{} from its place",
+            pin.spot.distance(pin.place)
+        );
+    }
 }
 
 #[test]

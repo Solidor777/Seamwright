@@ -5,7 +5,7 @@
 //! search: (1 / 2h^2) (x - xhat)^T M (x - xhat), then (alpha / 2h) (x - xn)^T M (x - xn), then
 //! Psi(x), where h is the time step, xhat = xn + h vn is the inertial prediction, M the lumped
 //! mass matrix, alpha the mass-proportional damping rate and Psi the membrane, bending, gravity,
-//! contact, friction and grab energies. Source: Martin, Thomaszewski, Grinspun and Gross 2011,
+//! contact, friction, pin and grab energies. Source: Martin, Thomaszewski, Grinspun and Gross 2011,
 //! "Example-based elastic materials"; Gast, Schroeder, Stomakhin, Jiang and Teran 2015,
 //! "Optimization integrator for large time steps". Chosen over a single linearised step so that
 //! stiff stretch cannot make the step diverge at 1/240 s. The Newton matrix projects each
@@ -23,9 +23,10 @@ use seamwright_doc::ObjectId;
 use seamwright_geom::Solid;
 
 use crate::contact::{Friction, penalty, targets};
-use crate::energy::{Hinge, Membrane, hinges};
+use crate::energy::{Hinge, Membrane, PinSpring, hinges};
 use crate::fabric::Fabric;
 use crate::linear::{BlockMatrix, pcg, sorted_pairs};
+use crate::place::goal_place;
 use crate::settings::SolverSettings;
 
 /// The time step of the Normal and Fitting settings, seconds.
@@ -73,8 +74,45 @@ pub struct SimPiece {
     pub triangles: Vec<[u32; 3]>,
     /// The world position of each vertex at the start of the run, millimetres.
     pub positions: Vec<DVec3>,
-    /// The pinned vertices with the world position each is held at, millimetres.
-    pub pins: Vec<(u32, DVec3)>,
+    /// The pins that pull vertices of this piece toward their places.
+    pub pins: Vec<SimPin>,
+}
+
+/// A spring from one cloth vertex to a place. Two pins on one vertex both pull.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SimPin {
+    /// The held vertex of the piece.
+    pub vertex: u32,
+    /// Where the pin pulls the vertex.
+    pub goal: PinGoal,
+    /// The spring stiffness, newtons per metre.
+    pub strength_n_m: f64,
+}
+
+/// Where a pin pulls its vertex.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PinGoal {
+    /// A world point, millimetres, before the floor raise.
+    Point(DVec3),
+    /// A point of another piece's cloth, one collision thickness off its front.
+    Cloth {
+        /// The index of the target piece in the scene.
+        piece: usize,
+        /// The vertices of the target's triangle, counter-clockwise in the pattern plane.
+        corners: [u32; 3],
+        /// The barycentric weights of the point in those corners.
+        weights: DVec3,
+    },
+}
+
+/// A pin with its vertex as a global index and its goal as scene piece indices.
+struct SolverPin {
+    /// The held vertex, as an index into the positions of all pieces.
+    vertex: usize,
+    /// Where the pin pulls the vertex.
+    goal: PinGoal,
+    /// The spring of the pin.
+    spring: PinSpring,
 }
 
 /// Everything a run needs: the cloth pieces, the placed solids they collide with, and the fabric.
@@ -116,11 +154,13 @@ struct StepData {
     start: Vec<DVec3>,
     /// The inertial prediction xn + h vn, metres.
     predicted: Vec<DVec3>,
-    /// The penalty target distance of each vertex against each solid, metres; empty for a pinned
-    /// vertex or a scene without solids.
+    /// The penalty target distance of each vertex against each solid and then the floor, metres.
     targets: Vec<Vec<f64>>,
     /// The lagged friction terms of each vertex.
     friction: Vec<Vec<Friction>>,
+    /// The place of each pin of the solver, metres, computed from the positions at the start of
+    /// the step.
+    places: Vec<DVec3>,
 }
 
 /// The deterministic cloth solver of one scene.
@@ -139,8 +179,8 @@ pub struct Solver {
     v: Vec<DVec3>,
     /// The lumped mass of every vertex, kilograms.
     mass: Vec<f64>,
-    /// Whether each vertex is pinned.
-    fixed: Vec<bool>,
+    /// The pins of every piece.
+    pins: Vec<SolverPin>,
     /// The membrane of every non-degenerate triangle with its global vertex indices.
     membranes: Vec<([u32; 3], Membrane)>,
     /// The bending hinges with global vertex indices.
@@ -170,7 +210,7 @@ fn block(h: &[[f64; 9]; 9], k: usize, l: usize) -> DMat3 {
 }
 
 impl Solver {
-    /// A solver for `scene` with the Normal settings; see `Solver::with_settings`. Pinned vertices start at their held positions and every velocity is zero.
+    /// A solver for `scene` with the Normal settings; see `Solver::with_settings`. Every velocity is zero.
     ///
     /// Mass is lumped: each vertex gets a third of the rest area of each triangle it belongs to times
     /// the fabric density. A triangle whose rest area is below 1e-12 square metres carries no
@@ -187,7 +227,7 @@ impl Solver {
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
     /// #     triangles: vec![[0, 1, 2]],
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
-    /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
+    /// #     pins: vec![],
     /// # };
     /// # let mut solver = Solver::new(SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON });
     /// assert_eq!(solver.positions_mm()[0].len(), 3);
@@ -196,8 +236,8 @@ impl Solver {
         Solver::with_settings(scene, SolverSettings::NORMAL)
     }
 
-    /// A solver for `scene` that steps with `settings`. Pinned vertices start at their held
-    /// positions and every velocity is zero; mass is lumped as in `Solver::new`.
+    /// A solver for `scene` that steps with `settings`. Every velocity is zero; mass is lumped as in
+    /// `Solver::new`.
     ///
     /// # Examples
     ///
@@ -210,7 +250,7 @@ impl Solver {
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
     /// #     triangles: vec![[0, 1, 2]],
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
-    /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
+    /// #     pins: vec![],
     /// # };
     /// let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
     /// let solver = Solver::with_settings(scene, SolverSettings::FITTING);
@@ -219,7 +259,7 @@ impl Solver {
     pub fn with_settings(scene: SimScene, settings: SolverSettings) -> Solver {
         let mut x = Vec::new();
         let mut mass = Vec::new();
-        let mut fixed = Vec::new();
+        let mut pins = Vec::new();
         let mut ranges = Vec::new();
         let mut membranes = Vec::new();
         let mut all_hinges = Vec::new();
@@ -230,11 +270,13 @@ impl Solver {
             ranges.push(offset..offset + piece.positions.len());
             x.extend(piece.positions.iter().map(|p| *p * M_PER_MM));
             mass.extend(std::iter::repeat_n(0.0, piece.positions.len()));
-            fixed.extend(std::iter::repeat_n(false, piece.positions.len()));
-            for &(vertex, held) in &piece.pins {
-                x[offset + vertex as usize] = held * M_PER_MM;
-                fixed[offset + vertex as usize] = true;
-            }
+            pins.extend(piece.pins.iter().map(|pin| SolverPin {
+                vertex: offset + pin.vertex as usize,
+                goal: pin.goal,
+                spring: PinSpring {
+                    strength_n_m: pin.strength_n_m,
+                },
+            }));
             let rest: Vec<DVec2> = piece.rest.iter().map(|p| *p * M_PER_MM).collect();
             for triangle in &piece.triangles {
                 let corners = triangle.map(|i| rest[i as usize]);
@@ -274,7 +316,7 @@ impl Solver {
             x,
             v: vec![DVec3::ZERO; count],
             mass,
-            fixed,
+            pins,
             membranes,
             hinges: all_hinges,
             pairs: sorted_pairs(&pairs),
@@ -298,7 +340,7 @@ impl Solver {
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
     /// #     triangles: vec![[0, 1, 2]],
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
-    /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
+    /// #     pins: vec![],
     /// # };
     /// # let solver = Solver::new(SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON });
     /// assert_eq!(solver.settings(), SolverSettings::NORMAL);
@@ -321,7 +363,7 @@ impl Solver {
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
     /// #     triangles: vec![[0, 1, 2]],
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
-    /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
+    /// #     pins: vec![],
     /// # };
     /// # let mut solver = Solver::new(SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON });
     /// solver.set_settings(SolverSettings::ANIMATION);
@@ -345,7 +387,7 @@ impl Solver {
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
     /// #     triangles: vec![[0, 1, 2]],
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
-    /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
+    /// #     pins: vec![],
     /// # };
     /// # let mut solver = Solver::new(SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON });
     /// solver.set_grab(Some(seamwright_sim::Grab { piece: 0, vertex: 1, target: dvec3(100.0, 50.0, 0.0) }));
@@ -373,7 +415,7 @@ impl Solver {
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
     /// #     triangles: vec![[0, 1, 2]],
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
-    /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
+    /// #     pins: vec![],
     /// # };
     /// # let mut solver = Solver::new(SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON });
     /// let positions = solver.positions_mm();
@@ -405,7 +447,7 @@ impl Solver {
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
     /// #     triangles: vec![[0, 1, 2]],
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
-    /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
+    /// #     pins: vec![],
     /// # };
     /// # let mut solver = Solver::new(SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON });
     /// assert_eq!(solver.kinetic_j_per_kg(), 0.0);
@@ -429,7 +471,7 @@ impl Solver {
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
     /// #     triangles: vec![[0, 1, 2]],
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
-    /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
+    /// #     pins: vec![],
     /// # };
     /// # let mut solver = Solver::new(SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON });
     /// assert!(!solver.is_settled());
@@ -452,7 +494,7 @@ impl Solver {
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
     /// #     triangles: vec![[0, 1, 2]],
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
-    /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
+    /// #     pins: vec![],
     /// # };
     /// # let mut solver = Solver::new(SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON });
     /// assert_eq!(solver.time_s(), 0.0);
@@ -480,7 +522,7 @@ impl Solver {
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
     /// #     triangles: vec![[0, 1, 2]],
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
-    /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
+    /// #     pins: vec![],
     /// # };
     /// # let mut solver = Solver::new(SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON });
     /// let report = solver.step();
@@ -490,35 +532,37 @@ impl Solver {
     pub fn step(&mut self) -> StepReport {
         let h = self.settings.time_step_s;
         let start = self.x.clone();
-        let mut predicted = start.clone();
-        for i in 0..self.x.len() {
-            if !self.fixed[i] {
-                predicted[i] = start[i] + h * self.v[i];
-            }
-        }
-        let targets: Vec<Vec<f64>> = (0..self.x.len())
-            .map(|i| {
-                if self.fixed[i] || self.solids.is_empty() {
-                    Vec::new()
-                } else {
-                    targets(&self.solids, start[i], self.fabric.thickness_m)
-                }
-            })
+        let predicted: Vec<DVec3> = start
+            .iter()
+            .zip(&self.v)
+            .map(|(p, v)| *p + h * *v)
+            .collect();
+        let targets: Vec<Vec<f64>> = start
+            .iter()
+            .map(|p| targets(&self.solids, *p, self.fabric.thickness_m))
             .collect();
         let friction = (0..self.x.len())
             .map(|i| {
-                if self.fixed[i] || self.solids.is_empty() {
-                    Vec::new()
-                } else {
-                    Friction::lagged(
-                        &self.solids,
-                        start[i],
-                        self.mass[i],
-                        &self.fabric,
-                        h,
-                        &targets[i],
-                    )
-                }
+                Friction::lagged(
+                    &self.solids,
+                    start[i],
+                    self.mass[i],
+                    &self.fabric,
+                    h,
+                    &targets[i],
+                )
+            })
+            .collect();
+        let places = self
+            .pins
+            .iter()
+            .map(|pin| {
+                goal_place(
+                    &pin.goal,
+                    M_PER_MM,
+                    |piece, vertex| start[self.ranges[piece].start + vertex as usize],
+                    self.fabric.thickness_m,
+                )
             })
             .collect();
         let data = StepData {
@@ -526,6 +570,7 @@ impl Solver {
             predicted,
             targets,
             friction,
+            places,
         };
         let mut x = data.predicted.clone();
         let mut newton_iterations = 0;
@@ -538,7 +583,6 @@ impl Solver {
             let report = pcg(
                 &matrix,
                 &rhs,
-                &self.fixed,
                 &mut dx,
                 self.settings.cg_tolerance,
                 self.settings.cg_max_iterations,
@@ -561,11 +605,7 @@ impl Solver {
             }
         }
         for (i, &xi) in x.iter().enumerate() {
-            self.v[i] = if self.fixed[i] {
-                DVec3::ZERO
-            } else {
-                (xi - data.start[i]) / h
-            };
+            self.v[i] = (xi - data.start[i]) / h;
         }
         self.x = x;
         self.time_s += h;
@@ -605,10 +645,11 @@ impl Solver {
             energy += m / (2.0 * h * h) * (xi - data.predicted[i]).length_squared();
             energy += DAMPING_PER_S * m / (2.0 * h) * (xi - data.start[i]).length_squared();
             energy += m * GRAVITY_M_S2 * xi.y;
-            if !self.fixed[i] && !self.solids.is_empty() {
-                energy += penalty(&self.solids, x[i], m, &data.targets[i]).energy;
-                energy += data.friction[i].iter().map(|f| f.energy(x[i])).sum::<f64>();
-            }
+            energy += penalty(&self.solids, x[i], m, &data.targets[i]).energy;
+            energy += data.friction[i].iter().map(|f| f.energy(x[i])).sum::<f64>();
+        }
+        for (pin, place) in self.pins.iter().zip(&data.places) {
+            energy += pin.spring.energy(x[pin.vertex], *place);
         }
         for (triangle, membrane) in &self.membranes {
             energy += membrane.energy(triangle.map(|v| x[v as usize]));
@@ -640,15 +681,17 @@ impl Solver {
                 i as u32,
                 DMat3::from_diagonal(DVec3::splat(inertia)),
             );
-            if !self.fixed[i] && !self.solids.is_empty() {
-                let contact = penalty(&self.solids, x[i], m, &data.targets[i]);
-                gradient[i] += contact.gradient;
-                matrix.add(i as u32, i as u32, contact.hessian);
-                for friction in &data.friction[i] {
-                    gradient[i] += friction.gradient(x[i]);
-                    matrix.add(i as u32, i as u32, friction.hessian(x[i]));
-                }
+            let contact = penalty(&self.solids, x[i], m, &data.targets[i]);
+            gradient[i] += contact.gradient;
+            matrix.add(i as u32, i as u32, contact.hessian);
+            for friction in &data.friction[i] {
+                gradient[i] += friction.gradient(x[i]);
+                matrix.add(i as u32, i as u32, friction.hessian(x[i]));
             }
+        }
+        for (pin, place) in self.pins.iter().zip(&data.places) {
+            gradient[pin.vertex] += pin.spring.gradient(x[pin.vertex], *place);
+            matrix.add(pin.vertex as u32, pin.vertex as u32, pin.spring.hessian());
         }
         for (triangle, membrane) in &self.membranes {
             let corners = triangle.map(|v| x[v as usize]);

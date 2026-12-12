@@ -89,7 +89,7 @@ impl Worker {
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
     /// #     triangles: vec![[0, 1, 2]],
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
-    /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
+    /// #     pins: vec![],
     /// # };
     /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
     /// let worker = Worker::start(scene, SolverSettings::NORMAL);
@@ -136,7 +136,7 @@ impl Worker {
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
     /// #     triangles: vec![[0, 1, 2]],
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
-    /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
+    /// #     pins: vec![],
     /// # };
     /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
     /// let worker = Worker::start(scene, SolverSettings::NORMAL);
@@ -167,7 +167,7 @@ impl Worker {
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
     /// #     triangles: vec![[0, 1, 2]],
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
-    /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
+    /// #     pins: vec![],
     /// # };
     /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
     /// # use seamwright_sim::Grab;
@@ -197,7 +197,7 @@ impl Worker {
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
     /// #     triangles: vec![[0, 1, 2]],
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
-    /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
+    /// #     pins: vec![],
     /// # };
     /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
     /// let worker = Worker::start(scene, SolverSettings::NORMAL);
@@ -223,7 +223,7 @@ impl Worker {
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
     /// #     triangles: vec![[0, 1, 2]],
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
-    /// #     pins: vec![(0, dvec3(0.0, 0.0, 0.0))],
+    /// #     pins: vec![],
     /// # };
     /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
     /// let worker = Worker::start(scene, SolverSettings::NORMAL);

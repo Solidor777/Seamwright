@@ -8,6 +8,9 @@ use super::{cotton_solver, piece, rectangle, steps_to_settle};
 /// The side of the square, millimetres.
 const SIDE_MM: f64 = 500.0;
 
+/// The height of the square's bottom edge above the floor, millimetres.
+const LIFT_MM: f64 = 100.0;
+
 /// The warp normal, weft normal and largest principal Green strains of the triangle with rest
 /// corners `rest` (millimetres) deformed to `now` (millimetres).
 fn strains(rest: [glam::DVec2; 3], now: [DVec3; 3]) -> (f64, f64, f64) {
@@ -31,14 +34,14 @@ fn hanging_sheet_settles_level_and_unstretched() {
     // Pass: settled within 2400 steps (10 s); the two bottom corners' y agree within 1 mm; the
     // warp (E11) and weft (E22) normal Green strains are each below 0.01 in absolute value for every
     // triangle with no vertex within 60 mm of a pin, and the largest principal Green strain is below
-    // 0.05 for every triangle; no vertex is above the pins. The principal strain is not bounded
+    // 0.05 for every triangle; no vertex is above the pins. The square hangs 100 mm above the floor so that the floor does not touch it. The principal strain is not bounded
     // tightly away from the pins because it includes shear, and the fabric's shear stiffness is a
     // hundredth of its stretch stiffness, so the sheet shears near its supports. Measured: largest
     // |E11| 0.00086 and |E22| 0.00340 away from the pins, largest principal strain 0.0215.
     let mesh = rectangle(SIDE_MM, SIDE_MM, 20.0);
     let corner = |p: glam::DVec2, x: f64, y: f64| p.distance(dvec2(x, y)) < 1e-6;
     let top = |p: glam::DVec2| corner(p, 0.0, SIDE_MM) || corner(p, SIDE_MM, SIDE_MM);
-    let mut solver = cotton_solver(piece(&mesh, |p| dvec3(p.x, p.y, 0.0), top));
+    let mut solver = cotton_solver(piece(&mesh, |p| dvec3(p.x, p.y + LIFT_MM, 0.0), top));
     let steps = steps_to_settle(&mut solver, 2400);
     assert!(steps.is_some(), "not settled in 2400 steps");
     let now = &solver.positions_mm()[0];
@@ -78,7 +81,7 @@ fn hanging_sheet_settles_level_and_unstretched() {
         "largest warp strain {warp_away} and weft strain {weft_away} away from the pins (worst principal {worst})"
     );
     assert!(
-        now.iter().all(|p| p.y <= SIDE_MM + 1e-6),
+        now.iter().all(|p| p.y <= SIDE_MM + LIFT_MM + 1e-6),
         "a vertex is above the pins"
     );
 }

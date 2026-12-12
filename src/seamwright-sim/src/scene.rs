@@ -9,7 +9,8 @@ use seamwright_doc::scene::solid_of;
 use crate::cloth::PieceCloth;
 use crate::fabric::COTTON;
 use crate::mesh::PieceMesh;
-use crate::solver::{SimPiece, SimScene};
+use crate::place::resolve;
+use crate::solver::{SimPiece, SimPin, SimScene};
 
 #[cfg(test)]
 mod tests;
@@ -45,8 +46,9 @@ pub fn nearest_vertex(mesh: &PieceMesh, anchor: DVec2) -> u32 {
 /// The scene a run starts from: one piece per cloth with its pins bound to vertices, every
 /// primitive of `document` as a solid in object order, and the cotton fabric.
 ///
-/// A `sim.pin` holds the vertex nearest its anchor ([`nearest_vertex`]) at its pinned point,
-/// millimetres. When two pins bind to one vertex, the pin with the smaller object id holds it.
+/// A `sim.pin` pulls the vertex nearest its anchor ([`nearest_vertex`]) toward its place with a
+/// spring of the pin's strength; two pins on one vertex both pull. A pin whose piece or target
+/// piece has no cloth in `cloths` is left out.
 ///
 /// # Examples
 ///
@@ -58,27 +60,25 @@ pub fn nearest_vertex(mesh: &PieceMesh, anchor: DVec2) -> u32 {
 /// assert!(scene.pieces.is_empty() && scene.solids.is_empty());
 /// ```
 pub fn sim_scene(document: &Document, cloths: &[PieceCloth]) -> SimScene {
-    let pins: Vec<PinView> = document
-        .objects_of_kind(&ClothKinds::new().pin)
-        .filter_map(|object| PinView::read(object).ok())
-        .collect();
+    let thickness_mm = COTTON.thickness_m * 1000.0;
+    let mut pins: Vec<Vec<SimPin>> = vec![Vec::new(); cloths.len()];
+    for object in document.objects_of_kind(&ClothKinds::new().pin) {
+        let Ok(view) = PinView::read(object) else {
+            continue;
+        };
+        if let Some((held, pin)) = resolve(&view, document, cloths, thickness_mm) {
+            pins[held].push(pin);
+        }
+    }
     let pieces = cloths
         .iter()
-        .map(|cloth| {
-            let mut bound: Vec<(u32, _)> = Vec::new();
-            for pin in pins.iter().filter(|pin| pin.piece == cloth.piece) {
-                let vertex = nearest_vertex(&cloth.mesh, pin.anchor);
-                if bound.iter().all(|&(held, _)| held != vertex) {
-                    bound.push((vertex, pin.at));
-                }
-            }
-            SimPiece {
-                piece: cloth.piece,
-                rest: cloth.mesh.vertices.clone(),
-                triangles: cloth.mesh.triangles.clone(),
-                positions: cloth.positions.clone(),
-                pins: bound,
-            }
+        .zip(pins)
+        .map(|(cloth, pins)| SimPiece {
+            piece: cloth.piece,
+            rest: cloth.mesh.vertices.clone(),
+            triangles: cloth.mesh.triangles.clone(),
+            positions: cloth.positions.clone(),
+            pins,
         })
         .collect();
     SimScene {
