@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use parallel-subagent-development to implement this plan: tasks that share no files run at the same time, each in its own git worktree, and related tasks are reviewed as a group. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build the approved pins-and-floor design: a pin holds a spot of a cloth and is pinned to a primitive, another cloth (or the same one) or a point in space; it moves only with what it is pinned to; during a run its spot is pulled to it by a capped spring of the pin's own strength; every simulated cloth vertex collides with a floor at height 0; pins are made with two clicks of the Pin tool, flipped with a Flip Pin button, and keep their target and strength in the project file.
+**Goal:** Build the approved pins-and-floor design: a pin holds a spot of a cloth and is pinned to a primitive, another cloth (or the same one) or a point in space; it moves only with what it is pinned to; during a run its spot is pulled to it by a spring of the pin's own strength; every simulated cloth vertex collides with a floor at height 0; pins are made with two clicks of the Pin tool, flipped with a Flip Pin button, and keep their target and strength in the project file.
 
-**Architecture:** `seamwright-doc` gains the unit newtons per metre and version 2 of the simulation section: the pin kind stores `to` (what it is pinned to, none for space), `at` (the point in that object's own frame) and `strength`, with a migration that reads version-1 pins as space pins. `seamwright-sim` drops fixed vertices: each pin is a capped spring in the step's energy toward a place computed at the start of each step, the floor is one more contact obstacle, and a new module computes pin places for the solver and the interface; the after-edit rule stops carrying pins with their held piece, removes pins whose target is deleted, and moves cloth targets with a rigid 2D motion; Reset leaves pins alone; a new command flips cloth-to-cloth pins. `seamwright-render` draws lines. `seamwright-ui` turns the Pin tool into a two-click tool, draws each pin at its place joined to its spot, and adds the Flip Pin button.
+**Architecture:** `seamwright-doc` gains the unit newtons per metre and version 2 of the simulation section: the pin kind stores `to` (what it is pinned to, none for space), `at` (the point in that object's own frame) and `strength`, with a migration that reads version-1 pins as space pins. `seamwright-sim` drops fixed vertices: each pin is a spring in the step's energy toward a place computed at the start of each step, the floor is one more contact obstacle, and a new module computes pin places for the solver and the interface; the after-edit rule stops carrying pins with their held piece, removes pins whose target is deleted, and moves cloth targets with a rigid 2D motion; Reset leaves pins alone; a new command flips cloth-to-cloth pins. `seamwright-render` draws lines. `seamwright-ui` turns the Pin tool into a two-click tool, draws each pin at its place joined to its spot, and adds the Flip Pin button.
 
 **Tech Stack:** Rust, glam 0.34, serde_json 1, wgpu 30, egui 0.37 and egui_kittest. No new dependency.
 
@@ -35,7 +35,7 @@ The design leaves these to the builder or is silent on them. Each is decided her
 - **The unit newtons per metre** is a new variant `Unit::NewtonPerMetre` of `seamwright-doc` (symbol `N/m`, file key `n_per_m`), so the strength states its unit in the file and in the panel (architecture invariant 7). This is a public interface change that needs the owner's consent with the plan.
 - **Old files.** The section goes from version 1 to version 2; `cloth::migrate_section` renames `held` to `at` in every stored `sim.pin`; `to` and `strength` then take their defaults, so a version-1 pin opens as a space pin at its old held point with the default strength. The existing reader rule discards the undo history of a file whose section was migrated (`HistoryDiscardReason::SectionMigrated`, with a load warning); the test asserts it.
 - **Round values** for the default strength are the 1-2-5 series (1, 2, 5, 10, 20, 50, ... 100,000 N/m).
-- **The pull** of a pin of strength k and cap distance c on its spot x toward its place p, with d = |x − p|: energy ½ k d² while d ≤ c, and k c (d − c/2) beyond; force k (p − x) inside, k c (p − x)/d beyond; Hessian k I inside, (k c / d)(I − n nᵀ) beyond with n = (x − p)/d. It is convex, continuous with its first derivative at d = c, and its Hessian is positive semi-definite. Source: Huber 1964, "Robust estimation of a location parameter" (the Huber function). One cap distance `PIN_CAP_MM` serves every pin.
+- **The pull** of a pin of strength k on its spot x toward its place p is a plain spring: energy ½ k |x − p|², force k (p − x), Hessian k I. It has no cap (the owner's pick after Task 1's readings): the sag is load / k, and a far pin brings its spot across almost at once.
 - **Places.** A space pin's place is `at`. A primitive pin's place is the primitive's placed `at` moved out along the primitive's surface normal there (`Solid::signed_distance`) by the collision thickness (2 mm); it is fixed for a run, since editing a primitive restarts the run. A cloth pin's place is the target piece's pattern point `(at.x, at.y)` mapped through the triangle of the target's mesh that holds it, by barycentric weights, using the target's positions at the start of the step (lagged one step), moved off the cloth by the thickness along the triangle's normal on the front side (the side the triangle's counter-clockwise pattern-plane order faces). A point outside every triangle uses the nearest point of the mesh (Ericson 2005, "Real-Time Collision Detection", 5.1.5, in the pattern plane). Every place below the thickness is raised to y = thickness (the floor wins). The held spot is the mesh vertex nearest `anchor`, as before.
 - **No fixed vertices.** Pins no longer fix vertices, so the solver, the preconditioner and the conjugate gradient lose their fixed-row masks. Two pins on one vertex both pull.
 - **The floor** is the half-space y < 0 as one more contact obstacle of every cloth vertex, after the primitives, with the primitives' penalty, push cap and friction; it is never drawn or picked, and primitives are not affected by it.
@@ -91,7 +91,7 @@ Five inputs the design implies but its exit check does not exercise, most likely
 |---|---|---|
 | `src/seamwright-doc/src/value.rs`, `native/values.rs`; `src/seamwright-ui/src/units.rs` | `Unit::NewtonPerMetre`, its file key, its display | 2 |
 | `src/seamwright-doc/src/cloth/mod.rs` | pin kind version 2, `PinView`, strength constants, `migrate_section` | 2 |
-| `src/seamwright-sim/src/energy/pin.rs` (new) | the capped pin spring | 4 |
+| `src/seamwright-sim/src/energy/pin.rs` (new) | the pin spring | 4 |
 | `src/seamwright-sim/src/place.rs` (new) | `locate`, pin places, `resolve`, `pin_places` | 4 |
 | `src/seamwright-sim/src/solver/mod.rs`, `contact.rs`, `linear.rs`, `scene.rs` | springs instead of fixed vertices, the floor, scene pins | 4 |
 | `src/seamwright-sim/src/rule.rs`, `sim_mod/mod.rs` | what moves a pin, Reset, Flip Pin | 5 |
@@ -176,6 +176,8 @@ cargo test --release -p seamwright-sim --lib -- --ignored normal_mode_steps_at_l
 - [ ] **Step 6: Clean up.** `trash temp/pins-and-floor-run/prototype`, then `git worktree prune`. The branch has no new commit.
 
 Done looks like: `readings.md` holds the base commit, the five timing readings with their mean and spread, the three tables, and `S`, `C` and `WEAK`; nothing is committed.
+
+**Outcome.** `S` = 1,000 N/m. The weak-pin stop was hit: under any cap that slows a far pin, a weak pin sags less than 0.5 mm before it lets go. The owner chose a plain spring with no cap, so `C` is not used by any later task. `WEAK` is 5 N/m: the 0.0471 N weight of the 200 mm square over 5 N/m is 9.4 mm of sag (worked out, not yet run), against 0.05 mm at `S`. The timing readings were taken on a busy machine and are not a baseline; Task 6 takes its own.
 
 ### Task 2: The pin kind, the unit and the migration
 
@@ -295,20 +297,19 @@ Done looks like: a `View3dScene` carries lines that draw in the pin colour with 
 
 ### Task 4: Pins as springs, the floor and pin places
 
-The owner asked that a pin's held cloth be pulled toward the pin during a run without jumping, one way, with each pin's strength; that a pin on a primitive or a cloth follow it; and that the world have a floor plane that nothing simulated goes below. This task delivers the solver side: the capped spring, the places of all pin kinds, the floor as a contact obstacle, the removal of fixed vertices, and the scene that binds document pins to the solver.
+The owner asked that a pin's held cloth be pulled toward the pin during a run, one way, with each pin's strength; that a pin on a primitive or a cloth follow it; and that the world have a floor plane that nothing simulated goes below. This task delivers the solver side: the pin spring, the places of all pin kinds, the floor as a contact obstacle, the removal of fixed vertices, and the scene that binds document pins to the solver.
 
 **Files:**
 - Create: `src/seamwright-sim/src/energy/pin.rs`, `energy/pin/tests.rs`, `src/seamwright-sim/src/place.rs`, `place/tests.rs`, `solver/tests/pins.rs`, `solver/tests/floor.rs`
 - Modify: `src/seamwright-sim/src/lib.rs`, `energy/mod.rs`, `contact.rs`, `contact/tests.rs`, `linear.rs`, `linear/tests.rs`, `solver/mod.rs`, `solver/tests/mod.rs`, `solver/tests/stepping.rs`, `solver/tests/hanging.rs`, `solver/tests/cantilever.rs`, `scene.rs`, `scene/tests.rs`, `worker.rs` (doc examples), `worker/tests.rs`, `control/tests.rs`
 
 **Interfaces:**
-- Consumes: Task 2's `PinView` and `DEFAULT_PIN_STRENGTH_N_M`; `C` from `temp/pins-and-floor-run/readings.md`; `solid_of`, `Solid::signed_distance`, `Solid::to_world`; `PieceCloth`, `PieceMesh`, `nearest_vertex`, `COTTON` (thickness 2 mm).
+- Consumes: Task 2's `PinView` and `DEFAULT_PIN_STRENGTH_N_M`; `solid_of`, `Solid::signed_distance`, `Solid::to_world`; `PieceCloth`, `PieceMesh`, `nearest_vertex`, `COTTON` (thickness 2 mm).
 - Produces:
 
 ```rust
 // solver
-pub const PIN_CAP_MM: f64 = /* C */;
-pub struct SimPin { pub vertex: u32, pub goal: PinGoal, pub strength_n_m: f64, pub cap_mm: f64 }
+pub struct SimPin { pub vertex: u32, pub goal: PinGoal, pub strength_n_m: f64 }
 pub enum PinGoal {
     Point(DVec3),                                              // world mm, before the floor raise
     Cloth { piece: usize, corners: [u32; 3], weights: DVec3 }, // scene piece index; corners counter-clockwise in the pattern plane
@@ -322,11 +323,11 @@ pub(crate) fn cloth_point(corners: [DVec3; 3], weights: DVec3, offset: f64) -> D
 pub(crate) fn above_floor(place: DVec3, thickness: f64) -> DVec3;                  // y raised to at least thickness
 pub(crate) fn resolve(pin: &PinView, document: &Document, cloths: &[PieceCloth], thickness_mm: f64) -> Option<(usize, SimPin)>;
 // energy::pin
-pub(crate) struct PinSpring { pub(crate) strength_n_m: f64, pub(crate) cap_m: f64 }
+pub(crate) struct PinSpring { pub(crate) strength_n_m: f64 }
 impl PinSpring {
     pub(crate) fn energy(&self, x: DVec3, place: DVec3) -> f64;    // J, x and place in metres
     pub(crate) fn gradient(&self, x: DVec3, place: DVec3) -> DVec3; // N
-    pub(crate) fn hessian(&self, x: DVec3, place: DVec3) -> DMat3;  // N/m
+    pub(crate) fn hessian(&self) -> DMat3;                         // N/m, strength times the identity
 }
 // linear: the fixed-row masks go
 pub(crate) fn pcg(matrix: &BlockMatrix, rhs: &[DVec3], x: &mut [DVec3], tolerance: f64, max_iterations: usize) -> PcgReport;
@@ -334,7 +335,7 @@ pub(crate) fn pcg(matrix: &BlockMatrix, rhs: &[DVec3], x: &mut [DVec3], toleranc
 ```
 
 Rules the code keeps:
-- **The spring** is the plan's Choices formula (Huber 1964). **Places** follow the plan's Choices ("Places"): `resolve` returns the index in `cloths` of the held piece and a `SimPin` with `vertex = nearest_vertex(mesh, anchor)`, strength from the pin, `cap_mm = PIN_CAP_MM`, and the goal: none target → `Point(at)`; a primitive → `Point(world + n · thickness_mm)` with `world = solid.to_world()` applied to `at` and `n = solid.signed_distance(world).normal`; a piece → `Cloth` with `locate` of `(at.x, at.y)` in that piece's mesh. It returns `None` when the held piece or the target piece has no cloth in `cloths` or the target is neither a primitive nor a piece.
+- **The spring** is the plan's Choices formula. **Places** follow the plan's Choices ("Places"): `resolve` returns the index in `cloths` of the held piece and a `SimPin` with `vertex = nearest_vertex(mesh, anchor)`, strength from the pin, and the goal: none target → `Point(at)`; a primitive → `Point(world + n · thickness_mm)` with `world = solid.to_world()` applied to `at` and `n = solid.signed_distance(world).normal`; a piece → `Cloth` with `locate` of `(at.x, at.y)` in that piece's mesh. It returns `None` when the held piece or the target piece has no cloth in `cloths` or the target is neither a primitive nor a piece.
 - **Each step** the solver computes every pin's place from the positions at the start of the step: `Point` as given, `Cloth` by `cloth_point` of the target's start positions with the thickness; then `above_floor` with the thickness. It adds the `PinSpring` energy, gradient and Hessian of each pin to its vertex. No vertex is fixed: `fixed` goes from `Solver`, the step, `pcg` and `SymmetricGaussSeidel`.
 - **The floor** is one more obstacle after the solids in `targets`, `penalty` and `Friction::lagged`: gap y (metres) with normal +Y, the same target rule (`MAX_PUSH_M`), stiffness and friction. The solver evaluates contact for every vertex whether or not the scene has solids.
 - **`sim_scene`** builds each piece's pins with `resolve` (thickness from the scene's fabric); two pins on one vertex both pull. **`pin_places`** reads every pin, resolves it against `cloths` (whose positions are what the caller draws), and gives `spot` = the held vertex's position and `place` = the goal's place with the floor raise, in millimetres.
@@ -344,11 +345,7 @@ Rules the code keeps:
 
 ```rust
 // energy/pin/tests.rs
-#[test] fn pin_spring_gradient_matches_finite_differences_inside_and_beyond_the_cap() {}
-#[test] fn pin_spring_hessian_matches_finite_differences_inside_and_beyond_the_cap() {}
-#[test] fn pin_spring_energy_and_force_are_continuous_at_the_cap() {}
-#[test] fn pin_spring_force_stops_growing_beyond_the_cap() { /* |gradient| == strength * cap at 2c and at 10c, within 1e-9 relative */ }
-#[test] fn pin_spring_hessian_is_positive_semi_definite() { /* eigenvalues >= -1e-12 at d = c/2, c, 3c */ }
+#[test] fn pin_spring_gradient_and_hessian_match_finite_differences() { /* at d = 0.5 mm and d = 300 mm */ }
 // contact/tests.rs
 #[test] fn the_floor_pushes_a_vertex_inside_its_thickness_up() { /* y = 1 mm: gradient.y < 0, i.e. the force points up */ }
 #[test] fn the_floor_leaves_a_vertex_above_its_thickness_alone() { /* y = 5 mm: zero energy */ }
@@ -366,9 +363,9 @@ Rules the code keeps:
 #[test] fn sim_scene_binds_each_pin_to_the_vertex_nearest_its_anchor_with_its_strength() {}
 #[test] fn two_pins_on_one_vertex_both_pull() {}
 // solver/tests/pins.rs (Normal settings unless stated; pass criteria in the first comment of each test)
-#[test] fn a_pin_holds_a_500_mm_square_within_half_a_millimetre() { /* T1's hold scene at DEFAULT_PIN_STRENGTH_N_M and PIN_CAP_MM: settled within 2,400 steps; |spot - place| <= 0.5 mm */ }
-#[test] fn a_far_pin_brings_its_corner_across_300_mm_in_about_a_second() { /* T1's crossing scene: the spot is first within 5 mm of the new place after 0.5 to 2.0 s of simulated time */ }
-#[test] fn a_pin_does_not_move_its_spot_to_the_pin_in_one_step() { /* place 300 mm from the spot: after one step the spot is more than 250 mm from the place */ }
+#[test] fn a_pin_holds_a_500_mm_square_within_half_a_millimetre() { /* T1's hold scene at DEFAULT_PIN_STRENGTH_N_M: settled within 2,400 steps; |spot - place| <= 0.5 mm */ }
+#[test] fn a_far_pin_brings_its_corner_across_and_the_cloth_settles() { /* T1's crossing scene at DEFAULT_PIN_STRENGTH_N_M: every position finite at every step; settled within 2,400 steps; spot within 0.5 mm of the new place */ }
+#[test] fn a_weak_pin_sags_by_the_load_over_its_strength() { /* 200 mm square hung from one corner at WEAK (5 N/m): settled; sag within 10% of weight / strength */ }
 #[test] fn a_pin_on_a_sphere_holds_its_spot_one_thickness_off_the_surface() { /* settled: spot within 1 mm of the place */ }
 #[test] fn a_cloth_pin_does_not_pull_what_it_is_pinned_to() { /* Fitting, 240 steps: piece A hanging from two space pins, with and without piece B pinned to it: A's positions agree within 0.1 mm */ }
 #[test] fn a_spot_pinned_to_its_own_piece_settles() { /* settled within 4,800 steps; spot within 1 mm of its place */ }
@@ -381,17 +378,17 @@ Rules the code keeps:
 ```
 
 - [ ] **Step 2: Run** `cargo test -p seamwright-sim`: the new tests fail to compile.
-- [ ] **Step 3: Implement** `energy/pin.rs`, `place.rs`, the floor in `contact.rs`, the masks' removal in `linear.rs`, the solver changes and `sim_scene`; re-export `SimPin`, `PinGoal`, `PIN_CAP_MM`, `PlacedPin` and `pin_places` in `lib.rs`.
+- [ ] **Step 3: Implement** `energy/pin.rs`, `place.rs`, the floor in `contact.rs`, the masks' removal in `linear.rs`, the solver changes and `sim_scene`; re-export `SimPin`, `PinGoal`, `PlacedPin` and `pin_places` in `lib.rs`.
 - [ ] **Step 4: Run** `cargo test -p seamwright-sim` (all pass, the solver scenes included), `cargo test -p seamwright-sim --doc`, `cargo build --all` and both clippy runs on the crate: no warnings.
 - [ ] **Step 5: Commit.** `pnpm gate:commit` (exit 0), then:
 
 ```
-Pull pinned cloth with capped springs and add the floor
+Pull pinned cloth with springs and add the floor
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ```
 
-Done looks like: no vertex is fixed; pins pull their spots to places on space points, primitives and cloths with a capped spring; every cloth vertex rests on or above the floor.
+Done looks like: no vertex is fixed; pins pull their spots to places on space points, primitives and cloths with a spring; every cloth vertex rests on or above the floor.
 
 ### Task 5: What moves a pin, Reset, and Flip Pin
 
@@ -582,7 +579,7 @@ The owner's design ends with an exit check through the window. This task deliver
 - Modify: `src/seamwright-ui/src/app/tests/mod.rs` (`mod pins_exit;`)
 
 **Interfaces:**
-- Consumes: the `Shell` fixture and `FakeDialogs`, `ShellApp::sim`, `Snapshot`, Task 4's `pin_places` and `PIN_CAP_MM`, Task 2's `PinView`, `WEAK` from `temp/pins-and-floor-run/readings.md`, `Solid::signed_distance`. No production code changes.
+- Consumes: the `Shell` fixture and `FakeDialogs`, `ShellApp::sim`, `Snapshot`, Task 4's `pin_places`, Task 2's `PinView`, `WEAK` (5 N/m, Task 1's outcome), `Solid::signed_distance`. No production code changes.
 - Produces: six tests.
 
 Every test builds its scene through the window: pieces from the menu with their size typed, 3D position and rotation typed in the property panel, primitives from the 3D grid, pins with the Pin tool (clicks where the camera projects the stated points), strengths typed in the property panel, Simulate and Flip Pin clicked in the 3D grid. A run is read from the snapshot until settled, with a wall bound of 120 s that fails the test.
@@ -639,7 +636,7 @@ Done looks like: the six exit situations pass through the real window.
 The project's rules require that a finished plan update every skill whose seams changed and every tracking document, and pass the push tier. This task delivers those updates; it changes no code.
 
 **Files:**
-- Modify: `.claude/skills/seamwright-codebase-sim/SKILL.md` (pins are capped springs toward places computed each step, `PIN_CAP_MM` and how it was measured, `place.rs` and `pin_places`, no fixed vertices, the floor obstacle, the rule changes, Reset leaving pins, `sim.flip_pin`, section version 2 with `migrate_section`; replace the gotcha "Two pins on one vertex: the smaller object id holds it" by "both pull"; the timing readings), `.claude/skills/seamwright-codebase-doc/SKILL.md` (`Unit::NewtonPerMetre` and its file key, the pin fields `to`, `at`, `strength`, the strength constants, the migration and the discarded history of a migrated file), `.claude/skills/seamwright-codebase-scene/SKILL.md` (the two-click Pin tool, pin selection, Flip Pin in the grid, pins drawn at places with lines), `.claude/skills/seamwright-codebase-render/SKILL.md` (`SceneLine`, `View3dScene::lines`), `.claude/skills/seamwright-codebase-ui/SKILL.md` and its `references/view3d.md` (the Pin tool rules, units in N/m), `.claude/skills/seamwright-codebase-core/SKILL.md` (the `seamwright-sim` row of the crate map: pins on objects and the floor)
+- Modify: `.claude/skills/seamwright-codebase-sim/SKILL.md` (pins are uncapped springs toward places computed each step, how the default strength was measured, `place.rs` and `pin_places`, no fixed vertices, the floor obstacle, the rule changes, Reset leaving pins, `sim.flip_pin`, section version 2 with `migrate_section`; replace the gotcha "Two pins on one vertex: the smaller object id holds it" by "both pull"; the timing readings), `.claude/skills/seamwright-codebase-doc/SKILL.md` (`Unit::NewtonPerMetre` and its file key, the pin fields `to`, `at`, `strength`, the strength constants, the migration and the discarded history of a migrated file), `.claude/skills/seamwright-codebase-scene/SKILL.md` (the two-click Pin tool, pin selection, Flip Pin in the grid, pins drawn at places with lines), `.claude/skills/seamwright-codebase-render/SKILL.md` (`SceneLine`, `View3dScene::lines`), `.claude/skills/seamwright-codebase-ui/SKILL.md` and its `references/view3d.md` (the Pin tool rules, units in N/m), `.claude/skills/seamwright-codebase-core/SKILL.md` (the `seamwright-sim` row of the crate map: pins on objects and the floor)
 - Modify: `docs/HISTORY.md`; `docs/TODO.md` only for a deferral; `docs/OPEN_BUGS.md` and `docs/POST_WORK_FINDINGS.md` only for what the run found
 
 **Interfaces:**
@@ -647,7 +644,7 @@ The project's rules require that a finished plan update every skill whose seams 
 - Produces: documentation only.
 
 - [ ] **Step 1: Update the skills** listed above. Describe only what the merged code does (`.claude/doc-truthfulness-rules.md`). `seamwright-codebase-cmd` needs no edit (no command-crate seam changed); say so in the report. Measure every changed `SKILL.md` with `(Get-Item <path>).Length` in PowerShell: each is below 20,000 characters; move detail into a reference file when one is not.
-- [ ] **Step 2: Update the tracking documents.** `docs/PLAN.md`: add nothing for work this plan finishes, and keep the GPU solver milestone first; no edit is expected. `docs/HISTORY.md`: append a section headed with the date from `date +%F` and "Pins on objects and the floor": what was built, `S`, `C` and `WEAK` with their readings, the timing readings before and after, and the exit values of Task 9. Keep each document's purpose statement unchanged.
+- [ ] **Step 2: Update the tracking documents.** `docs/PLAN.md`: add nothing for work this plan finishes, and keep the GPU solver milestone first; no edit is expected. `docs/HISTORY.md`: append a section headed with the date from `date +%F` and "Pins on objects and the floor": what was built, `S` and `WEAK` with their readings, why the pull has no cap, the timing readings before and after, and the exit values of Task 9. Keep each document's purpose statement unchanged.
 - [ ] **Step 3: Run** `pnpm gate:commit` (exit 0) and commit:
 
 ```
@@ -663,6 +660,6 @@ Done looks like: every changed skill is current and under the size limit, `docs/
 
 ## Self-review
 
-- **Spec coverage.** Two-sided pin and stored form: T2. Moves only with its target, never with the held piece; delete removes the pin; anchor follows a rigid 2D motion: T5. Spring pull, no jump, one way, strength per pin, default measured: T1, T2, T4. Capped force for far pins, floor wins, one thickness off a surface, cycles, lag: T4. Floor for every cloth, nothing drawn, primitives may go below: T4 (not drawn: nothing draws it; T3 adds lines only). Two-click tool, plane through the first spot, Escape and tool change cancel, one undo step, select by click, Delete: T7, T8. Flip Pin, enabled rule, grid placement: T5, T7, T9. Drawing at the place with a line: T3, T7, T8. Old files and the section version: T2. Speed limit: T1, T6. Exit check: T9. The owner's testing rule: Stops A and B.
-- **Step scan.** Exact values come from T1 as `S`, `C` and `WEAK`, named and recorded before use; no other value is left open.
-- **Type consistency.** `PinView { piece, anchor, to, at, strength_n_m }`, `SimPin { vertex, goal, strength_n_m, cap_mm }`, `PinGoal::{Point, Cloth}`, `PlacedPin { pin, place, spot }`, `pin_places`, `SceneLine { from, to }`, `CMD_FLIP_PIN`, `MSG_FLIP_NEEDS_CLOTH_PINS`, `StartedPin`, `PinClick`, `PinEnd` are used under the same names in every task.
+- **Spec coverage.** Two-sided pin and stored form: T2. Moves only with its target, never with the held piece; delete removes the pin; anchor follows a rigid 2D motion: T5. Spring pull, one way, strength per pin, default measured: T1, T2, T4. Uncapped pull, floor wins, one thickness off a surface, cycles, lag: T4. Floor for every cloth, nothing drawn, primitives may go below: T4 (not drawn: nothing draws it; T3 adds lines only). Two-click tool, plane through the first spot, Escape and tool change cancel, one undo step, select by click, Delete: T7, T8. Flip Pin, enabled rule, grid placement: T5, T7, T9. Drawing at the place with a line: T3, T7, T8. Old files and the section version: T2. Speed limit: T1, T6. Exit check: T9. The owner's testing rule: Stops A and B.
+- **Step scan.** Exact values come from T1 as `S` and `WEAK`, named and recorded before use; no other value is left open.
+- **Type consistency.** `PinView { piece, anchor, to, at, strength_n_m }`, `SimPin { vertex, goal, strength_n_m }`, `PinGoal::{Point, Cloth}`, `PlacedPin { pin, place, spot }`, `pin_places`, `SceneLine { from, to }`, `CMD_FLIP_PIN`, `MSG_FLIP_NEEDS_CLOTH_PINS`, `StartedPin`, `PinClick`, `PinEnd` are used under the same names in every task.

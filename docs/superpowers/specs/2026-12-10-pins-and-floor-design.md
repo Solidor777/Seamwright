@@ -16,7 +16,7 @@ Part 3.4 built a pin as a cloth vertex fixed at a point in space (`sim.pin`: `pi
 
 - A pin has two sides: the cloth it holds (its piece and a spot on that piece) and what it is pinned to: a primitive, another cloth, or a point in space. Later the dummy.
 - A pin always moves with what it is pinned to. Editing the held piece, in 2D or 3D, never moves the pin.
-- During a run the held cloth is pulled toward the pin by a spring of the pin's strength. Nothing jumps.
+- During a run the held cloth is pulled toward the pin by a spring of the pin's strength. The cloth is never placed at the pin directly.
 - The pull is one way: the held cloth moves to the pin; what the pin is pinned to is not pulled (owner: "Yes"). Two-way joining is sewing (part 3.5).
 - Each pin has a strength in the property panel when the pin is selected; the default is very strong (owner).
 - A flat floor at height 0 that every simulated cloth vertex collides with, with the contact and friction of a primitive's surface. Nothing draws it. Primitives may go below it.
@@ -62,7 +62,7 @@ Part 3.4 built a pin as a cloth vertex fixed at a point in space (`sim.pin`: `pi
 
 ### The pull during a run
 
-- A pin far from its held spot does not snap the cloth across. The spring's force grows with distance only up to a cap distance and stays constant beyond it (a convex energy: quadratic near the pin, linear beyond the cap), so a far pin pulls its cloth across at a visible, bounded speed. Builder's call, from measurement: a cap that brings cloth to a pin 300 mm away in about a second in Normal mode.
+- The pull is a plain spring: its force is the pin's strength times the distance from the spot to the pin, with no upper limit (the owner's pick, from measurement). A weak pin therefore sags in proportion to the load, a pin of any strength holds any weight, and a pin far from its spot brings the cloth across almost at once.
 - The floor wins over a pin: a pin's place below height 0 is raised to the floor plus the collision thickness before it pulls.
 - A pin's place on a primitive or a cloth is its clicked point moved out along the surface normal by the collision thickness, so the pin and the surface contact do not fight.
 - Cycles are allowed (A pinned to B and B pinned to A): each pin pulls one way, lagged one step.
@@ -110,7 +110,7 @@ Part 3.4 built a pin as a cloth vertex fixed at a point in space (`sim.pin`: `pi
 
 ## Calls made by the designer, open to the owner
 
-- A far pin pulls with a capped force, so the cloth crosses at a bounded speed instead of snapping.
+- A pin's pull has no upper limit: a limit that slows a far pin to about a second lets a weak pin sag no more than half a millimetre before it lets go. The owner chose the plain spring.
 - The floor wins over a pin below it.
 - A pin on a surface sits one collision thickness off it.
 - Cycles of cloth-to-cloth pins are allowed.
