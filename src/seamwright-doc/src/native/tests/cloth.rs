@@ -236,3 +236,28 @@ fn a_version_one_file_opens_its_pins_as_space_pins_at_default_strength() {
         }]
     );
 }
+
+/// A version-1 simulation section whose JSON is an array, a string or a number gives the reader's
+/// error for a damaged section entry and does not panic.
+#[test]
+fn a_damaged_version_one_section_is_a_read_error() {
+    let old = version_one_catalog();
+    let mut editor = Editor::new(old.clone());
+    editor
+        .edit(&msg("sim.edit"), None, |tx| {
+            let piece = insert_rect_piece(tx, DVec2::ZERO, dvec2(100.0, 100.0), "Square");
+            let values = ParamValues::from([(p("piece"), Value::Ref(Some(piece)))]);
+            tx.insert(&ClothKinds::new().pin, values)
+        })
+        .unwrap();
+    let bytes = native::write(editor.document(), None, None, &old).unwrap();
+    for damaged in [
+        serde_json::json!([]),
+        serde_json::json!("pins"),
+        serde_json::json!(7),
+    ] {
+        let patched = section_patched(&bytes, "sections/sim.json", |json| *json = damaged.clone());
+        let err = native::read(&patched, &cloth_catalog()).unwrap_err();
+        assert_eq!(err.location.entry.as_deref(), Some("sections/sim.json"));
+    }
+}
