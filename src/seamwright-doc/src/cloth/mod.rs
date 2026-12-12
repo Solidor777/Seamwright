@@ -600,7 +600,7 @@ impl PinView {
 ///
 /// # Errors
 ///
-/// None: every stored section of an older version has this layout.
+/// None: a section that does not have this layout is left as stored for the reader to refuse.
 ///
 /// # Examples
 ///
@@ -617,11 +617,18 @@ pub fn migrate_section(
     _stored_version: u32,
     mut json: serde_json::Value,
 ) -> Result<serde_json::Value, Message> {
-    for object in json["objects"].as_array_mut().into_iter().flatten() {
-        if object["kind"] != KIND_PIN {
+    for object in json
+        .get_mut("objects")
+        .and_then(serde_json::Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        if object.get("kind") != Some(&serde_json::Value::from(KIND_PIN)) {
             continue;
         }
-        if let Some(values) = object["values"].as_object_mut()
+        if let Some(values) = object
+            .get_mut("values")
+            .and_then(serde_json::Value::as_object_mut)
             && let Some(held) = values.remove("held")
         {
             values.insert("at".to_owned(), held);
