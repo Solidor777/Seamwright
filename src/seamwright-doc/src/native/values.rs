@@ -158,6 +158,7 @@ pub(crate) fn value_to_json(
                 Unit::Dimensionless => "number",
                 Unit::Millimetre => "mm",
                 Unit::Radian => "rad",
+                Unit::NewtonPerMetre => "n_per_m",
             };
             json!({ key: number(*value)? })
         }
@@ -331,6 +332,7 @@ pub(crate) fn value_from_json(
         "number" => number_in(Unit::Dimensionless)?,
         "mm" => number_in(Unit::Millimetre)?,
         "rad" => number_in(Unit::Radian)?,
+        "n_per_m" => number_in(Unit::NewtonPerMetre)?,
         "text" => Value::Text(as_str(inner, &inner_at)?.to_owned()),
         "choice" => Value::Choice(as_str(inner, &inner_at)?.to_owned()),
         "point_mm" => match inner.as_array().map(Vec::as_slice) {

@@ -1055,15 +1055,11 @@ impl PanelView for View3dView {
                             .expect("the command id constant is a qualified name");
                         cx.run_command(command, objects, None);
                     }
-                    Some(PinClick::Add {
-                        piece,
-                        anchor,
-                        held,
-                    }) => {
+                    Some(PinClick::Add { piece, anchor, at }) => {
                         let params = ParamValues::from([
                             (name("piece"), Value::Ref(Some(piece))),
                             (name("anchor"), Value::Point(anchor)),
-                            (name("held"), Value::Point3(held)),
+                            (name("at"), Value::Point3(at)),
                         ]);
                         let command = CommandId::parse(CMD_ADD_PIN)
                             .expect("the command id constant is a qualified name");

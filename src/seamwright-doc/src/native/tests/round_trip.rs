@@ -9,7 +9,7 @@ use super::{entries_of, json_of, non_utf8_path, sample_editor, zip_of};
 use crate::fixtures::{geo_catalog, msg, note, p, shape};
 use crate::{
     Catalog, Document, Editor, KindId, KindSchema, Namespace, ParamDef, ParamSchema, ParamType,
-    ParamValues, ReadErrorKind, SectionSchema, Value, WriteError, native,
+    ParamValues, ReadErrorKind, SectionSchema, Unit, Value, WriteError, native,
 };
 
 /// An empty document is one manifest entry and loads as an empty document.
@@ -360,6 +360,18 @@ fn body_catalog() -> std::sync::Arc<Catalog> {
             params: ParamSchema::new(vec![
                 def("at", ParamType::Point3, Value::Point3(DVec3::ZERO)),
                 def("turn", ParamType::Rotation, Value::Rotation(DVec3::ZERO)),
+                def(
+                    "pull",
+                    ParamType::Number {
+                        unit: Unit::NewtonPerMetre,
+                        min: 0.0,
+                        max: 1000.0,
+                    },
+                    Value::Number {
+                        value: 1.0,
+                        unit: Unit::NewtonPerMetre,
+                    },
+                ),
             ])
             .unwrap(),
         })
@@ -387,6 +399,28 @@ fn point3_and_rotation_values_round_trip() {
     assert_eq!(
         section["objects"][0]["values"]["turn"],
         serde_json::json!({"rotation_rad": [0.1, -1.2, 3.0]})
+    );
+    let loaded = native::read(&bytes, &body_catalog()).unwrap();
+    assert_eq!(loaded.document.content(), editor.document().content());
+}
+
+/// A number in newtons per metre is stored as an `n_per_m` one-key object and read back equal.
+#[test]
+fn a_newton_per_metre_number_round_trips_as_n_per_m() {
+    let mut editor = Editor::new(body_catalog());
+    let pull = Value::Number {
+        value: 250.0,
+        unit: Unit::NewtonPerMetre,
+    };
+    let values = ParamValues::from([(p("pull"), pull)]);
+    editor
+        .edit(&msg("geo.add"), None, |tx| tx.insert(&body(), values))
+        .unwrap();
+    let bytes = native::write(editor.document(), None, None, &body_catalog()).unwrap();
+    let section = json_of(&entries_of(&bytes)["sections/geo.json"]);
+    assert_eq!(
+        section["objects"][0]["values"]["pull"],
+        serde_json::json!({"n_per_m": 250.0})
     );
     let loaded = native::read(&bytes, &body_catalog()).unwrap();
     assert_eq!(loaded.document.content(), editor.document().content());

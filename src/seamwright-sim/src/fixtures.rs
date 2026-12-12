@@ -262,13 +262,13 @@ pub(crate) fn drape(session: &mut Session, piece: ObjectId) -> ObjectId {
         .id()
 }
 
-/// Adds a pin on `piece` at `anchor` (millimetres in the pattern plane) held at `held`
+/// Adds a pin on `piece` at `anchor` (millimetres in the pattern plane) pinned in space at `at`
 /// (millimetres in the world) and returns its id.
 pub(crate) fn add_pin(
     session: &mut Session,
     piece: ObjectId,
     anchor: DVec2,
-    held: DVec3,
+    at: DVec3,
 ) -> ObjectId {
     run(
         session,
@@ -276,7 +276,7 @@ pub(crate) fn add_pin(
         &[
             ("piece", Value::Ref(Some(piece))),
             ("anchor", Value::Point(anchor)),
-            ("held", Value::Point3(held)),
+            ("at", Value::Point3(at)),
         ],
     );
     let kind = KindId::parse(KIND_PIN).unwrap();

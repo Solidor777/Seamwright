@@ -3,8 +3,9 @@
 
 use glam::{DVec2, DVec3};
 use seamwright_cmd::CommandError;
+use seamwright_doc::cloth::{DEFAULT_PIN_STRENGTH_N_M, SECTION_VERSION};
 use seamwright_doc::pattern::PieceView;
-use seamwright_doc::{KindId, Value};
+use seamwright_doc::{KindId, Namespace, Value};
 
 use super::{MSG_NO_PIECE, MSG_NOT_A_PIECE};
 use seamwright_cmd::{CheckKind, CommandId};
@@ -82,7 +83,7 @@ fn reset_moves_pins_to_their_flat_placed_anchors() {
         .unwrap()
         .placement;
     let view = pin_view(&session, pin);
-    assert_eq!(view.held, placement.to_world(DVec2::new(30.0, 20.0)));
+    assert_eq!(view.at, placement.to_world(DVec2::new(30.0, 20.0)));
 }
 
 #[test]
@@ -113,8 +114,14 @@ fn add_pin_inserts_a_pin_and_undo_removes_it() {
     );
     let view = pin_view(&session, pin);
     assert_eq!(
-        (view.piece, view.anchor, view.held),
-        (piece, DVec2::new(1.0, 2.0), DVec3::new(3.0, 4.0, 5.0))
+        (view.piece, view.anchor, view.to, view.at, view.strength_n_m),
+        (
+            piece,
+            DVec2::new(1.0, 2.0),
+            None,
+            DVec3::new(3.0, 4.0, 5.0),
+            DEFAULT_PIN_STRENGTH_N_M
+        )
     );
     undo(&mut session);
     assert_eq!(document(&session).content(), before.content());
@@ -136,7 +143,7 @@ fn add_pin_refuses_a_primitive() {
         &[
             ("piece", Value::Ref(Some(cube))),
             ("anchor", Value::Point(DVec2::ZERO)),
-            ("held", Value::Point3(DVec3::ZERO)),
+            ("at", Value::Point3(DVec3::ZERO)),
         ],
     )
     .unwrap_err();
@@ -225,4 +232,14 @@ fn picking_a_mode_records_no_undo_step_and_leaves_the_document_unmodified() {
     }
     assert_eq!(undo_len(&session), steps);
     assert_eq!(document(&session).content(), before.content());
+}
+
+#[test]
+fn the_sim_section_is_version_two_with_a_migration() {
+    let session = sim_session(&SimControl::new());
+    let catalog = session.registry().catalog();
+    let section = catalog.section(&Namespace::new("sim").unwrap()).unwrap();
+    assert_eq!(section.version, SECTION_VERSION);
+    assert_eq!(section.version, 2);
+    assert!(section.migrate.is_some());
 }

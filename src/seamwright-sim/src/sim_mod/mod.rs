@@ -11,11 +11,13 @@ use seamwright_cmd::{
     CheckKind, CommandContext, CommandDef, CommandError, CommandId, DeleteRule, MessageDef, Mod,
     Registrar, RegistryError,
 };
-use seamwright_doc::cloth::{ClothKinds, NAMESPACE, SECTION_VERSION, kind_schemas};
+use seamwright_doc::cloth::{
+    ClothKinds, DEFAULT_PIN_STRENGTH_N_M, NAMESPACE, SECTION_VERSION, kind_schemas, migrate_section,
+};
 use seamwright_doc::pattern::{KIND_PIECE, PatternGeometry};
 use seamwright_doc::{
     KindId, Message, ObjectId, ParamDef, ParamName, ParamSchema, ParamType, ParamValues,
-    QualifiedName, Value,
+    QualifiedName, Unit, Value,
 };
 
 use crate::SimMode;
@@ -77,7 +79,7 @@ pub(crate) fn has_piece(session: &seamwright_cmd::Session) -> bool {
 
 /// Puts the cloth of the selected pieces, or of every piece when none is selected, back to flat
 /// at its placement: the stored mesh is kept, its positions return to the flat positions and each
-/// pin of the piece is held at its anchor's flat position.
+/// pin of the piece is pinned at its anchor's flat position.
 fn reset(context: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), CommandError> {
     let selected: Vec<ObjectId> = context
         .session()
@@ -117,7 +119,7 @@ fn reset(context: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), 
             for (id, view) in pins_of(tx.document(), piece) {
                 tx.set(
                     id,
-                    &pn("held"),
+                    &pn("at"),
                     Value::Point3(placement.to_world(view.anchor)),
                 )?;
             }
@@ -139,8 +141,9 @@ fn mode_def(control: &SimControl, id: &str, label: &str, mode: SimMode) -> Comma
     })
 }
 
-/// Inserts one pin on the piece the `piece` parameter names, or refuses a reference to anything
-/// else.
+/// Inserts one pin on the piece the `piece` parameter names, pinned to `to` (or to space) at
+/// `at`, at the default strength, or refuses a reference to anything else than a piece. The pin's
+/// kind refuses a `to` that is not a primitive or a piece.
 fn add_pin(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<(), CommandError> {
     let Some(Value::Ref(Some(piece))) = params.get(&pn("piece")) else {
         return Err(CommandError::Failed(Message::new(qn(MSG_NOT_A_PIECE))));
@@ -157,7 +160,15 @@ fn add_pin(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<(),
         let values = ParamValues::from([
             (pn("piece"), Value::Ref(Some(*piece))),
             (pn("anchor"), params[&pn("anchor")].clone()),
-            (pn("held"), params[&pn("held")].clone()),
+            (pn("to"), params[&pn("to")].clone()),
+            (pn("at"), params[&pn("at")].clone()),
+            (
+                pn("strength"),
+                Value::Number {
+                    value: DEFAULT_PIN_STRENGTH_N_M,
+                    unit: Unit::NewtonPerMetre,
+                },
+            ),
         ]);
         tx.insert(&pin, values)?;
         Ok(())
@@ -167,11 +178,11 @@ fn add_pin(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<(),
 /// The parameter table of the add-pin command. The piece reference accepts any object so that the
 /// command, not the schema, refuses a non-piece with its own message.
 fn add_pin_params() -> ParamSchema {
-    let def = |name: &str, label: &str, ty: ParamType| ParamDef {
+    let def = |name: &str, label: &str, ty: ParamType, default: Option<Value>| ParamDef {
         name: pn(name),
         label: label.to_owned(),
         ty,
-        default: None,
+        default,
     };
     ParamSchema::new(vec![
         def(
@@ -181,9 +192,19 @@ fn add_pin_params() -> ParamSchema {
                 kinds: Vec::new(),
                 optional: false,
             },
+            None,
         ),
-        def("anchor", "Anchor", ParamType::Point),
-        def("held", "Held at", ParamType::Point3),
+        def("anchor", "Anchor", ParamType::Point, None),
+        def(
+            "to",
+            "Pinned to",
+            ParamType::Ref {
+                kinds: Vec::new(),
+                optional: true,
+            },
+            Some(Value::Ref(None)),
+        ),
+        def("at", "Pinned at", ParamType::Point3, None),
     ])
     .expect("the add-pin parameters have distinct names")
     .grouped_as_options()
@@ -259,7 +280,7 @@ impl Mod for SimMod {
 
     /// Registers the simulation section, the document half and `sim.simulate`.
     fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
-        registrar.section(SECTION_VERSION, None)?;
+        registrar.section(SECTION_VERSION, Some(Arc::new(migrate_section)))?;
         register_document(registrar)?;
         registrar.command(simulate_def(&self.control))?;
         for (id, label, mode) in [

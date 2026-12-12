@@ -723,12 +723,13 @@ fn drag_number(
     (change, response)
 }
 
-/// The drag speed of a number of `unit` in that unit: 0.1 mm, 0.5 degree, or 0.01 for a plain
-/// number, per pixel.
+/// The drag speed of a number of `unit` in that unit: 0.1 mm, 0.5 degree, 1 N/m, or 0.01 for a
+/// plain number, per pixel.
 fn number_speed(unit: Unit) -> f64 {
     match unit {
         Unit::Millimetre => 0.1,
         Unit::Radian => 0.5_f64.to_radians(),
+        Unit::NewtonPerMetre => 1.0,
         Unit::Dimensionless => 0.01,
     }
 }

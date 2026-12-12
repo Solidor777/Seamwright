@@ -47,19 +47,19 @@ fn is_on(shell: &Shell, command: &str) -> bool {
     shell.app().session().check_state(&id).unwrap().1
 }
 
-/// Adds a pin on the piece at its flat vertex 0, held at `held`.
-fn add_pin_at(shell: &mut Shell, held: DVec3) {
+/// Adds a pin on the piece at its flat vertex 0, pinned at `at`.
+fn add_pin_at(shell: &mut Shell, at: DVec3) {
     let piece = the_piece(shell);
     let params = [
         ("piece", Value::Ref(Some(piece))),
         ("anchor", Value::Point(DVec2::ZERO)),
-        ("held", Value::Point3(held)),
+        ("at", Value::Point3(at)),
     ];
     shell.run_pattern("sim.add_pin", &params);
 }
 
 /// With the pin tool on, a click on a vertex of the cloth adds one pin whose anchor is that mesh
-/// vertex in the pattern plane and whose held point is the vertex's drawn position.
+/// vertex in the pattern plane and whose pinned point is the vertex's drawn position.
 #[test]
 fn clicking_cloth_with_the_pin_tool_adds_a_pin_at_the_nearest_vertex() {
     let mut shell = shell_with_piece();
@@ -79,7 +79,7 @@ fn clicking_cloth_with_the_pin_tool_adds_a_pin_at_the_nearest_vertex() {
     assert_eq!(pins.len(), 1);
     assert_eq!(pins[0].piece, cloth.piece);
     assert_eq!(pins[0].anchor, cloth.mesh.vertices[vertex]);
-    assert_eq!(pins[0].held, cloth.positions[vertex]);
+    assert_eq!(pins[0].at, cloth.positions[vertex]);
     assert_eq!(undo_len(&shell), steps + 1);
 }
 
@@ -143,7 +143,7 @@ fn snapshot_with_steps(shell: &mut Shell) -> Arc<Snapshot> {
 }
 
 /// A pin added by a click while Simulate is on holds its vertex: within the bound the vertex's
-/// position in the run's snapshot equals the pin's held point to 1e-9 mm.
+/// position in the run's snapshot equals the pin's pinned point to 1e-9 mm.
 #[test]
 fn a_pin_added_while_simulating_holds_its_vertex() {
     let mut shell = shell_with_piece();
@@ -158,7 +158,7 @@ fn a_pin_added_while_simulating_holds_its_vertex() {
     shell.click_view3d(at, false);
     let pins = pins_of(&shell);
     assert_eq!(pins.len(), 1);
-    let held = pins[0].held;
+    let held = pins[0].at;
     let pinned = cloth
         .mesh
         .vertices

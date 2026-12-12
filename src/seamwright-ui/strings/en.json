@@ -915,9 +915,12 @@
     "param.kind.sim.cloth.positions": "Positions",
     "param.kind.sim.pin.piece": "Piece",
     "param.kind.sim.pin.anchor": "Anchor",
-    "param.kind.sim.pin.held": "Held at",
+    "param.kind.sim.pin.to": "Pinned to",
+    "param.kind.sim.pin.at": "Pinned at",
+    "param.kind.sim.pin.strength": "Strength",
     "param.command.sim.add_pin.piece": "Piece",
     "param.command.sim.add_pin.anchor": "Anchor",
-    "param.command.sim.add_pin.held": "Held at"
+    "param.command.sim.add_pin.to": "Pinned to",
+    "param.command.sim.add_pin.at": "Pinned at"
   }
 }
