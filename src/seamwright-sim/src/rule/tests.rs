@@ -6,8 +6,8 @@ use seamwright_doc::pattern::{PatternGeometry, PieceView};
 use seamwright_doc::{Document, ObjectId, Value};
 
 use crate::fixtures::{
-    add_rectangle, cloth_view, document, document_session, draped_piece, pin_view, run, select,
-    snapshot, undo, undo_len,
+    add_pin_to, add_rectangle, cloth_view, document, document_session, draped_piece, pin_view, run,
+    select, snapshot, undo, undo_len,
 };
 use crate::{FlatMeshes, piece_cloths};
 
@@ -133,7 +133,7 @@ fn moving_one_corner_makes_the_piece_flat_and_keeps_its_pins() {
 }
 
 #[test]
-fn typing_a_new_placement_carries_the_drape_and_pins() {
+fn typing_a_new_placement_carries_the_drape_and_leaves_the_pins() {
     let (mut session, piece, cloth, pin) = draped_piece();
     let (old_cloth, old_pin) = (cloth_view(&session, cloth), pin_view(&session, pin));
     let old = placement_position(&session, piece);
@@ -151,9 +151,117 @@ fn typing_a_new_placement_carries_the_drape_and_pins() {
     let (cloth, pin) = (cloth_view(&session, cloth), pin_view(&session, pin));
     let expected: Vec<DVec3> = old_cloth.positions.iter().map(|p| *p + offset).collect();
     assert_all_close(&cloth.positions, &expected);
-    assert!(pin.at.distance(old_pin.at + offset) <= TOLERANCE_MM);
+    assert_eq!(pin.at, old_pin.at);
     assert_eq!(cloth.vertices, old_cloth.vertices);
     assert_eq!(pin.anchor, old_pin.anchor);
+}
+
+/// Two pieces and a pin held on the first, pinned to the second at (30, 20) with z 5. Returns the
+/// session, both pieces and the pin.
+fn pin_between_pieces() -> (seamwright_cmd::Session, ObjectId, ObjectId, ObjectId) {
+    let mut session = document_session();
+    let held = add_rectangle(&mut session, 100.0, 60.0);
+    let target = add_rectangle(&mut session, 80.0, 80.0);
+    let pin = add_pin_to(
+        &mut session,
+        held,
+        DVec2::new(10.0, 10.0),
+        Some(target),
+        DVec3::new(30.0, 20.0, 5.0),
+    );
+    (session, held, target, pin)
+}
+
+/// A sphere added to the session's document, returned by id.
+fn add_sphere(session: &mut seamwright_cmd::Session) -> ObjectId {
+    run(session, "scene.add_sphere", &[]);
+    document(session)
+        .objects()
+        .find(|object| object.kind().to_string() == "scene.sphere")
+        .unwrap()
+        .id()
+}
+
+#[test]
+fn rotating_a_piece_in_2d_moves_the_target_points_of_pins_pinned_to_it() {
+    let (mut session, _held, target, pin) = pin_between_pieces();
+    let old = pin_view(&session, pin);
+    select(&mut session, &[target]);
+    let (angle, pivot) = (30.0_f64.to_radians(), DVec2::new(10.0, 20.0));
+    run(
+        &mut session,
+        "pattern.rotate",
+        &[
+            ("angle", Value::rad(angle)),
+            ("pivot_mode", Value::Choice("point".into())),
+            ("pivot", Value::Point(pivot)),
+        ],
+    );
+    let turned = pivot + DMat2::from_angle(angle) * (old.at.truncate() - pivot);
+    let now = pin_view(&session, pin);
+    assert!(now.at.truncate().distance(turned) <= TOLERANCE_MM);
+    assert_eq!(now.at.z, old.at.z);
+    assert_eq!(now.anchor, old.anchor);
+}
+
+#[test]
+fn deleting_a_primitive_removes_the_pins_pinned_to_it_and_undo_restores_them() {
+    let (mut session, piece, _cloth, _pin) = draped_piece();
+    let sphere = add_sphere(&mut session);
+    let pinned = add_pin_to(
+        &mut session,
+        piece,
+        DVec2::new(5.0, 5.0),
+        Some(sphere),
+        DVec3::new(1.0, 2.0, 3.0),
+    );
+    let before = snapshot(&session);
+    let steps = undo_len(&session);
+    run(
+        &mut session,
+        "seamwright.delete",
+        &[("objects", Value::RefList(vec![sphere]))],
+    );
+    assert_eq!(undo_len(&session), steps + 1);
+    assert!(document(&session).object(sphere).is_none());
+    assert!(document(&session).object(pinned).is_none());
+    undo(&mut session);
+    assert_eq!(document(&session).content(), before.content());
+}
+
+#[test]
+fn deleting_a_piece_removes_the_pins_pinned_to_it() {
+    let (mut session, held, target, pin) = pin_between_pieces();
+    run(
+        &mut session,
+        "seamwright.delete",
+        &[("objects", Value::RefList(vec![target]))],
+    );
+    assert!(document(&session).object(pin).is_none());
+    assert!(document(&session).object(held).is_some());
+}
+
+#[test]
+fn moving_a_primitive_leaves_its_pins_stored_point_unchanged() {
+    let (mut session, piece, _cloth, _pin) = draped_piece();
+    let sphere = add_sphere(&mut session);
+    let pinned = add_pin_to(
+        &mut session,
+        piece,
+        DVec2::new(5.0, 5.0),
+        Some(sphere),
+        DVec3::new(1.0, 2.0, 3.0),
+    );
+    run(
+        &mut session,
+        "seamwright.set_param",
+        &[
+            ("objects", Value::RefList(vec![sphere])),
+            ("param", Value::Text("position".into())),
+            ("value", Value::Point3(DVec3::new(300.0, 40.0, -50.0))),
+        ],
+    );
+    assert_eq!(pin_view(&session, pinned).at, DVec3::new(1.0, 2.0, 3.0));
 }
 
 #[test]

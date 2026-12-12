@@ -12,7 +12,8 @@ use seamwright_cmd::{
     Registrar, RegistryError,
 };
 use seamwright_doc::cloth::{
-    ClothKinds, DEFAULT_PIN_STRENGTH_N_M, NAMESPACE, SECTION_VERSION, kind_schemas, migrate_section,
+    ClothKinds, DEFAULT_PIN_STRENGTH_N_M, NAMESPACE, PinView, SECTION_VERSION, kind_schemas,
+    migrate_section,
 };
 use seamwright_doc::pattern::{KIND_PIECE, PatternGeometry};
 use seamwright_doc::{
@@ -24,7 +25,7 @@ use crate::SimMode;
 use crate::control::{SimControl, simulate_def};
 use crate::flat_positions;
 use crate::mesh::PieceMesh;
-use crate::rule::{cloths_of, keep_cloth_in_step, pins_of, placement_of};
+use crate::rule::{cloths_of, keep_cloth_in_step, placement_of};
 
 #[cfg(test)]
 mod tests;
@@ -34,6 +35,9 @@ pub const CMD_RESET: &str = "sim.reset";
 
 /// The id of the internal command that adds a pin.
 pub const CMD_ADD_PIN: &str = "sim.add_pin";
+
+/// The id of the command that swaps the two sides of the selected pins.
+pub const CMD_FLIP_PIN: &str = "sim.flip_pin";
 
 /// The id of the command that picks the Normal mode.
 pub const CMD_MODE_NORMAL: &str = "sim.mode_normal";
@@ -46,6 +50,9 @@ pub const CMD_MODE_ANIMATION: &str = "sim.mode_animation";
 
 /// The key of the message that says why Reset is off.
 pub const MSG_NO_PIECE: &str = "sim.no_piece";
+
+/// The key of the message that says why Flip Pin is off.
+pub const MSG_FLIP_NEEDS_CLOTH_PINS: &str = "sim.flip_needs_cloth_pins";
 
 /// The key of the message for a pin whose piece reference is not a piece.
 pub const MSG_NOT_A_PIECE: &str = "sim.not_a_piece";
@@ -78,8 +85,8 @@ pub(crate) fn has_piece(session: &seamwright_cmd::Session) -> bool {
 }
 
 /// Puts the cloth of the selected pieces, or of every piece when none is selected, back to flat
-/// at its placement: the stored mesh is kept, its positions return to the flat positions and each
-/// pin of the piece is pinned at its anchor's flat position.
+/// at its placement: the stored mesh is kept and its positions return to the flat positions. Pins
+/// stay where they are.
 fn reset(context: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), CommandError> {
     let selected: Vec<ObjectId> = context
         .session()
@@ -116,13 +123,57 @@ fn reset(context: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), 
                     .collect();
                 tx.set(id, &pn("positions"), Value::List(positions))?;
             }
-            for (id, view) in pins_of(tx.document(), piece) {
-                tx.set(
-                    id,
-                    &pn("at"),
-                    Value::Point3(placement.to_world(view.anchor)),
-                )?;
-            }
+        }
+        Ok(())
+    })
+}
+
+/// Whether the selection of the active document is not empty and every selected object is a pin
+/// pinned to a piece.
+fn flip_enabled(session: &seamwright_cmd::Session) -> bool {
+    let Some(open) = session.active_document() else {
+        return false;
+    };
+    let document = open.editor().document();
+    let ids = open.selection().ids();
+    !ids.is_empty()
+        && ids.iter().all(|id| {
+            document
+                .object(*id)
+                .and_then(|object| PinView::read(object).ok())
+                .and_then(|view| view.to)
+                .and_then(|target| document.object(target))
+                .is_some_and(|target| target.kind().to_string() == KIND_PIECE)
+        })
+}
+
+/// Swaps the two sides of each selected pin: the held piece and the target piece trade places and
+/// so do the anchor in the held piece's pattern plane and the pinned point in the target's. The
+/// strength stays.
+fn flip_pin(context: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), CommandError> {
+    let selected: Vec<ObjectId> = context
+        .session()
+        .active_document()
+        .ok_or(CommandError::NoActiveDocument)?
+        .selection()
+        .ids()
+        .to_vec();
+    context.edit_active(|tx| {
+        for id in selected {
+            let Some(view) = tx
+                .document()
+                .object(id)
+                .and_then(|object| PinView::read(object).ok())
+            else {
+                continue;
+            };
+            let Some(target) = view.to else {
+                continue;
+            };
+            tx.set(id, &pn("piece"), Value::Ref(Some(target)))?;
+            tx.set(id, &pn("to"), Value::Ref(Some(view.piece)))?;
+            tx.set(id, &pn("anchor"), Value::Point(view.at.truncate()))?;
+            tx.set(id, &pn("at"), Value::Point3(view.anchor.extend(0.0)))?;
         }
         Ok(())
     })
@@ -239,6 +290,14 @@ pub(crate) fn register_document(registrar: &mut Registrar<'_>) -> Result<(), Reg
             .with_params(add_pin_params())
             .internal(),
     )?;
+    registrar.command(
+        CommandDef::new(command_id(CMD_FLIP_PIN), "Flip Pin", flip_pin)
+            .with_enabled_because(flip_enabled, qn(MSG_FLIP_NEEDS_CLOTH_PINS)),
+    )?;
+    registrar.message(MessageDef::new(
+        qn(MSG_FLIP_NEEDS_CLOTH_PINS),
+        "Select pins that pin cloth to cloth.",
+    ))?;
     registrar.message(MessageDef::new(
         qn(MSG_NO_PIECE),
         "The document has no pieces.",
