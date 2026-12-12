@@ -202,7 +202,7 @@ fn friction_opposes_tangential_slip() {
 fn the_target_is_the_thickness_near_the_surface_and_one_push_out_when_deep() {
     let (s, surface, normal) = cases().remove(0);
     let near = (surface + normal * 1.5) / 1000.0;
-    assert_eq!(targets(&[s], near, 0.002), vec![0.002]);
+    assert_eq!(targets(&[s], near, 0.002)[0], 0.002);
     let deep = (surface - normal * 50.0) / 1000.0;
     let target = targets(&[s], deep, 0.002)[0];
     assert!((target - (-0.050 + MAX_PUSH_M)).abs() < 1e-12, "{target}");
@@ -223,4 +223,48 @@ fn friction_acts_only_on_a_vertex_outside_the_solid_within_the_thickness() {
         );
         assert_eq!(list.len(), count, "{offset_mm} mm from the surface");
     }
+}
+
+/// A vertex mass in kilograms and a world x, z that keep a floor test away from every solid.
+const FLOOR_MASS: f64 = MASS;
+
+#[test]
+fn the_floor_pushes_a_vertex_inside_its_thickness_up() {
+    let x = dvec3(0.0, 0.001, 0.0);
+    let t = targets(&[], x, 0.002);
+    let p = penalty(&[], x, FLOOR_MASS, &t);
+    assert!(p.energy > 0.0);
+    assert!(p.gradient.y < 0.0, "{}", p.gradient);
+    assert_eq!(p.gradient.x, 0.0);
+}
+
+#[test]
+fn the_floor_leaves_a_vertex_above_its_thickness_alone() {
+    let x = dvec3(0.0, 0.005, 0.0);
+    let t = targets(&[], x, 0.002);
+    let p = penalty(&[], x, FLOOR_MASS, &t);
+    assert_eq!(p.energy, 0.0);
+    assert_eq!(p.gradient, DVec3::ZERO);
+}
+
+#[test]
+fn friction_on_the_floor_opposes_slip() {
+    let start = dvec3(0.0, 0.001, 0.0);
+    let t = targets(&[], start, 0.002);
+    let list = Friction::lagged(&[], start, MASS, &COTTON, 1.0 / 240.0, &t);
+    assert_eq!(list.len(), 1);
+    for slip in [dvec3(3.0e-5, 0.0, -2.0e-5), dvec3(-1.0e-6, 0.0, 0.5e-6)] {
+        assert!(list[0].gradient(start + slip).dot(slip) > 0.0);
+    }
+}
+
+#[test]
+fn the_floor_is_an_obstacle_in_a_scene_without_primitives() {
+    assert_eq!(targets(&[], dvec3(0.0, 0.5, 0.0), 0.002).len(), 1);
+}
+
+#[test]
+fn the_floor_target_rises_one_push_at_a_time_from_below() {
+    let t = targets(&[], dvec3(0.0, -0.020, 0.0), 0.002);
+    assert!((t[0] - (-0.020 + MAX_PUSH_M)).abs() < 1e-12);
 }

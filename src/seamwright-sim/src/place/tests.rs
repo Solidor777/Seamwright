@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Tests of pin places: locating a point in a mesh, the cloth point, the floor raise and the places
+//! of pins on points, primitives and cloths.
+
+use glam::{DVec2, DVec3, dvec2, dvec3};
+use seamwright_doc::cloth::{DEFAULT_PIN_STRENGTH_N_M, KIND_PIN, PinView};
+use seamwright_doc::pattern::PatternGeometry;
+use seamwright_doc::scene::solid_of;
+use seamwright_doc::{ObjectId, Value};
+use seamwright_geom::SolidShape;
+
+use super::{above_floor, cloth_point, locate, pin_places};
+use crate::cloth::{FlatMeshes, PieceCloth, piece_cloths};
+use crate::fixtures::{add_rectangle, document, insert_sim, run, session};
+use crate::mesh::{PieceMesh, PieceRings, mesh_rings};
+
+/// The mesh of a 100 by 60 millimetre rectangle at 20 millimetre particles.
+fn mesh() -> PieceMesh {
+    let rings = PieceRings {
+        outline: vec![
+            dvec2(0.0, 0.0),
+            dvec2(100.0, 0.0),
+            dvec2(100.0, 60.0),
+            dvec2(0.0, 60.0),
+        ],
+        holes: vec![],
+        lines: vec![],
+    };
+    mesh_rings(&rings, 20.0).unwrap()
+}
+
+/// The point of `mesh` given by `corners` and `weights`, pattern millimetres.
+fn reproduce(mesh: &PieceMesh, corners: [u32; 3], weights: DVec3) -> DVec2 {
+    let [a, b, c] = corners.map(|i| mesh.vertices[i as usize]);
+    a * weights.x + b * weights.y + c * weights.z
+}
+
+/// The twice-signed area of the triangle `corners` of `mesh`.
+fn area2(mesh: &PieceMesh, corners: [u32; 3]) -> f64 {
+    let [a, b, c] = corners.map(|i| mesh.vertices[i as usize]);
+    (b - a).perp_dot(c - a)
+}
+
+#[test]
+fn locate_gives_the_triangle_and_weights_of_a_point_inside() {
+    let mesh = mesh();
+    for triangle in &mesh.triangles {
+        let [a, b, c] = triangle.map(|i| mesh.vertices[i as usize]);
+        let point = (a + b + c) / 3.0 + dvec2(0.3, -0.2) * 0.1;
+        let (corners, weights) = locate(&mesh, point);
+        assert!((weights.x + weights.y + weights.z - 1.0).abs() < 1e-12);
+        assert!(weights.min_element() >= 0.0, "{weights}");
+        assert!(reproduce(&mesh, corners, weights).distance(point) < 1e-9);
+    }
+}
+
+#[test]
+fn locate_orders_the_corners_counter_clockwise() {
+    let clockwise = PieceMesh {
+        vertices: vec![DVec2::ZERO, dvec2(10.0, 0.0), dvec2(0.0, 10.0)],
+        triangles: vec![[0, 2, 1]],
+        boundary: 3,
+    };
+    let (corners, weights) = locate(&clockwise, dvec2(2.0, 3.0));
+    assert!(area2(&clockwise, corners) > 0.0);
+    assert!(reproduce(&clockwise, corners, weights).distance(dvec2(2.0, 3.0)) < 1e-9);
+    let mesh = mesh();
+    for point in [dvec2(10.0, 10.0), dvec2(77.0, 41.0), dvec2(50.0, 30.0)] {
+        let (corners, _) = locate(&mesh, point);
+        assert!(area2(&mesh, corners) > 0.0);
+    }
+}
+
+#[test]
+fn a_cloth_pin_point_outside_its_piece_uses_the_nearest_mesh_point() {
+    let mesh = mesh();
+    let (corners, weights) = locate(&mesh, dvec2(47.0, -30.0));
+    assert!(weights.min_element() >= 0.0);
+    assert!(reproduce(&mesh, corners, weights).distance(dvec2(47.0, 0.0)) < 1e-9);
+    let (corners, weights) = locate(&mesh, dvec2(130.0, 61.0));
+    assert!(reproduce(&mesh, corners, weights).distance(dvec2(100.0, 60.0)) < 1e-9);
+}
+
+#[test]
+fn a_cloth_point_is_moved_off_the_front_normal() {
+    let corners = [DVec3::ZERO, DVec3::X * 10.0, DVec3::Y * 10.0];
+    let point = cloth_point(corners, dvec3(0.5, 0.25, 0.25), 2.0);
+    assert!(point.distance(dvec3(2.5, 2.5, 2.0)) < 1e-12);
+}
+
+#[test]
+fn a_place_below_the_floor_is_raised_to_the_thickness() {
+    assert_eq!(
+        above_floor(dvec3(1.0, -50.0, 3.0), 2.0),
+        dvec3(1.0, 2.0, 3.0)
+    );
+    assert_eq!(above_floor(dvec3(1.0, 9.0, 3.0), 2.0), dvec3(1.0, 9.0, 3.0));
+}
+
+/// The cloths of the active document, in geometry order.
+fn cloths_of(session: &seamwright_cmd::Session) -> Vec<PieceCloth> {
+    let document = document(session);
+    let geometry = PatternGeometry::build(document);
+    piece_cloths(document, &geometry, &mut FlatMeshes::new())
+}
+
+/// Inserts a pin on `piece` at `anchor` pinned to `to` at `at` and returns its id.
+fn add_pin(
+    session: &mut seamwright_cmd::Session,
+    piece: ObjectId,
+    anchor: DVec2,
+    to: Option<ObjectId>,
+    at: DVec3,
+) -> ObjectId {
+    let pin = PinView {
+        piece,
+        anchor,
+        to,
+        at,
+        strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+    };
+    insert_sim(session, KIND_PIN, &pin.values());
+    let kind = seamwright_doc::KindId::parse(KIND_PIN).unwrap();
+    document(session)
+        .objects_of_kind(&kind)
+        .last()
+        .unwrap()
+        .id()
+}
+
+#[test]
+fn a_space_pin_is_placed_at_its_point() {
+    let mut session = session();
+    let piece = add_rectangle(&mut session, 100.0, 60.0);
+    let pin = add_pin(
+        &mut session,
+        piece,
+        dvec2(0.0, 0.0),
+        None,
+        dvec3(10.0, 50.0, 20.0),
+    );
+    let cloths = cloths_of(&session);
+    let placed = pin_places(document(&session), &cloths);
+    assert_eq!(placed.len(), 1);
+    assert_eq!(placed[0].pin, pin);
+    assert_eq!(placed[0].place, dvec3(10.0, 50.0, 20.0));
+    let held = cloths[0]
+        .mesh
+        .vertices
+        .iter()
+        .position(|v| *v == DVec2::ZERO)
+        .unwrap();
+    assert_eq!(placed[0].spot, cloths[0].positions[held]);
+}
+
+/// The id of the first primitive of the active document.
+fn primitive(session: &seamwright_cmd::Session) -> ObjectId {
+    document(session)
+        .objects()
+        .find(|object| solid_of(object).is_some())
+        .unwrap()
+        .id()
+}
+
+#[test]
+fn a_primitive_pin_is_placed_one_thickness_off_the_surface_and_moves_with_the_primitive() {
+    let mut session = session();
+    let piece = add_rectangle(&mut session, 100.0, 60.0);
+    run(&mut session, "scene.add_sphere", &[]);
+    let sphere = primitive(&session);
+    let solid = solid_of(document(&session).object(sphere).unwrap()).unwrap();
+    let SolidShape::Sphere { radius } = solid.shape() else {
+        panic!("the primitive is a sphere");
+    };
+    add_pin(
+        &mut session,
+        piece,
+        DVec2::ZERO,
+        Some(sphere),
+        dvec3(0.0, radius, 0.0),
+    );
+    let top = solid.position() + dvec3(0.0, radius * solid.scale(), 0.0);
+    let cloths = cloths_of(&session);
+    let before = pin_places(document(&session), &cloths)[0].place;
+    assert!(
+        before.distance(top + dvec3(0.0, 2.0, 0.0)) < 1e-9,
+        "{before} vs {top}"
+    );
+    let shift = dvec3(0.0, 0.0, 200.0);
+    run(
+        &mut session,
+        "scene.transform",
+        &[
+            ("objects", Value::RefList(vec![sphere])),
+            (
+                "position",
+                Value::List(vec![Value::Point3(solid.position() + shift)]),
+            ),
+        ],
+    );
+    let after = pin_places(document(&session), &cloths_of(&session))[0].place;
+    assert!(after.distance(before + shift) < 1e-9, "{after} vs {before}");
+}
+
+#[test]
+fn a_cloth_pin_is_placed_on_the_other_cloth_one_thickness_off_its_front() {
+    let mut session = session();
+    let held = add_rectangle(&mut session, 100.0, 60.0);
+    let target = add_rectangle(&mut session, 100.0, 60.0);
+    add_pin(
+        &mut session,
+        held,
+        DVec2::ZERO,
+        Some(target),
+        dvec3(30.0, 20.0, 0.0),
+    );
+    let cloths = cloths_of(&session);
+    let target_cloth = cloths.iter().find(|c| c.piece == target).unwrap();
+    // A flat piece at rotation zero maps pattern (x, y) to its position plus (x, y, 0).
+    let offset = target_cloth.positions[0] - target_cloth.mesh.vertices[0].extend(0.0);
+    let placed = pin_places(document(&session), &cloths);
+    assert_eq!(placed.len(), 1);
+    let expected = offset + dvec3(30.0, 20.0, 2.0);
+    assert!(
+        placed[0].place.distance(expected) < 1e-9,
+        "{} vs {expected}",
+        placed[0].place
+    );
+}
+
+#[test]
+fn a_pin_below_the_floor_is_placed_at_the_thickness() {
+    let mut session = session();
+    let piece = add_rectangle(&mut session, 100.0, 60.0);
+    add_pin(
+        &mut session,
+        piece,
+        DVec2::ZERO,
+        None,
+        dvec3(0.0, -50.0, 0.0),
+    );
+    let placed = pin_places(document(&session), &cloths_of(&session));
+    assert_eq!(placed[0].place.y, 2.0);
+}

@@ -81,16 +81,12 @@ impl BlockMatrix {
     }
 }
 
-/// The block symmetric Gauss-Seidel preconditioner of the free rows of a matrix with diagonal
-/// blocks D, strictly lower blocks L and strictly upper blocks U = L^T:
-/// M = (D + L) D^-1 (D + U). Applying M^-1 is a forward block sweep then a backward block sweep.
-/// A fixed row and every block in a fixed column are left out, so the preconditioner acts on the
-/// free-row submatrix.
+/// The block symmetric Gauss-Seidel preconditioner of a matrix with diagonal blocks D, strictly
+/// lower blocks L and strictly upper blocks U = L^T: M = (D + L) D^-1 (D + U). Applying M^-1 is a
+/// forward block sweep then a backward block sweep.
 pub(crate) struct SymmetricGaussSeidel {
-    /// The inverse of each diagonal block; zero for a fixed row.
+    /// The inverse of each diagonal block.
     inverse: Vec<DMat3>,
-    /// Whether each row is fixed.
-    fixed: Vec<bool>,
     /// Row `i` owns `lower[lower_start[i]..lower_start[i + 1]]`.
     lower_start: Vec<usize>,
     /// The (column, block) pairs with column < row, by row, then by ascending column.
@@ -102,13 +98,12 @@ pub(crate) struct SymmetricGaussSeidel {
 }
 
 impl SymmetricGaussSeidel {
-    /// The preconditioner of the free rows of `matrix`; a row with `fixed` set is excluded.
-    pub(crate) fn new(matrix: &BlockMatrix, fixed: &[bool]) -> SymmetricGaussSeidel {
+    /// The preconditioner of `matrix`.
+    pub(crate) fn new(matrix: &BlockMatrix) -> SymmetricGaussSeidel {
         let n = matrix.diagonal.len();
-        let kept = |&&(i, j): &&(u32, u32)| !fixed[i as usize] && !fixed[j as usize];
         let mut lower_start = vec![0usize; n + 1];
         let mut upper_start = vec![0usize; n + 1];
-        for &(i, j) in matrix.pairs.iter().filter(kept) {
+        for &(i, j) in &matrix.pairs {
             upper_start[i as usize + 1] += 1;
             lower_start[j as usize + 1] += 1;
         }
@@ -122,23 +117,14 @@ impl SymmetricGaussSeidel {
         let mut upper_next = upper_start.clone();
         // Pairs are sorted by (row, column), so each row's entries fill in ascending column order.
         for (&(i, j), block) in matrix.pairs.iter().zip(&matrix.blocks) {
-            if fixed[i as usize] || fixed[j as usize] {
-                continue;
-            }
             upper[upper_next[i as usize]] = (j, *block);
             upper_next[i as usize] += 1;
             lower[lower_next[j as usize]] = (i, block.transpose());
             lower_next[j as usize] += 1;
         }
-        let inverse = matrix
-            .diagonal
-            .iter()
-            .zip(fixed)
-            .map(|(d, &f)| if f { DMat3::ZERO } else { d.inverse() })
-            .collect();
+        let inverse = matrix.diagonal.iter().map(|d| d.inverse()).collect();
         SymmetricGaussSeidel {
             inverse,
-            fixed: fixed.to_vec(),
             lower_start,
             lower,
             upper_start,
@@ -146,15 +132,11 @@ impl SymmetricGaussSeidel {
         }
     }
 
-    /// Writes `M^-1 r` over the free rows into `z`; the fixed rows of `z` are zero.
+    /// Writes `M^-1 r` into `z`.
     pub(crate) fn apply(&self, r: &[DVec3], z: &mut [DVec3]) {
         let n = r.len();
         // Forward sweep: solve (D + L) u = r, storing u in z.
         for i in 0..n {
-            if self.fixed[i] {
-                z[i] = DVec3::ZERO;
-                continue;
-            }
             let mut sum = r[i];
             for &(j, block) in &self.lower[self.lower_start[i]..self.lower_start[i + 1]] {
                 sum -= block * z[j as usize];
@@ -163,9 +145,6 @@ impl SymmetricGaussSeidel {
         }
         // Backward sweep: z = u - D^-1 U z, from the last row up.
         for i in (0..n).rev() {
-            if self.fixed[i] {
-                continue;
-            }
             let mut sum = DVec3::ZERO;
             for &(j, block) in &self.upper[self.upper_start[i]..self.upper_start[i + 1]] {
                 sum += block * z[j as usize];
@@ -193,38 +172,26 @@ fn dot(a: &[DVec3], b: &[DVec3]) -> f64 {
     a.iter().zip(b).map(|(x, y)| x.dot(*y)).sum()
 }
 
-/// Solves `matrix * x = rhs` for the free rows by preconditioned conjugate gradients, starting
-/// from the values in `x`. A row with `fixed` set is not solved for: it keeps its value in `x`, which
-/// enters the free rows' equations as a known value. The solve stops when the residual norm over the free rows is at most `tolerance`
-/// times the norm of `rhs` over the free rows, or after `max_iterations` iterations.
+/// Solves `matrix * x = rhs` by preconditioned conjugate gradients, starting from the values in
+/// `x`. The solve stops when the residual norm is at most `tolerance` times the norm of `rhs`, or
+/// after `max_iterations` iterations.
 pub(crate) fn pcg(
     matrix: &BlockMatrix,
     rhs: &[DVec3],
-    fixed: &[bool],
     x: &mut [DVec3],
     tolerance: f64,
     max_iterations: usize,
 ) -> PcgReport {
     let n = rhs.len();
-    let preconditioner = SymmetricGaussSeidel::new(matrix, fixed);
+    let preconditioner = SymmetricGaussSeidel::new(matrix);
     let precondition = |r: &[DVec3], z: &mut [DVec3]| preconditioner.apply(r, z);
-    let mask = |v: &mut [DVec3]| {
-        for (v, &f) in v.iter_mut().zip(fixed) {
-            if f {
-                *v = DVec3::ZERO;
-            }
-        }
-    };
-    let mut free_rhs = rhs.to_vec();
-    mask(&mut free_rhs);
-    let target = tolerance * norm(&free_rhs);
+    let target = tolerance * norm(rhs);
 
     let mut r = vec![DVec3::ZERO; n];
     matrix.multiply(x, &mut r);
-    for (r, b) in r.iter_mut().zip(&free_rhs) {
+    for (r, b) in r.iter_mut().zip(rhs) {
         *r = *b - *r;
     }
-    mask(&mut r);
     let mut z = vec![DVec3::ZERO; n];
     precondition(&r, &mut z);
     let mut p = z.clone();
@@ -238,7 +205,6 @@ pub(crate) fn pcg(
             };
         }
         matrix.multiply(&p, &mut q);
-        mask(&mut q);
         let alpha = rz / dot(&p, &q);
         for i in 0..n {
             x[i] += alpha * p[i];

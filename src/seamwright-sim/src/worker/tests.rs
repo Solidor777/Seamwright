@@ -5,12 +5,13 @@ use std::time::{Duration, Instant};
 
 use glam::{DVec2, DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
+use seamwright_doc::cloth::DEFAULT_PIN_STRENGTH_N_M;
 
 use super::{Snapshot, Worker};
 use crate::fabric::COTTON;
 use crate::mesh::{PieceRings, mesh_rings};
 use crate::settings::SolverSettings;
-use crate::solver::{Grab, SimPiece, SimScene, TIME_STEP_S};
+use crate::solver::{Grab, PinGoal, SimPiece, SimPin, SimScene, TIME_STEP_S};
 
 /// The longest any test waits for the worker, seconds.
 const BOUND_S: u64 = 30;
@@ -39,7 +40,11 @@ fn square(pinned: impl Fn(DVec2) -> bool) -> (SimScene, Vec<DVec2>) {
         .iter()
         .enumerate()
         .filter(|&(_, &p)| pinned(p))
-        .map(|(i, _)| (i as u32, positions[i]))
+        .map(|(i, _)| SimPin {
+            vertex: i as u32,
+            goal: PinGoal::Point(positions[i]),
+            strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+        })
         .collect();
     let piece = SimPiece {
         piece: ObjectId::from_raw(1).unwrap(),

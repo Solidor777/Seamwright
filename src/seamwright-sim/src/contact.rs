@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Contact of a cloth vertex with the placed primitives: a penalty energy on the signed distance
-//! and a lagged smoothed Coulomb friction energy, with gradients and Hessians in SI units
+//! Contact of a cloth vertex with the placed primitives and the floor: a penalty energy on the
+//! signed distance and a lagged smoothed Coulomb friction energy, with gradients and Hessians in SI units
 //! (metres, kilograms, seconds, newtons, joules).
 //!
 //! Sources: the penalty is the one-sided quadratic of the signed distance to a target distance;
@@ -13,6 +13,11 @@
 //! depenetration velocity in rigid-body contact solvers. The friction is the lagged smoothed Coulomb potential
 //! of Li, Ferguson, Schneider, Langlois, Zorin, Panozzo, Jiang and Kaufman 2020, "Incremental
 //! Potential Contact: intersection- and inversion-free large deformation dynamics", section 5.
+//!
+//! The floor is the half-space y < 0 (world millimetres, Y up) and is one more obstacle after the
+//! solids: its signed distance is the vertex's y and its normal is +Y. It takes the same target
+//! rule, stiffness and friction as a solid, and every list of per-obstacle values has
+//! `solids.len() + 1` entries.
 
 use crate::Fabric;
 use glam::{DMat3, DVec2, DVec3};
@@ -48,10 +53,16 @@ pub(crate) struct Penalty {
     pub(crate) hessian: DMat3,
 }
 
-/// The signed distance in metres and the outward unit normal of `solid` at `x` in metres.
-fn gap(solid: &Solid, x: DVec3) -> (f64, DVec3) {
-    let s = solid.signed_distance(x * MM_PER_M);
-    (s.distance / MM_PER_M, s.normal)
+/// The signed distance in metres and the outward unit normal at `x` (metres) of obstacle `index`:
+/// the solid at that index of `solids`, or the floor for the index after the last solid.
+fn gap(solids: &[Solid], index: usize, x: DVec3) -> (f64, DVec3) {
+    match solids.get(index) {
+        Some(solid) => {
+            let s = solid.signed_distance(x * MM_PER_M);
+            (s.distance / MM_PER_M, s.normal)
+        }
+        None => (x.y, DVec3::Y),
+    }
 }
 
 /// The outer product of `n` with itself.
@@ -59,20 +70,19 @@ fn outer(n: DVec3) -> DMat3 {
     DMat3::from_cols(n * n.x, n * n.y, n * n.z)
 }
 
-/// The target distance of the penalty against each solid for a step that starts with the vertex
-/// at `start` (metres), metres: the collision thickness `thickness_m`, or the start's signed
-/// distance plus `MAX_PUSH_M` when that is smaller.
+/// The target distance of the penalty against each solid and then the floor for a step that
+/// starts with the vertex at `start` (metres), metres: the collision thickness `thickness_m`, or
+/// the start's signed distance plus `MAX_PUSH_M` when that is smaller.
 pub(crate) fn targets(solids: &[Solid], start: DVec3, thickness_m: f64) -> Vec<f64> {
-    solids
-        .iter()
-        .map(|solid| thickness_m.min(gap(solid, start).0 + MAX_PUSH_M))
+    (0..=solids.len())
+        .map(|index| thickness_m.min(gap(solids, index, start).0 + MAX_PUSH_M))
         .collect()
 }
 
-/// The penalty of a vertex of `mass_kg` at `x` (metres) against every solid: for each solid with
-/// signed distance d below its target distance t (`targets`, metres, one per solid), the energy
-/// k (t - d)^2 / 2 with k the contact stiffness per kilogram times the mass, summed over the
-/// solids.
+/// The penalty of a vertex of `mass_kg` at `x` (metres) against every solid and the floor: for
+/// each obstacle with signed distance d below its target distance t (`targets`, metres, one per
+/// obstacle), the energy k (t - d)^2 / 2 with k the contact stiffness per kilogram times the
+/// mass, summed over the obstacles.
 pub(crate) fn penalty(solids: &[Solid], x: DVec3, mass_kg: f64, targets: &[f64]) -> Penalty {
     let k = CONTACT_STIFFNESS_PER_KG * mass_kg;
     let mut out = Penalty {
@@ -80,8 +90,8 @@ pub(crate) fn penalty(solids: &[Solid], x: DVec3, mass_kg: f64, targets: &[f64])
         gradient: DVec3::ZERO,
         hessian: DMat3::ZERO,
     };
-    for (solid, &target) in solids.iter().zip(targets) {
-        let (d, n) = gap(solid, x);
+    for (index, &target) in targets.iter().enumerate() {
+        let (d, n) = gap(solids, index, x);
         if d < target {
             let depth = target - d;
             out.energy += 0.5 * k * depth * depth;
@@ -109,10 +119,10 @@ pub(crate) struct Friction {
 }
 
 impl Friction {
-    /// One friction term per solid the vertex touches at `start` (metres): outside the solid and
-    /// within the fabric thickness of it. The normal force is the penalty force k (t - d) at the
-    /// start, with t the solid's entry in `targets` (metres). A vertex inside a solid gets no
-    /// friction from it: it is not in contact with the surface but intersecting the solid, and
+    /// One friction term per obstacle (solid or floor) the vertex touches at `start` (metres):
+    /// outside the obstacle and within the fabric thickness of it. The normal force is the penalty
+    /// force k (t - d) at the start, with t the obstacle's entry in `targets` (metres). A vertex
+    /// inside a solid or below the floor gets no friction from it: it is not in contact with the surface but intersecting the solid, and
     /// friction from the penalty force there holds the intersection in place. The vertex mass is
     /// `mass_kg` and the step `step_s` seconds.
     pub(crate) fn lagged(
@@ -124,11 +134,11 @@ impl Friction {
         targets: &[f64],
     ) -> Vec<Friction> {
         let k = CONTACT_STIFFNESS_PER_KG * mass_kg;
-        solids
+        targets
             .iter()
-            .zip(targets)
-            .filter_map(|(solid, &target)| {
-                let (d, n) = gap(solid, start);
+            .enumerate()
+            .filter_map(|(index, &target)| {
+                let (d, n) = gap(solids, index, start);
                 if d < 0.0 || d >= fabric.thickness_m {
                     return None;
                 }

@@ -111,7 +111,7 @@ fn block_matrix_multiply_matches_the_dense_product() {
 fn pcg_solves_a_small_spd_system() {
     let b = rhs();
     let mut x = vec![DVec3::ZERO; N];
-    let report = pcg(&chain(), &b, &[false; N], &mut x, 1e-12, 200);
+    let report = pcg(&chain(), &b, &mut x, 1e-12, 200);
     assert!(report.converged);
     let expected = dense_solve(dense(), &b);
     for (i, v) in x.iter().enumerate() {
@@ -122,31 +122,10 @@ fn pcg_solves_a_small_spd_system() {
 }
 
 #[test]
-fn pcg_keeps_fixed_rows_unchanged() {
-    let b = rhs();
-    let mut fixed = [false; N];
-    fixed[0] = true;
-    fixed[3] = true;
-    let held = dvec3(0.5, -0.25, 0.125);
-    let mut x = vec![DVec3::ZERO; N];
-    x[0] = held;
-    x[3] = held;
-    let report = pcg(&chain(), &b, &fixed, &mut x, 1e-12, 200);
-    assert!(report.converged);
-    assert_eq!(x[0], held);
-    assert_eq!(x[3], held);
-    let mut product = vec![DVec3::ZERO; N];
-    chain().multiply(&x, &mut product);
-    for i in [1, 2, 4, 5] {
-        assert!((product[i] - b[i]).length() < 1e-8);
-    }
-}
-
-#[test]
 fn pcg_reports_its_iterations_and_convergence() {
     let b = rhs();
     let mut x = vec![DVec3::ZERO; N];
-    let stopped = pcg(&chain(), &b, &[false; N], &mut x, 1e-12, 1);
+    let stopped = pcg(&chain(), &b, &mut x, 1e-12, 1);
     assert_eq!(stopped.iterations, 1);
     assert!(!stopped.converged);
 
@@ -155,7 +134,7 @@ fn pcg_reports_its_iterations_and_convergence() {
         decoupled.add(i as u32, i as u32, diagonal_block(i));
     }
     let mut y = vec![DVec3::ZERO; N];
-    let exact = pcg(&decoupled, &b, &[false; N], &mut y, 1e-10, 50);
+    let exact = pcg(&decoupled, &b, &mut y, 1e-10, 50);
     assert!(exact.converged);
     assert_eq!(exact.iterations, 1);
 }
@@ -183,8 +162,7 @@ fn full_matrix() -> BlockMatrix {
 #[test]
 fn the_symmetric_gauss_seidel_preconditioner_is_symmetric() {
     let matrix = full_matrix();
-    let fixed = [false, false, false, true];
-    let sgs = SymmetricGaussSeidel::new(&matrix, &fixed);
+    let sgs = SymmetricGaussSeidel::new(&matrix);
     let apply = |row: usize, axis: usize| {
         let mut r = vec![DVec3::ZERO; 4];
         r[row][axis] = 1.0;
@@ -205,17 +183,4 @@ fn the_symmetric_gauss_seidel_preconditioner_is_symmetric() {
     for (ij, ji) in entries {
         assert!((ij - ji).abs() <= 1e-12 * largest, "{ij} against {ji}");
     }
-}
-
-#[test]
-fn the_preconditioner_is_zero_on_fixed_rows() {
-    let matrix = full_matrix();
-    let fixed = [false, true, false, true];
-    let sgs = SymmetricGaussSeidel::new(&matrix, &fixed);
-    let r = vec![dvec3(1.0, 2.0, 3.0); 4];
-    let mut z = vec![dvec3(9.0, 9.0, 9.0); 4];
-    sgs.apply(&r, &mut z);
-    assert_eq!(z[1], DVec3::ZERO);
-    assert_eq!(z[3], DVec3::ZERO);
-    assert!(z[0] != DVec3::ZERO && z[2] != DVec3::ZERO);
 }

@@ -3,17 +3,20 @@
 
 mod cantilever;
 mod cube;
+mod floor;
 mod hanging;
 mod normal;
+mod pins;
 mod sphere;
 mod stepping;
 mod timing;
 
 use glam::{DVec2, DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
+use seamwright_doc::cloth::DEFAULT_PIN_STRENGTH_N_M;
 use seamwright_geom::{Solid, SolidShape};
 
-use super::{SimPiece, SimScene, Solver};
+use super::{PinGoal, SimPiece, SimPin, SimScene, Solver};
 use crate::fabric::{COTTON, Fabric};
 use crate::mesh::{PieceMesh, PieceRings, mesh_rings};
 use crate::settings::SolverSettings;
@@ -34,7 +37,7 @@ pub(super) fn rectangle(width_mm: f64, height_mm: f64, particle_mm: f64) -> Piec
 }
 
 /// A piece over `mesh` with each vertex placed by `place` (millimetres) and the vertices chosen by
-/// `pinned` held where they start.
+/// `pinned` pulled toward where they start by pins of the default strength.
 pub(super) fn piece(
     mesh: &PieceMesh,
     place: impl Fn(DVec2) -> DVec3,
@@ -46,7 +49,11 @@ pub(super) fn piece(
         .iter()
         .enumerate()
         .filter(|&(_, &p)| pinned(p))
-        .map(|(i, _)| (i as u32, positions[i]))
+        .map(|(i, _)| SimPin {
+            vertex: i as u32,
+            goal: PinGoal::Point(positions[i]),
+            strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+        })
         .collect();
     SimPiece {
         piece: ObjectId::from_raw(1).unwrap(),
@@ -55,6 +62,18 @@ pub(super) fn piece(
         positions,
         pins,
     }
+}
+
+/// The strength of a pin that stands in for a clamp, newtons per metre: the top of the range a pin
+/// can be given.
+pub(super) const CLAMP_N_M: f64 = 100_000.0;
+
+/// `piece` with every pin set to `strength_n_m`.
+pub(super) fn with_strength(mut piece: SimPiece, strength_n_m: f64) -> SimPiece {
+    for pin in &mut piece.pins {
+        pin.strength_n_m = strength_n_m;
+    }
+    piece
 }
 
 /// A Fitting solver over one piece of `fabric` with no solids.
