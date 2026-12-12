@@ -69,22 +69,71 @@ fn hung_scene(
     (solver, held as usize, place)
 }
 
+/// The place of the pin of `diamond`, millimetres: high enough that the cloth never reaches the
+/// floor.
+const DIAMOND_PLACE_MM: DVec3 = dvec3(0.0, 1000.0, 0.0);
+
+/// A 500 mm square hung in the plane z = 0 as a diamond: the corner at the pattern origin starts
+/// at `DIAMOND_PLACE_MM` with the opposite corner straight below it, and one pin of the default
+/// strength pulls it there. Returns the piece and the held vertex.
+fn diamond() -> (SimPiece, usize) {
+    let mesh = rectangle(500.0, 500.0, 20.0);
+    let side = std::f64::consts::FRAC_1_SQRT_2;
+    let held = nearest_vertex(&mesh, DVec2::ZERO);
+    let mut square = piece(
+        &mesh,
+        |p| DIAMOND_PLACE_MM + dvec3((p.y - p.x) * side, -(p.x + p.y) * side, 0.0),
+        |_| false,
+    );
+    square.pins = vec![point_pin(held, DIAMOND_PLACE_MM, DEFAULT_PIN_STRENGTH_N_M)];
+    (square, held as usize)
+}
+
 #[test]
 fn a_pin_holds_a_500_mm_square_within_half_a_millimetre() {
-    // Pass: a 500 mm square hung from the middle of its top edge by a pin at the default strength
-    // settles within 2400 steps (10 s) with the held vertex within 0.5 mm of its place.
-    let (mut solver, held, place) = hung_scene(
-        500.0,
-        dvec2(250.0, 500.0),
-        DEFAULT_PIN_STRENGTH_N_M,
-        SolverSettings::NORMAL,
-    );
-    assert!(
-        steps_to_settle(&mut solver, 2400).is_some(),
-        "not settled in 2400 steps"
-    );
-    let offset = solver.positions_mm()[0][held].distance(place);
+    // Pass: a 500 mm square hung as a diamond from one corner by a pin at the default strength
+    // settles within 7200 steps (30 s) with the held vertex within 0.5 mm of its place.
+    let (square, held) = diamond();
+    let mut solver = solver_of(vec![square], vec![], SolverSettings::NORMAL);
+    let steps = steps_to_settle(&mut solver, 7200);
+    assert!(steps.is_some(), "not settled in 7200 steps");
+    let offset = solver.positions_mm()[0][held].distance(DIAMOND_PLACE_MM);
     assert!(offset <= 0.5, "{offset} mm from its place");
+}
+
+#[test]
+fn a_far_pin_brings_its_corner_across_and_the_cloth_settles() {
+    // Pass: from the settled diamond, at rest, the pin's place moves 300 mm along +X: every
+    // position is finite after every step, the cloth settles within 7200 steps (30 s) and the held
+    // vertex is within 0.5 mm of the new place.
+    let (square, held) = diamond();
+    let mut hold = solver_of(vec![square.clone()], vec![], SolverSettings::NORMAL);
+    assert!(
+        steps_to_settle(&mut hold, 7200).is_some(),
+        "the diamond did not settle before its pin moved"
+    );
+    let place = DIAMOND_PLACE_MM + dvec3(300.0, 0.0, 0.0);
+    let moved = SimPiece {
+        positions: hold.positions_mm().remove(0),
+        pins: vec![point_pin(held as u32, place, DEFAULT_PIN_STRENGTH_N_M)],
+        ..square
+    };
+    let mut solver = solver_of(vec![moved], vec![], SolverSettings::NORMAL);
+    let mut settled = false;
+    for step in 0..7200 {
+        solver.step();
+        assert!(
+            solver.positions_mm()[0].iter().all(|p| p.is_finite()),
+            "non-finite position after step {step}"
+        );
+        if solver.is_settled() {
+            settled = true;
+            break;
+        }
+    }
+    assert!(settled, "not settled in 7200 steps");
+    let offset = solver.positions_mm()[0][held].distance(place);
+    assert!(offset <= 0.5, "{offset} mm from its new place");
 }
 
 #[test]
