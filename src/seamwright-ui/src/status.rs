@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The status bar: the last message at the left, the active document at the right.
+//! The status bar: the last message at the left, the remote-control state, the canvas text and
+//! the active document at the right.
 
 use std::path::Path;
 
@@ -47,14 +48,15 @@ pub(crate) fn document_text(strings: &Strings, session: &Session) -> Option<Stri
 /// Draws the status bar into `ui`: the running tool's prompt, then `message`, or the ready text
 /// when there is neither, and the text of the active document at the right edge.
 ///
-/// `canvas` is the text about the canvas, shown left of the document text when there is one.
-/// `tool_prompt` draws the prompt into the bar and returns whether a tool runs.
+/// `canvas` is the text about the canvas, shown left of the document text when there is one, and
+/// `remote` is the remote-control text, shown left of that. `tool_prompt` draws the prompt into
+/// the bar and returns whether a tool runs.
 pub(crate) fn show(
     ui: &mut egui::Ui,
     strings: &Strings,
     session: &Session,
     message: Option<&str>,
-    canvas: Option<&str>,
+    (canvas, remote): (Option<&str>, Option<&str>),
     tool_prompt: impl FnOnce(&mut egui::Ui) -> bool,
 ) {
     ui.horizontal(|ui| {
@@ -75,6 +77,9 @@ pub(crate) fn show(
             }
             if let Some(canvas) = canvas {
                 ui.label(canvas);
+            }
+            if let Some(remote) = remote {
+                ui.label(remote);
             }
         });
     });

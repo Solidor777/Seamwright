@@ -144,6 +144,31 @@ impl KeymapOverrides {
     }
 }
 
+/// The user's choices about remote control: whether other programs may drive the application, and
+/// the access key they must give.
+///
+/// The key is kept so that a program that was given it works again after a restart. It is a
+/// secret: it is written to the preferences file and shown on the preferences page, and nowhere
+/// else.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_ui::RemotePreferences;
+///
+/// let remote = RemotePreferences::default();
+/// assert!(!remote.on && !remote.keep_on && remote.key.is_none());
+/// ```
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RemotePreferences {
+    /// Whether remote control is on now.
+    pub on: bool,
+    /// Whether remote control starts again when the application starts.
+    pub keep_on: bool,
+    /// The access key, once remote control has been turned on.
+    pub key: Option<String>,
+}
+
 /// The user's preferences.
 ///
 /// # Examples
@@ -171,11 +196,14 @@ pub struct Preferences {
     pub resume_simulation: bool,
     /// The solver mode of the Simulate tool.
     pub simulation_mode: SimMode,
+    /// The choices about remote control.
+    pub remote: RemotePreferences,
 }
 
 impl Default for Preferences {
     /// The system theme, English, millimetres and degrees, the default keymap and the default
-    /// navigation, with the simulation stopping after a 2D edit and in Normal mode.
+    /// navigation, with the simulation stopping after a 2D edit and in Normal mode, and remote
+    /// control off.
     fn default() -> Preferences {
         Preferences {
             theme: ThemeChoice::default(),
@@ -185,6 +213,7 @@ impl Default for Preferences {
             navigation: NavigationMap::default(),
             resume_simulation: false,
             simulation_mode: SimMode::Normal,
+            remote: RemotePreferences::default(),
         }
     }
 }

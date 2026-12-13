@@ -10,6 +10,7 @@ mod logging;
 
 use std::process::ExitCode;
 
+use seamwright_mcp::McpServer;
 use seamwright_ui::{AppDirs, ShellConfig};
 
 use crate::dialogs::NativeFileDialogs;
@@ -26,7 +27,9 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let config = ShellConfig::new(dirs).with_file_dialogs(Box::new(NativeFileDialogs));
+    let config = ShellConfig::new(dirs)
+        .with_file_dialogs(Box::new(NativeFileDialogs))
+        .with_remote_server(Box::new(McpServer::new()));
     match seamwright_ui::run(config) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

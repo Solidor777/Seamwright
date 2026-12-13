@@ -57,7 +57,7 @@ pub use icons::Icon;
 pub use invoke::{FileDialogs, PendingPick, PickReply};
 pub use navigation::{DragGesture, NavAction, NavigationMap, PointerButton, WheelAction};
 pub use panel_context::PanelContext;
-pub use prefs::{KeymapOverrides, Preferences, ThemeChoice};
+pub use prefs::{KeymapOverrides, Preferences, RemotePreferences, ThemeChoice};
 pub use strings::{SchemaOwner, StringTable, Strings, StringsError, Text, builtin_tables};
 pub use top_bar::{BarEntries, BarEntriesFn, BarEntry, BarGroup, BarItem};
 pub use ui_registry::{

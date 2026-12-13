@@ -11,6 +11,7 @@ name = "seamwright"
 path = "src/main.rs"
 
 [dependencies]
+seamwright-mcp = { path = "../seamwright-mcp" }
 seamwright-ui = { path = "../seamwright-ui" }
 rfd = { workspace = true }
 tracing = { workspace = true }

@@ -30,3 +30,5 @@ description: Use before reading, planning, implementing or reviewing code under 
 ## Tests
 
 `src/seamwright-mcp/src/tests.rs` runs the server on loopback ports 47640 to 47769 (each test its own range) with a `std::net::TcpStream` client, and an `Interface` thread that plays the interface by answering the `ControlQueue`.
+- **Identity and logging.** `get_info` names the server `Seamwright` with `CARGO_PKG_VERSION`. The executable's log filter (`logging::level_filter`) lets only warnings and errors through from the `rmcp` target, because the library logs every connection and request at info level.
+- **The executable starts it.** `seamwright` depends on this crate and gives `McpServer::new()` to `ShellConfig::with_remote_server`; the preferences page decides when it runs (ui skill, `references/preferences-and-themes.md`). `McpServer::start` answers before the listener is ready for two failures it cannot know of: the runtime build and the `TcpListener::from_std` hand-over run in the server thread and are only logged.

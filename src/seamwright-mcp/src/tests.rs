@@ -497,3 +497,22 @@ fn the_last_call_is_the_current_time_while_one_runs() {
     std::thread::sleep(Duration::from_millis(30));
     assert!(later > during && server.last_call() == Some(after));
 }
+
+#[test]
+fn the_server_introduces_itself_as_seamwright_with_the_program_version() {
+    let (_server, address, _interface) = started(47770, 47779);
+    let reply = ask(
+        address,
+        &rpc(
+            "initialize",
+            json!({
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": { "name": "test", "version": "1" }
+            }),
+        ),
+    );
+    let info = &reply.json()["result"]["serverInfo"];
+    assert_eq!(info["name"], "Seamwright");
+    assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
+}

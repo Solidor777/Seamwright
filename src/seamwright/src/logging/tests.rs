@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::{LOG_FILE, PREVIOUS_LOG_FILE, init, install_panic_hook, open_log};
+use super::{LOG_FILE, PREVIOUS_LOG_FILE, init, install_panic_hook, open_log, subscriber};
 
 /// A fresh, empty folder under the workspace's temporary folder, for a test that writes files.
 ///
@@ -170,4 +170,43 @@ fn init_logs_the_rotation_failure_and_toolkit_records_into_the_new_log() {
     assert!(text.contains("a panic after init"), "{text}");
     assert!(text.contains("could not be replaced"), "{text}");
     assert!(text.contains("a record from the log crate"), "{text}");
+}
+
+/// A writer that appends to a shared buffer.
+#[derive(Clone, Default)]
+struct Buffer(std::sync::Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Buffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Buffer {
+    type Writer = Buffer;
+
+    fn make_writer(&'a self) -> Buffer {
+        self.clone()
+    }
+}
+
+/// The MCP library's info lines stay out of the log, its warnings stay in, and other targets
+/// keep their info lines.
+#[test]
+fn the_log_drops_the_mcp_librarys_info_lines_but_keeps_its_warnings() {
+    let buffer = Buffer::default();
+    tracing::subscriber::with_default(subscriber(buffer.clone()), || {
+        tracing::info!(target: "rmcp::service", "a request line");
+        tracing::warn!(target: "rmcp::service", "a warning line");
+        tracing::info!(target: "seamwright_ui", "a program line");
+    });
+    let text = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
+    assert!(!text.contains("a request line"), "{text}");
+    assert!(text.contains("a warning line"), "{text}");
+    assert!(text.contains("a program line"), "{text}");
 }

@@ -14,6 +14,7 @@ mod menu_size;
 mod menu_tree;
 mod menus;
 mod primitives;
+mod remote;
 mod startup;
 mod suggest;
 mod toolbar;

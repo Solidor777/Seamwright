@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The preferences window: pages for the theme, the language, the display units, the keyboard
-//! shortcuts, the navigation gestures and the simulation.
+//! shortcuts, the navigation gestures, the simulation and, when the program has a remote server,
+//! remote control.
 //!
 //! A frame draws the window while the session is borrowed read-only. What the user changed is
 //! returned as data, and the shell applies and saves it after the frame.
 
+use std::net::SocketAddr;
+
+use seamwright_cmd::control::server::RemoteServerError;
 use seamwright_cmd::{Action, Key, KeyChord, Modifiers, Platform};
 
 use crate::navigation::{DragGesture, NavAction, NavigationMap, PointerButton, WheelAction};
 use crate::panel_context::PanelEnv;
 use crate::shortcuts::{plain, press_of};
-use crate::{AngleUnit, LengthUnit, Strings, Text, ThemeChoice, labels};
+use crate::{AngleUnit, LengthUnit, RemotePreferences, Strings, Text, ThemeChoice, labels};
 
 #[cfg(test)]
 mod tests;
@@ -39,16 +43,19 @@ enum Page {
     Navigation,
     /// The cloth simulation.
     Simulation,
+    /// Remote control by other programs; listed only when the program has a remote server.
+    RemoteControl,
 }
 
 /// The pages in the order the list shows them, each with the text of its entry.
-const PAGES: [(Page, Text); 6] = [
+const PAGES: [(Page, Text); 7] = [
     (Page::Appearance, Text::PrefsAppearance),
     (Page::Language, Text::PrefsLanguage),
     (Page::Units, Text::PrefsUnits),
     (Page::Keyboard, Text::PrefsKeyboard),
     (Page::Navigation, Text::PrefsNavigation),
     (Page::Simulation, Text::PrefsSimulation),
+    (Page::RemoteControl, Text::PrefsRemoteControl),
 ];
 
 /// One change the user made in the window.
@@ -77,6 +84,24 @@ pub(crate) enum PrefsChange {
     Unbind(KeyChord),
     /// Put every shortcut back to its default.
     ResetKeymap,
+    /// Turn remote control on or off.
+    RemoteOn(bool),
+    /// Start remote control again, or not, when the application starts.
+    RemoteKeepOn(bool),
+    /// Put the access key on the system clipboard.
+    CopyKey,
+    /// Replace the access key with a new one.
+    RenewKey,
+}
+
+/// What the remote-control page shows: the stored choices and the state of the server.
+pub(crate) struct RemoteView<'a> {
+    /// The stored choices and key.
+    pub(crate) preferences: &'a RemotePreferences,
+    /// The address the server listens on, while it runs.
+    pub(crate) address: Option<SocketAddr>,
+    /// Why the last start failed, when it did.
+    pub(crate) error: Option<&'a RemoteServerError>,
 }
 
 /// What the user decided in one frame of the window.
@@ -141,7 +166,9 @@ impl PrefsWindow {
 
     /// Draws the window over `ctx` and returns what the user decided.
     ///
-    /// `theme` is the theme in use and `resume_simulation` the stored simulation choice. While a chord is being captured, the first key press that
+    /// `theme` is the theme in use and `resume_simulation` the stored simulation choice. `remote` is
+    /// `None` when the program has no remote server, and then the window has no remote-control
+    /// page. While a chord is being captured, the first key press that
     /// makes a chord is taken from the frame's input: Escape cancels the capture, Enter, Space
     /// and Tab are refused, a chord nothing has is bound at once, and a chord another action has waits for the user's
     /// answer. Otherwise Escape closes the window when `escape_closes` is true.
@@ -151,6 +178,7 @@ impl PrefsWindow {
         env: PanelEnv<'_>,
         theme: ThemeChoice,
         resume_simulation: bool,
+        remote: Option<RemoteView<'_>>,
         escape_closes: bool,
     ) -> PrefsAnswer {
         let mut answer = PrefsAnswer::default();
@@ -173,6 +201,9 @@ impl PrefsWindow {
                     ui.vertical(|ui| {
                         ui.set_width(PAGE_LIST_WIDTH);
                         for (page, text) in PAGES {
+                            if page == Page::RemoteControl && remote.is_none() {
+                                continue;
+                            }
                             let text = env.strings.text(text);
                             ui.selectable_value(&mut self.page, page, text);
                         }
@@ -188,6 +219,11 @@ impl PrefsWindow {
                             Page::Navigation => navigation(ui, env, &mut answer),
                             Page::Simulation => {
                                 simulation(ui, env.strings, resume_simulation, &mut answer);
+                            }
+                            Page::RemoteControl => {
+                                if let Some(view) = &remote {
+                                    remote_control(ui, env.strings, view, &mut answer);
+                                }
                             }
                         }
                     });
@@ -510,6 +546,65 @@ fn simulation(
     if resume != resume_simulation {
         answer.changes.push(PrefsChange::ResumeSimulation(resume));
     }
+}
+
+/// The remote-control page: the two choices, the reason the last start failed, the address and
+/// port while the server runs, the access key with its buttons, and what the key allows.
+fn remote_control(
+    ui: &mut egui::Ui,
+    strings: &Strings,
+    view: &RemoteView<'_>,
+    answer: &mut PrefsAnswer,
+) {
+    let stored = view.preferences;
+    let mut on = stored.on;
+    ui.checkbox(&mut on, strings.text(Text::PrefsRemoteAllow));
+    if on != stored.on {
+        answer.changes.push(PrefsChange::RemoteOn(on));
+    }
+    let mut keep_on = stored.keep_on;
+    ui.checkbox(&mut keep_on, strings.text(Text::PrefsRemoteKeepOn));
+    if keep_on != stored.keep_on {
+        answer.changes.push(PrefsChange::RemoteKeepOn(keep_on));
+    }
+    if let Some(error) = view.error {
+        let text = match error {
+            RemoteServerError::NoFreePort { first, last } => {
+                let (first, last) = (first.to_string(), last.to_string());
+                let args = [("first", first.as_str()), ("last", last.as_str())];
+                strings.format(Text::PrefsRemoteNoPort, &args)
+            }
+            RemoteServerError::Failed(reason) => {
+                strings.format(Text::PrefsRemoteFailed, &[("reason", reason.as_str())])
+            }
+        };
+        ui.colored_label(ui.visuals().error_fg_color, text);
+    }
+    if let Some(address) = view.address {
+        ui.horizontal(|ui| {
+            ui.label(strings.text(Text::PrefsRemoteAddress));
+            ui.label(address.ip().to_string());
+        });
+        ui.horizontal(|ui| {
+            ui.label(strings.text(Text::PrefsRemotePort));
+            ui.label(address.port().to_string());
+        });
+    }
+    if let Some(key) = &stored.key {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(strings.text(Text::PrefsRemoteKey));
+            ui.add(egui::Label::new(egui::RichText::new(key).monospace()).selectable(true));
+        });
+        ui.horizontal(|ui| {
+            if ui.button(strings.text(Text::PrefsRemoteCopy)).clicked() {
+                answer.changes.push(PrefsChange::CopyKey);
+            }
+            if ui.button(strings.text(Text::PrefsRemoteRenew)).clicked() {
+                answer.changes.push(PrefsChange::RenewKey);
+            }
+        });
+    }
+    ui.label(strings.text(Text::PrefsRemoteNote));
 }
 
 /// The navigation page: the drag of each action, the wheel, and the pairs of actions that share

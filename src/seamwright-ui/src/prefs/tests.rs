@@ -49,8 +49,38 @@ fn preferences_round_trip_through_json() {
         },
         resume_simulation: true,
         simulation_mode: SimMode::Animation,
+        remote: RemotePreferences {
+            on: true,
+            keep_on: true,
+            key: Some("k1".into()),
+        },
     };
     assert_eq!(from_json(&to_json(&p)), Ok(p));
+}
+
+/// A file without the remote-control choices reads them as off with no key, written choices read
+/// back, and a malformed object is refused by name.
+#[test]
+fn remote_choices_default_to_off_and_round_trip() {
+    let mut body = to_json(&Preferences::default());
+    body.remove("remote");
+    assert_eq!(
+        from_json(&body).unwrap().remote,
+        RemotePreferences::default()
+    );
+    let on = Preferences {
+        remote: RemotePreferences {
+            on: true,
+            keep_on: false,
+            key: Some("k1".into()),
+        },
+        ..Preferences::default()
+    };
+    let written = to_json(&on);
+    assert_eq!(written["remote"]["key"], "k1");
+    assert_eq!(from_json(&written), Ok(on));
+    body.insert("remote".to_owned(), "yes".into());
+    assert!(from_json(&body).unwrap_err().contains("remote"));
 }
 
 /// The side-camera orbit switch is written to the navigation object and read back.
@@ -142,7 +172,8 @@ fn the_default_body_has_the_documented_shape() {
             "orbit_side_switches_free": false
         },
         "resume_simulation": false,
-        "simulation_mode": "normal"
+        "simulation_mode": "normal",
+        "remote": { "on": false, "keep_on": false, "key": null }
     });
     assert_eq!(
         serde_json::Value::Object(to_json(&Preferences::default())),

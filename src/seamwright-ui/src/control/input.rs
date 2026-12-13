@@ -997,6 +997,36 @@ impl Driver {
         });
     }
 
+    /// Ends every simulated mouse and key call that is queued or running, each with the refusal
+    /// `Text::ControlEnded`, and releases every held button and key. A call of another kind
+    /// carries on. A call ended here presses nothing afterwards.
+    pub(crate) fn end_input_calls(&mut self, ctx: &egui::Context, strings: &Strings) {
+        self.release_all(ctx);
+        let now = ctx.input(|input| input.time);
+        let text = strings.text(Text::ControlEnded).to_owned();
+        let ended = || Err(ControlError::Refused(text.clone()));
+        for call in self.queue.take() {
+            if matches!(
+                call.request,
+                ControlRequest::Mouse { .. } | ControlRequest::Keys(_)
+            ) {
+                (call.on_reply)(ended());
+            } else {
+                self.enqueue(ctx, call, now);
+            }
+        }
+        for waiting in std::mem::take(&mut self.waiting) {
+            self.finish(waiting.reply, ended());
+        }
+        let running = matches!(
+            self.current.as_ref().map(|active| &active.request),
+            Some(ControlRequest::Mouse { .. } | ControlRequest::Keys(_))
+        );
+        if running && let Some(active) = self.current.take() {
+            self.finish(active.reply, ended());
+        }
+    }
+
     /// Releases every held button and key, now, and lets the real mouse work again.
     pub(crate) fn release_all(&mut self, ctx: &egui::Context) {
         let events = lock(&self.hold).release_all();
