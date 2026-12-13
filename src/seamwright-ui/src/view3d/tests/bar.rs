@@ -155,7 +155,7 @@ fn the_projection_list_is_disabled_unless_free_is_active() {
 }
 
 /// The grid along the left edge holds the four Add Primitive buttons, the Transform tool, Simulate,
-/// Reset Cloth, the pin tool and Flip Pin only.
+/// Reset Cloth and the pin tool only.
 #[test]
 fn the_left_grid_keeps_only_its_tools() {
     let shell = shell_with_view();
@@ -177,7 +177,6 @@ fn the_left_grid_keeps_only_its_tools() {
         "sim.simulate",
         "sim.reset",
         "view3d.pin_tool",
-        "sim.flip_pin",
     ];
     assert_eq!(commands, expected);
 }

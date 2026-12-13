@@ -32,8 +32,7 @@ use seamwright_render::view3d::View3dScene;
 #[cfg(test)]
 use seamwright_sim::Snapshot;
 use seamwright_sim::{
-    CMD_FLIP_PIN, CMD_MODE_ANIMATION, CMD_MODE_FITTING, CMD_MODE_NORMAL, CMD_RESET, CMD_SIMULATE,
-    SimControl,
+    CMD_MODE_ANIMATION, CMD_MODE_FITTING, CMD_MODE_NORMAL, CMD_RESET, CMD_SIMULATE, SimControl,
 };
 
 use crate::canvas::CanvasShared;
@@ -484,7 +483,6 @@ impl UiMod for View3dUiMod {
         registrar.toolbar_hold_choices(&simulate, &sim_modes)?;
         registrar.panel_toolbar_item(&panel, &parse(CMD_RESET), Icon::ARROW_ROTATE_LEFT)?;
         registrar.panel_toolbar_item(&panel, &parse(CMD_PIN_TOOL), Icon::THUMBTACK)?;
-        registrar.panel_toolbar_item(&panel, &parse(CMD_FLIP_PIN), Icon::ARROW_RIGHT_ARROW_LEFT)?;
         let dropdown = |name: &str| QualifiedName::parse(name).expect("the bar name is qualified");
         let camera = BarEntries::Built(Arc::new(camera_entries));
         registrar.bar_dropdown(

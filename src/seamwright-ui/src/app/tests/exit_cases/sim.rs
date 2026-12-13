@@ -3,15 +3,15 @@
 
 use std::time::{Duration, Instant};
 
-use glam::{DVec2, DVec3};
+use glam::DVec3;
 use seamwright_cmd::CheckKind;
 use seamwright_cmd::CommandId;
-use seamwright_doc::cloth::{ClothKinds, ClothView, PinView};
+use seamwright_doc::cloth::{ClothKinds, ClothView};
 use seamwright_doc::pattern::{PatternGeometry, PieceView};
 use seamwright_doc::{KindId, ObjectId, Value};
 use seamwright_sim::{
-    CMD_FLIP_PIN, CMD_MODE_ANIMATION, CMD_MODE_FITTING, CMD_MODE_NORMAL, CMD_RESET, CMD_SIMULATE,
-    FlatMeshes, SimMode, flat_positions, piece_cloths,
+    CMD_MODE_ANIMATION, CMD_MODE_FITTING, CMD_MODE_NORMAL, CMD_RESET, CMD_SIMULATE, FlatMeshes,
+    SimMode, flat_positions, piece_cloths,
 };
 
 use super::{Before, Case};
@@ -155,53 +155,6 @@ fn animation_picked(shell: &Shell, before: &Before) -> bool {
     picked(shell, before, CMD_MODE_ANIMATION, SimMode::Animation)
 }
 
-/// The pieces of the active document in id order.
-fn pieces(shell: &Shell) -> Vec<ObjectId> {
-    let kind = KindId::parse("pattern.piece").unwrap();
-    let open = shell.app().session().active_document().unwrap();
-    let ids = open.editor().document().objects_of_kind(&kind);
-    ids.map(|object| object.id()).collect()
-}
-
-/// The only pin of the active document, read.
-fn the_pin(shell: &Shell) -> (ObjectId, PinView) {
-    let open = shell.app().session().active_document().unwrap();
-    let kinds = ClothKinds::new();
-    let mut pins = open.editor().document().objects_of_kind(&kinds.pin);
-    let pin = pins.next().unwrap();
-    (pin.id(), PinView::read(pin).unwrap())
-}
-
-/// Adds two pieces and one pin held on the first and pinned to the second, and selects the pin.
-fn cloth_pinned_to_cloth(shell: &mut Shell, _dialogs: &FakeDialogs) {
-    let size = [("width", Value::mm(100.0)), ("height", Value::mm(60.0))];
-    shell.run_pattern("pattern.create_rectangle", &size);
-    shell.run_pattern("pattern.create_rectangle", &size);
-    let [first, second] = pieces(shell)[..] else {
-        panic!("two pieces expected");
-    };
-    shell.run_pattern(
-        "sim.add_pin",
-        &[
-            ("piece", Value::Ref(Some(first))),
-            ("anchor", Value::Point(DVec2::new(10.0, 10.0))),
-            ("to", Value::Ref(Some(second))),
-            ("at", Value::Point3(DVec3::new(30.0, 20.0, 0.0))),
-        ],
-    );
-    let (pin, _view) = the_pin(shell);
-    shell.select(&[pin]);
-}
-
-/// Whether the pin is now held on the second piece and pinned to the first.
-fn pin_is_flipped(shell: &Shell, _before: &Before) -> bool {
-    let [first, second] = pieces(shell)[..] else {
-        return false;
-    };
-    let (_, view) = the_pin(shell);
-    view.piece == second && view.to == Some(first)
-}
-
 /// The rows of the simulation commands that are not internal.
 pub(super) fn cases() -> Vec<Case> {
     vec![
@@ -217,10 +170,6 @@ pub(super) fn cases() -> Vec<Case> {
             .grid_only()
             .setup(stored_drape)
             .check(cloth_is_flat),
-        Case::new(CMD_FLIP_PIN)
-            .grid_only()
-            .setup(cloth_pinned_to_cloth)
-            .check(pin_is_flipped),
         Case::new(CMD_MODE_NORMAL)
             .grid_hold(CMD_SIMULATE)
             .setup(square_with_fitting_on)
