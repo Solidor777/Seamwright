@@ -119,15 +119,13 @@ impl Icon {
     pub const ARROW_ROTATE_LEFT: Icon = Icon('\u{f0e2}');
     /// Thumbtack, the pin tool.
     pub const THUMBTACK: Icon = Icon('\u{f08d}');
-    /// Two arrows pointing opposite ways, the Flip Pin button.
-    pub const ARROW_RIGHT_ARROW_LEFT: Icon = Icon('\u{f0ec}');
     /// A shirt, the Fitting simulation mode.
     pub const SHIRT: Icon = Icon('\u{f553}');
     /// A walking person, the Animation simulation mode.
     pub const PERSON_WALKING: Icon = Icon('\u{f554}');
 
     /// Every icon the interface ships.
-    pub const ALL: [Icon; 42] = [
+    pub const ALL: [Icon; 41] = [
         Icon::NEW,
         Icon::OPEN,
         Icon::SAVE,
@@ -167,7 +165,6 @@ impl Icon {
         Icon::PLAY,
         Icon::ARROW_ROTATE_LEFT,
         Icon::THUMBTACK,
-        Icon::ARROW_RIGHT_ARROW_LEFT,
         Icon::SHIRT,
         Icon::PERSON_WALKING,
     ];

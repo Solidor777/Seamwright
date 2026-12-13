@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The 3D view panel view: it builds the solids, cloths and pins of the active document, draws
 //! them with the transform gizmo, turns a primary click into a selection (or, with the pin tool
-//! on, into a pin added or removed) and a drag on a gizmo handle into transform runs. While the
+//! on, into a pin selected, started or finished) and a drag on a gizmo handle into transform runs. While the
 //! document runs, a press on cloth with the Transform tool grabs a vertex of it. A secondary click
 //! that stays within `CLICK_SLOP_POINTS` opens a context menu on the object under it, locked ones
 //! included. Locked primitives and locked pieces are skipped by primary clicks and by the gizmo.
@@ -12,8 +12,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use egui::{Event, Key, Label, MouseWheelUnit, PointerButton, Pos2, Sense, Ui, UiBuilder};
 use glam::{DMat3, DVec2, DVec3, dvec2};
+use seamwright_cmd::builtin::CMD_TRANSFORM;
 use seamwright_cmd::builtin::pattern::{CMD_COPY, CMD_UNLOCK};
-use seamwright_cmd::builtin::{CMD_DELETE, CMD_TRANSFORM};
 use seamwright_cmd::{CommandId, DocumentHandle, Selection, Session};
 use seamwright_doc::pattern::PieceView;
 use seamwright_doc::scene::{is_locked, placement_values, solid_of};
@@ -21,16 +21,16 @@ use seamwright_doc::view::{DisplayMode, ViewCamera, ViewState};
 use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};
 use seamwright_geom::{Aabb3, Ray3, Solid, rotation_matrix};
 use seamwright_render::view3d::{
-    Camera, Gizmo, GizmoAxes, GizmoMode, GizmoPointer, GizmoSnap, Handle, PivotMode, SceneSolid,
-    View3dScene, bounding_sphere, first_hit, frame, orbit, orbit_pivot, pan, selection_centre,
-    zoom,
+    Camera, Gizmo, GizmoAxes, GizmoMode, GizmoPointer, GizmoSnap, Handle, PivotMode, SceneLine,
+    SceneSolid, View3dScene, bounding_sphere, first_hit, frame, orbit, orbit_pivot, pan,
+    selection_centre, zoom,
 };
 use seamwright_sim::{CMD_ADD_PIN, CMD_RESET, Grab, SimControl, Snapshot};
 
 use super::cloth::ClothLayer;
 use super::grab::GrabDrag;
 use super::paint::paint_gpu;
-use super::pins::{PinClick, pin_click};
+use super::pins::{PinClick, StartedPin, first_click, second_click};
 use super::{CMD_PIN_TOOL, CMD_TRANSFORM_TOOL, View3dShared, after_click};
 use crate::canvas::{CLICK_SLOP_POINTS, CanvasSettings, CanvasShared, wheel_factor};
 use crate::document_area::{paste_entry, selection_entries, show_context_menu_opened};
@@ -76,6 +76,9 @@ struct DrawKey {
     /// The step count and the time bits of the snapshot the running cloth is drawn from, or
     /// `None` when no run is on.
     run: Option<(u64, u64)>,
+    /// The ends of the line from the started pin's spot to the point the pointer would pin to, in
+    /// millimetres, or `None` when no pin is started or the pointer is off the view.
+    pin_line: Option<(DVec3, DVec3)>,
 }
 
 /// A scene the renderer draws and what it was drawn from.
@@ -235,6 +238,8 @@ pub(super) struct View3dView {
     menu_press: Option<Pos2>,
     /// What the context menu is on.
     menu: MenuOn,
+    /// The pin the first click of the pin tool started, until the second click or a cancel.
+    started: Option<StartedPin>,
 }
 
 /// The view state after a drag moved the pointer to `pos` (screen points), computed from the state
@@ -395,6 +400,7 @@ impl View3dView {
             nav: None,
             menu_press: None,
             menu: MenuOn::Space,
+            started: None,
         }
     }
 
@@ -876,6 +882,7 @@ impl View3dView {
         size: egui::Vec2,
         (camera, viewport): (&Camera, DVec2),
         (session, snapshot): (&Session, Option<&Arc<Snapshot>>),
+        pin_line: Option<(DVec3, DVec3)>,
     ) {
         let (Some(built), Some(open)) = (&mut self.built, session.active_document()) else {
             return;
@@ -886,15 +893,17 @@ impl View3dView {
             size,
             camera: *camera,
             run: snapshot.map(|snapshot| (snapshot.steps, snapshot.time_s.to_bits())),
+            pin_line,
         };
         if built.drawn.as_ref().is_some_and(|drawn| drawn.key == key) {
             return;
         }
-        let (cloths, pins) = self.cloth.build(
+        let (cloths, pins, mut lines) = self.cloth.build(
             open.editor().document(),
             open.selection(),
             snapshot.map(|snapshot| &**snapshot),
         );
+        lines.extend(pin_line.map(|(from, to)| SceneLine { from, to }));
         let scene = View3dScene {
             solids: built
                 .solids
@@ -906,7 +915,7 @@ impl View3dView {
                 .collect(),
             cloths,
             pins,
-            lines: Vec::new(),
+            lines,
             gizmo: gizmo
                 .map(|gizmo| gizmo.drawing(camera, viewport, highlight))
                 .unwrap_or_default(),
@@ -956,6 +965,9 @@ impl PanelView for View3dView {
         let handle = cx.session().active();
         let snapshot = handle.and_then(|handle| self.sim.snapshot(handle));
         self.running = handle.is_some_and(|handle| self.sim.is_running(handle));
+        if !self.shared.pin_on() {
+            self.started = None;
+        }
 
         self.navigate(ui, cx, rect, &response, &settings);
         let menu_open = self.menu_command(ui, cx, rect, &response, (&camera, viewport));
@@ -969,6 +981,7 @@ impl PanelView for View3dView {
                         self.sim.set_grab(handle, None);
                     }
                 }
+                None if self.started.is_some() => self.started = None,
                 None if self.shared.tool_on() => cx.invoke(
                     CommandId::parse(CMD_TRANSFORM_TOOL)
                         .expect("the command id constant is a qualified name"),
@@ -1027,12 +1040,24 @@ impl PanelView for View3dView {
         if snapshot.is_some() {
             ui.ctx().request_repaint_after(RUN_REPAINT);
         }
+        let view_direction = (camera.target - camera.eye).normalize();
+        let pin_line = self
+            .started
+            .as_ref()
+            .zip(response.hover_pos())
+            .zip(self.built.as_ref())
+            .map(|((started, at), built)| {
+                let ray = camera.ray(local(at), viewport);
+                let end = second_click(&self.cloth, &built.solids, started, view_direction, &ray);
+                (started.spot, end.world)
+            });
         self.refresh_scene(
             gizmo,
             highlight,
             rect.size(),
             (&camera, viewport),
             (cx.session(), snapshot.as_ref()),
+            pin_line,
         );
 
         if response.clicked()
@@ -1046,27 +1071,28 @@ impl PanelView for View3dView {
                     .session()
                     .active_document()
                     .map(|open| open.editor().document());
-                match document
-                    .and_then(|document| pin_click(&self.cloth, document, &built.solids, &ray))
-                {
-                    Some(PinClick::Remove(pin)) => {
-                        let objects =
-                            ParamValues::from([(name("objects"), Value::RefList(vec![pin]))]);
-                        let command = CommandId::parse(CMD_DELETE)
-                            .expect("the command id constant is a qualified name");
-                        cx.run_command(command, objects, None);
+                if let Some(started) = self.started.take() {
+                    let end =
+                        second_click(&self.cloth, &built.solids, &started, view_direction, &ray);
+                    let params = ParamValues::from([
+                        (name("piece"), Value::Ref(Some(started.piece))),
+                        (name("anchor"), Value::Point(started.anchor)),
+                        (name("to"), Value::Ref(end.to)),
+                        (name("at"), Value::Point3(end.at)),
+                    ]);
+                    let command = CommandId::parse(CMD_ADD_PIN)
+                        .expect("the command id constant is a qualified name");
+                    cx.run_command(command, params, None);
+                } else {
+                    match document.and_then(|document| {
+                        first_click(&self.cloth, document, &built.solids, &ray)
+                    }) {
+                        Some(PinClick::Select(pin)) => {
+                            cx.set_selection(Selection::from_ids([pin]));
+                        }
+                        Some(PinClick::Start(started)) => self.started = Some(started),
+                        None => {}
                     }
-                    Some(PinClick::Add { piece, anchor, at }) => {
-                        let params = ParamValues::from([
-                            (name("piece"), Value::Ref(Some(piece))),
-                            (name("anchor"), Value::Point(anchor)),
-                            (name("at"), Value::Point3(at)),
-                        ]);
-                        let command = CommandId::parse(CMD_ADD_PIN)
-                            .expect("the command id constant is a qualified name");
-                        cx.run_command(command, params, None);
-                    }
-                    None => {}
                 }
             } else {
                 let hit = self

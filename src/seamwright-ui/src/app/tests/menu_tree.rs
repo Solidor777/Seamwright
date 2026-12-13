@@ -211,7 +211,7 @@ fn the_tools_menu_is_laid_out_as_designed() {
     assert_eq!(menu_outline(Menu::Tools), expected);
 }
 
-/// Simulate, Reset Cloth, the pin tool and Flip Pin are in the 3D view's grid and in no menu.
+/// Simulate, Reset Cloth, and the pin tool are in the 3D view's grid and in no menu.
 #[test]
 fn simulate_reset_and_pin_are_in_the_3d_grid_and_no_menu() {
     let lines = menu_outline(Menu::Tools);
@@ -227,13 +227,7 @@ fn simulate_reset_and_pin_are_in_the_3d_grid_and_no_menu() {
             Action::Tool(id) => id.to_string(),
         })
         .collect();
-    let tail = [
-        "sim.simulate",
-        "sim.reset",
-        "view3d.pin_tool",
-        "sim.flip_pin",
-    ]
-    .map(str::to_owned);
+    let tail = ["sim.simulate", "sim.reset", "view3d.pin_tool"].map(str::to_owned);
     assert!(grid.ends_with(&tail));
 }
 

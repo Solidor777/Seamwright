@@ -16,6 +16,7 @@ mod menu;
 mod navigation;
 mod picking;
 mod pieces;
+mod pin_points;
 mod pins;
 mod row;
 mod sim_modes;

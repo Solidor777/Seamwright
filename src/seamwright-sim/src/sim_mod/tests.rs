@@ -5,9 +5,9 @@ use glam::{DVec2, DVec3};
 use seamwright_cmd::CommandError;
 use seamwright_doc::cloth::{DEFAULT_PIN_STRENGTH_N_M, SECTION_VERSION};
 use seamwright_doc::pattern::PieceView;
-use seamwright_doc::{KindId, Namespace, ObjectId, Unit, Value};
+use seamwright_doc::{KindId, Namespace, Value};
 
-use super::{CMD_FLIP_PIN, MSG_FLIP_NEEDS_CLOTH_PINS, MSG_NO_PIECE, MSG_NOT_A_PIECE};
+use super::{MSG_NO_PIECE, MSG_NOT_A_PIECE};
 use seamwright_cmd::{CheckKind, CommandId};
 
 use super::{CMD_MODE_ANIMATION, CMD_MODE_FITTING, CMD_MODE_NORMAL};
@@ -261,108 +261,4 @@ fn the_sim_section_is_version_two_with_a_migration() {
     assert_eq!(section.version, SECTION_VERSION);
     assert_eq!(section.version, 2);
     assert!(section.migrate.is_some());
-}
-
-/// Two pieces and a pin held on the first at (1, 2), pinned to the second at (3, 4), with strength
-/// 300 newtons per metre. Returns the session, the pieces and the pin.
-fn cloth_pin() -> (seamwright_cmd::Session, ObjectId, ObjectId, ObjectId) {
-    let mut session = document_session();
-    let held = add_rectangle(&mut session, 100.0, 60.0);
-    let target = add_rectangle(&mut session, 50.0, 50.0);
-    let pin = add_pin_to(
-        &mut session,
-        held,
-        DVec2::new(1.0, 2.0),
-        Some(target),
-        DVec3::new(3.0, 4.0, 0.0),
-    );
-    run(
-        &mut session,
-        "seamwright.set_param",
-        &[
-            ("objects", Value::RefList(vec![pin])),
-            ("param", Value::Text("strength".into())),
-            (
-                "value",
-                Value::Number {
-                    value: 300.0,
-                    unit: Unit::NewtonPerMetre,
-                },
-            ),
-        ],
-    );
-    (session, held, target, pin)
-}
-
-#[test]
-fn flip_swaps_the_two_sides_of_a_cloth_pin_and_keeps_its_strength() {
-    let (mut session, held, target, pin) = cloth_pin();
-    select(&mut session, &[pin]);
-    let before = snapshot(&session);
-    let steps = undo_len(&session);
-    run(&mut session, CMD_FLIP_PIN, &[]);
-    assert_eq!(undo_len(&session), steps + 1);
-    let view = pin_view(&session, pin);
-    assert_eq!(view.piece, target);
-    assert_eq!(view.to, Some(held));
-    assert_eq!(view.anchor, DVec2::new(3.0, 4.0));
-    assert_eq!(view.at, DVec3::new(1.0, 2.0, 0.0));
-    assert_eq!(view.strength_n_m, 300.0);
-    undo(&mut session);
-    assert_eq!(document(&session).content(), before.content());
-}
-
-#[test]
-fn flipping_a_self_pin_swaps_its_two_spots_and_undo_restores_it() {
-    let mut session = document_session();
-    let piece = add_rectangle(&mut session, 100.0, 60.0);
-    let pin = add_pin_to(
-        &mut session,
-        piece,
-        DVec2::new(1.0, 2.0),
-        Some(piece),
-        DVec3::new(3.0, 4.0, 0.0),
-    );
-    select(&mut session, &[pin]);
-    let before = snapshot(&session);
-    run(&mut session, CMD_FLIP_PIN, &[]);
-    let view = pin_view(&session, pin);
-    assert_eq!((view.piece, view.to), (piece, Some(piece)));
-    assert_eq!(view.anchor, DVec2::new(3.0, 4.0));
-    assert_eq!(view.at, DVec3::new(1.0, 2.0, 0.0));
-    undo(&mut session);
-    assert_eq!(document(&session).content(), before.content());
-}
-
-#[test]
-fn flip_is_disabled_when_one_selected_pin_is_pinned_to_a_primitive() {
-    let (mut session, held, _target, cloth) = cloth_pin();
-    run(&mut session, "scene.add_cube", &[]);
-    let cube = document(&session)
-        .objects_of_kind(&KindId::parse("scene.cube").unwrap())
-        .next()
-        .unwrap()
-        .id();
-    let primitive_pin = add_pin_to(&mut session, held, DVec2::ZERO, Some(cube), DVec3::ZERO);
-    select(&mut session, &[cloth, primitive_pin]);
-    let id = CommandId::parse(CMD_FLIP_PIN).unwrap();
-    assert!(!session.is_enabled(&id));
-    assert_eq!(
-        session.disabled_reason(&id).unwrap().key().to_string(),
-        MSG_FLIP_NEEDS_CLOTH_PINS
-    );
-    select(&mut session, &[cloth]);
-    assert!(session.is_enabled(&id));
-}
-
-#[test]
-fn flip_is_disabled_with_no_pin_selected() {
-    let (mut session, _held, _target, _pin) = cloth_pin();
-    select(&mut session, &[]);
-    let id = CommandId::parse(CMD_FLIP_PIN).unwrap();
-    assert!(!session.is_enabled(&id));
-    assert_eq!(
-        session.disabled_reason(&id).unwrap().key().to_string(),
-        MSG_FLIP_NEEDS_CLOTH_PINS
-    );
 }
