@@ -264,13 +264,13 @@ fn a_snapshot_of_another_mesh_is_not_drawn() {
     };
     let mut layer = ClothLayer::new();
     let shorter = flat.positions[..flat.positions.len() - 1].to_vec();
-    let (cloths, _) = layer.build(document, &nobody, Some(&snapshot(shorter)));
+    let (cloths, ..) = layer.build(document, &nobody, Some(&snapshot(shorter)));
     assert_eq!(cloths[0].positions, flat.positions);
     let mut longer = flat.positions.clone();
     longer.push(DVec3::ZERO);
-    let (cloths, _) = layer.build(document, &nobody, Some(&snapshot(longer)));
+    let (cloths, ..) = layer.build(document, &nobody, Some(&snapshot(longer)));
     assert_eq!(cloths[0].positions, flat.positions);
     let lifted: Vec<DVec3> = flat.positions.iter().map(|p| *p + DVec3::Y).collect();
-    let (cloths, _) = layer.build(document, &nobody, Some(&snapshot(lifted.clone())));
+    let (cloths, ..) = layer.build(document, &nobody, Some(&snapshot(lifted.clone())));
     assert_eq!(cloths[0].positions, lifted);
 }

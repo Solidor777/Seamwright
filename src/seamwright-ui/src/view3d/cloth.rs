@@ -4,22 +4,24 @@
 //!
 //! Every piece is cloth, flat at its 3D placement until a drape is stored. While a run is on the
 //! positions of the run's latest snapshot replace the stored ones, so the view shows the running
-//! cloth without the document changing. A pin is a sphere of `PIN_RADIUS_MM` at its pinned point.
+//! cloth without the document changing. A pin is a sphere of `PIN_RADIUS_MM` at its place, joined
+//! by a line to the cloth spot it holds.
 
 use std::sync::Arc;
 
 use super::grab::nearest_corner;
 use glam::{DVec2, DVec3};
 use seamwright_cmd::Selection;
-use seamwright_doc::cloth::{ClothKinds, PinView};
 use seamwright_doc::pattern::{PatternGeometry, PieceView};
 use seamwright_doc::{Document, ObjectId};
 use seamwright_geom::{Aabb3, Ray3, Solid, SolidShape};
-use seamwright_render::view3d::{ClothHit, PIN_RADIUS_MM, SceneCloth, ScenePin, pick, pick_cloth};
+use seamwright_render::view3d::{
+    ClothHit, PIN_RADIUS_MM, SceneCloth, SceneLine, ScenePin, pick, pick_cloth,
+};
 use seamwright_sim::mesh::PieceMesh;
-use seamwright_sim::{FlatMeshes, Snapshot, piece_cloths};
+use seamwright_sim::{FlatMeshes, Snapshot, piece_cloths, pin_places};
 
-/// One pin as picked: its id, its centre in world millimetres and its marker sphere.
+/// One pin as picked: its id, its place in world millimetres and its marker sphere.
 type PinBody = (ObjectId, DVec3, Solid);
 
 /// The draw lists of the last build, kept for picking, and the cache of flat piece meshes.
@@ -52,14 +54,15 @@ impl ClothLayer {
     /// run holds when they number the piece's mesh vertices, else the piece's stored or flat
     /// cloth. A snapshot of another mesh (a run that started before an edit changed the mesh) is
     /// never drawn or indexed against this mesh. A cloth is drawn selected when the
-    /// selection holds its piece and a pin when it holds the pin. The lists are kept for
-    /// [`ClothLayer::pick`] and [`ClothLayer::hit`].
+    /// selection holds its piece and a pin when it holds the pin. Each pin is drawn at its place
+    /// over the cloths drawn, with a line from the cloth spot it holds to its place. The lists are
+    /// kept for [`ClothLayer::pick`] and [`ClothLayer::hit`].
     pub(crate) fn build(
         &mut self,
         document: &Document,
         selection: &Selection,
         snapshot: Option<&Snapshot>,
-    ) -> (Vec<SceneCloth>, Vec<ScenePin>) {
+    ) -> (Vec<SceneCloth>, Vec<ScenePin>, Vec<SceneLine>) {
         let geometry = PatternGeometry::build(document);
         let built = piece_cloths(document, &geometry, &mut self.meshes);
         self.meshes_built = built
@@ -76,30 +79,39 @@ impl ClothLayer {
             })
             .map(|cloth| cloth.piece)
             .collect();
-        self.cloths = built
+        let drawn: Vec<_> = built
             .into_iter()
-            .map(|cloth| {
+            .map(|mut cloth| {
                 let running = snapshot
                     .and_then(|snapshot| snapshot.pieces.iter().find(|(id, _)| *id == cloth.piece))
                     .filter(|(_, positions)| positions.len() == cloth.positions.len())
                     .map(|(_, positions)| positions.clone());
+                if let Some(positions) = running {
+                    cloth.positions = positions;
+                }
+                cloth
+            })
+            .collect();
+        self.cloths = drawn
+            .iter()
+            .map(|cloth| {
                 let scene = SceneCloth {
-                    positions: running.unwrap_or(cloth.positions),
+                    positions: cloth.positions.clone(),
                     triangles: cloth.mesh.triangles.clone(),
                     selected: selection.contains(cloth.piece),
                 };
                 (cloth.piece, scene)
             })
             .collect();
-        self.pins = document
-            .objects_of_kind(&ClothKinds::new().pin)
-            .filter_map(|object| {
-                let at = PinView::read(object).ok()?.at;
+        let places = pin_places(document, &drawn);
+        self.pins = places
+            .iter()
+            .filter_map(|placed| {
                 let marker = SolidShape::Sphere {
                     radius: PIN_RADIUS_MM,
                 };
-                let solid = Solid::new(marker, at, DVec3::ZERO, 1.0).ok()?;
-                Some((object.id(), at, solid))
+                let solid = Solid::new(marker, placed.place, DVec3::ZERO, 1.0).ok()?;
+                Some((placed.pin, placed.place, solid))
             })
             .collect();
         let pins = self
@@ -110,8 +122,15 @@ impl ClothLayer {
                 selected: selection.contains(*id),
             })
             .collect();
+        let lines = places
+            .iter()
+            .map(|placed| SceneLine {
+                from: placed.spot,
+                to: placed.place,
+            })
+            .collect();
         let cloths = self.cloths.iter().map(|(_, cloth)| cloth.clone()).collect();
-        (cloths, pins)
+        (cloths, pins, lines)
     }
 
     /// The bounds, in world millimetres, of the drawn cloth of each piece of `pieces` that has
@@ -173,6 +192,24 @@ impl ClothLayer {
         let (_, mesh) = self.meshes_built.iter().find(|(id, _)| *id == hit.piece)?;
         let vertex = nearest_corner(hit.point, triangle, positions) as usize;
         Some((*mesh.vertices.get(vertex)?, positions[vertex]))
+    }
+
+    /// The pattern point under `hit`: the hit point's barycentric weights in the hit triangle,
+    /// applied to the pattern positions of the triangle's corners, in millimetres.
+    /// Source: Ericson 2005, "Real-Time Collision Detection", section 3.4 (barycentric
+    /// coordinates).
+    pub(crate) fn pattern_point(&self, hit: &ClothHit) -> Option<DVec2> {
+        let (triangle, positions) = self.triangle(hit)?;
+        let (_, mesh) = self.meshes_built.iter().find(|(id, _)| *id == hit.piece)?;
+        let [a, b, c] = triangle.map(|corner| positions[corner as usize]);
+        let (ab, ac, ap) = (b - a, c - a, hit.point - a);
+        let (d00, d01, d11) = (ab.dot(ab), ab.dot(ac), ac.dot(ac));
+        let (d20, d21) = (ap.dot(ab), ap.dot(ac));
+        let denominator = d00 * d11 - d01 * d01;
+        let v = (d11 * d20 - d01 * d21) / denominator;
+        let w = (d00 * d21 - d01 * d20) / denominator;
+        let [pa, pb, pc] = triangle.map(|corner| mesh.vertices[corner as usize]);
+        Some(pa * (1.0 - v - w) + pb * v + pc * w)
     }
 
     /// The nearest primitive of `solids`, piece or pin under `ray`, with the ray parameter of
