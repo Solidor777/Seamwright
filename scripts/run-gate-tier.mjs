@@ -73,6 +73,7 @@ import process from "node:process";
 import { isDirectEntry } from "./lib/is-main.mjs";
 import { runGit } from "./lib/run-git.mjs";
 import { parseGateManifest, MANIFEST } from "./check-gate-manifest.mjs";
+import { localCommand } from "./limited-cargo.mjs";
 
 const INCLUDED = { commit: ["commit"], push: ["commit", "push"] };
 
@@ -372,7 +373,7 @@ if (isDirectEntry(import.meta.url)) {
       // suites hanging) must show the operator real output, not a frozen prefix, and `stdio:
       // "inherit"` also removes execFileSync's default 10MB maxBuffer ceiling — a real limit
       // against a verbose step like `cargo test --all` or `cargo +nightly doc`.
-      execFileSync(cmd, { shell: true, stdio: "inherit" });
+      execFileSync(localCommand(cmd, process.env), { shell: true, stdio: "inherit" });
     } catch (err) {
       console.error(`\ngate:${mode} FAILED at: ${cmd}\n${err.message}`);
       process.exit(1);
