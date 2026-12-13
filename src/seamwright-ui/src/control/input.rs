@@ -768,8 +768,9 @@ impl Driver {
 
     /// Refuses the calls at the front of the queue that wait for the double-click gap before a
     /// press, so a release asked for by a caller that went away does not leave them to run in full
-    /// afterwards. A call behind a call that is not ready, or that does not press a button, is not
-    /// reached; a call that has not been enqueued yet is the next caller's.
+    /// afterwards. The first call that is not ready, or that does not press a button, and every
+    /// call behind it stay in the queue; a call that has not been enqueued yet is the next
+    /// caller's.
     fn refuse_waiting_presses(&mut self, ctx: &egui::Context, strings: &Strings, now: f64) {
         loop {
             let answered = self.answered.load(Ordering::SeqCst);
@@ -778,7 +779,12 @@ impl Driver {
                     && presses_button(&next.request)
                     && self.presses_too_soon(ctx, now)
             });
-            let Some(Waiting { reply, .. }) = self.waiting.pop_front().filter(|_| waits) else {
+            // A call taken off the queue unanswered leaves `answered` behind `sent` for good, and
+            // every later call waits for that count; so the check comes before the removal.
+            if !waits {
+                return;
+            }
+            let Some(Waiting { reply, .. }) = self.waiting.pop_front() else {
                 return;
             };
             let text = strings.text(Text::ControlEnded).to_owned();

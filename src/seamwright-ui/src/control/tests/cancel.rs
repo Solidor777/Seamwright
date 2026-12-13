@@ -9,7 +9,7 @@ use seamwright_cmd::control::{
 use seamwright_doc::{ObjectId, ParamValues};
 
 use super::commands::copied_piece_text;
-use super::{Pending, begin, button_down, call, drag, finish, mouse};
+use super::{Pending, begin, button_down, call, drag, finish, mouse, press};
 use crate::fixtures::{
     Shell, centre_and_unit, length, pattern_geometry, piece_count, shell_rect, triple, undo_len,
 };
@@ -213,6 +213,46 @@ fn a_press_waiting_for_the_double_click_gap_is_refused_when_its_caller_goes_away
         .ids()
         .len();
     assert_eq!(selected, 0, "the click never ran");
+}
+
+/// A release refuses only the press that waits for the double-click gap: the key press queued
+/// behind it still runs and later calls are still answered.
+#[test]
+fn a_release_keeps_the_key_press_queued_behind_a_waiting_press() {
+    let mut shell = Shell::start_real_rate();
+    shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(200.0, 200.0));
+    shell.run_command("canvas.zoom_fit");
+    let centre = shell.canvas_screen_of(dvec2(100.0, 100.0));
+    let at = Place::At([f64::from(centre.x), f64::from(centre.y)]);
+    let click = || mouse(MouseAction::Click(at.clone(), MouseButton::Primary));
+    call(&mut shell, click()).unwrap();
+    let waiting = begin(&shell, click());
+    let queued = begin(&shell, press("Mod+A"));
+    shell.frame();
+    shell.frame();
+    assert!(
+        waiting.lock().unwrap().is_none(),
+        "the click waits for the gap"
+    );
+    shell.app().control().release_held();
+    assert_refused(finish(&mut shell, &waiting));
+    finish(&mut shell, &queued).unwrap();
+    call(&mut shell, press("Mod+A")).unwrap();
+}
+
+/// A release that cuts a drag short keeps the key press queued behind it, and later calls are still
+/// answered.
+#[test]
+fn a_release_keeps_the_key_press_queued_behind_a_cut_short_drag() {
+    let (mut shell, _, arrow) = cone_shell(None);
+    let pending = drag_part_way(&mut shell, arrow);
+    let queued = begin(&shell, press("Mod+A"));
+    shell.frame();
+    shell.frame();
+    shell.app().control().release_held();
+    assert_refused(finish(&mut shell, &pending));
+    finish(&mut shell, &queued).unwrap();
+    call(&mut shell, press("Mod+A")).unwrap();
 }
 
 /// The command Paste of a script reads the system clipboard while a text field has the focus.
