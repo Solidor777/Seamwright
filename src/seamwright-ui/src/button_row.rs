@@ -93,17 +93,17 @@ pub(crate) fn draw_button(
     let button = egui::Button::new(glyph)
         .selected(pressed)
         .min_size(vec2(side, side));
-    let response = ui
-        .scope(|ui| {
-            if side > 0.0 {
-                // The grid reserves exactly `side` points a column. With the usual padding a
-                // wide icon glyph makes its button wider than that and the column runs past the
-                // grid's edge; the glyphs are narrower than `side` points without it.
-                ui.spacing_mut().button_padding.x = 0.0;
-            }
-            ui.add_enabled(enabled, button)
-        })
-        .inner;
+    let padding = ui.spacing().button_padding;
+    if side > 0.0 {
+        // The grid reserves exactly `side` points a column. With the usual padding a wide icon
+        // glyph makes its button wider than that and the column runs past the grid's edge; the
+        // glyphs are narrower than `side` points without it.
+        ui.spacing_mut().button_padding.x = 0.0;
+    }
+    // Added straight to `ui`: a wrapping row starts a new line for a button, not for a nested
+    // `Ui` that holds one.
+    let response = ui.add_enabled(enabled, button);
+    ui.spacing_mut().button_padding = padding;
     if response.gained_focus() {
         response.scroll_to_me(None);
     }

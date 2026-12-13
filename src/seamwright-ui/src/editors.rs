@@ -818,7 +818,14 @@ fn int_editor(
 /// of one line, centred in the cell, so the lines after the first would run past the end of the
 /// cell and over the next row; a vertical layout starts at the top of the cell and its height is
 /// that of every line.
+///
+/// In a sizing pass, the invisible first frame of a grid, the cell is only as wide as the
+/// smallest cell. The row stays on one line there: wrapped to that width it would record a
+/// height that the next frames have to shrink again.
 fn wrapped_row<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
+    if ui.is_sizing_pass() {
+        return ui.horizontal(add_contents).inner;
+    }
     ui.vertical(|ui| ui.horizontal_wrapped(add_contents).inner)
         .inner
 }
