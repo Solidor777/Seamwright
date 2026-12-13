@@ -598,6 +598,15 @@ impl Dock {
         self.file.save(body)
     }
 
+    /// The rectangle `panel` was drawn in during the last frame, in screen points from the
+    /// content's top left, or `None` when the panel was not drawn.
+    pub(crate) fn panel_rect(&self, panel: &PanelId) -> Option<egui::Rect> {
+        self.rects
+            .iter()
+            .find(|(drawn, _)| drawn == panel)
+            .map(|(_, rect)| *rect)
+    }
+
     /// Draws the layout into all of `ui`.
     ///
     /// A pane draws the registered view of its panel, made once from the factory in `views`,

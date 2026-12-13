@@ -31,7 +31,7 @@ use crate::canvas::{
     interface_settings, status_text,
 };
 use crate::clipboard::SystemClipboard;
-use crate::control::{Driver, wake};
+use crate::control::{Driver, Service, wake};
 use crate::dock::{Dock, LAYOUTS_FILE, LayoutProblem};
 use crate::gpu::{self, GpuHealth};
 use crate::icons::install_fonts;
@@ -56,6 +56,7 @@ use crate::shortcuts::{plain, press_of};
 use crate::status::file_title;
 use crate::tool_bar::ToolBar;
 use crate::unit_overrides::UnitOverrides;
+use crate::units::DisplayUnits;
 use crate::view3d::{View3dShared, View3dUiMod};
 use crate::{
     AppDirs, DirsError, FileDialogs, KeymapOverrides, Preferences, StringTable, Strings,
@@ -315,6 +316,8 @@ pub struct ShellApp {
     control: ControlHandle,
     /// Carries out the control requests that simulate input and read the controls.
     driver: Driver,
+    /// Carries out the control requests that read and change the project.
+    service: Service,
     /// The file the canvas settings are saved to. It stays untouched when it could not be read.
     canvas_file: SettingsFile,
     /// The panel each show-or-hide command belongs to.
@@ -542,6 +545,7 @@ impl ShellApp {
             #[cfg(test)]
             control,
             driver: Driver::new(queue),
+            service: Service::default(),
             canvas_file,
             toggles,
             dock,
@@ -762,21 +766,54 @@ impl ShellApp {
     /// events a step submits here are applied at the start of the next frame.
     pub(crate) fn serve_control(&mut self, ctx: &egui::Context) {
         self.driver.serve(ctx, &self.strings);
+        let ready = self.driver.take_app_calls(self.clipboard.is_waiting());
+        let mut service = std::mem::take(&mut self.service);
+        service.serve(ctx, self, ready);
+        self.service = service;
     }
 
     /// Keeps the window drawing while a control call waits, which a hidden window does only
     /// when asked each time, and lets a send from another thread wake it.
     fn keep_control_awake(&mut self, ctx: &egui::Context) {
         self.driver.attach(ctx);
-        if self.driver.busy() {
+        if self.driver.busy() || self.service.busy() {
             wake(ctx);
         }
     }
 
-    /// The session, for changes a test makes directly.
-    #[cfg(test)]
+    /// The session, for changes a control call or a test makes directly.
     pub(crate) fn session_mut(&mut self) -> &mut Session {
         &mut self.session
+    }
+
+    /// The length units the user shows values in.
+    pub(crate) fn units(&self) -> &DisplayUnits {
+        &self.preferences.units
+    }
+
+    /// The panes between the menu bar and the status bar.
+    pub(crate) fn dock(&self) -> &Dock {
+        &self.dock
+    }
+
+    /// Takes the shell's last report, leaving none.
+    pub(crate) fn take_status(&mut self) -> Option<String> {
+        self.status.take()
+    }
+
+    /// The title of the recovery, quit or close dialog that is open, or `None` when none is.
+    pub(crate) fn dialog_title(&self) -> Option<String> {
+        let strings = &self.strings;
+        if self.recovery_dialog.is_some() {
+            return Some(strings.text(Text::RecoveryTitle).to_owned());
+        }
+        if self.quit_dialog {
+            return Some(strings.text(Text::QuitTitle).to_owned());
+        }
+        let handle = self.close_dialog?;
+        let path = self.session.document(handle).and_then(|open| open.path());
+        let name = file_title(strings, path);
+        Some(strings.format(Text::CloseTitle, &[("title", name.as_str())]))
     }
 
     /// The user's preferences, for changes a test makes directly.
@@ -786,7 +823,6 @@ impl ShellApp {
     }
 
     /// The last thing the shell reported, or `None` when it has reported nothing.
-    #[cfg(test)]
     pub(crate) fn status_message(&self) -> Option<&str> {
         self.status.as_deref()
     }
@@ -1067,7 +1103,7 @@ impl ShellApp {
     /// file is noted as a recent file. A successful save, save-as or close rewrites the recovery
     /// copies at once: a copy written before the save is older than the file, and a crash before
     /// the next timer would otherwise offer it in place of the saved file.
-    fn run_noting_recent(
+    pub(crate) fn run_noting_recent(
         &mut self,
         command: &CommandId,
         params: &ParamValues,
@@ -1312,7 +1348,7 @@ impl ShellApp {
 
     /// The status text for a disabled command named `name`: it carries the command's reason
     /// when the command declares one.
-    fn unavailable_text(&self, command: &CommandId, name: &str) -> String {
+    pub(crate) fn unavailable_text(&self, command: &CommandId, name: &str) -> String {
         let Some(reason) = self.session.disabled_reason(command) else {
             let args = [("command", name)];
             return self.strings.format(Text::StatusUnavailable, &args);
@@ -2056,7 +2092,6 @@ impl ShellApp {
     }
 
     /// The cloth runs of the open documents.
-    #[cfg(test)]
     pub(crate) fn sim(&self) -> &SimControl {
         &self.sim
     }

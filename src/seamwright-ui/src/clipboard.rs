@@ -69,6 +69,11 @@ impl SystemClipboard {
         });
     }
 
+    /// Whether an action waits for the system clipboard's text.
+    pub(crate) fn is_waiting(&self) -> bool {
+        self.waiting.is_some()
+    }
+
     /// Takes the held action, if any, and whether a shortcut started it.
     pub(crate) fn take_waiting(&mut self) -> Option<(Action, bool)> {
         self.waiting

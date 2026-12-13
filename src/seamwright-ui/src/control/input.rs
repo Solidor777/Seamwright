@@ -25,6 +25,10 @@ use crate::canvas::DOUBLE_CLICK_SECONDS;
 use crate::shortcuts::key_of;
 use crate::strings::{Strings, Text};
 
+/// How many frames a paste chord's request for the system clipboard is held in flight: the
+/// toolkit answers it with a paste event a frame or two later.
+const PASTE_FRAMES: u8 = 4;
+
 /// Seconds without any call after which a held button or key is released.
 const HOLD_LIMIT_S: f64 = 30.0;
 
@@ -38,7 +42,7 @@ const REAL_BUTTONS: [PointerButton; 5] = [
 ];
 
 /// The function that receives the reply of a call.
-type Reply = Box<dyn FnOnce(ControlReply) + Send>;
+pub(crate) type Reply = Box<dyn FnOnce(ControlReply) + Send>;
 
 /// The accessibility tree an inspection request returned; `None` inside when there is none yet.
 type TreeSlot = Arc<Mutex<Option<Option<egui::accesskit::TreeUpdate>>>>;
@@ -288,6 +292,17 @@ enum Other {
     },
 }
 
+/// A request for the application, kept until the changes sent before it have been drawn and no
+/// paste is in flight.
+struct AppCall {
+    /// How many changes had been sent when the call arrived.
+    after: u64,
+    /// The request.
+    request: ControlRequest,
+    /// Receives the reply.
+    reply: Reply,
+}
+
 /// Carries out the control requests that simulate input or read the controls.
 pub(crate) struct Driver {
     /// The calls the interface thread has not taken yet.
@@ -312,6 +327,12 @@ pub(crate) struct Driver {
     idle_since: Option<f64>,
     /// The input time of the last simulated button release, in seconds.
     last_release: Option<f64>,
+    /// The requests for the application, oldest first.
+    app_calls: VecDeque<AppCall>,
+    /// The frames a paste chord sent by a step may still be in flight for.
+    paste_left: u8,
+    /// Whether a paste is in flight in this frame.
+    paste_hold: bool,
 }
 
 /// The egui modifiers that `modifiers` stand for on `platform`: `Mod` is Cmd on macOS and Ctrl
@@ -574,6 +595,9 @@ impl Driver {
             answered: 0,
             last_release: None,
             idle_since: None,
+            app_calls: VecDeque::new(),
+            paste_left: 0,
+            paste_hold: false,
         }
     }
 
@@ -594,6 +618,7 @@ impl Driver {
         self.current.is_some()
             || !self.waiting.is_empty()
             || !self.others.is_empty()
+            || !self.app_calls.is_empty()
             || lock(&self.hold).any()
     }
 
@@ -614,7 +639,19 @@ impl Driver {
     /// applies at the start of the next frame.
     pub(crate) fn serve(&mut self, ctx: &egui::Context, strings: &Strings) {
         self.attach(ctx);
-        let now = ctx.input(|input| input.time);
+        let (now, pasting) = ctx.input(|input| {
+            let pasting = input
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::Paste(_)));
+            (input.time, pasting)
+        });
+        self.paste_hold = self.paste_left > 0 || pasting;
+        self.paste_left = if pasting {
+            0
+        } else {
+            self.paste_left.saturating_sub(1)
+        };
         let released = self.queue.take_release_held();
         let escaped = std::mem::take(&mut lock(&self.hold).escaped);
         if released || escaped {
@@ -676,8 +713,46 @@ impl Driver {
                 until: now + seconds.min(limit_s),
                 reached: seconds <= limit_s,
             }),
+            ControlRequest::ListCommands
+            | ControlRequest::RunCommand { .. }
+            | ControlRequest::ListTools
+            | ControlRequest::SetTool { .. }
+            | ControlRequest::ReadProject { .. }
+            | ControlRequest::Select { .. }
+            | ControlRequest::Picture { .. }
+            | ControlRequest::Wait {
+                until: WaitUntil::ClothSettled,
+                ..
+            } => self.app_calls.push_back(AppCall {
+                after: self.sent,
+                request,
+                reply: on_reply,
+            }),
             _ => on_reply(Err(ControlError::BadRequest("not served".into()))),
         }
+    }
+
+    /// Hands over the requests for the application that can run now, oldest first.
+    ///
+    /// A request waits until every change sent before it has been drawn, and while a paste is in
+    /// flight: a paste call is answered a frame or two before the pasted objects exist, and a
+    /// call after it must see them. `paste_waiting` says that the application waits for the
+    /// system clipboard's text for a command it started.
+    pub(crate) fn take_app_calls(&mut self, paste_waiting: bool) -> Vec<(ControlRequest, Reply)> {
+        let mut ready = Vec::new();
+        if paste_waiting || self.paste_hold {
+            return ready;
+        }
+        while self
+            .app_calls
+            .front()
+            .is_some_and(|call| self.answered >= call.after)
+        {
+            if let Some(call) = self.app_calls.pop_front() {
+                ready.push((call.request, call.reply));
+            }
+        }
+        ready
     }
 
     /// Makes the oldest waiting change the current one.
@@ -857,6 +932,7 @@ impl Driver {
         }
         drop(hold);
         if step.paste {
+            self.paste_left = PASTE_FRAMES;
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
         }
         submit(ctx, Request::ApplyEvents { events }, move |_| {
@@ -947,7 +1023,10 @@ impl Driver {
 
     /// Releases what is held once no call has run for the hold limit, counted over all callers.
     fn keep_or_release_holds(&mut self, ctx: &egui::Context, now: f64) {
-        let calls = self.current.is_some() || !self.waiting.is_empty() || !self.others.is_empty();
+        let calls = self.current.is_some()
+            || !self.waiting.is_empty()
+            || !self.others.is_empty()
+            || !self.app_calls.is_empty();
         if calls || !lock(&self.hold).any() {
             self.idle_since = None;
             return;
