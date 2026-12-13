@@ -340,6 +340,27 @@ fn copy_name(name: &str, copy: usize) -> String {
     format!("{base}{suffix}")
 }
 
+/// The offsets in millimetres of the copies of the closed shape `path`, from the copy count,
+/// interval and direction in `params`: the first copy has offset zero. The commands that
+/// create copies and the previews of their tools both read the copies through this.
+pub(super) fn replica_offsets_of(
+    params: &ParamValues,
+    path: &Path,
+) -> Result<Vec<DVec2>, CommandError> {
+    let count = match params.get(&pn(COUNT)) {
+        Some(Value::Int(count)) => usize::try_from(*count).map_err(|_| missing(COUNT))?,
+        _ => return Err(missing(COUNT)),
+    };
+    let interval = number(params, INTERVAL)?;
+    let angle = number(params, ANGLE)?;
+    Ok(replica_offsets(
+        extent_along(path, angle),
+        count,
+        interval,
+        angle,
+    ))
+}
+
 /// The closed outline of the shape in `outline`, replicated and inserted as pieces.
 ///
 /// The copy count, interval, direction and name come from `params`; copies after the first are
@@ -350,17 +371,11 @@ fn create_pieces(
     params: &ParamValues,
     outline: Vec<Curve>,
 ) -> Result<(), CommandError> {
-    let count = match params.get(&pn(COUNT)) {
-        Some(Value::Int(count)) => usize::try_from(*count).map_err(|_| missing(COUNT))?,
-        _ => return Err(missing(COUNT)),
-    };
-    let interval = number(params, INTERVAL)?;
-    let angle = number(params, ANGLE)?;
     let name = name_of(params)?;
     let desc =
         ContourDesc::from_curves(ContourRole::Outline, true, &outline).map_err(geometry_refused)?;
     let path = Path::new(outline, true).map_err(geometry_refused)?;
-    let offsets = replica_offsets(extent_along(&path, angle), count, interval, angle);
+    let offsets = replica_offsets_of(params, &path)?;
     let created = context.edit_active(|tx| {
         let mut ids = Vec::with_capacity(offsets.len());
         for (copy, offset) in offsets.into_iter().enumerate() {
@@ -828,19 +843,20 @@ fn spiral_outline(inner: &[Curve], outer: &[Curve]) -> Result<Vec<Curve>, GeomEr
     Ok(chain)
 }
 
-/// The freehand command.
-fn create_freehand(
-    context: &mut CommandContext<'_>,
-    params: &ParamValues,
-) -> Result<(), CommandError> {
-    let tolerance = number(params, TOLERANCE)?;
+/// The closed outline that the freehand command fits through `samples`, in millimetres, within
+/// `tolerance` millimetres: samples closer than a tenth of the tolerance to the previous kept one
+/// are dropped, and fewer than three kept samples give `TooFewPoints`.
+pub(super) fn freehand_curves(
+    samples: &[DVec2],
+    tolerance: f64,
+) -> Result<Vec<Curve>, CommandError> {
     let mut kept: Vec<DVec2> = Vec::new();
-    for sample in point_list(params, SAMPLES)? {
+    for sample in samples {
         if kept
             .last()
-            .is_none_or(|last| last.distance(sample) >= tolerance / 10.0)
+            .is_none_or(|last| last.distance(*sample) >= tolerance / 10.0)
         {
-            kept.push(sample);
+            kept.push(*sample);
         }
     }
     if kept.len() < 3 {
@@ -850,11 +866,20 @@ fn create_freehand(
         }
         .into());
     }
-    let curves: Vec<Curve> = fit_cubics(&kept, tolerance, true)
+    Ok(fit_cubics(&kept, tolerance, true)
         .map_err(geometry_refused)?
         .into_iter()
         .map(Curve::Cubic)
-        .collect();
+        .collect())
+}
+
+/// The freehand command.
+fn create_freehand(
+    context: &mut CommandContext<'_>,
+    params: &ParamValues,
+) -> Result<(), CommandError> {
+    let tolerance = number(params, TOLERANCE)?;
+    let curves = freehand_curves(&point_list(params, SAMPLES)?, tolerance)?;
     let outline =
         ContourDesc::from_curves(ContourRole::Outline, true, &curves).map_err(geometry_refused)?;
     create_piece(context, params, outline)

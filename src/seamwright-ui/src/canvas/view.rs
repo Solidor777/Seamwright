@@ -14,7 +14,7 @@ use glam::{DVec2, dvec2};
 use seamwright_cmd::builtin::pattern::{
     CMD_ADD_CURVE_POINT, CMD_ADD_GUIDE, CMD_ADD_POINT, CMD_MOVE,
 };
-use seamwright_cmd::{PointerInput, PreviewShape, Selection, ToolInput};
+use seamwright_cmd::{Modifiers, PointerInput, PreviewShape, Selection, ToolInput};
 use seamwright_doc::pattern::measure::WalkPose;
 use seamwright_doc::{ObjectId, ParamValues, Unit, Value, pattern::PatternGeometry};
 use seamwright_geom::Aabb;
@@ -31,7 +31,7 @@ use super::overlap::{OverlapList, OverlapOutcome, show as show_overlap};
 use super::paint::{LabelText, Layers, paint_cpu, paint_gpu, paint_labels};
 use super::rulers::{self, RulerEvent, RulerView};
 use super::select::{
-    Frame, PointEdit, SelectState, UnlockKind, cycle, objects_params, unlock_target,
+    Frame, PointEdit, SelectState, UnlockKind, cycle, objects_params, tolerance_mm, unlock_target,
 };
 use super::settings::CanvasSettings;
 use super::shared::{Backend, CanvasMode, CanvasRequest, CanvasShared, CanvasStatus};
@@ -795,9 +795,21 @@ impl CanvasView {
         })
     }
 
+    /// The gesture that releasing the held tool button at the pointer now would complete, or
+    /// `None` when no button is held for a pointer pick.
+    fn held_gesture(&self, ui: &Ui, rect: Rect, keys: &egui::Modifiers) -> Option<PointerInput> {
+        let at = ui.input(|state| state.pointer.latest_pos())?;
+        let geometry = self.geometry();
+        let events = ui.input(|input| input.events.clone());
+        let held = mod_held(&events, keys.command);
+        let settings = self.shared.settings();
+        let snapper = Snapper::new(geometry.as_deref(), &self.view, &settings, held);
+        self.tool.pending((&self.view, rect), snapper, at, keys)
+    }
+
     /// What the overlay shows: the selection, the hovered object, the box being dragged, the
-    /// running tool's preview at `cursor` (millimetres), the line the tool's drag draws and the
-    /// snap `feedback`.
+    /// running tool's preview of the gesture a release or click now would complete, with the
+    /// pointer at `cursor` (millimetres) when no button is held, and the snap `feedback`.
     fn overlay_input(
         &self,
         ui: &Ui,
@@ -825,13 +837,23 @@ impl CanvasView {
             .and_then(|(_, anchor)| anchor);
         let shift = ui.input(|state| state.modifiers.shift);
         let tool_snap = feedback.filter(|feedback| feedback.source == Source::Cursor);
-        let preview = cursor.and_then(|cursor| {
+        let keys = ui.input(|state| state.modifiers);
+        let held = self.held_gesture(ui, rect, &keys);
+        let pointer = held.or_else(|| {
+            let cursor = cursor?;
             let at = tool_snap.map_or_else(
                 || constrain(anchor, shift, cursor),
                 |feedback| feedback.outcome.point,
             );
-            cx.session().tool_preview(at)
+            let mut pointer = PointerInput::click(at, tolerance_mm(&self.view));
+            pointer.modifiers = Modifiers {
+                alt: keys.alt,
+                shift: keys.shift,
+                ..Modifiers::default()
+            };
+            Some(pointer)
         });
+        let preview = pointer.and_then(|pointer| cx.session().tool_preview(&pointer));
         for shape in preview.into_iter().flat_map(|preview| preview.shapes) {
             match shape {
                 PreviewShape::Point(at) => input.preview_points.push(at),
@@ -839,9 +861,6 @@ impl CanvasView {
                     input.preview_lines.push((points, closed));
                 }
             }
-        }
-        if let Some(line) = self.tool.drag_line(rect, &self.view) {
-            input.preview_lines.push((line, false));
         }
         if let Some(line) = &self.ruler_ghost {
             input.preview_lines.push((line.clone(), false));
@@ -1136,6 +1155,7 @@ impl PanelView for CanvasView {
         let feedback = self.snap_feedback(ui, cx, cursor);
         let walk = self.current_walk();
         let overlay = self.overlay_input(ui, cx, rect, (cursor, feedback.as_ref(), walk.as_ref()));
+        let preview_lines = overlay.preview_lines.clone();
         let layers = self.layers(&settings, dark, overlay);
         let painter = ui.painter_at(rect);
         let background = palette.background.0;
@@ -1224,6 +1244,7 @@ impl PanelView for CanvasView {
             drawn_pieces,
             hover: self.select.hover,
             overlay_lines: layers.overlay.lines.len(),
+            preview_lines,
             measurement: (self.mode == CanvasMode::Measure)
                 .then(|| self.measure.reading(self.geometry().as_deref(), &self.view))
                 .flatten()

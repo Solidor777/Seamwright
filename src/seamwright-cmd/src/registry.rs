@@ -548,10 +548,9 @@ impl Registrar<'_> {
     /// ```
     /// use std::sync::Arc;
     ///
-    /// use glam::DVec2;
     /// use seamwright_cmd::{
-    ///     CommandDef, CommandId, Mod, Preview, Prompt, Registrar, Registry, RegistryError, Tool,
-    ///     ToolDef, ToolError, ToolId, ToolInput, ToolStep, ToolView,
+    ///     CommandDef, CommandId, Mod, PointerInput, Preview, Prompt, Registrar, Registry,
+    ///     RegistryError, Tool, ToolDef, ToolError, ToolId, ToolInput, ToolStep, ToolView,
     /// };
     /// use seamwright_doc::{Message, ParamSchema, ParamValues};
     ///
@@ -562,7 +561,7 @@ impl Registrar<'_> {
     ///         Prompt { message: Message::parse("marks.pick").unwrap(), accepts: Vec::new() }
     ///     }
     ///
-    ///     fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
+    ///     fn preview(&self, _view: &ToolView<'_>, _pointer: &PointerInput) -> Preview {
     ///         Preview::default()
     ///     }
     ///

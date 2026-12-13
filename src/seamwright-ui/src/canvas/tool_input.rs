@@ -53,13 +53,12 @@ pub(super) struct ToolFrame<'a> {
 }
 
 /// A held primary button.
+#[derive(Clone)]
 struct Press {
     /// Where the button went down, on screen. The click slop is measured from it.
     start: Pos2,
     /// The pattern point under the press, in millimetres. It stays fixed while the view moves.
     start_world: DVec2,
-    /// Where the pointer is now.
-    current: Pos2,
     /// Where the last sample was taken.
     last_sample: Pos2,
     /// Every sampled position, in millimetres. Empty unless the prompt asked for a stream.
@@ -146,7 +145,6 @@ impl ToolState {
                     self.press = Some(Press {
                         start: *pos,
                         start_world: first,
-                        current: *pos,
                         last_sample: *pos,
                         samples: if stream { vec![first] } else { Vec::new() },
                         moved: false,
@@ -156,7 +154,6 @@ impl ToolState {
                 }
                 Event::PointerMoved(pos) => {
                     if let Some(press) = &mut self.press {
-                        press.current = *pos;
                         press.moved |= (*pos - press.start).length() >= CLICK_SLOP_POINTS;
                         if press.stream && (*pos - press.last_sample).length() >= SAMPLE_STEP_POINTS
                         {
@@ -179,7 +176,9 @@ impl ToolState {
                             ..Modifiers::default()
                         };
                         let gesture = (modifiers, command);
-                        inputs.push(ToolInput::Pointer(finish(frame, press, *pos, gesture)));
+                        let snap = frame.snap;
+                        let pointer = finish(frame.view, frame.rect, snap, press, *pos, gesture);
+                        inputs.push(ToolInput::Pointer(pointer));
                     }
                 }
                 _ => {}
@@ -238,28 +237,47 @@ impl ToolState {
         inputs
     }
 
-    /// The line the pointer is drawing, in millimetres, or `None` while no drag is in
-    /// progress: the sampled stroke for a stream, else a line from the press to the pointer.
-    pub(super) fn drag_line(&self, rect: Rect, view: &Viewport) -> Option<Vec<DVec2>> {
-        let press = self.press.as_ref().filter(|press| press.moved)?;
-        if press.stream {
-            return Some(press.samples.clone());
-        }
-        Some(vec![press.start_world, world_of(view, rect, press.current)])
+    /// The gesture that releasing the held button at the screen position `at` with `keys` held
+    /// would complete, built as the release builds it, or `None` while no button is held for a
+    /// pointer pick.
+    pub(super) fn pending(
+        &self,
+        (view, rect): (&Viewport, Rect),
+        snap: Snapper<'_>,
+        at: Pos2,
+        keys: &egui::Modifiers,
+    ) -> Option<PointerInput> {
+        let press = self.press.clone()?;
+        let modifiers = Modifiers {
+            alt: keys.alt,
+            shift: keys.shift,
+            ..Modifiers::default()
+        };
+        Some(finish(
+            view,
+            rect,
+            snap,
+            press,
+            at,
+            (modifiers, keys.command),
+        ))
     }
 }
 
-/// The gesture of `press` released at the screen position `at` with `modifiers` held.
+/// The gesture of `press` released at the screen position `at` with `modifiers` held, in the
+/// part `rect` of the pattern plane that `view` shows, with positions snapped by `snap`.
 fn finish(
-    frame: &ToolFrame<'_>,
+    view: &Viewport,
+    rect: Rect,
+    snap: Snapper<'_>,
     mut press: Press,
     at: Pos2,
     (modifiers, command): (Modifiers, bool),
 ) -> PointerInput {
     let dragged = press.moved;
     let first = press.start_world;
-    let last = world_of(frame.view, frame.rect, at);
-    let snapper = frame.snap.with_mod(command);
+    let last = world_of(view, rect, at);
+    let snapper = snap.with_mod(command);
     let nothing = BTreeSet::new();
     let snapped = |point: DVec2| snapper.snap(point, &nothing).point;
     let (press_mm, release_mm) = if dragged {
@@ -278,6 +296,6 @@ fn finish(
         samples: press.samples,
         dragged,
         modifiers,
-        tolerance: tolerance_mm(frame.view),
+        tolerance: tolerance_mm(view),
     }
 }

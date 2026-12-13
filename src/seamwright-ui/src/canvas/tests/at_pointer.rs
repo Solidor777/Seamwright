@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use glam::{DVec2, dvec2};
 use seamwright_cmd::{
-    CommandDef, CommandId, KeyChord, MessageDef, Mod, PickKind, Preview, Prompt, Registrar,
-    RegistryError, Tool, ToolDef, ToolError, ToolId, ToolInput, ToolStep, ToolView,
+    CommandDef, CommandId, KeyChord, MessageDef, Mod, PickKind, PointerInput, Preview, Prompt,
+    Registrar, RegistryError, Tool, ToolDef, ToolError, ToolId, ToolInput, ToolStep, ToolView,
 };
 use seamwright_doc::{Message, ParamSchema, ParamValues, QualifiedName};
 
@@ -29,7 +29,7 @@ impl Tool for MarkTool {
         }
     }
 
-    fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
+    fn preview(&self, _view: &ToolView<'_>, _pointer: &PointerInput) -> Preview {
         Preview::default()
     }
 
