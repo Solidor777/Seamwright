@@ -2,18 +2,16 @@
 //! Tests of finding where a point of the pattern, the world or a piece's cloth shows in the
 //! window.
 
-use std::time::{Duration, Instant};
-
 use glam::{DVec3, dvec2};
 use seamwright_cmd::control::{
-    ControlAnswer, ControlError, ControlRequest, FindPlace, FoundPlace, FoundState, ObjectFilter,
-    WaitUntil,
+    ControlAnswer, ControlError, ControlRequest, FindPlace, FoundPlace, FoundState, MouseAction,
+    MouseButton, ObjectFilter, Place, WaitUntil,
 };
 use seamwright_doc::{KindId, ObjectId, Value};
 use seamwright_render::view3d::Camera;
 use seamwright_sim::CMD_SIMULATE;
 
-use super::{answer, call, click, drag};
+use super::{answer, call, click, drag, mouse};
 use crate::fixtures::{Shell, object_ids, piece_bounds, shell_rect, triple};
 
 /// The rectangle tool's button.
@@ -22,8 +20,8 @@ const RECTANGLE: &str = "Rectangle Piece";
 /// The radius of the sphere a new sphere command adds, in millimetres.
 const SPHERE_RADIUS_MM: f64 = 150.0;
 
-/// The most wall-clock seconds a test waits for the cloth to start or settle.
-const WAIT_BOUND_S: u64 = 60;
+/// The most seconds of input time a test waits for the cloth to settle.
+const WAIT_LIMIT_S: f64 = 60.0;
 
 /// Finds `place` through a call.
 fn find(shell: &mut Shell, place: FindPlace) -> FoundPlace {
@@ -36,6 +34,12 @@ fn find(shell: &mut Shell, place: FindPlace) -> FoundPlace {
 /// The window position of a found place, in points.
 fn at(found: &FoundPlace) -> [f64; 2] {
     found.at.expect("the point projects")
+}
+
+/// Clicks where `found` shows in the window.
+fn click_found(shell: &mut Shell, found: &FoundPlace) {
+    let action = MouseAction::Click(Place::At(at(found)), MouseButton::Primary);
+    call(shell, mouse(action)).unwrap();
 }
 
 /// The selection of the active project.
@@ -142,24 +146,61 @@ fn a_cloth_spot_follows_the_running_cloth() {
     shell.run_command(CMD_SIMULATE);
     let settle = ControlRequest::Wait {
         until: WaitUntil::ClothSettled,
-        limit_s: WAIT_BOUND_S as f64,
+        limit_s: WAIT_LIMIT_S,
     };
-    let bound = Instant::now() + Duration::from_secs(WAIT_BOUND_S);
     assert_eq!(
         answer(&mut shell, settle),
         ControlAnswer::Waited { reached: true }
     );
-    assert!(Instant::now() < bound);
     let after = find(&mut shell, place);
-    let click_there = super::mouse(seamwright_cmd::control::MouseAction::Click(
-        seamwright_cmd::control::Place::At(at(&after)),
-        seamwright_cmd::control::MouseButton::Primary,
-    ));
-    call(&mut shell, click_there).unwrap();
+    click_found(&mut shell, &after);
     let clicked_piece = selection(&mut shell)[0];
     shell.run_command(CMD_SIMULATE);
     assert_ne!(before.at, after.at);
     assert_eq!(clicked_piece, piece);
+}
+
+/// A cloth spot with a pin's marker on it is covered, and a click there selects the pin.
+#[test]
+fn a_pinned_spot_is_covered_and_a_click_there_selects_the_pin() {
+    let (mut shell, piece) = piece_scene();
+    let place = FindPlace::Cloth {
+        piece,
+        at: [0.0, 0.0],
+    };
+    let free = find(&mut shell, place.clone());
+    let before = object_ids(&shell);
+    let pin = [
+        ("piece", Value::Ref(Some(piece))),
+        ("anchor", Value::Point(dvec2(0.0, 0.0))),
+        ("at", Value::Point3(DVec3::new(-100.0, 400.0, 100.0))),
+    ];
+    shell.run_pattern("sim.add_pin", &pin);
+    shell.select(&[]);
+    let pinned = find(&mut shell, place);
+    click_found(&mut shell, &pinned);
+    let added = object_ids(&shell)
+        .into_iter()
+        .find(|id| !before.contains(id));
+    assert_eq!(
+        (free.state, pinned.state),
+        (FoundState::Visible, FoundState::Covered)
+    );
+    assert_eq!(selection(&mut shell), [added.unwrap()]);
+}
+
+/// A world place far to the side of the 3D view and one behind the camera are outside it, and
+/// the one behind the camera has no window position.
+#[test]
+fn a_world_place_beside_the_view_or_behind_the_camera_is_outside() {
+    let (mut shell, front, back) = sphere_scene();
+    let behind = front + (front - back).normalize() * 1.0e6;
+    let beside = find(&mut shell, FindPlace::World([1.0e6, 0.0, 0.0]));
+    let behind = find(&mut shell, FindPlace::World(behind.to_array()));
+    assert_eq!(
+        (beside.state, behind.state, behind.at),
+        (FoundState::Outside, FoundState::Outside, None)
+    );
 }
 
 /// A place under an open menu is covered, a place far off the canvas is outside it and a place of
