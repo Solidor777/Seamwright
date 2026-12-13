@@ -23,7 +23,7 @@ use seamwright_doc::ObjectId;
 use seamwright_geom::Solid;
 
 use crate::contact::{Friction, penalty, targets};
-use crate::energy::{Hinge, Membrane, PinSpring, hinges};
+use crate::energy::{ClothPull, Hinge, Membrane, PinSpring, hinges};
 use crate::fabric::Fabric;
 use crate::linear::{BlockMatrix, pcg, sorted_pairs};
 use crate::place::goal_place;
@@ -78,15 +78,22 @@ pub struct SimPiece {
     pub pins: Vec<SimPin>,
 }
 
-/// A spring from one cloth vertex to a place. Two pins on one vertex both pull.
+/// A pin from one cloth vertex to a place. Two pins on one vertex both pull.
+///
+/// A pin whose goal is a point pulls the vertex toward it with `strength_n_m`. A pin whose goal is
+/// cloth pulls the vertex toward the target point with `strength_n_m` and the target triangle's
+/// corners toward the vertex with `target_strength_n_m`; a strength of 0 leaves that side unpulled.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SimPin {
     /// The held vertex of the piece.
     pub vertex: u32,
     /// Where the pin pulls the vertex.
     pub goal: PinGoal,
-    /// The spring stiffness, newtons per metre.
+    /// The stiffness with which the vertex is pulled toward the goal, newtons per metre.
     pub strength_n_m: f64,
+    /// The stiffness with which a cloth goal is pulled toward the vertex, newtons per metre. A point
+    /// goal never reads it.
+    pub target_strength_n_m: f64,
 }
 
 /// Where a pin pulls its vertex.
@@ -111,8 +118,10 @@ struct SolverPin {
     vertex: usize,
     /// Where the pin pulls the vertex.
     goal: PinGoal,
-    /// The spring of the pin.
+    /// The spring of the pin to a point goal; a cloth goal does not use it.
     spring: PinSpring,
+    /// The two-sided pull of a pin to a cloth goal; `None` for a point goal.
+    pull: Option<ClothPull>,
 }
 
 /// Everything a run needs: the cloth pieces, the placed solids they collide with, and the fabric.
@@ -261,6 +270,15 @@ impl Solver {
         let mut mass = Vec::new();
         let mut pins = Vec::new();
         let mut ranges = Vec::new();
+        let starts: Vec<usize> = scene
+            .pieces
+            .iter()
+            .scan(0, |next, piece| {
+                let start = *next;
+                *next += piece.positions.len();
+                Some(start)
+            })
+            .collect();
         let mut membranes = Vec::new();
         let mut all_hinges = Vec::new();
         let mut pairs = Vec::new();
@@ -270,13 +288,39 @@ impl Solver {
             ranges.push(offset..offset + piece.positions.len());
             x.extend(piece.positions.iter().map(|p| *p * M_PER_MM));
             mass.extend(std::iter::repeat_n(0.0, piece.positions.len()));
-            pins.extend(piece.pins.iter().map(|pin| SolverPin {
-                vertex: offset + pin.vertex as usize,
-                goal: pin.goal,
-                spring: PinSpring {
-                    strength_n_m: pin.strength_n_m,
-                },
-            }));
+            for pin in &piece.pins {
+                let vertex = offset + pin.vertex as usize;
+                let pull = match pin.goal {
+                    PinGoal::Point(_) => None,
+                    PinGoal::Cloth {
+                        piece: target,
+                        corners,
+                        weights,
+                    } => {
+                        let [a, b, c] = corners.map(|corner| (starts[target] as u32) + corner);
+                        Some(ClothPull {
+                            vertices: [vertex as u32, a, b, c],
+                            weights,
+                            held_n_m: pin.strength_n_m,
+                            target_n_m: pin.target_strength_n_m,
+                            thickness_m: scene.fabric.thickness_m,
+                        })
+                    }
+                };
+                if let Some(pull) = &pull {
+                    for (i, &a) in pull.vertices.iter().enumerate() {
+                        pairs.extend(pull.vertices[i + 1..].iter().map(|&b| (a, b)));
+                    }
+                }
+                pins.push(SolverPin {
+                    vertex,
+                    goal: pin.goal,
+                    spring: PinSpring {
+                        strength_n_m: pin.strength_n_m,
+                    },
+                    pull,
+                });
+            }
             let rest: Vec<DVec2> = piece.rest.iter().map(|p| *p * M_PER_MM).collect();
             for triangle in &piece.triangles {
                 let corners = triangle.map(|i| rest[i as usize]);
@@ -649,7 +693,10 @@ impl Solver {
             energy += data.friction[i].iter().map(|f| f.energy(x[i])).sum::<f64>();
         }
         for (pin, place) in self.pins.iter().zip(&data.places) {
-            energy += pin.spring.energy(x[pin.vertex], *place);
+            energy += match &pin.pull {
+                Some(pull) => pull.energy(x, &pull.step(*place, &data.start)),
+                None => pin.spring.energy(x[pin.vertex], *place),
+            };
         }
         for (triangle, membrane) in &self.membranes {
             energy += membrane.energy(triangle.map(|v| x[v as usize]));
@@ -690,8 +737,17 @@ impl Solver {
             }
         }
         for (pin, place) in self.pins.iter().zip(&data.places) {
-            gradient[pin.vertex] += pin.spring.gradient(x[pin.vertex], *place);
-            matrix.add(pin.vertex as u32, pin.vertex as u32, pin.spring.hessian());
+            let Some(pull) = &pin.pull else {
+                gradient[pin.vertex] += pin.spring.gradient(x[pin.vertex], *place);
+                matrix.add(pin.vertex as u32, pin.vertex as u32, pin.spring.hessian());
+                continue;
+            };
+            for (vertex, share) in pull.gradient(x, &pull.step(*place, &data.start)) {
+                gradient[vertex as usize] += share;
+            }
+            for (row, column, block) in pull.hessian(x) {
+                matrix.add(row, column, block);
+            }
         }
         for (triangle, membrane) in &self.membranes {
             let corners = triangle.map(|v| x[v as usize]);

@@ -39,6 +39,7 @@ fn space_pin(
         to: None,
         at,
         strength_n_m,
+        target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
     }
 }
 
@@ -71,11 +72,13 @@ fn sim_scene_binds_each_pin_to_the_vertex_nearest_its_anchor_with_its_strength()
                 vertex: first as u32,
                 goal: PinGoal::Point(at_a),
                 strength_n_m: 100.0,
+                target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
             },
             SimPin {
                 vertex: second as u32,
                 goal: PinGoal::Point(at_b),
                 strength_n_m: 5000.0,
+                target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
             },
         ]
     );

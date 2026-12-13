@@ -197,6 +197,7 @@ pub(crate) fn resolve(
             vertex,
             goal,
             strength_n_m: pin.strength_n_m,
+            target_strength_n_m: pin.target_strength_n_m,
         },
     ))
 }

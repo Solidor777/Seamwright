@@ -44,6 +44,7 @@ fn square(pinned: impl Fn(DVec2) -> bool) -> (SimScene, Vec<DVec2>) {
             vertex: i as u32,
             goal: PinGoal::Point(positions[i]),
             strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+            target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
         })
         .collect();
     let piece = SimPiece {

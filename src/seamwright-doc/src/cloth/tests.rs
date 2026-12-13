@@ -46,6 +46,7 @@ fn cloth_and_pin_values_round_trip_through_their_views() {
         to: None,
         at: DVec3::new(1.0, 2.0, 3.0),
         strength_n_m: 250.0,
+        target_strength_n_m: 125.0,
     };
     let values = pin.values();
     let id = editor
@@ -143,7 +144,8 @@ fn insert_default(editor: &mut Editor, kind: &KindId) -> ObjectId {
         .unwrap()
 }
 
-/// A pin with the target `to` and the strength `strength_n_m` on `piece`.
+/// A pin with the target `to` and the strength `strength_n_m` on `piece`; the target strength is
+/// 750 newtons per metre.
 fn pin_on(piece: ObjectId, to: Option<ObjectId>, strength_n_m: f64) -> PinView {
     PinView {
         piece,
@@ -151,6 +153,7 @@ fn pin_on(piece: ObjectId, to: Option<ObjectId>, strength_n_m: f64) -> PinView {
         to,
         at: DVec3::new(1.0, 2.0, 3.0),
         strength_n_m,
+        target_strength_n_m: 750.0,
     }
 }
 
@@ -163,9 +166,9 @@ fn insert_pin(editor: &mut Editor, pin: &PinView) -> Result<PinView, EditError> 
     Ok(PinView::read(editor.document().object(id).unwrap()).unwrap())
 }
 
-/// A pin stores the primitive it is pinned to, the point in that primitive's frame and its strength.
+/// A pin stores the primitive it is pinned to, the point in that primitive's frame and both strengths.
 #[test]
-fn a_pin_reads_its_target_point_and_strength() {
+fn a_pin_reads_its_target_point_and_strengths() {
     let (mut editor, piece) = square_editor(DVec2::ZERO);
     let cube = insert_default(&mut editor, &SceneKinds::new().cube);
     let view = insert_pin(&mut editor, &pin_on(piece, Some(cube), 250.0)).unwrap();
@@ -177,6 +180,7 @@ fn a_pin_reads_its_target_point_and_strength() {
             to: Some(cube),
             at: DVec3::new(1.0, 2.0, 3.0),
             strength_n_m: 250.0,
+            target_strength_n_m: 750.0,
         }
     );
 }
@@ -194,15 +198,38 @@ fn a_pin_without_a_target_reads_as_a_space_pin_at_default_strength() {
     let view = PinView::read(editor.document().object(id).unwrap()).unwrap();
     assert_eq!(view.to, None);
     assert_eq!(view.strength_n_m, DEFAULT_PIN_STRENGTH_N_M);
+    assert_eq!(view.target_strength_n_m, DEFAULT_PIN_STRENGTH_N_M);
 }
 
-/// A strength below 1 or above 100,000 newtons per metre is refused and leaves the document alone.
+/// A strength of 0 and one of 100,000 newtons per metre are accepted, on either side of the pin.
 #[test]
-fn a_pin_strength_outside_one_to_one_hundred_thousand_is_refused() {
+fn a_pin_accepts_either_strength_at_zero_and_at_one_hundred_thousand() {
+    let (mut editor, piece) = square_editor(DVec2::ZERO);
+    for strength in [0.0, 100_000.0] {
+        let mut pin = pin_on(piece, None, strength);
+        assert_eq!(
+            insert_pin(&mut editor, &pin).unwrap().strength_n_m,
+            strength
+        );
+        pin.strength_n_m = 1.0;
+        pin.target_strength_n_m = strength;
+        let read = insert_pin(&mut editor, &pin).unwrap();
+        assert_eq!(read.target_strength_n_m, strength);
+    }
+}
+
+/// A strength below 0 or above 100,000 newtons per metre is refused on either side of the pin and
+/// leaves the document alone.
+#[test]
+fn a_pin_strength_outside_zero_to_one_hundred_thousand_is_refused() {
     let (mut editor, piece) = square_editor(DVec2::ZERO);
     let before = editor.document().clone();
-    for strength in [0.5, 100_001.0] {
-        assert!(insert_pin(&mut editor, &pin_on(piece, None, strength)).is_err());
+    for strength in [-0.5, 100_001.0] {
+        let mut pin = pin_on(piece, None, strength);
+        assert!(insert_pin(&mut editor, &pin).is_err());
+        pin.strength_n_m = 1.0;
+        pin.target_strength_n_m = strength;
+        assert!(insert_pin(&mut editor, &pin).is_err());
     }
     assert_eq!(editor.document().content(), before.content());
 }
