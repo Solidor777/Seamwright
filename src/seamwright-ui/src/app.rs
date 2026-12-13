@@ -14,6 +14,9 @@ use std::time::Duration;
 use seamwright_cmd::builtin::{
     CMD_CLOSE, CMD_NEW, CMD_OPEN, CMD_OPEN_RECOVERED, CMD_SAVE, CMD_SAVE_AS,
 };
+#[cfg(test)]
+use seamwright_cmd::control::ControlHandle;
+use seamwright_cmd::control::control_channel;
 use seamwright_cmd::recovery::{CrashedRun, RecoveryStore};
 use seamwright_cmd::{
     Action, CommandDef, CommandError, CommandId, DocumentHandle, InterfaceSettings, Key, Keymap,
@@ -28,6 +31,7 @@ use crate::canvas::{
     interface_settings, status_text,
 };
 use crate::clipboard::SystemClipboard;
+use crate::control::{Driver, wake};
 use crate::dock::{Dock, LAYOUTS_FILE, LayoutProblem};
 use crate::gpu::{self, GpuHealth};
 use crate::icons::install_fonts;
@@ -306,6 +310,11 @@ pub struct ShellApp {
     view3d: View3dShared,
     /// The cloth runs of the open documents.
     sim: SimControl,
+    /// The sending side of the control channel, for tests that call the application.
+    #[cfg(test)]
+    control: ControlHandle,
+    /// Carries out the control requests that simulate input and read the controls.
+    driver: Driver,
     /// The file the canvas settings are saved to. It stays untouched when it could not be read.
     canvas_file: SettingsFile,
     /// The panel each show-or-hide command belongs to.
@@ -437,6 +446,9 @@ impl ShellApp {
         let view3d = View3dShared::default();
         let extra: Vec<&dyn Mod> = config.mods.iter().map(|a_mod| a_mod.as_ref()).collect();
         let sim = SimControl::new();
+        let (control, queue) = control_channel();
+        #[cfg(not(test))]
+        drop(control);
         let (registry, toggles) = assemble_registry(&extra, &bus, &canvas, &view3d, &sim)?;
         let registry = Arc::new(registry);
         let mut ui_mods: Vec<Box<dyn UiMod>> = vec![
@@ -527,6 +539,9 @@ impl ShellApp {
             #[cfg(test)]
             view3d,
             sim,
+            #[cfg(test)]
+            control,
+            driver: Driver::new(queue),
             canvas_file,
             toggles,
             dock,
@@ -596,6 +611,7 @@ impl ShellApp {
         // frame's edits left it; a command's own pending edit stops the worker first.
         self.sim
             .sync(&mut self.session, self.preferences.resume_simulation);
+        self.serve_control(ui.ctx());
         self.dispatch_shortcuts(ui.ctx());
         let mut effects = Vec::new();
         let drawn = self.draw(ui, &mut effects);
@@ -733,6 +749,28 @@ impl ShellApp {
     /// ```
     pub fn should_close(&self) -> bool {
         self.close
+    }
+
+    /// The sending side of the control channel.
+    #[cfg(test)]
+    pub(crate) fn control(&self) -> ControlHandle {
+        self.control.clone()
+    }
+
+    /// Takes the control calls that arrived and carries out the ones that simulate input or read
+    /// the controls. It runs before the frame's input is read, so the events a step adds to
+    /// the frame are handled in it.
+    pub(crate) fn serve_control(&mut self, ctx: &egui::Context) {
+        self.driver.serve(ctx, &self.strings);
+    }
+
+    /// Keeps the window drawing while a control call waits, which a hidden window does only
+    /// when asked each time, and lets a send from another thread wake it.
+    fn keep_control_awake(&mut self, ctx: &egui::Context) {
+        self.driver.attach(ctx);
+        if self.driver.busy() {
+            wake(ctx);
+        }
     }
 
     /// The session, for changes a test makes directly.
@@ -2088,6 +2126,10 @@ struct ShellWindow {
 }
 
 impl eframe::App for ShellWindow {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.app.keep_control_awake(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.app.frame(ui);
         if self.app.should_close() {

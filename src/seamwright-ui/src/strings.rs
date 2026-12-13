@@ -462,6 +462,20 @@ define_texts! {
     CloseDiscard => "close.discard",
     /// The status line after a close was stopped because a save did not happen.
     StatusCloseCancelled => "status.close_cancelled",
+    /// Why a simulated mouse call found no control of the given name. Placeholder: `name`.
+    ControlNone => "control.none",
+    /// Why a simulated mouse call found several controls of the given name. Placeholders:
+    /// `name`, `count`.
+    ControlSeveral => "control.several",
+    /// Why a simulated mouse call refused a control that is switched off. Placeholder: `name`.
+    ControlDisabled => "control.disabled",
+    /// Why a simulated mouse call refused a control that is not in view. Placeholder: `name`.
+    ControlOutside => "control.outside",
+    /// Why a simulated mouse call refused a control that another window covers. Placeholder:
+    /// `name`.
+    ControlCovered => "control.covered",
+    /// Why a simulated mouse call ended: the Escape key released the simulated button.
+    ControlEscaped => "control.escaped",
 }
 
 /// Why a string table or a set of tables was refused.

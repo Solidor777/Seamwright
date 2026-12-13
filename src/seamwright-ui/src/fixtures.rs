@@ -1025,6 +1025,16 @@ impl Shell {
         self.harness.ctx.global_style().visuals.dark_mode
     }
 
+    /// The context the shell's frames run in.
+    pub(crate) fn context(&self) -> egui::Context {
+        self.harness.ctx.clone()
+    }
+
+    /// Runs exactly one frame.
+    pub(crate) fn frame(&mut self) {
+        self.harness.step();
+    }
+
     /// Runs frames until the shell is idle.
     pub(crate) fn step(&mut self) {
         self.harness.run();
