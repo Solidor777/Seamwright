@@ -57,9 +57,7 @@ fn name_of(env: PanelEnv<'_>, action: &Action) -> Option<String> {
 }
 
 /// Draws the button of `action` showing `icon`, at least `side` points square, and returns its
-/// response and its accessible name; `None` when no mod registered the command or tool. A
-/// `side` above 0 also fixes the button's width to `side` points for any icon up to that wide.
-///
+/// response and its accessible name; `None` when no mod registered the command or tool.///
 /// The accessible name is the command's or tool's text, and the tooltip is that text with the
 /// first shortcut, when there is one. A command button is greyed out while the command is
 /// disabled and shows as pressed while its check mark is on. A tool button is greyed out while no
@@ -93,17 +91,7 @@ pub(crate) fn draw_button(
     let button = egui::Button::new(glyph)
         .selected(pressed)
         .min_size(vec2(side, side));
-    let padding = ui.spacing().button_padding;
-    if side > 0.0 {
-        // The grid reserves exactly `side` points a column. With the usual padding a wide icon
-        // glyph makes its button wider than that and the column runs past the grid's edge; the
-        // glyphs are narrower than `side` points without it.
-        ui.spacing_mut().button_padding.x = 0.0;
-    }
-    // Added straight to `ui`: a wrapping row starts a new line for a button, not for a nested
-    // `Ui` that holds one.
     let response = ui.add_enabled(enabled, button);
-    ui.spacing_mut().button_padding = padding;
     if response.gained_focus() {
         response.scroll_to_me(None);
     }
@@ -280,7 +268,14 @@ pub(crate) fn show_grid(
             }
             let hold = hold_choices_of(registry, action);
             let icon = checked_icon(env.session, hold).unwrap_or(*icon);
-            let Some((response, name)) = draw_button(ui, env, (action, icon), BUTTON_POINTS) else {
+            // The grid reserves exactly `BUTTON_POINTS` a column. With the usual padding a wide
+            // icon glyph makes its button wider than that and the column runs past the pane's
+            // edge; every glyph is narrower than the column without it.
+            let padding = ui.spacing().button_padding;
+            ui.spacing_mut().button_padding.x = 0.0;
+            let drawn = draw_button(ui, env, (action, icon), BUTTON_POINTS);
+            ui.spacing_mut().button_padding = padding;
+            let Some((response, name)) = drawn else {
                 continue;
             };
             let swallowed =

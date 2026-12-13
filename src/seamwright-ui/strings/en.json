@@ -104,7 +104,6 @@
     "transform.angle": "Angle",
     "canvas.fit_all": "Fit all",
     "canvas.fit_selection": "Fit selection",
-    "canvas.hit_piece": "Piece {name}",
     "canvas.hit_contour": "Internal shape",
     "canvas.hit_point": "Point",
     "canvas.snap_label": "{source} to {target}",

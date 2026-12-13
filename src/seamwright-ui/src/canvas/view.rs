@@ -945,20 +945,10 @@ impl CanvasView {
 
     /// The text of an overlap list entry for `target`, or `None` for a kind the list does not
     /// offer.
-    fn hit_label(
-        cx: &PanelContext<'_>,
-        geometry: &PatternGeometry,
-        target: PickTarget,
-    ) -> Option<String> {
+    fn hit_label(cx: &PanelContext<'_>, pieces: &[ListRow], target: PickTarget) -> Option<String> {
         let strings = cx.strings();
         match target {
-            PickTarget::Piece(id) => {
-                let name = geometry.piece(id).map_or("", |piece| piece.name.as_str());
-                if name.is_empty() {
-                    return name_in(&Self::piece_rows(cx), id).map(str::to_owned);
-                }
-                Some(strings.format(Text::CanvasHitPiece, &[("name", name)]))
-            }
+            PickTarget::Piece(id) => name_in(pieces, id).map(str::to_owned),
             PickTarget::Contour(_) => Some(strings.text(Text::CanvasHitContour).to_owned()),
             PickTarget::Point(_) => Some(strings.text(Text::CanvasHitPoint).to_owned()),
             PickTarget::Segment { .. } => Some(strings.text(Text::CanvasHitSegment).to_owned()),
@@ -969,18 +959,19 @@ impl CanvasView {
     /// Shows the overlap list an Alt-click opened. Choosing an entry selects its object, or adds
     /// it with Shift; Escape or a click elsewhere closes the list.
     fn overlap_list(&mut self, ui: &Ui, cx: &mut PanelContext<'_>) {
-        let (Some(list), Some(geometry)) = (self.select.overlap.take(), self.geometry()) else {
+        let Some(list) = self.select.overlap.take() else {
             return;
         };
+        let pieces = Self::piece_rows(cx);
         let hits: Vec<PickTarget> = list
             .hits
             .iter()
             .copied()
-            .filter(|hit| Self::hit_label(cx, &geometry, *hit).is_some())
+            .filter(|hit| Self::hit_label(cx, &pieces, *hit).is_some())
             .collect();
         let labels: Vec<String> = hits
             .iter()
-            .filter_map(|hit| Self::hit_label(cx, &geometry, *hit))
+            .filter_map(|hit| Self::hit_label(cx, &pieces, *hit))
             .collect();
         let list = OverlapList { hits, ..list };
         match show_overlap(ui.ctx(), self.id, &list, &labels) {

@@ -202,7 +202,13 @@ fn an_alt_click_on_the_canvas_reads_alt_at_the_press() {
         ..Modifiers::default()
     };
     call(&mut shell, with(alt, click_at(at))).unwrap();
-    assert!(shell.has("Piece Lower") && shell.has("Piece Upper"));
+    for name in ["Lower", "Upper"] {
+        assert_eq!(
+            shell.texts_drawn(name),
+            3,
+            "list, canvas label and overlap list"
+        );
+    }
     assert!(selected(&shell).is_empty());
 }
 
