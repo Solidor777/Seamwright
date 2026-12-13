@@ -1015,7 +1015,7 @@ impl Driver {
     /// modifiers a running call set. A call of another kind (a read, list, wait or picture)
     /// carries on. A command that has already run stays done. A step of a running call that was
     /// already handed to the toolkit still lands in the next frame; what it pressed is released
-    /// in the frame after it, and the call presses nothing more.
+    /// right after it in that same frame, and the call presses nothing more.
     pub(crate) fn end_input_calls(&mut self, ctx: &egui::Context, strings: &Strings) {
         self.release_all(ctx);
         let now = ctx.input(|input| input.time);

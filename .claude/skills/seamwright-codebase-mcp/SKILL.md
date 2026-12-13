@@ -33,4 +33,4 @@ description: Use before reading, planning, implementing or reviewing code under 
 
 ## Tests
 
-`src/seamwright-mcp/src/tests.rs` runs the server on loopback ports 47640 to 47769 (each test its own range) with a `std::net::TcpStream` client, and an `Interface` thread that plays the interface by answering the `ControlQueue`.
+`src/seamwright-mcp/src/tests.rs` runs the server on loopback ports 47640 to 47799 (each test its own range) with a `std::net::TcpStream` client, and an `Interface` thread that plays the interface by answering the `ControlQueue`.

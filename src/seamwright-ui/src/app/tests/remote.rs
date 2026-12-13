@@ -318,6 +318,7 @@ fn turning_off_or_renewing_ends_a_queued_command() {
         shell.click("Allow remote control");
         let before = object_count(&shell);
         let queued = drag_with_a_command_queued_behind(&mut shell);
+        shell.frame();
         let ctx = shell.context();
         let change = if renew {
             PrefsChange::RenewKey
