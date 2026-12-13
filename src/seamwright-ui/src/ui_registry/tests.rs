@@ -8,6 +8,8 @@ use seamwright_cmd::{
 };
 use seamwright_doc::{ParamDef, ParamName, ParamSchema, ParamValues};
 
+use seamwright_cmd::control::{ControlAnswer, ControlHandle, ControlReply, ControlRequest};
+
 use super::*;
 
 /// The panel `view.list`.
@@ -896,4 +898,50 @@ fn hold_choices_need_a_button_registered_choices_and_no_dropdown() {
             Some(UiRegistryError::DuplicatePlacement(_))
         ));
     }
+}
+
+/// An interface mod that keeps the handle it got at registration.
+struct Keeper {
+    /// Where the handle is kept.
+    kept: Arc<std::sync::Mutex<Option<ControlHandle>>>,
+}
+
+impl UiMod for Keeper {
+    fn namespace(&self) -> &str {
+        "keeper"
+    }
+
+    fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+        *self.kept.lock().unwrap() = Some(registrar.control());
+        Ok(())
+    }
+}
+
+/// A mod that sends a call through the handle it got at registration is answered by the program
+/// that registered it, with no remote server given.
+#[test]
+fn a_mod_controls_the_program_through_the_handle_it_got_at_registration() {
+    let kept = Arc::new(std::sync::Mutex::new(None));
+    let keeper = Keeper {
+        kept: Arc::clone(&kept),
+    };
+    let mut shell =
+        crate::fixtures::Shell::start_owned(|config| config.with_ui_mod(Box::new(keeper)));
+    assert_eq!(shell.app().session().documents().count(), 1);
+    let handle = kept.lock().unwrap().clone().expect("the mod got a handle");
+    let answer: Arc<std::sync::Mutex<Option<ControlReply>>> = Arc::default();
+    let put = Arc::clone(&answer);
+    handle.send(
+        ControlRequest::RunCommand {
+            command: CommandId::parse(CMD_NEW).unwrap(),
+            params: ParamValues::new(),
+        },
+        move |reply| *put.lock().unwrap() = Some(reply),
+    );
+    for _ in 0..4 {
+        shell.frame();
+    }
+    let answer = answer.lock().unwrap().take();
+    assert_eq!(shell.app().session().documents().count(), 2);
+    assert!(matches!(answer, Some(Ok(ControlAnswer::Ran(_)))));
 }
