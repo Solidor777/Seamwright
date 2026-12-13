@@ -194,6 +194,21 @@ impl ClothLayer {
         Some((*mesh.vertices.get(vertex)?, positions[vertex]))
     }
 
+    /// The drawn position, in world millimetres, of the vertex of the last built mesh of `piece`
+    /// whose pattern position is nearest `anchor`; `None` when the piece has no built cloth.
+    pub(crate) fn spot(&self, piece: ObjectId, anchor: DVec2) -> Option<DVec3> {
+        let (_, mesh) = self.meshes_built.iter().find(|(id, _)| *id == piece)?;
+        let (_, cloth) = self.cloths.iter().find(|(id, _)| *id == piece)?;
+        let vertex = (0..mesh.vertices.len()).min_by(|a, b| {
+            let (da, db) = (
+                mesh.vertices[*a].distance(anchor),
+                mesh.vertices[*b].distance(anchor),
+            );
+            da.total_cmp(&db)
+        })?;
+        cloth.positions.get(vertex).copied()
+    }
+
     /// The pattern point under `hit`: the hit point's barycentric weights in the hit triangle,
     /// applied to the pattern positions of the triangle's corners, in millimetres.
     /// Source: Ericson 2005, "Real-Time Collision Detection", section 3.4 (barycentric

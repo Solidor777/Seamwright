@@ -14,15 +14,14 @@ use seamwright_render::view3d::pick;
 
 use super::cloth::ClothLayer;
 
-/// A pin the first click started: the cloth spot it holds.
+/// A pin the first click started: the cloth vertex it holds. Where that vertex is drawn is read
+/// from the cloth layer each time it is needed, because a running cloth moves it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct StartedPin {
     /// The piece whose vertex is held.
     pub(crate) piece: ObjectId,
     /// The held vertex's position in the piece's pattern plane, in millimetres.
     pub(crate) anchor: DVec2,
-    /// The held vertex's drawn position in the world, in millimetres.
-    pub(crate) spot: DVec3,
 }
 
 /// What the first click of the pin tool does.
@@ -64,22 +63,22 @@ pub(crate) fn first_click(
         return Some(PinClick::Select(id));
     }
     let hit = layer.hit(ray, true).filter(|hit| hit.piece == id)?;
-    let (anchor, spot) = layer.nearest_vertex(&hit)?;
+    let (anchor, _) = layer.nearest_vertex(&hit)?;
     Some(PinClick::Start(StartedPin {
         piece: hit.piece,
         anchor,
-        spot,
     }))
 }
 
-/// What the second click along `ray` pins the spot of `started` to: the nearest hit among every
+/// What the second click along `ray` pins the cloth spot `spot` (world millimetres, where the held
+/// vertex is drawn now) to: the nearest hit among every
 /// primitive of `solids` and every drawn cloth, locked ones included. A primitive gives its id and
 /// the hit in its own frame, a cloth its piece and the hit's pattern point, and no hit a point in
 /// space on the plane through the spot facing `view_direction`. Pins are not targets.
 pub(crate) fn second_click(
     layer: &ClothLayer,
     solids: &[(ObjectId, Solid)],
-    started: &StartedPin,
+    spot: DVec3,
     view_direction: DVec3,
     ray: &Ray3,
 ) -> PinEnd {
@@ -107,7 +106,7 @@ pub(crate) fn second_click(
             world: hit.point,
         },
         _ => {
-            let world = space_point(ray, started.spot, view_direction);
+            let world = space_point(ray, spot, view_direction);
             PinEnd {
                 to: None,
                 at: world,
