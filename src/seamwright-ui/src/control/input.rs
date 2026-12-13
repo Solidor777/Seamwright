@@ -4,7 +4,8 @@
 //! A change request becomes a list of steps, each the events of one frame. The driver submits one
 //! step per frame through the inspection plugin, which adds the events to the next frame's input
 //! and says when that frame has been drawn. A gate plugin, registered before the inspection
-//! plugin, drops the real pointer's events while a simulated button is held.
+//! plugin, drops the real pointer's events while a mouse call runs and while a simulated button is
+//! held.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,7 +21,7 @@ use seamwright_cmd::control::{
 use seamwright_cmd::{Key, KeyChord, Platform};
 
 use super::controls::{self, Control, Refusal};
-use crate::canvas::{CLICK_SLOP_POINTS, DOUBLE_CLICK_SECONDS};
+use crate::canvas::DOUBLE_CLICK_SECONDS;
 use crate::shortcuts::key_of;
 use crate::strings::{Strings, Text};
 
@@ -309,8 +310,8 @@ pub(crate) struct Driver {
     answered: u64,
     /// The input time at which the last call ended while something was held.
     idle_since: Option<f64>,
-    /// The input time and the position of the last simulated button release, in egui points.
-    last_release: Option<(f64, Pos2)>,
+    /// The input time of the last simulated button release, in seconds.
+    last_release: Option<f64>,
 }
 
 /// The egui modifiers that `modifiers` stand for on `platform`: `Mod` is Cmd on macOS and Ctrl
@@ -609,7 +610,8 @@ impl Driver {
     }
 
     /// Takes the pending calls, advances the calls that are running and releases what a caller
-    /// left held. Runs once per frame, before the frame's input is read.
+    /// left held. Runs once per frame, after the toolkit has read the frame's input: a step sent here
+    /// applies at the start of the next frame.
     pub(crate) fn serve(&mut self, ctx: &egui::Context, strings: &Strings) {
         self.attach(ctx);
         let now = ctx.input(|input| input.time);
@@ -792,28 +794,19 @@ impl Driver {
         }
     }
 
-    /// Whether `step` presses a button so soon after the last simulated release, and so near it,
-    /// that the toolkit or the pattern canvas would count it as the second click of a double
-    /// click.
+    /// Whether `step` presses a button so soon after the last simulated release that the toolkit or
+    /// the pattern canvas could count two calls as one double click. The place does not matter: the
+    /// canvas remembers its last click through clicks outside it.
     fn presses_too_soon(&self, ctx: &egui::Context, step: &Step, now: f64) -> bool {
-        let Some((released, at)) = self.last_release else {
-            return false;
-        };
-        let press = step.events.iter().find_map(|event| match event {
-            Event::PointerButton {
-                pos, pressed: true, ..
-            } => Some(*pos),
-            _ => None,
-        });
-        let Some(press) = press else {
-            return false;
-        };
-        let (delay, reach) = ctx.options(|options| {
-            let input = &options.input_options;
-            (input.max_double_click_delay, input.max_click_dist)
-        });
-        now - released <= delay.max(DOUBLE_CLICK_SECONDS)
-            && press.distance(at) <= reach.max(CLICK_SLOP_POINTS)
+        let presses = step
+            .events
+            .iter()
+            .any(|event| matches!(event, Event::PointerButton { pressed: true, .. }));
+        let delay = ctx.options(|options| options.input_options.max_double_click_delay);
+        presses
+            && self
+                .last_release
+                .is_some_and(|released| now - released <= delay.max(DOUBLE_CLICK_SECONDS))
     }
 
     /// Sends one step, with `(call_mods, trailing, now)`: the modifiers the call gives, whether
@@ -854,15 +847,9 @@ impl Driver {
         };
         let mut events = vec![Event::ModifiersChanged(first)];
         hold.observe(&step.events);
-        for event in &step.events {
-            if let Event::PointerButton {
-                pos,
-                pressed: false,
-                ..
-            } = event
-            {
-                self.last_release = Some((now, *pos));
-            }
+        let releases = |event: &Event| matches!(event, Event::PointerButton { pressed: false, .. });
+        if step.events.iter().any(releases) {
+            self.last_release = Some(now);
         }
         events.extend(step.events);
         if trailing {

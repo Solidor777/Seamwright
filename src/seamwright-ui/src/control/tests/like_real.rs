@@ -251,8 +251,10 @@ fn two_click_calls_at_one_place_are_two_clicks_for_the_toolkit() {
     assert_eq!((separate, doubles.load(Ordering::SeqCst)), (0, 1));
 }
 
-#[test]
-fn two_click_calls_at_one_place_are_two_clicks_for_the_canvas() {
+/// The kinds selected after a click on a piece's corner point, a click at each of `between` and a
+/// second click on that point, with the point tool. One click selects the point; a double click
+/// selects the piece.
+fn kinds_after_two_clicks_on_a_point(between: &[[f64; 2]]) -> Vec<String> {
     let mut shell = Shell::start_real_rate();
     let params = [("width", Value::mm(100.0)), ("height", Value::mm(100.0))];
     shell.run_pattern("pattern.create_rectangle", &params);
@@ -260,10 +262,11 @@ fn two_click_calls_at_one_place_are_two_clicks_for_the_canvas() {
     shell.run_command("canvas.zoom_fit");
     shell.press("D");
     let at = canvas_at(&shell, dvec2(100.0, 100.0));
-    call(&mut shell, mouse(click_at(at))).unwrap();
-    call(&mut shell, mouse(click_at(at))).unwrap();
+    for place in [&[at], between, &[at]].concat() {
+        call(&mut shell, mouse(click_at(place))).unwrap();
+    }
     let open = shell.app().session().active_document().unwrap();
-    let kinds: Vec<String> = selected(&shell)
+    selected(&shell)
         .iter()
         .map(|id| {
             open.editor()
@@ -273,8 +276,21 @@ fn two_click_calls_at_one_place_are_two_clicks_for_the_canvas() {
                 .kind()
                 .to_string()
         })
-        .collect();
-    assert_eq!(kinds, ["pattern.point"]);
+        .collect()
+}
+
+#[test]
+fn two_click_calls_at_one_place_are_two_clicks_for_the_canvas() {
+    assert_eq!(kinds_after_two_clicks_on_a_point(&[]), ["pattern.point"]);
+}
+
+#[test]
+fn a_click_elsewhere_between_two_clicks_leaves_them_two_clicks() {
+    let menu_bar = [900.0, 12.0];
+    assert_eq!(
+        kinds_after_two_clicks_on_a_point(&[menu_bar]),
+        ["pattern.point"]
+    );
 }
 
 #[test]
