@@ -65,13 +65,15 @@ if (isDirectEntry(import.meta.url)) {
     console.error(`cargo-doc-strict: ${err.message}`);
     process.exit(2);
   }
-  const result = spawnSync("cargo", invocation.args, {
+  const limited = !process.env.CI;
+  const launcher = resolve(fileURLToPath(import.meta.url), "..", "limited-cargo.mjs");
+  const result = spawnSync(limited ? process.execPath : "cargo", limited ? [launcher, "cargo", ...invocation.args] : invocation.args, {
     stdio: "inherit",
     env: { ...process.env, ...invocation.env },
     // Windows resolves `cargo` (no `.exe` suffix given) only through a shell lookup of PATHEXT;
     // POSIX shells resolve it identically either way, so this is on for every platform rather
     // than gated per-OS.
-    shell: process.platform === "win32",
+    shell: !limited && process.platform === "win32",
   });
   process.exit(result.status ?? 1);
 }

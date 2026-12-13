@@ -64,6 +64,7 @@ Each has an `-opus` twin for escalation. Each invokes this skill, then the domai
 ## Gate pitfalls
 
 - `pnpm gate:commit` runs on every commit through the git hook. Run it before committing to see failures early.
+- Cargo builds and tests run as `node scripts/limited-cargo.mjs cargo <args>`: it sets the compile jobs and the test threads (`CARGO_BUILD_JOBS`, `RUST_TEST_THREADS`) to min(half the processors, the idle ones, at least 1), read at each start. The gate runner and `scripts/cargo-doc-strict.mjs` use it unless the `CI` variable is set, so the gate manifest keeps plain cargo commands that match CI. A bare `cargo test` is not limited.
 - `docs/PLAN.md` body lines are headings or list items only, and common words fail the gate: "done", "complete", "merged", "resolved", "already", "was", "were", "because", "decision", "chosen", "why", "instead of". Phrase items as work still to do.
 - A backticked token containing a slash in `docs/PLAN.md`, `docs/TODO.md`, the bug files or anything under `docs/design/` must be a path that exists. Name a planned crate without a path.
 - The settings-privacy gate scans every tracked file under `.claude/`. Example emails and user paths pass only inside a fenced block.

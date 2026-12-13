@@ -54,6 +54,7 @@ pnpm gate:push
 | `cargo build --release` | push | the release build fails |
 | `pnpm lint:binary-size` | push | the release binary passes its size budget |
 
+- Run every cargo build, test, clippy and doc command as `node scripts/limited-cargo.mjs cargo <args>`. It limits compile jobs and test threads to the idle processors, at most half of the machine; a `-j` or `--test-threads` you give wins. `pnpm gate:commit` and `pnpm gate:push` do this on a developer machine; CI runs plain cargo.
 - Gates are retroactive. Nothing is grandfathered: a violation already in the tree is a defect to fix, not a precedent.
 - A gate that changes the state other checks read (a compile, a migration, an asset validation that recompiles) runs after them.
 - The test run at the end of a phase covers the phase's own tests plus the earlier tests that read what it changed, and finishes within 20 minutes. Trim or combine tests to fit.
