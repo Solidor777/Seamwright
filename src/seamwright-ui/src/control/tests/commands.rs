@@ -16,7 +16,7 @@ use super::{answer, begin, call, finish};
 use crate::fixtures::{Shell, piece_count, shell_rect};
 
 /// A request to run `command` with no values.
-fn run(command: &str) -> ControlRequest {
+pub(super) fn run(command: &str) -> ControlRequest {
     run_with(command, ParamValues::new())
 }
 
@@ -319,7 +319,7 @@ fn the_options_a_tool_starts_with_are_the_options_the_tool_bar_shows() {
 }
 
 /// The text a shell puts on the system clipboard when it copies a piece.
-fn copied_piece_text() -> String {
+pub(super) fn copied_piece_text() -> String {
     let mut source = Shell::start();
     shell_rect(&mut source, dvec2(0.0, 0.0), dvec2(100.0, 50.0));
     source.press("Mod+C");

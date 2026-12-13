@@ -19,6 +19,9 @@ struct WaitingPaste {
     action: Action,
     /// Whether a shortcut started it.
     by_shortcut: bool,
+    /// Whether a control call holds it, which a shortcut-blocking state (a text field with the
+    /// focus, a prompt, the palette, a dialog) does not drop.
+    by_control: bool,
     /// Whether the toolkit has been asked for the clipboard text.
     requested: bool,
     /// The frames left before the request is dropped; counted once `requested` is set.
@@ -64,9 +67,35 @@ impl SystemClipboard {
         self.waiting = Some(WaitingPaste {
             action,
             by_shortcut,
+            by_control: false,
             requested: false,
             frames_left: REQUEST_FRAMES,
         });
+    }
+
+    /// Holds `action` for a control call until the toolkit delivers the system clipboard's text.
+    /// The call itself takes the text from the frame's input and starts the action; the shell never
+    /// starts it. An action held before is replaced.
+    pub(crate) fn wait_for_control(&mut self, action: Action) {
+        self.waiting = Some(WaitingPaste {
+            action,
+            by_shortcut: false,
+            by_control: true,
+            requested: false,
+            frames_left: REQUEST_FRAMES,
+        });
+    }
+
+    /// Drops the action a person's start holds, as a frame in which a text field, a prompt, the
+    /// palette or a dialog takes the keys does. An action a control call holds stays.
+    pub(crate) fn drop_person_wait(&mut self) {
+        if self
+            .waiting
+            .as_ref()
+            .is_some_and(|waiting| !waiting.by_control)
+        {
+            self.waiting = None;
+        }
     }
 
     /// Whether an action waits for the system clipboard's text.

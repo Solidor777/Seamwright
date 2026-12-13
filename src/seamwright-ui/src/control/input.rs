@@ -713,7 +713,8 @@ impl Driver {
     }
 
     /// Takes the pending calls, advances the calls that are running and releases what a caller
-    /// left held. Runs once per frame, after the toolkit has read the frame's input: a step sent here
+    /// left held. A release a caller asked for also refuses the presses that still wait for the
+    /// double-click gap. Runs once per frame, after the toolkit has read the frame's input: a step sent here
     /// applies at the start of the next frame.
     pub(crate) fn serve(&mut self, ctx: &egui::Context, strings: &Strings, service_busy: bool) {
         self.attach(ctx);
@@ -744,6 +745,9 @@ impl Driver {
                 }
             }
         }
+        if released {
+            self.refuse_waiting_presses(ctx, strings, now);
+        }
         for call in self.queue.take() {
             self.enqueue(ctx, call, now);
         }
@@ -759,6 +763,26 @@ impl Driver {
         self.keep_or_release_holds(ctx, now, service_busy);
         if self.current.is_some() {
             ctx.request_repaint();
+        }
+    }
+
+    /// Refuses the calls at the front of the queue that wait for the double-click gap before a
+    /// press, so a release asked for by a caller that went away does not leave them to run in full
+    /// afterwards. A call behind a call that is not ready, or that does not press a button, is not
+    /// reached; a call that has not been enqueued yet is the next caller's.
+    fn refuse_waiting_presses(&mut self, ctx: &egui::Context, strings: &Strings, now: f64) {
+        loop {
+            let answered = self.answered.load(Ordering::SeqCst);
+            let waits = self.waiting.front().is_some_and(|next| {
+                next.after <= answered
+                    && presses_button(&next.request)
+                    && self.presses_too_soon(ctx, now)
+            });
+            let Some(Waiting { reply, .. }) = self.waiting.pop_front().filter(|_| waits) else {
+                return;
+            };
+            let text = strings.text(Text::ControlEnded).to_owned();
+            self.finish(reply, Err(ControlError::Refused(text)));
         }
     }
 

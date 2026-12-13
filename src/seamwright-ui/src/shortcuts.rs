@@ -6,6 +6,25 @@ use seamwright_cmd::{Key, KeyChord, Modifiers, Platform};
 #[cfg(test)]
 mod tests;
 
+/// The temporary-memory slot in which a widget that is being dragged says that Escape belongs to
+/// its drag.
+const ESCAPE_CLAIM: &str = "seamwright_escape_claim";
+
+/// Says, for this frame, that a drag of a widget that cancels on Escape is running, so the shell
+/// leaves the next Escape press for that drag instead of ending the running tool with it. A
+/// widget calls this in every frame of its drag.
+pub(crate) fn claim_escape(ctx: &egui::Context) {
+    ctx.data_mut(|data| data.insert_temp(egui::Id::unique(ESCAPE_CLAIM), true));
+}
+
+/// Whether a widget claimed Escape since the last call, and clears the claim.
+pub(crate) fn take_escape_claim(ctx: &egui::Context) -> bool {
+    let id = egui::Id::unique(ESCAPE_CLAIM);
+    let claimed = ctx.data(|data| data.get_temp::<bool>(id)).unwrap_or(false);
+    ctx.data_mut(|data| data.remove_temp::<bool>(id));
+    claimed
+}
+
 /// The chord that `key` held with `modifiers` makes on `platform`, or `None` for a key the
 /// keymap has no name for.
 ///

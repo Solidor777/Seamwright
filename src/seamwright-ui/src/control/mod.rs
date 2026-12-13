@@ -17,8 +17,8 @@ mod wait;
 #[cfg(test)]
 mod tests;
 
-use seamwright_cmd::CommandId;
 use seamwright_cmd::control::{ControlAnswer, ControlError, ControlRequest, WaitUntil};
+use seamwright_cmd::{Action, CommandId};
 use seamwright_doc::ParamValues;
 
 use crate::app::ShellApp;
@@ -34,12 +34,23 @@ enum Change {
     Done,
 }
 
-/// A command that reads the system clipboard, held until the toolkit delivers the clipboard's text.
-struct Pasting {
-    /// The command to run once the text is a pattern fragment.
-    command: CommandId,
-    /// The values the call gave it.
-    params: ParamValues,
+/// A command or tool that reads the system clipboard, held until the toolkit delivers the
+/// clipboard's text.
+enum Pasting {
+    /// A command to run once the text is a pattern fragment.
+    Command {
+        /// The command to run.
+        command: CommandId,
+        /// The values the call gave it.
+        params: ParamValues,
+    },
+    /// A tool to turn on once the text is a pattern fragment.
+    Tool {
+        /// The tool's name as the call gave it.
+        tool: String,
+        /// The option values the call gave it.
+        options: ParamValues,
+    },
 }
 
 /// Carries out the requests that read and change the project, and keeps the ones that wait for
@@ -104,7 +115,7 @@ impl Service {
         }
     }
 
-    /// Runs the command of `pasting` once the toolkit has delivered the system clipboard's text,
+    /// Runs the command of `pasting`, or turns on its tool, once the toolkit has delivered the system clipboard's text,
     /// as a person's paste does: the text is taken from the frame's input, a pattern fragment
     /// becomes the session clipboard and the command runs; any other text is refused with the
     /// status bar's message. Keeps the command while the toolkit has not answered yet, and refuses
@@ -134,12 +145,20 @@ impl Service {
             }
             None => Err(app.not_pattern_text()),
         };
-        match outcome {
-            Ok(()) => match commands::Started::begin(app, &pasting.command, &pasting.params) {
-                Ok(started) => self.changed.push((Change::Ran(started), reply)),
-                Err(error) => reply(Err(error)),
-            },
-            Err(text) => reply(Err(ControlError::Refused(text))),
+        match (outcome, pasting) {
+            (Ok(()), Pasting::Command { command, params }) => {
+                match commands::Started::begin(app, &command, &params) {
+                    Ok(started) => self.changed.push((Change::Ran(started), reply)),
+                    Err(error) => reply(Err(error)),
+                }
+            }
+            (Ok(()), Pasting::Tool { tool, options }) => {
+                match commands::set_tool(app, &tool, true, &options) {
+                    Ok(()) => self.changed.push((Change::Done, reply)),
+                    Err(error) => reply(Err(error)),
+                }
+            }
+            (Err(text), _) => reply(Err(ControlError::Refused(text))),
         }
     }
 
@@ -158,8 +177,9 @@ impl Service {
                 if app.reads_system_clipboard(&command) {
                     match commands::Started::check(app, &command) {
                         Ok(()) => {
-                            app.wait_for_paste(&command);
-                            self.pastes.push((Pasting { command, params }, reply));
+                            app.wait_for_paste(Action::Command(command.clone()));
+                            self.pastes
+                                .push((Pasting::Command { command, params }, reply));
                         }
                         Err(error) => reply(Err(error)),
                     }
@@ -172,6 +192,11 @@ impl Service {
             }
             ControlRequest::ListTools => reply(Ok(ControlAnswer::Tools(commands::tools(app)))),
             ControlRequest::SetTool { tool, on, options } => {
+                if on && let Some(id) = app.tool_reading_system_clipboard(&tool) {
+                    app.wait_for_paste(Action::Tool(id));
+                    self.pastes.push((Pasting::Tool { tool, options }, reply));
+                    return;
+                }
                 match commands::set_tool(app, &tool, on, &options) {
                     Ok(()) => self.changed.push((Change::Done, reply)),
                     Err(error) => reply(Err(error)),

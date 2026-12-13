@@ -35,6 +35,7 @@ use super::{CMD_PIN_TOOL, CMD_TRANSFORM_TOOL, View3dShared, after_click};
 use crate::canvas::{CLICK_SLOP_POINTS, CanvasSettings, CanvasShared, wheel_factor};
 use crate::document_area::{paste_entry, selection_entries, show_context_menu_opened};
 use crate::menu::plain_entry;
+use crate::shortcuts::claim_escape;
 use crate::view_mod::CMD_FOCUS;
 use crate::{DragGesture, PanelContext, PanelView, Text};
 
@@ -985,9 +986,12 @@ impl PanelView for View3dView {
         self.navigate(ui, cx, rect, &response, &settings);
         let menu_open = self.menu_command(ui, cx, rect, &response, (&camera, viewport));
         let was_grabbed = self.grabbed;
-        if input.escape && !cx.keys_blocked() {
+        // A running drag is cut short by Escape wherever the keyboard focus is; the other uses of
+        // Escape wait until no text field, prompt or dialog takes the keys.
+        if input.escape {
             match self.drag.take() {
                 Some(drag) => cx.cancel_gesture(drag.gesture),
+                None if cx.keys_blocked() => {}
                 None if self.grab.is_some() => {
                     self.grab = None;
                     if let Some(handle) = handle {
@@ -1024,6 +1028,9 @@ impl PanelView for View3dView {
         }
         if let Some(now) = input.latest {
             self.step_drag(cx, local(now), input.step, &camera, viewport);
+        }
+        if self.drag.is_some() {
+            claim_escape(ui.ctx());
         }
         if let Some(handle) = handle {
             let press = input

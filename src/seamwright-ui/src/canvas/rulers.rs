@@ -7,13 +7,14 @@
 //! strip and dragging into the canvas places a guide (see `guides`).
 
 use egui::epaint::TextShape;
-use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Color32, FontId, Key, Painter, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use glam::{DVec2, dvec2};
 use seamwright_doc::Unit;
 use seamwright_render::canvas::{CanvasPalette, Rgba, Viewport};
 use std::f32::consts::FRAC_PI_2;
 
 use crate::DisplayUnits;
+use crate::shortcuts::claim_escape;
 
 /// The width of a ruler strip and the side of the corner square, in points.
 pub(super) const RULER_POINTS: f32 = 20.0;
@@ -157,7 +158,8 @@ pub(super) enum RulerEvent {
 }
 
 /// Registers the corner square and the two strips as widgets over the canvas `rect` and returns
-/// what this frame's gestures on them ask for. `corner_name` is the accessible name of the corner.
+/// what this frame's gestures on them ask for. A drag from a strip that an Escape press stops asks
+/// for nothing. `corner_name` is the accessible name of the corner.
 pub(super) fn interact(ui: &mut Ui, rect: Rect, corner_name: &str, salt: u64) -> Vec<RulerEvent> {
     let areas = strips(rect);
     let id = ui.scope_id().with(("canvas_rulers", salt));
@@ -175,7 +177,13 @@ pub(super) fn interact(ui: &mut Ui, rect: Rect, corner_name: &str, salt: u64) ->
     for (vertical, area) in [(false, areas.top), (true, areas.left)] {
         let strip = ui.interact(area, id.with(vertical), Sense::drag());
         let released = strip.drag_stopped();
-        if (strip.dragged() || released)
+        if strip.dragged() {
+            claim_escape(ui.ctx());
+        }
+        // A drag that the toolkit stops with an Escape press places no guide.
+        let cut_short = released && ui.input(|input| input.key_pressed(Key::Escape));
+        if !cut_short
+            && (strip.dragged() || released)
             && let Some(at) = pointer
         {
             events.push(RulerEvent::Guide {
