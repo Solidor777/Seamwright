@@ -102,7 +102,9 @@ fn pattern(ctx: &egui::Context, app: &ShellApp, at: DVec2) -> FoundPlace {
     }
 }
 
-/// Where `spot` shows in the 3D view.
+/// Where `spot` shows in the 3D view. When nothing covers a cloth spot but a click at its vertex
+/// misses the piece, as it can at the edge of the cloth, the place is one just inside a triangle at
+/// the vertex.
 fn world(ctx: &egui::Context, app: &ShellApp, spot: &Spot) -> Result<FoundPlace, ControlError> {
     let session = app.session();
     let (Some(handle), Some(open)) = (session.active(), session.active_document()) else {
@@ -114,12 +116,13 @@ fn world(ctx: &egui::Context, app: &ShellApp, spot: &Spot) -> Result<FoundPlace,
     let snapshot = app.sim().snapshot(handle);
     let mut cloth = ClothLayer::new();
     cloth.build(document, open.selection(), snapshot.as_deref());
-    let target = match spot {
-        Spot::World(at) => *at,
+    let (targets, piece) = match spot {
+        Spot::World(at) => (vec![*at], None),
         Spot::Cloth(piece, anchor) => document
             .object(*piece)
             .and_then(|object| PieceView::read(object).ok())
-            .and_then(|_| cloth.spot(*piece, *anchor))
+            .and_then(|_| cloth.spots(*piece, *anchor))
+            .map(|spots| (spots, Some(*piece)))
             .ok_or_else(|| {
                 let id = piece.to_string();
                 ControlError::Refused(
@@ -137,32 +140,44 @@ fn world(ctx: &egui::Context, app: &ShellApp, spot: &Spot) -> Result<FoundPlace,
     let shown = Shown { rect, layer, frame };
     let camera = Camera::from_pose(open.view_state().active_pose());
     let viewport = dvec2(f64::from(rect.width()), f64::from(rect.height()));
-    let Some(local) = camera.project(target, viewport) else {
-        let state = if shown.hidden(ctx) {
-            FoundState::Hidden
-        } else {
-            FoundState::Outside
+    let solids: Vec<_> = document
+        .objects()
+        .filter_map(|object| Some((object.id(), solid_of(object)?)))
+        .collect();
+    // Where `target` shows and the object a click there meets.
+    let show = |target: DVec3| {
+        let Some(local) = camera.project(target, viewport) else {
+            let state = if shown.hidden(ctx) {
+                FoundState::Hidden
+            } else {
+                FoundState::Outside
+            };
+            return (FoundPlace { at: None, state }, None);
         };
-        return Ok(FoundPlace { at: None, state });
+        let pos = rect.min + egui::vec2(local.x as f32, local.y as f32);
+        let mut state = shown.state(ctx, pos);
+        let mut met = None;
+        if state == FoundState::Visible {
+            let ray = camera.ray(local, viewport);
+            let along = (target - ray.origin).dot(ray.dir);
+            let nearest = cloth.pick_nearest(&solids, &ray, false);
+            if nearest.is_some_and(|(_, nearest)| nearest < along - COVER_MM) {
+                state = FoundState::Covered;
+            }
+            met = nearest.map(|(id, _)| id);
+        }
+        let at = Some(point(pos));
+        (FoundPlace { at, state }, met)
     };
-    let pos = rect.min + egui::vec2(local.x as f32, local.y as f32);
-    let mut state = shown.state(ctx, pos);
-    if state == FoundState::Visible {
-        let ray = camera.ray(local, viewport);
-        let solids: Vec<_> = document
-            .objects()
-            .filter_map(|object| Some((object.id(), solid_of(object)?)))
-            .collect();
-        let along = (target - ray.origin).dot(ray.dir);
-        if cloth
-            .pick_nearest(&solids, &ray, false)
-            .is_some_and(|(_, nearest)| nearest < along - COVER_MM)
-        {
-            state = FoundState::Covered;
+    let (first, met) = show(targets[0]);
+    if first.state == FoundState::Visible && piece.is_some() && met != piece {
+        let inner = targets[1..]
+            .iter()
+            .map(|target| show(*target))
+            .find(|(found, met)| found.state == FoundState::Visible && *met == piece);
+        if let Some((inner, _)) = inner {
+            return Ok(inner);
         }
     }
-    Ok(FoundPlace {
-        at: Some(point(pos)),
-        state,
-    })
+    Ok(first)
 }

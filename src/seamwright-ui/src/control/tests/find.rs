@@ -189,6 +189,22 @@ fn a_pinned_spot_is_covered_and_a_click_there_selects_the_pin() {
     assert_eq!(selection(&mut shell), [added.unwrap()]);
 }
 
+/// A cloth place at each corner of a piece is visible and a click there selects the piece.
+#[test]
+fn a_click_at_a_found_corner_of_the_cloth_lands_on_the_piece() {
+    let (mut shell, piece) = piece_scene();
+    for corner in [[0.0, 0.0], [200.0, 0.0], [200.0, 200.0], [0.0, 200.0]] {
+        shell.select(&[]);
+        let found = find(&mut shell, FindPlace::Cloth { piece, at: corner });
+        click_found(&mut shell, &found);
+        assert_eq!(
+            (found.state, selection(&mut shell)),
+            (FoundState::Visible, vec![piece]),
+            "{corner:?}"
+        );
+    }
+}
+
 /// A world place far to the side of the 3D view and one behind the camera are outside it, and
 /// the one behind the camera has no window position.
 #[test]
