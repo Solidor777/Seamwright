@@ -391,10 +391,10 @@ define_texts! {
     PrefsRemoteAllow => "prefs.remote_allow",
     /// The checkbox that starts remote control again when the application starts.
     PrefsRemoteKeepOn => "prefs.remote_keep_on",
-    /// The name of the address remote control listens on.
+    /// The name of the full address a program connects to, including the port and the path.
     PrefsRemoteAddress => "prefs.remote_address",
-    /// The name of the port remote control listens on.
-    PrefsRemotePort => "prefs.remote_port",
+    /// The button that copies the full address.
+    PrefsRemoteCopyAddress => "prefs.remote_copy_address",
     /// The name of the access key.
     PrefsRemoteKey => "prefs.remote_key",
     /// The button that copies the access key.

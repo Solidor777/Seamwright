@@ -163,8 +163,19 @@ fn turning_it_on_starts_the_server_with_a_key_and_shows_it() {
     assert!(remote.on);
     assert_eq!(remote.key.as_deref(), Some("k1"));
     assert!(shell.has("k1"));
-    assert!(shell.has("Port"));
+    assert!(shell.has("http://127.0.0.1:47630/mcp"));
+    assert!(!shell.has("Port"));
     assert!(shell.has("Remote control on (127.0.0.1:47630)"));
+}
+
+/// The button beside the address puts the full address on the clipboard.
+#[test]
+fn the_copy_address_button_copies_the_full_address() {
+    let mut shell = shell_with(Recording::new(&Record::default()));
+    shell.click("Allow remote control");
+    shell.click("Copy Address");
+    let url = "http://127.0.0.1:47630/mcp";
+    assert_eq!(shell.copied_text().as_deref(), Some(url));
 }
 
 /// After a restart the server runs only when both choices are on, with the stored key.

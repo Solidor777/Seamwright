@@ -102,3 +102,23 @@ fn a_body_the_parser_refuses_makes_the_file_unusable() {
     ));
     assert!(!file.is_writable());
 }
+
+/// On macOS and Linux a saved file is readable and writable by its owner only, also when it
+/// replaces an older file, or a leftover temporary file, with wider access.
+#[cfg(unix)]
+#[test]
+fn a_saved_file_is_for_its_owner_only_even_over_a_wider_one() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = scratch_dir();
+    let path = scratch.join("settings.json");
+    let temporary = scratch.join("settings.json.tmp");
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let file = SettingsFile::new(path.clone(), "seamwright-test", SETTINGS_VERSION);
+    assert!(file.save(Map::new()).unwrap());
+    assert_eq!(mode(&path), 0o600);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    std::fs::write(&temporary, b"left over").unwrap();
+    std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o666)).unwrap();
+    assert!(file.save(Map::new()).unwrap());
+    assert_eq!(mode(&path), 0o600);
+}

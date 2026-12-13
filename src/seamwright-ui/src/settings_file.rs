@@ -6,7 +6,7 @@
 //! damaged file or one written by a newer version is never overwritten.
 
 use std::fs::File;
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value as Json};
@@ -46,6 +46,29 @@ pub(crate) enum SettingsError {
         /// The file system's own error text.
         message: String,
     },
+}
+
+/// Writes `bytes` as the whole content of the file at `path`.
+///
+/// On unix the file is made with the mode 0600 (owner read and write), and the mode is set again
+/// on the open file before the first byte is written, so a file that already exists with wider
+/// access is narrowed before it holds any content. Elsewhere the file gets the access its folder
+/// gives it; on Windows that folder is in the person's own profile.
+fn write_owner_only(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    file.write_all(bytes)
 }
 
 /// One settings file: its path, its format tag, its newest version and whether it may be written.
@@ -148,7 +171,8 @@ impl SettingsFile {
     /// pretty-printed. Returns `Ok(false)`, and writes nothing, when the file is not writable.
     ///
     /// The parent folders are created. The bytes go to `<file name>.tmp` beside the file, then
-    /// a rename moves it over the file, so the file is never half written.
+    /// a rename moves it over the file, so the file is never half written. On macOS and Linux
+    /// the written file is readable and writable by its owner only (see `write_owner_only`).
     pub(crate) fn save(&self, body: Map<String, Json>) -> Result<bool, SettingsError> {
         if !self.writable {
             return Ok(false);
@@ -171,7 +195,7 @@ impl SettingsFile {
             if let Some(parent) = self.path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            std::fs::write(&temporary, &bytes)?;
+            write_owner_only(&temporary, &bytes)?;
             std::fs::rename(&temporary, &self.path)
         };
         write().map_err(|error| io_error(error.to_string()))?;

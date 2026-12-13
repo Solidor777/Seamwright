@@ -11,7 +11,7 @@ use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use http_body_util::{BodyExt, Empty, combinators::BoxBody};
@@ -20,7 +20,7 @@ use hyper::http::HeaderMap;
 use hyper::http::request::Parts;
 use hyper::service::service_fn;
 use hyper::{Request, Response, StatusCode};
-use hyper_util::rt::TokioIo;
+use hyper_util::rt::{TokioIo, TokioTimer};
 use rmcp::ErrorData;
 use rmcp::ServerHandler;
 use rmcp::model::{
@@ -31,10 +31,10 @@ use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use seamwright_cmd::control::json::{functions, request_from_json};
-use seamwright_cmd::control::server::{RemoteServer, RemoteServerError};
+use seamwright_cmd::control::server::{MCP_PATH, RemoteServer, RemoteServerError};
 use seamwright_cmd::control::{ControlAnswer, ControlHandle, ControlRequest};
 use serde_json::Value as Json;
-use tokio::sync::oneshot;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 
 /// The first port tried.
 const FIRST_PORT: u16 = 47630;
@@ -45,8 +45,31 @@ const LAST_PORT: u16 = 47639;
 /// The name the server gives itself to callers.
 const SERVER_NAME: &str = "Seamwright";
 
-/// The only path the server answers.
-const MCP_PATH: &str = "/mcp";
+/// The most connections held at once; one more is closed as soon as it is accepted.
+const MAX_CONNECTIONS: usize = 64;
+
+/// How long a connection that has no call running may send nothing before it is closed: 30 s.
+/// Only the wait for a request's head counts; a request whose body stops halfway is not closed.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The limits a server keeps on the connections it holds.
+#[derive(Clone, Copy)]
+pub(crate) struct Limits {
+    /// The most connections held at once.
+    pub(crate) connections: usize,
+    /// How long a connection with no call running may stay silent before it is closed.
+    pub(crate) idle: Duration,
+}
+
+impl Default for Limits {
+    /// The limits of a running program: 64 connections, 30 s of silence.
+    fn default() -> Limits {
+        Limits {
+            connections: MAX_CONNECTIONS,
+            idle: IDLE_TIMEOUT,
+        }
+    }
+}
 
 /// The text of a tool error when the program drops a call without answering it.
 const CLOSING: &str = "Seamwright is closing or remote control was turned off";
@@ -123,6 +146,8 @@ struct Shared {
     calls: ControlHandle,
     /// The server's call clock.
     clock: Arc<CallClock>,
+    /// How long a connection with no call running may stay silent.
+    idle: Duration,
     /// The MCP service every authorised request goes to.
     mcp: StreamableHttpService<Bridge, LocalSessionManager>,
 }
@@ -263,7 +288,14 @@ async fn respond(
 
 /// Serves one connection, and asks the program to release held input when the connection ends
 /// while a call has no answer; `call_tool` asks again when such a call is answered later.
-async fn serve_connection(stream: tokio::net::TcpStream, shared: Arc<Shared>) {
+///
+/// Hyper reads the next request head only while no call runs on the connection, and closes the
+/// connection when no head has arrived within `Shared::idle`; `permit` is held until then.
+async fn serve_connection(
+    stream: tokio::net::TcpStream,
+    shared: Arc<Shared>,
+    permit: OwnedSemaphorePermit,
+) {
     let connection = ConnectionCalls::default();
     let service = service_fn({
         let shared = Arc::clone(&shared);
@@ -275,8 +307,11 @@ async fn serve_connection(stream: tokio::net::TcpStream, shared: Arc<Shared>) {
         }
     });
     let _ = hyper::server::conn::http1::Builder::new()
+        .timer(TokioTimer::new())
+        .header_read_timeout(shared.idle)
         .serve_connection(TokioIo::new(stream), service)
         .await;
+    drop(permit);
     connection.0.ended.store(true, Ordering::SeqCst);
     if connection.0.open.load(Ordering::SeqCst) > 0 {
         shared.calls.release_held();
@@ -289,6 +324,7 @@ async fn serve(
     key: String,
     calls: ControlHandle,
     clock: Arc<CallClock>,
+    limits: Limits,
     mut stop: oneshot::Receiver<()>,
 ) {
     let listener = match tokio::net::TcpListener::from_std(listener) {
@@ -314,15 +350,20 @@ async fn serve(
         key,
         calls,
         clock,
+        idle: limits.idle,
         mcp: StreamableHttpService::new(make, Arc::new(LocalSessionManager::default()), config),
     });
+    let permits = Arc::new(Semaphore::new(limits.connections));
     loop {
         tokio::select! {
             _ = &mut stop => return,
             accepted = listener.accept() => match accepted {
-                Ok((stream, _)) => {
-                    tokio::spawn(serve_connection(stream, Arc::clone(&shared)));
-                }
+                Ok((stream, _)) => match Arc::clone(&permits).try_acquire_owned() {
+                    Ok(permit) => {
+                        tokio::spawn(serve_connection(stream, Arc::clone(&shared), permit));
+                    }
+                    Err(_) => drop(stream),
+                },
                 Err(error) => tracing::warn!("the MCP listener did not accept: {error}"),
             },
         }
@@ -370,13 +411,25 @@ impl McpServer {
         McpServer::default()
     }
 
-    /// Starts on the first free port from `first` to `last`.
+    /// Starts on the first free port from `first` to `last`, with the default limits.
     pub(crate) fn start_in(
         &mut self,
         key: &str,
         calls: ControlHandle,
         first: u16,
         last: u16,
+    ) -> Result<SocketAddr, RemoteServerError> {
+        self.start_limited(key, calls, first, last, Limits::default())
+    }
+
+    /// Starts on the first free port from `first` to `last`, keeping to `limits`.
+    pub(crate) fn start_limited(
+        &mut self,
+        key: &str,
+        calls: ControlHandle,
+        first: u16,
+        last: u16,
+        limits: Limits,
     ) -> Result<SocketAddr, RemoteServerError> {
         self.stop();
         *self.clock.last() = None;
@@ -399,7 +452,9 @@ impl McpServer {
                     .enable_all()
                     .build()
                 {
-                    Ok(runtime) => runtime.block_on(serve(listener, key, calls, clock, stopped)),
+                    Ok(runtime) => {
+                        runtime.block_on(serve(listener, key, calls, clock, limits, stopped))
+                    }
                     Err(error) => tracing::error!("the MCP runtime could not start: {error}"),
                 }
             })
