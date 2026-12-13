@@ -134,7 +134,7 @@ pub fn functions() -> Vec<FunctionDef> {
         },
         FunctionDef {
             name: "read_project",
-            description: "Reads the open projects, the objects of the active one, the selection, the running tool, the open dialog and the simulation.",
+            description: "Reads the open projects, the objects of the active one, the selection, the tool or 3D view mode that is on, the open dialog and the simulation.",
             input_schema: json!({
                 "type": "object",
                 "properties": {

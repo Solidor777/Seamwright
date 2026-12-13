@@ -27,6 +27,9 @@ pub(crate) struct ToolBar {
     options: BTreeMap<ToolId, ParamValues>,
     /// The values typed in the status bar for the picks of the running tool, by name.
     pending: BTreeMap<ParamName, FieldValue>,
+    /// How many times `set_options` has run. It is part of every field's id, because the toolkit
+    /// keeps the text of a field with the keyboard focus under that id and commits it later.
+    options_set: u64,
 }
 
 /// The default of every parameter of `schema` that has one.
@@ -53,10 +56,12 @@ impl ToolBar {
     }
 
     /// Makes `options` the options `tool` starts with and shows, in place of the ones the user
-    /// gave it, and forgets the values typed for the picks of the running tool.
+    /// gave it, and forgets the values typed for the picks of the running tool and the text of a
+    /// field still being typed in.
     pub(crate) fn set_options(&mut self, tool: &ToolId, options: ParamValues) {
         self.options.insert(tool.clone(), options);
         self.pending.clear();
+        self.options_set += 1;
     }
 
     /// Forgets the values typed for the picks of the running tool.
@@ -114,7 +119,11 @@ impl ToolBar {
                     let name = env.strings.param_label(editor.owner, param);
                     let label = ui.label(&name);
                     let value = field_of(options.get(&param.name));
-                    let (change, response) = show_field(ui, param, &value, &editor);
+                    let (change, response) = ui
+                        .push_id(self.options_set, |ui| {
+                            show_field(ui, param, &value, &editor)
+                        })
+                        .inner;
                     attach_label(&response, &label, &name, param);
                     if let Some(change) = change {
                         let new = edited(&value, &param.ty, &change.edit);
@@ -152,7 +161,11 @@ impl ToolBar {
         ui.label(env.strings.message(registry, &prompt.message, env.units));
         for pick in &prompt.accepts {
             match pick {
-                PickKind::Value { name } => self.show_value(ui, env, def, name, effects),
+                PickKind::Value { name } => {
+                    ui.push_id(self.options_set, |ui| {
+                        self.show_value(ui, env, def, name, effects);
+                    });
+                }
                 PickKind::Confirm => {
                     if ui.button(env.strings.text(Text::ToolConfirm)).clicked() {
                         effects.push(PanelEffect::ToolInput(ToolInput::Confirm));

@@ -293,7 +293,7 @@
     "control.no_open_project": "No project is open.",
     "control.no_tool": "No tool is named {name}.",
     "control.no_objects": "No object of the project has an id in this list: {ids}.",
-    "control.quit_unsaved": "Quit is refused while a project has work that is not saved. Save it or close the project first.",
+    "control.quit_unsaved": "Quit is refused while a project has work that is not saved. A running simulation counts as such work: stop it, then save or close the project.",
     "namespace.seamwright": "Seamwright",
     "namespace.shell": "Shell",
     "namespace.canvas": "Canvas",

@@ -4,14 +4,15 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use glam::dvec2;
 use seamwright_cmd::control::{
-    CommandInfo, CommandRan, ControlAnswer, ControlError, ControlRequest, ToolInfo,
+    CommandInfo, CommandRan, ControlAnswer, ControlError, ControlRequest, ToolInfo, WaitUntil,
 };
 use seamwright_cmd::{CheckKind, CommandDef, CommandId, Mod, Registrar, RegistryError};
 use seamwright_doc::{ParamName, ParamValues, Value};
 
 use super::{answer, begin, call, finish};
-use crate::fixtures::Shell;
+use crate::fixtures::{Shell, shell_rect};
 
 /// A request to run `command` with no values.
 fn run(command: &str) -> ControlRequest {
@@ -247,6 +248,22 @@ fn undo_names_the_step_when_the_history_is_full() {
     assert_eq!(ran.undo.as_deref(), Some("Add Sphere"));
 }
 
+/// Undo while the cloth falls first writes the cloth as a step and takes that step back, so the
+/// run adds none.
+#[test]
+fn undo_during_a_run_names_no_step() {
+    let mut shell = Shell::start_owned(|config| config);
+    shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(100.0, 100.0));
+    shell.run("sim.simulate", ParamValues::new());
+    let wait = ControlRequest::Wait {
+        until: WaitUntil::ClothSettled,
+        limit_s: 0.05,
+    };
+    call(&mut shell, wait).unwrap();
+    let ran = ran(&mut shell, run("seamwright.undo"));
+    assert_eq!(ran.undo, None);
+}
+
 /// Quit with work that is not saved is refused with a reason, and no dialog opens.
 #[test]
 fn quit_with_unsaved_work_is_refused_and_opens_no_dialog() {
@@ -263,7 +280,8 @@ fn quit_with_unsaved_work_is_refused_and_opens_no_dialog() {
 }
 
 /// After a tool is switched on with options, the tool bar shows those options, with the defaults
-/// for the ones left out, and the values typed for the tool before are gone.
+/// for the ones left out, and the values typed for the tool before are gone, the text of a field
+/// that still has the keyboard focus included.
 #[test]
 fn the_options_a_tool_starts_with_are_the_options_the_tool_bar_shows() {
     let mut shell = Shell::start();
@@ -271,18 +289,21 @@ fn the_options_a_tool_starts_with_are_the_options_the_tool_bar_shows() {
     shell.click("pad");
     shell.click("Stamp");
     let anchor_before = shell.field_text("Anchor X");
-    shell.type_into("Count", "3");
     shell.type_into("Anchor X", "9");
-    shell.blur_after_focus("Count");
+    shell.type_into("Count", "3");
     let count = ParamName::new("count").unwrap();
     let request = ControlRequest::SetTool {
         tool: "pad.stamp".to_owned(),
         on: true,
         options: ParamValues::from([(count, Value::Int(5))]),
     };
-    assert_eq!(answer(&mut shell, request), ControlAnswer::Done);
+    assert_eq!(answer(&mut shell, request.clone()), ControlAnswer::Done);
     shell.step();
     assert_eq!(shell.field_text("Count").as_deref(), Some("5"));
+    assert_eq!(shell.field_text("Anchor X"), anchor_before);
+    shell.type_into("Anchor X", "9");
+    assert_eq!(answer(&mut shell, request), ControlAnswer::Done);
+    shell.step();
     assert_eq!(shell.field_text("Anchor X"), anchor_before);
     shell.press("Enter");
     let open = shell.app().session().active_document().unwrap();

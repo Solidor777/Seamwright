@@ -106,10 +106,12 @@ impl Started {
         let editor = open.editor();
         ran.changes = object_changes(&before, editor.document());
         let history = editor.history();
-        // A step added at the history's limit drops the oldest one, so the depth stays; the
-        // document's revision tells that the run edited it. An undo lowers the depth.
+        // A step added at the history's limit drops the oldest one, so the depth stays there; the
+        // document's revision tells that the run edited it. Below the limit only a deeper history
+        // holds a new step: an undo during a simulation adds the cloth's step and takes it back.
         let edited = editor.document().revision() != before.revision();
-        if edited && history.undo_len() >= depth {
+        let full = history.undo_len() == history.limit();
+        if history.undo_len() > depth || (edited && full) {
             let registry = app.session().registry();
             ran.undo = history
                 .undo_label()
@@ -144,8 +146,8 @@ pub(super) fn tools(app: &ShellApp) -> Vec<ToolInfo> {
 
 /// Turns the tool or tool mode `tool` on or off. A tool starts with `options` and the defaults of
 /// the options left out, which the tool bar then shows in place of what was typed for the tool
-/// before; turning off a tool that is not the running one does nothing. A tool mode is switched by running its command only
-/// when it is not in the state asked for.
+/// before; turning off a tool that is not the running one does nothing. A tool mode is switched by
+/// running its command only when it is not in the state asked for.
 pub(super) fn set_tool(
     app: &mut ShellApp,
     tool: &str,
