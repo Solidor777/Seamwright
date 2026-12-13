@@ -6,7 +6,7 @@
 
 **Architecture:** `seamwright-cmd` defines the requests, the answers and the handle that carries them, free of the toolkit. `seamwright-ui` carries them out inside its frame loop, with `egui_inspection` feeding in input and reading the controls. A new crate, `seamwright-mcp`, serves the same requests over MCP. The executable joins the two.
 
-**Tech Stack:** Rust, egui/eframe/egui_kittest 0.37, egui_inspection 0.37, rmcp 3.12, tokio 1, and the crates under "Needs the owner's approval".
+**Tech Stack:** Rust, egui/eframe/egui_kittest 0.37, egui_inspection 0.37, rmcp 3.12, tokio 1, and the crates under "The owner's approvals".
 
 **Spec:** `docs/superpowers/specs/2026-12-13-control-layer-design.md` (approved)
 
@@ -57,14 +57,14 @@ Serves "simulate mouse click and drag events" and the proof of concept. Readings
 
 **Interfaces:** Consumes nothing. Produces the readings file, with one heading per reading below.
 
-- [ ] **Step 1:** In the probe, register `egui_inspection::InspectionPlugin` in the real program and drive it from a timer thread. Add rmcp, tokio and the crates under "Needs the owner's approval", with a listener on 127.0.0.1 that answers one MCP tool.
+- [ ] **Step 1:** In the probe, register `egui_inspection::InspectionPlugin` in the real program and drive it from a timer thread. Add rmcp, tokio and the crates under "The owner's approvals", with a listener on 127.0.0.1 that answers one MCP tool.
 - [ ] **Step 2:** On Windows, with the window in front, behind another window and minimised, record for each: whether a simulated click on "File" opens the menu; whether a ten-point drag draws a rectangle; whether `Context::request_screenshot` returns a picture, whether it shows the latest state, and after how long; whether `ViewportCommand::RequestPaintWhileHidden` makes a frame run.
 - [ ] **Step 3:** Record the time of 100 calls each over MCP for an empty answer, the control list and a picture: median and largest, in milliseconds, with the machine otherwise idle.
 - [ ] **Step 4:** Record the release program's size in bytes before and after (limit 62,914,560).
 - [ ] **Step 5:** In the window-test harness (`Shell` in `src/seamwright-ui/src/fixtures.rs`), record whether the plugin's click, drag and control list work and what a picture request does with no renderer.
-- [ ] **Step 6:** If the owner allowed the probe push, run Step 2 on the macOS and Linux CI runners (Linux under a virtual display). Record "not taken" and why for any state CI cannot reach.
+- [ ] **Step 6:** Record whether the server learns that a caller's connection closed while its call was running, and how soon. Then run Step 2 on the macOS and Linux CI runners (Linux under a virtual display). Record "not taken" and why for any state CI cannot reach.
 
-Done when every heading has a number, a picture path or "not taken" with its reason. **Stop, everything:** before it starts, the owner answers "Needs the owner's approval" below. Afterwards, if a simulated click or drag does not work behind another window on Windows, report it; the design promises it.
+Done when every heading has a number, a picture path or "not taken" with its reason. **Stop, everything:** if a simulated click or drag does not work behind another window on Windows, report it; the design promises it.
 
 ### Task 2: Requests, answers and the handle
 
@@ -173,12 +173,13 @@ Serves "simulate mouse click and drag events … as if they are in the real prog
 
 **Interfaces:**
 - Consumes: Task 2's `control_channel`, `ControlRequest`, `ControlReply`; `InspectionPlugin::submit`, whose `ApplyEvents` adds its events to the next frame's input.
-- Produces: `ShellApp` makes the channel in `ShellApp::new` before `UiRegistry::build` and keeps the `ControlHandle` in the field `control`; `ShellApp::serve_control(&mut self, ctx: &egui::Context)`, called in `ShellApp::frame` before input is dispatched; `Driver::release_all(&mut self)`; `#[cfg(test)] ShellApp::control(&self) -> ControlHandle`; and in `control/tests/mod.rs` `call(shell: &mut Shell, request: ControlRequest) -> ControlReply`, which sends and steps frames until answered.
+- Produces: `ShellApp` makes the channel in `ShellApp::new` before `UiRegistry::build` and keeps the `ControlHandle` in the field `control`; `ShellApp::serve_control(&mut self, ctx: &egui::Context)`, called in `ShellApp::frame` before input is dispatched; `Driver::release_all(&mut self)`; `ControlHandle::release_held(&self)` in `seamwright-cmd`, which makes the driver do the same from any thread; `#[cfg(test)] ShellApp::control(&self) -> ControlHandle`; and in `control/tests/mod.rs` `call(shell: &mut Shell, request: ControlRequest) -> ControlReply`, which sends and steps frames until answered.
 
 Behaviour:
 
 - Changing requests (run command, set tool, select, mouse, keys) run one at a time in order of arrival. All others run beside them. A change is answered after one full frame drawn after its last event; a drag sends one point per frame.
 - Both plugins are registered at the first call, the gate first: while a simulated button is held the gate drops the real pointer's events, and a real Escape releases the button, is used up, and ends a running drag with `Refused`. `reply` functions run inside plugin hooks, so they only store results; calling `with_plugin` there would lock up.
+- A held button or key comes up by itself 30 seconds after the last call ended, counted over all callers and not while a call is running, and the real mouse works again. A repaint is asked for at that time, since an idle window draws no frame.
 - A named control is found in the last frame's AccessKit list by exact name. It is refused, with a text, when no control or several have the name, it is switched off, its centre is outside the widget's `interact_rect`, or `ctx.layer_id_at(centre)` is not the widget's layer. The widget is the one in `prev_pass.widgets` whose `id.accesskit_id()` matches. The root node's transform holds the pixel scale; divide bounds by it.
 - Each step sends the held modifiers again (`Event::ModifiersChanged`), since losing the window focus clears them.
 - The toolkit turns the copy, cut and paste chords into `Event::Copy`, `Event::Cut` and, after `ViewportCommand::RequestPaste`, `Event::Paste`; send them the same way.
@@ -201,6 +202,8 @@ assert_eq!(pointer_position(&shell), simulated);
 // real_escape_ends_a_simulated_drag, a_project_closed_during_a_drag_leaves_no_button_down
 assert!(matches!(reply, Err(ControlError::Refused(_))) && !any_button_down(&shell));   // Escape
 assert!(reply.is_some() && !any_button_down(&shell));                                   // project closed
+// a_button_left_held_comes_up_after_thirty_seconds_without_a_call, and not while a call is running
+assert_eq!((held_at_29_s, held_at_31_s, real_mouse_moves_at_31_s), (true, false, true));
 // only_a_double_click_is_a_double_click
 assert_eq!((double_clicks_after_two_clicks, double_clicks_after_one_double), (0, 1));
 // hotkeys_typed_text_and_the_clipboard_chords_reach_the_shell
@@ -303,6 +306,7 @@ Behaviour:
 - Every request needs `Authorization: Bearer <key>`. The check comes before rmcp sees the request, compares in constant time, and answers 401 with an empty body.
 - rmcp: `default-features = false`, features `server` and `transport-streamable-http-server`; `StreamableHttpServerConfig` with `with_legacy_session_mode(false)`, `with_json_response(true)` and `enforce_origin_validation()` with no allowed origin, so any call that carries an Origin header is refused. Keep its default loopback Host check.
 - Each function is one MCP tool made by `Tool::new`. An answer is structured JSON; a picture is also an image block (PNG, base64). A `ControlError` is a tool error with its text. When the program drops the call, the text is "Seamwright is closing or remote control was turned off".
+- When the connection of a running call closes before its answer, the server calls `ControlHandle::release_held`, so a crashed caller's held button comes up at once.
 - The crate table gains `"seamwright-mcp": ["seamwright-cmd"]`, and `seamwright` may use `seamwright-ui` and `seamwright-mcp`; correct the self-test label that says eight members.
 - Create the skill by the procedure in `seamwright-codebase-core`: the crate's seams, the key and origin rules, and where its tests are.
 
@@ -322,6 +326,8 @@ assert_eq!((answer["isError"].as_bool(), text), (Some(true), "The button is cove
 assert!(second_answered_first);
 // a_taken_port_moves_to_the_next, and ten taken ports are named
 assert_ne!(second.port(), first.port()); assert_eq!(full, Err(RemoteServerError::NoFreePort { first, last }));
+// a_connection_closed_during_a_call_releases_what_was_held
+assert_eq!(releases_seen, 1);
 // stopping_frees_the_port_and_ends_a_running_call
 assert!(TcpListener::bind(address).is_ok() && running_call.is_closed());
 ```
@@ -482,7 +488,6 @@ Serves "lets make sure to build them along with the features".
 
 | Stop | Where | Kind |
 |---|---|---|
-| The owner's answers to "Needs the owner's approval" | before Task 1 | stops everything |
 | A simulated click or drag fails behind another window | Task 1 | stops everything |
 | `drawing-previews` has not landed | before Tasks 5 and 10 | stops this lane |
 | The owner watches the video | Task 8 | stops everything |
@@ -490,9 +495,17 @@ Serves "lets make sure to build them along with the features".
 ## Model/Effort directives
 
 - Implementers: `seamwright-coder` (escalation `seamwright-coder-opus`). Reviewers: `seamwright-spec-reviewer` and `seamwright-code-reviewer` as a pair per group (escalations with `-opus`). Final whole-branch review: `sdd-final-reviewer`. Pass no model or effort.
-- Execution method: to be chosen by the owner. Recommended: parallel, because the server (6) can be built beside the interface work (3, 4), Find point (5) beside Preferences (7), and Tasks 9 to 11 together, with no shared source files.
+- Execution method: parallel, the owner's choice, because the server (6) can be built beside the interface work (3, 4), Find point (5) beside Preferences (7), and Tasks 9 to 11 together, with no shared source files.
 
-## Needs the owner's approval
+## Buddy-check directives
+
+- Plan buddy check: not offered.
+- Flagged tasks: 3, 4, 6, 7. A buddy check replaces the task review.
+- Unflagged tasks showing risk signals: ask.
+
+## The owner's approvals
+
+The owner approved all four items below, with the recommended choice in each.
 
 1. **Three crates to listen for local connections:** `hyper` (features `server`, `http1`), `hyper-util` (feature `tokio`) and `http-body-util`. The MCP library handles messages but does not open the port. `http-body-util` comes with it already; the other two are new. Alternative: `axum`, one direct crate and less code of ours, but it brings more crates in. Recommended: the three, as the smallest set.
 2. **`getrandom` for the access key.** It is already in the program through other crates. Alternative: `uuid`, also there, with a shorter key. Recommended: `getrandom`.

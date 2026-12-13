@@ -67,6 +67,7 @@ Lengths are millimetres and angles radians, as in the project. Window positions 
 - A click may name a control instead of a position. It is still delivered as a mouse click at the control's place, and it is refused with the reason when that place is hidden or covered.
 - A drag takes one step per drawn frame, so previews and snapping behave as in a real drag.
 - Between a simulated press and its release, the real mouse is ignored. Pressing Escape on the real keyboard, while the window has the keyboard, releases a simulated press.
+- A caller that crashes or disconnects never leaves the mouse or keyboard stuck: the program releases what it held by itself, at once when the connection of a running call closes, and otherwise 30 seconds after the last call ended. The person does nothing and sees no message.
 - Simulated input works while the window is behind others. It never moves the real mouse or sends keys to another program.
 - A picture may need the window to be visible on some systems. It then fails with that reason, not with an old picture. The first task measures this on Windows, macOS and Linux.
 
