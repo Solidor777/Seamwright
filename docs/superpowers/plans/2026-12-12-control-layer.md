@@ -505,7 +505,7 @@ Serves "lets make sure to build them along with the features".
 
 ## The owner's approvals
 
-The owner approved all four items below, with the recommended choice in each.
+The owner approved all four items below, with the recommended choice in each, and `tokio` as a direct dependency.
 
 1. **Three crates to listen for local connections:** `hyper` (features `server`, `http1`), `hyper-util` (feature `tokio`) and `http-body-util`. The MCP library handles messages but does not open the port. `http-body-util` comes with it already; the other two are new. Alternative: `axum`, one direct crate and less code of ours, but it brings more crates in. Recommended: the three, as the smallest set.
 2. **`getrandom` for the access key.** It is already in the program through other crates. Alternative: `uuid`, also there, with a shorter key. Recommended: `getrandom`.
