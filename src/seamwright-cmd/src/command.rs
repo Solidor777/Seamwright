@@ -268,6 +268,9 @@ pub struct CommandDef {
     /// the keymap editor leave an internal command out, since its parameters are ones a user
     /// cannot type.
     pub internal: bool,
+    /// Whether the command turns a tool mode on or off: a state the program stays in until it is
+    /// turned off, not a one-off action. A program driving the interface lists these as tools.
+    pub tool_mode: bool,
     /// Proposes parameter values for the parameter prompt, when the command has a proposal.
     pub suggest: Option<SuggestFn>,
     /// Decides whether the parameter prompt opens and what it shows, when the command decides that
@@ -321,6 +324,7 @@ impl CommandDef {
             enabled: Arc::new(|_| true),
             run: Arc::new(run),
             internal: false,
+            tool_mode: false,
             suggest: None,
             prompt: None,
             start: None,
@@ -346,6 +350,23 @@ impl CommandDef {
     /// ```
     pub fn internal(mut self) -> CommandDef {
         self.internal = true;
+        self
+    }
+
+    /// Marks the command as one that turns a tool mode on or off.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    ///
+    /// let id = CommandId::parse("notes.stamp_tool").unwrap();
+    /// let plain = CommandDef::new(id, "Stamp tool", |_, _| Ok(()));
+    /// assert!(!plain.tool_mode);
+    /// assert!(plain.as_tool_mode().tool_mode);
+    /// ```
+    pub fn as_tool_mode(mut self) -> CommandDef {
+        self.tool_mode = true;
         self
     }
 

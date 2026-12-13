@@ -187,6 +187,42 @@ pub(crate) fn value_to_json(
     })
 }
 
+impl Value {
+    /// The JSON form of this value, the one-key object the native format stores, such as
+    /// `{"mm": 25.0}`. A blob is written as its byte count, `{"blob": "12 bytes"}`, and cannot be
+    /// read back. A number that is not finite or a path that is not Unicode gives `null`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_doc::Value;
+    ///
+    /// assert_eq!(Value::mm(25.0).to_json(), serde_json::json!({ "mm": 25.0 }));
+    /// ```
+    pub fn to_json(&self) -> Json {
+        let mut count_bytes = |blob: &Blob| format!("{} bytes", blob.bytes().len());
+        value_to_json(self, &mut count_bytes).unwrap_or(Json::Null)
+    }
+
+    /// Reads a value from its one-key JSON form. A blob cannot be read, since its bytes live in a
+    /// container entry. A fault is located by JSON pointer under the entry name `value`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_doc::Value;
+    ///
+    /// let value = Value::from_json(&serde_json::json!({ "mm": 25.0 })).unwrap();
+    /// assert_eq!(value, Value::mm(25.0));
+    /// assert!(Value::from_json(&serde_json::json!({ "blob": "12 bytes" })).is_err());
+    /// ```
+    pub fn from_json(json: &Json) -> Result<Value, ReadError> {
+        let entries = BTreeMap::new();
+        let mut blobs = BlobReader::new(&entries);
+        value_from_json(json, &At::root("value"), &mut blobs)
+    }
+}
+
 /// The blobs of a container being written, in first-seen order, each with its entry name.
 #[derive(Debug, Default)]
 pub(crate) struct BlobBook {
