@@ -11,6 +11,7 @@ use seamwright_cmd::control::server::{RemoteServer, RemoteServerError};
 use seamwright_cmd::control::{
     ControlHandle, ControlReply, ControlRequest, MouseAction, MouseButton, Place,
 };
+use seamwright_doc::Value;
 
 use crate::fixtures::{Shell, scratch_dir};
 use crate::prefs_window::PrefsChange;
@@ -166,6 +167,35 @@ fn turning_it_on_starts_the_server_with_a_key_and_shows_it() {
     assert!(shell.has("http://127.0.0.1:47630/mcp"));
     assert!(!shell.has("Port"));
     assert!(shell.has("Remote control on (127.0.0.1:47630)"));
+}
+
+/// Selecting the address and pressing the copy shortcut puts the address on the clipboard, also
+/// while a piece is selected that the same shortcut copies.
+#[test]
+fn the_selected_address_is_what_the_copy_shortcut_copies() {
+    let mut shell = shell_with(Recording::new(&Record::default()));
+    shell.click("Allow remote control");
+    let size = [("width", Value::mm(100.0)), ("height", Value::mm(100.0))];
+    shell.run_pattern("pattern.create_rectangle", &size);
+    let url = "http://127.0.0.1:47630/mcp";
+    let y = shell.top_of(url) + 8.0;
+    let gap = shell.context().global_style().spacing.item_spacing.x;
+    let (from, to) = (
+        egui::pos2(shell.right_edge_of("Address") + gap + 1.0, y),
+        egui::pos2(shell.right_edge_of(url) + 2.0, y),
+    );
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    shell.frame_with(vec![egui::Event::PointerMoved(from)]);
+    shell.frame_with(vec![button(from, true)]);
+    shell.frame_with(vec![egui::Event::PointerMoved(to)]);
+    shell.frame_with(vec![button(to, false)]);
+    shell.frame_with(vec![egui::Event::Copy]);
+    assert_eq!(shell.copied_in_last_frame(), Some(url));
 }
 
 /// After a restart the server runs only when both choices are on, with the stored key.

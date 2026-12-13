@@ -49,6 +49,7 @@ const SERVER_NAME: &str = "Seamwright";
 const MAX_CONNECTIONS: usize = 64;
 
 /// How long a connection that has no call running may send nothing before it is closed: 30 s.
+/// Only the wait for a request's head counts; a request whose body stops halfway is not closed.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The limits a server keeps on the connections it holds.

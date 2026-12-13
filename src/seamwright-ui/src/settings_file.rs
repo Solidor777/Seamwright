@@ -52,8 +52,8 @@ pub(crate) enum SettingsError {
 ///
 /// On unix the file is made with the mode 0600 (owner read and write), and the mode is set again
 /// on the open file before the first byte is written, so a file that already exists with wider
-/// access is narrowed before it holds any content. Elsewhere the file is made with the default
-/// access, which is the person's own folder.
+/// access is narrowed before it holds any content. Elsewhere the file gets the access its folder
+/// gives it; on Windows that folder is in the person's own profile.
 fn write_owner_only(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
