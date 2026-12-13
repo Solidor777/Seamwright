@@ -11,12 +11,13 @@ export default defineConfig({
     globalSetup: ["scripts/lib/recycle-scratch.mjs"],
     // scripts/git-sequencer-state.test.mjs spawns real `git` subprocesses (ten-plus per
     // remaining-work test) instead of mocking the process boundary, so wall-clock cost scales with
-    // host process-spawn speed. 12000ms is the measured slowest test (2887ms) x4 for the slowest
-    // supported CI runner.
+    // host process-spawn speed. The slowest test measures 2887 ms on an idle machine, and a `git`
+    // start measures about nine times slower while builds run beside the tests. 30000 ms leaves
+    // room for both and still ends a hung test.
     // Half of the logical processors, resolved by vitest on each machine, so the script tests leave
     // the rest of the machine to the user's programs.
     maxWorkers: "50%",
-    testTimeout: 12000,
-    hookTimeout: 12000,
+    testTimeout: 30000,
+    hookTimeout: 30000,
   },
 });

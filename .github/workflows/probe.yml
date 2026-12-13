@@ -19,7 +19,7 @@ jobs:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers xvfb
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers xvfb libxkbcommon-x11-0
       - run: cargo build --release
       - if: runner.os == 'Linux'
         run: xvfb-run -a node scripts/probe-run.mjs probe-out

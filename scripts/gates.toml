@@ -176,9 +176,9 @@ tier = "push"
 [[gate]]
 workflow = "probe.yml"
 job = "readings"
-command = "sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers xvfb"
+command = "sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers xvfb libxkbcommon-x11-0"
 tier = "ci-only"
-reason = "Installs the software Vulkan driver and a virtual display on the Linux runner; no developer machine needs it."
+reason = "Installs the software Vulkan driver, a virtual display and the keyboard library the window needs on the Linux runner; no developer machine needs it."
 
 [[gate]]
 workflow = "probe.yml"
