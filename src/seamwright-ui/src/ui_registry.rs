@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use seamwright_cmd::control::{ControlHandle, control_channel};
 use seamwright_cmd::{Action, CheckKind, CommandDef, CommandId, PanelId, Registry, ToolId};
 use seamwright_doc::{NameError, Namespace, ParamType, QualifiedName};
 
@@ -325,9 +326,62 @@ pub struct UiRegistrar<'a> {
     registry: &'a Registry,
     /// The interface registry being built.
     ui: &'a mut UiRegistry,
+    /// The sending side of the program's control channel, handed to every mod.
+    control: ControlHandle,
 }
 
 impl UiRegistrar<'_> {
+    /// The handle through which the mod sends control requests to the program: the calls the
+    /// remote server takes (run a command, read the project, simulate mouse and keys). A clone
+    /// may be kept and used from any thread. A request is queued and never waits; the program
+    /// takes it in its next frame and calls the reply function, on the interface thread, once the
+    /// request has been handled. It works whether or not the program has a remote server.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::path::Path;
+    /// use std::sync::{Arc, Mutex};
+    ///
+    /// use seamwright_cmd::CommandId;
+    /// use seamwright_cmd::builtin::CMD_NEW;
+    /// use seamwright_cmd::control::{ControlReply, ControlRequest};
+    /// use seamwright_doc::ParamValues;
+    /// use seamwright_ui::{AppDirs, ShellApp, ShellConfig, UiMod, UiRegistrar, UiRegistryError};
+    ///
+    /// struct NewDocument {
+    ///     answer: Arc<Mutex<Option<ControlReply>>>,
+    /// }
+    ///
+    /// impl UiMod for NewDocument {
+    ///     fn namespace(&self) -> &str {
+    ///         "scripted"
+    ///     }
+    ///
+    ///     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+    ///         let answer = Arc::clone(&self.answer);
+    ///         registrar.control().send(
+    ///             ControlRequest::RunCommand {
+    ///                 command: CommandId::parse(CMD_NEW).unwrap(),
+    ///                 params: ParamValues::new(),
+    ///             },
+    ///             move |reply| *answer.lock().unwrap() = Some(reply),
+    ///         );
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
+    /// let answer = Arc::new(Mutex::new(None));
+    /// let dirs = AppDirs::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("temp").as_path());
+    /// let config = ShellConfig::new(dirs).with_ui_mod(Box::new(NewDocument { answer: Arc::clone(&answer) }));
+    /// let _app = ShellApp::new(config).unwrap();
+    /// // The reply arrives when the program draws a frame, not before.
+    /// assert!(answer.lock().unwrap().is_none());
+    /// ```
+    pub fn control(&self) -> ControlHandle {
+        self.control.clone()
+    }
+
     /// The registering mod's namespace.
     ///
     /// # Examples
@@ -1208,6 +1262,30 @@ impl UiRegistry {
     /// assert!(!ui.is_placed(&CommandId::parse("seamwright.new").unwrap()));
     /// ```
     pub fn build(registry: &Registry, mods: &[&dyn UiMod]) -> Result<UiRegistry, UiRegistryError> {
+        UiRegistry::build_with_control(registry, mods, control_channel().0)
+    }
+
+    /// Builds the registry as `build` does, giving every mod `control` as its
+    /// `UiRegistrar::control`. `build` itself gives a handle that no program takes calls from, so
+    /// a request a mod sends through it is never answered.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::CommandId;
+    /// use seamwright_cmd::builtin::{CMD_NEW, builtin_registry};
+    /// use seamwright_cmd::control::control_channel;
+    /// use seamwright_ui::UiRegistry;
+    ///
+    /// let (handle, _queue) = control_channel();
+    /// let ui = UiRegistry::build_with_control(&builtin_registry().unwrap(), &[], handle).unwrap();
+    /// assert!(!ui.is_placed(&CommandId::parse(CMD_NEW).unwrap()));
+    /// ```
+    pub fn build_with_control(
+        registry: &Registry,
+        mods: &[&dyn UiMod],
+        control: ControlHandle,
+    ) -> Result<UiRegistry, UiRegistryError> {
         let mut ui = UiRegistry::default();
         let mut seen = BTreeSet::new();
         for a_mod in mods {
@@ -1224,6 +1302,7 @@ impl UiRegistry {
                 namespace,
                 registry,
                 ui: &mut ui,
+                control: control.clone(),
             };
             a_mod.register_ui(&mut registrar)?;
         }

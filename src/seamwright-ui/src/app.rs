@@ -524,7 +524,7 @@ impl ShellApp {
         ];
         ui_mods.extend(config.ui_mods);
         let ui_refs: Vec<&dyn UiMod> = ui_mods.iter().map(|a_mod| a_mod.as_ref()).collect();
-        let ui_registry = UiRegistry::build(&registry, &ui_refs)?;
+        let ui_registry = UiRegistry::build_with_control(&registry, &ui_refs, control.clone())?;
         let mut session = Session::new(Arc::clone(&registry));
 
         let path = config.dirs.config.join(PREFERENCES_FILE);

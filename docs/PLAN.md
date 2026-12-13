@@ -8,15 +8,16 @@
 - Feature source: `docs/research/commercial-capabilities/manual-inventory.md`. Each milestone names the inventory areas it covers.
 - Every milestone ends with a runnable program, passing gates on all three operating systems, and an entry appended to the work log.
 
-## Milestone 9: GPU solver
+## Milestone 9: GPU solver and cloth self-collision
 
-- Open choice: select the GPU solver method, with a written comparison against the reference solver.
+- Open choice: select the GPU solver method and the self-collision method together, with a written comparison against the reference solver.
+- Add cloth self-collision with continuous detection and a response that prevents pass-through.
 - Build the wgpu compute solver with GPU collision.
 - Reach a Normal-mode step of 4.2 ms on a piece of 637 vertices; the CPU solver measures about 8.3 ms.
 - Add solver selection and a fallback to the CPU solver when no suitable GPU exists.
 - Add accuracy tests that compare GPU results with the reference solver on the standard scenes.
 - Add high-resolution drape for final output.
-- Exit: a shirt at fine particle distance simulates at interactive rate and matches the reference solver within a stated tolerance.
+- Exit: a shirt at fine particle distance simulates at interactive rate, does not pass through itself, and matches the reference solver within a stated tolerance.
 - Inventory areas: simulation (solver choice and preset entries).
 
 ## Milestone 3: First drape
@@ -100,7 +101,6 @@
 
 - Add fabric physical values with units, a preset library, and entry of values from standard fabric tests.
 - Add anisotropic stretch, shear, bending, damping, density, thickness and friction per fabric.
-- Add cloth self-collision with continuous detection and a response that prevents pass-through.
 - Add layer order between pieces and sublayer order at seams.
 - Add fold angle and fold strength on lines, pressing, and folding of whole garments.
 - Add elastic, shirring, seam tension, seam taping and puckering.

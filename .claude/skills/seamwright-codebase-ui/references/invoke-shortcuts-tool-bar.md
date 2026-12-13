@@ -55,3 +55,6 @@ Files: `invoke` (`FileDialogs`, `ParamPrompt`, `PromptAnswer`, path helpers), `s
 - `UiRegistrar::toolbar_hold_choices(command, &[(CommandId, Icon)])` gives a registered button a pop-up of choices; read with `UiRegistry::toolbar_hold_choices`. It refuses `NoToolbarButton`, `UnknownCommand` and `DuplicatePlacement` (a button with a dropdown or hold choices; `toolbar_dropdown` refuses the reverse).
 - `button_row`: a press released before `HOLD_SECONDS` (0.5 s) runs the command; a press held that long opens the pop-up beside the button and the release of that press runs nothing. The button shows `checked_icon` (the icon of the checked choice, else its own). `UiRegistry::is_in_a_grid` also covers hold choices, so they get no automatic Tools menu entry.
 - Exit rows reach such a command with `Case::grid_hold(button)`. The Simulate button's modes are the use.
+
+## Grid button width
+- `button_row::show_grid` (the panel grid) sets the button's horizontal padding to 0, so a button is `BUTTON_POINTS` wide whatever its icon: the strip beside the pane is `grid_width`, two such columns, and a wider glyph makes the second column run past the pane's edge. The main toolbar and the top bars share `draw_button` and keep the usual padding. `button_row/tests.rs` checks every control in the strip against the pane's rectangle at several window widths and both display scales.

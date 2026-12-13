@@ -230,8 +230,6 @@ define_texts! {
     CanvasUnlockPiece => "canvas.unlock_piece",
     /// The context-menu entry that unlocks the contour that owns the clicked object.
     CanvasUnlockContour => "canvas.unlock_contour",
-    /// The overlap list entry for a piece. Placeholder: `name`.
-    CanvasHitPiece => "canvas.hit_piece",
     /// The overlap list entry for an internal shape or hole.
     CanvasHitContour => "canvas.hit_contour",
     /// The overlap list entry for a point.
@@ -276,8 +274,6 @@ define_texts! {
     WalkReadout => "canvas.walk_readout",
     /// The gap of the walk readout when there is no next mark to compare.
     WalkNoMark => "canvas.walk_no_mark",
-    /// The label of a piece that has no name.
-    CanvasUnnamedPiece => "canvas.unnamed_piece",
     /// The zoom of the canvas as a percentage of the true size. Placeholder: `percent`.
     CanvasZoomPercent => "canvas.zoom_percent",
     /// The label of the choice of which point of the selection bounds the transform fields use.

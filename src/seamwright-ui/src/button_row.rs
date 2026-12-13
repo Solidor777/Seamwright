@@ -13,6 +13,9 @@ use crate::{Icon, Text, UiRegistry, labels};
 /// usual press-and-hold threshold of desktop toolkits.
 pub(crate) const HOLD_SECONDS: f64 = 0.5;
 
+#[cfg(test)]
+mod tests;
+
 /// The side of a button in a panel's grid, in points.
 const BUTTON_POINTS: f32 = 28.0;
 
@@ -54,8 +57,7 @@ fn name_of(env: PanelEnv<'_>, action: &Action) -> Option<String> {
 }
 
 /// Draws the button of `action` showing `icon`, at least `side` points square, and returns its
-/// response and its accessible name; `None` when no mod registered the command or tool.
-///
+/// response and its accessible name; `None` when no mod registered the command or tool.///
 /// The accessible name is the command's or tool's text, and the tooltip is that text with the
 /// first shortcut, when there is one. A command button is greyed out while the command is
 /// disabled and shows as pressed while its check mark is on. A tool button is greyed out while no
@@ -266,7 +268,14 @@ pub(crate) fn show_grid(
             }
             let hold = hold_choices_of(registry, action);
             let icon = checked_icon(env.session, hold).unwrap_or(*icon);
-            let Some((response, name)) = draw_button(ui, env, (action, icon), BUTTON_POINTS) else {
+            // The grid reserves exactly `BUTTON_POINTS` a column. With the usual padding a wide
+            // icon glyph makes its button wider than that and the column runs past the pane's
+            // edge; every glyph is narrower than the column without it.
+            let padding = ui.spacing().button_padding;
+            ui.spacing_mut().button_padding.x = 0.0;
+            let drawn = draw_button(ui, env, (action, icon), BUTTON_POINTS);
+            ui.spacing_mut().button_padding = padding;
+            let Some((response, name)) = drawn else {
                 continue;
             };
             let swallowed =
