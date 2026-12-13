@@ -1,0 +1,32 @@
+---
+name: seamwright-codebase-mcp
+description: Use before reading, planning, implementing or reviewing code under src/seamwright-mcp/, or any work on the MCP server, its access key, its origin and host checks, its port range, or how a control call reaches the interface over HTTP. Holds the crate's seams, the invariants every change must keep, the gotchas that are not obvious from the code, and where the tests are.
+---
+
+# Seamwright codebase: the MCP server
+
+`seamwright-mcp` serves the control layer to other programs. It is headless and holds no interface type. Load `seamwright-codebase-core` first and `seamwright-codebase-cmd` (reference `control-layer.md`) for what it carries.
+
+## Seams
+
+- **What it implements.** `McpServer` implements `seamwright_cmd::control::server::RemoteServer`: `new_key` (32 random bytes as 64 hex digits), `start(key, ControlHandle)`, `stop`, `last_call`. It calls `control::json::functions` for the tool list and `request_from_json` and `ControlAnswer::to_json` for each call. It depends on `seamwright-cmd` only; the executable starts it.
+- **Threads.** `start` binds 127.0.0.1 on the first free port of 47630 to 47639 on the caller's thread, then serves from a thread of its own with a one-thread tokio runtime. The range is a parameter of the crate-private `McpServer::start_in`, so tests that run together use ranges of their own. `stop` ends the accept loop, joins the thread and so frees the port; dropping the runtime closes every connection, which ends running calls.
+- **One tool per function.** Each function of `functions()` is a `Tool` made by `Tool::new`. A call's answer is structured content (`ControlAnswer::to_json`) plus its text form; a picture adds an image block (PNG, base64). A `ControlError` is a tool error with its text. A call the program drops without answering is a tool error "Seamwright is closing or remote control was turned off".
+- **Path.** Only `/mcp` is served; any other path is 404 after the key check.
+
+## Invariants
+
+- **The key comes first.** Every request needs `Authorization: Bearer <key>`. `respond` checks it before rmcp sees the request, compares in time that depends only on the key's length, and answers 401 with an empty body. The key is never logged and no error text holds it.
+- **No web page can call.** The rmcp config is `with_legacy_session_mode(false)`, `with_json_response(true)` and `enforce_origin_validation()` with no allowed origin, so any request with an `Origin` header gets 403 even with the key. rmcp's default loopback `Host` check stays on (DNS rebinding).
+- **Calls are stateless.** No session is kept between requests, so a client needs no initialize call before a tool call.
+- **A crashed caller's input comes up.** When a connection ends while one of its control calls has no answer, `serve_connection` calls `ControlHandle::release_held`. The count of unanswered calls per connection (`ConnectionCalls`) reaches `call_tool` through the request's extensions (`http::request::Parts`).
+
+## Gotchas
+
+- rmcp never cancels a running call when the caller's connection closes: `RequestContext::ct` does not fire and the call runs to its answer. Release follows the end of the hyper connection, not the token.
+- `last_call` counts authenticated requests at the HTTP level, not tool calls.
+- A new direct dependency or a new allowed workspace edge needs the owner's consent; the crate-deps checker (`scripts/check-crate-deps.mjs`) lists the crate's one workspace edge, to `seamwright-cmd`.
+
+## Tests
+
+`src/seamwright-mcp/src/tests.rs` runs the server on loopback ports 47640 to 47759 (each test its own range) with a `std::net::TcpStream` client, and an `Interface` thread that plays the interface by answering the `ControlQueue`.

@@ -1,0 +1,19 @@
+[package]
+name = "seamwright-mcp"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-only"
+publish.workspace = true
+description = "Seamwright MCP server: serves the control layer to other programs over local HTTP"
+
+[dependencies]
+seamwright-cmd = { path = "../seamwright-cmd" }
+base64 = { workspace = true }
+getrandom = { workspace = true }
+http-body-util = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+rmcp = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }

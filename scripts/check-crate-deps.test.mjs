@@ -10,7 +10,7 @@ const meta = (names, members, edges, kind = null) => ({
   resolve: { nodes: names.map((n) => ({ id: `${n} 0.1.0`, deps: (edges[n] ?? []).map((d) => ({ pkg: `${d} 0.1.0`, dep_kinds: [{ kind }] })) })) },
 });
 const MEMBERS = ["seamwright-doc", "seamwright-render", "seamwright-ui", "seamwright"];
-const ALL = ["seamwright-geom", "seamwright-doc", "seamwright-cmd", "seamwright-io", "seamwright-sim", "seamwright-render", "seamwright-ui", "seamwright"];
+const ALL = ["seamwright-geom", "seamwright-doc", "seamwright-cmd", "seamwright-io", "seamwright-sim", "seamwright-mcp", "seamwright-render", "seamwright-ui", "seamwright"];
 
 test("toolkit names are recognised and the GPU crates are not", () => {
   for (const n of ["egui", "egui_tiles", "egui-winit", "eframe", "winit", "sdl2"]) expect(isInterfaceToolkit(n)).toBe(true);
@@ -58,6 +58,13 @@ test("the executable reaches the engine only through the interface crate", () =>
   expect(findDirectionViolations(m)).toEqual([{ from: "seamwright", to: "seamwright-doc" }]);
 });
 
+test("the MCP crate reaches only the command crate, and the executable may use it", () => {
+  const allowed = meta(ALL, ALL, { "seamwright-mcp": ["seamwright-cmd"], seamwright: ["seamwright-ui", "seamwright-mcp"] });
+  expect(findDirectionViolations(allowed)).toEqual([]);
+  const against = meta(ALL, ALL, { "seamwright-mcp": ["seamwright-doc"], "seamwright-ui": ["seamwright-mcp"] });
+  expect(findDirectionViolations(against)).toEqual([{ from: "seamwright-mcp", to: "seamwright-doc" }, { from: "seamwright-ui", to: "seamwright-mcp" }]);
+});
+
 test("an edge to a third-party crate is not a workspace edge", () => {
   const m = meta([...ALL, "glam"], ALL, { "seamwright-geom": ["glam"] });
   expect(findDirectionViolations(m)).toEqual([]);
@@ -89,7 +96,7 @@ test("runGate prints a result line that counts the workspace members", () => {
   const logs = [];
   const code = runGate({ loadMetadata: () => ({ ok: true, metadata: meta(ALL, ALL, {}) }), log: (m) => logs.push(m), error: () => {} });
   expect(code).toBe(0);
-  expect(logs.at(-1)).toMatch(/^lint:crate-deps: ruleset [0-9a-f]{8}; 8 file\(s\) scanned; 0 violation\(s\)$/);
+  expect(logs.at(-1)).toMatch(/^lint:crate-deps: ruleset [0-9a-f]{8}; 9 file\(s\) scanned; 0 violation\(s\)$/);
 });
 
 test("self-test specimens are judged as labelled and cover both outcomes", () => {
