@@ -671,24 +671,10 @@ fn object_filter(function: &str, json: &Json) -> Result<ObjectFilter, ControlErr
     }
 }
 
-/// The type tag of a parameter type, the same tokens Value::type_name gives.
+/// The type tag of a parameter type: the `Value::type_name` token of its values, or "any" for the
+/// type that takes every form.
 fn type_tag(ty: &ParamType) -> &'static str {
-    match ty {
-        ParamType::Bool => "bool",
-        ParamType::Int { .. } => "int",
-        ParamType::Number { .. } => "number",
-        ParamType::Text { .. } => "text",
-        ParamType::Choice { .. } => "choice",
-        ParamType::Point => "point",
-        ParamType::Point3 => "point3",
-        ParamType::Rotation => "rotation",
-        ParamType::Ref { .. } => "ref",
-        ParamType::RefList { .. } => "ref_list",
-        ParamType::FilePath { .. } => "path",
-        ParamType::Blob => "blob",
-        ParamType::List { .. } => "list",
-        ParamType::Any => "any",
-    }
+    ty.value_type_name().unwrap_or("any")
 }
 
 /// A value of this type with zero, empty or the first choice as its content, whose JSON form shows

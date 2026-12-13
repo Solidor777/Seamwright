@@ -125,7 +125,14 @@ pub enum ParamType {
 impl ParamType {
     /// The `Value::type_name` token of the one variant this type accepts, or `None` for the type
     /// that accepts every variant.
-    fn value_type_name(&self) -> Option<&'static str> {
+    ///
+    /// ```
+    /// use seamwright_doc::ParamType;
+    ///
+    /// assert_eq!(ParamType::Bool.value_type_name(), Some("bool"));
+    /// assert_eq!(ParamType::Any.value_type_name(), None);
+    /// ```
+    pub fn value_type_name(&self) -> Option<&'static str> {
         Some(match self {
             ParamType::Bool => "bool",
             ParamType::Int { .. } => "int",
