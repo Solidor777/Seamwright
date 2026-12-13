@@ -19,14 +19,14 @@ description: Use before reading, planning, implementing or reviewing code under 
 - **The key comes first.** Every request needs `Authorization: Bearer <key>`. `respond` checks it before rmcp sees the request, compares in time that depends only on the key's length, and answers 401 with an empty body. The key is never logged and no error text holds it.
 - **No web page can call.** The rmcp config is `with_legacy_session_mode(false)`, `with_json_response(true)` and `enforce_origin_validation()` with no allowed origin, so any request with an `Origin` header gets 403 even with the key. rmcp's default loopback `Host` check stays on (DNS rebinding).
 - **Calls are stateless.** No session is kept between requests, so a client needs no initialize call before a tool call.
-- **A crashed caller's input comes up.** When a connection ends while one of its control calls has no answer, `serve_connection` calls `ControlHandle::release_held`. The count of unanswered calls per connection (`ConnectionCalls`) reaches `call_tool` through the request's extensions (`http::request::Parts`).
+- **A crashed caller's input comes up.** When a connection ends while one of its control calls has no answer, `serve_connection` calls `ControlHandle::release_held`. The call itself still runs to its answer, so a mouse or key call answered after that asks for a release again in `call_tool`. The count of unanswered calls per connection (`ConnectionCalls`) reaches `call_tool` through the request's extensions (`http::request::Parts`).
 
 ## Gotchas
 
-- rmcp never cancels a running call when the caller's connection closes: `RequestContext::ct` does not fire and the call runs to its answer. Release follows the end of the hyper connection, not the token.
+- rmcp does not stop a running call when the caller's connection closes: the handler runs in a task of its own to its answer, whatever `RequestContext::ct` says. Release follows the end of the hyper connection, not the token.
 - `last_call` counts authenticated requests at the HTTP level, not tool calls.
 - A new direct dependency or a new allowed workspace edge needs the owner's consent; the crate-deps checker (`scripts/check-crate-deps.mjs`) lists the crate's one workspace edge, to `seamwright-cmd`.
 
 ## Tests
 
-`src/seamwright-mcp/src/tests.rs` runs the server on loopback ports 47640 to 47759 (each test its own range) with a `std::net::TcpStream` client, and an `Interface` thread that plays the interface by answering the `ControlQueue`.
+`src/seamwright-mcp/src/tests.rs` runs the server on loopback ports 47640 to 47769 (each test its own range) with a `std::net::TcpStream` client, and an `Interface` thread that plays the interface by answering the `ControlQueue`.

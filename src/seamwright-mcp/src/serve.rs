@@ -32,7 +32,7 @@ use rmcp::transport::streamable_http_server::session::local::LocalSessionManager
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use seamwright_cmd::control::json::{functions, request_from_json};
 use seamwright_cmd::control::server::{RemoteServer, RemoteServerError};
-use seamwright_cmd::control::{ControlAnswer, ControlHandle};
+use seamwright_cmd::control::{ControlAnswer, ControlHandle, ControlRequest};
 use serde_json::Value as Json;
 use tokio::sync::oneshot;
 
@@ -97,9 +97,9 @@ impl Drop for ClockGuard {
 }
 
 /// The control calls of one connection that have no answer yet, and whether the connection has
-/// ended. A call dropped without an answer stays counted, so the count is above zero when the
-/// connection ends mid-call. A call that is answered after the connection ended asks for a
-/// release again, so its press or key-down is not left held.
+/// ended. A call is counted until the program answers or drops it. It outlives its connection, so
+/// the count is above zero when the connection ends first. A mouse or key call that finishes after
+/// that asks for a release again, so its press or key-down is not left held.
 #[derive(Clone, Default)]
 struct ConnectionCalls(Arc<ConnectionState>);
 
@@ -195,6 +195,7 @@ impl ServerHandler for Bridge {
         if let Some(open) = &open {
             open.0.open.fetch_add(1, Ordering::SeqCst);
         }
+        let can_hold = matches!(call, ControlRequest::Mouse { .. } | ControlRequest::Keys(_));
         let (sender, receiver) = oneshot::channel();
         self.calls.send(call, move |reply| {
             let _ = sender.send(reply);
@@ -202,7 +203,7 @@ impl ServerHandler for Bridge {
         let reply = receiver.await;
         if let Some(open) = &open {
             open.0.open.fetch_sub(1, Ordering::SeqCst);
-            if open.0.ended.load(Ordering::SeqCst) {
+            if can_hold && open.0.ended.load(Ordering::SeqCst) {
                 self.calls.release_held();
             }
         }

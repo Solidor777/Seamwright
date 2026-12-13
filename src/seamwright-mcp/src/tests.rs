@@ -395,7 +395,7 @@ fn a_call_answered_after_its_connection_closed_releases_again() {
     let stream = send(
         address,
         &bearer(KEY),
-        &tool_call("wait", json!({ "until": "input_drawn" })),
+        &tool_call("mouse", json!({ "press": { "at": [1.0, 2.0] } })),
     );
     while interface.calls_seen() == 0 {
         std::thread::sleep(Duration::from_millis(2));
