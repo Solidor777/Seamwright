@@ -1,0 +1,32 @@
+name: Probe
+
+on:
+  push:
+    branches: [control-probe]
+
+jobs:
+  readings:
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers xvfb
+      - run: cargo build --release
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a node scripts/probe-run.mjs probe-out
+      - if: runner.os == 'macOS'
+        run: node scripts/probe-run.mjs probe-out
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-readings-${{ matrix.os }}
+          path: probe-out

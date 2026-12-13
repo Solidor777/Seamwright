@@ -39,6 +39,7 @@ use crate::palette::{self, Palette, PaletteAction, PaletteAnswer, PaletteEntry};
 use crate::panel_context::{PanelEffect, PanelEnv};
 use crate::prefs::{PREFERENCES_FILE, PREFERENCES_TAG};
 use crate::prefs_window::{PrefsAnswer, PrefsChange, PrefsWindow};
+use crate::probe;
 use crate::recovery_ui::{
     AfterSave, DialogAnswer, PendingSave, RECENT_FILE, RECENT_TAG, RECOVERY_FOLDER, RecentFiles,
     RecoveryDialog, SESSION_FILE, SESSION_TAG, SessionList, recent_from_json, recent_to_json,
@@ -2116,9 +2117,12 @@ impl eframe::App for ShellWindow {
 pub fn run(config: ShellConfig) -> Result<(), ShellError> {
     let mut app = ShellApp::new(config)?;
     let title = app.strings().text(Text::AppTitle).to_owned();
-    let viewport = egui::ViewportBuilder::default()
+    let mut viewport = egui::ViewportBuilder::default()
         .with_title(title.clone())
         .with_inner_size(WINDOW_SIZE);
+    if let Some(position) = probe::position_from_environment() {
+        viewport = viewport.with_position(position);
+    }
     let options = eframe::NativeOptions {
         viewport,
         depth_buffer: 32,
@@ -2126,6 +2130,9 @@ pub fn run(config: ShellConfig) -> Result<(), ShellError> {
     };
     let create: eframe::AppCreator<'_> = Box::new(move |creation| {
         app.gpu = gpu::attach(creation.wgpu_render_state.as_ref());
+        if let Some(port) = probe::port_from_environment() {
+            probe::start(&creation.egui_ctx, port);
+        }
         Ok(Box::new(ShellWindow { app }))
     });
     eframe::run_native(&title, options, create)

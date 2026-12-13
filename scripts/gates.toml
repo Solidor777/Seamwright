@@ -172,3 +172,31 @@ workflow = "ci.yml"
 job = "rust"
 command = "pnpm lint:binary-size"
 tier = "push"
+
+[[gate]]
+workflow = "probe.yml"
+job = "readings"
+command = "sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers xvfb"
+tier = "ci-only"
+reason = "Installs the software Vulkan driver and a virtual display on the Linux runner; no developer machine needs it."
+
+[[gate]]
+workflow = "probe.yml"
+job = "readings"
+command = "cargo build --release"
+tier = "ci-only"
+reason = "Builds the program that the next step starts; the same build is already a push gate in ci.yml."
+
+[[gate]]
+workflow = "probe.yml"
+job = "readings"
+command = "xvfb-run -a node scripts/probe-run.mjs probe-out"
+tier = "ci-only"
+reason = "Runs only on the Linux runner under a virtual display and needs the readings it uploads."
+
+[[gate]]
+workflow = "probe.yml"
+job = "readings"
+command = "node scripts/probe-run.mjs probe-out"
+tier = "ci-only"
+reason = "Runs only on the macOS runner, which has a display session."
