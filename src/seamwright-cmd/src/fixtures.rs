@@ -13,9 +13,9 @@ use seamwright_doc::{
 
 use crate::{
     CommandContext, CommandDef, CommandError, CommandId, DockSide, FormatDef, FormatId, KeyChord,
-    MessageDef, Mod, PanelContent, PanelDef, PanelId, PanelItem, PickKind, Preview, PreviewShape,
-    Prompt, Registrar, Registry, RegistryError, Selection, Session, Tool, ToolDef, ToolError,
-    ToolId, ToolInput, ToolStep, ToolView,
+    MessageDef, Mod, PanelContent, PanelDef, PanelId, PanelItem, PickKind, PointerInput, Preview,
+    PreviewShape, Prompt, Registrar, Registry, RegistryError, Selection, Session, Tool, ToolDef,
+    ToolError, ToolId, ToolInput, ToolStep, ToolView,
 };
 
 /// A fresh, empty folder under the workspace's temporary folder, for a test that writes files.
@@ -154,9 +154,9 @@ impl Tool for SegmentTool {
         }
     }
 
-    fn preview(&self, _view: &ToolView<'_>, cursor_mm: DVec2) -> Preview {
+    fn preview(&self, _view: &ToolView<'_>, pointer: &PointerInput) -> Preview {
         let shapes = self.first.map(|first| PreviewShape::Polyline {
-            points: vec![first, cursor_mm],
+            points: vec![first, pointer.release],
             closed: false,
         });
         Preview {
@@ -200,7 +200,7 @@ impl Tool for TraceTool {
         }
     }
 
-    fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
+    fn preview(&self, _view: &ToolView<'_>, _pointer: &PointerInput) -> Preview {
         Preview::default()
     }
 

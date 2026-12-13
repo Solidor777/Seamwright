@@ -8,23 +8,25 @@
 //! constraint to a polygon edge before the gesture arrives; the tools apply the square and
 //! centre modifiers of a shape because they know which corner is first.
 
-use std::f64::consts::TAU;
 use std::sync::Arc;
 
 use glam::DVec2;
-use seamwright_doc::pattern::{PatternError, PatternGeometry, PatternKinds};
+use seamwright_doc::pattern::{ContourRole, PatternError, PatternGeometry, PatternKinds};
 use seamwright_doc::{
     Document, Message, ObjectId, ParamDef, ParamSchema, ParamValues, QualifiedName, Value,
 };
-use seamwright_geom::LENGTH_TOLERANCE;
+use seamwright_geom::{Curve, GeomError, LENGTH_TOLERANCE, Path};
 
 use crate::builtin::pattern::clipboard::{self, CMD_PASTE};
 use crate::builtin::pattern::create::{
     CENTRE, CMD_CREATE_ELLIPSE, CMD_CREATE_FREEHAND, CMD_CREATE_POLYGON, CMD_CREATE_RECTANGLE,
-    CORNER, HANDLES, HEIGHT, KIND_BEZIER, KIND_CORNER, KIND_CURVE, KINDS, SAMPLES, VERTICES, WIDTH,
-    mirror_def, name_def, pn, replication_defs, size_def, tolerance_def,
+    CORNER, HANDLES, HEIGHT, KIND_BEZIER, KIND_CORNER, KIND_CURVE, KINDS, MIRROR, MIRROR_NONE,
+    SAMPLES, TOLERANCE, VERTICES, WIDTH, ellipse_curves, freehand_curves, mirror_def, name_def,
+    number, pn, polygon_contour, rectangle_curves, replication_defs, size_def, tolerance_def,
 };
-use crate::builtin::pattern::curves::{CMD_SMOOTH_CORNER, curvature_def};
+use crate::builtin::pattern::curves::{
+    CMD_SMOOTH_CORNER, CURVATURE, curvature_def, rounded_corner,
+};
 use crate::builtin::pattern::internals::{
     CLOSED, CMD_ADD_INTERNAL_ELLIPSE, CMD_ADD_INTERNAL_POLYGON, CMD_ADD_INTERNAL_RECTANGLE,
     CMD_ADD_PERPENDICULAR_LINE, END_AT, HORIZONTAL_DISTANCE, HORIZONTAL_FROM, PIECE, SOURCE,
@@ -95,8 +97,8 @@ const LENGTH: &str = "length";
 const SIZE: &str = "size";
 /// The smallest width or height of a drawn shape, in millimetres.
 const MIN_SHAPE_MM: f64 = 0.01;
-/// The number of points of an ellipse preview outline.
-const ELLIPSE_PREVIEW_POINTS: usize = 64;
+/// The tolerance, in millimetres, that the curves of a preview are flattened to.
+const PREVIEW_TOLERANCE_MM: f64 = 0.05;
 /// The fewest samples a freehand stroke needs.
 const MIN_SAMPLES: usize = 3;
 /// The fewest vertices a closed polygon needs.
@@ -118,6 +120,22 @@ fn prompt_message(key: &str) -> Message {
 /// pick distance of the gesture.
 fn is_click(input: &PointerInput) -> bool {
     !input.dragged || input.press.distance(input.release) < input.tolerance
+}
+
+/// A preview polyline through `path` flattened to `PREVIEW_TOLERANCE_MM`, closed when `closed`.
+fn outline(path: &Path, closed: bool) -> PreviewShape {
+    PreviewShape::Polyline {
+        points: path.flatten(PREVIEW_TOLERANCE_MM),
+        closed,
+    }
+}
+
+/// The preview shape of the closed or open outline of `curves`, or none when they do not form a
+/// path.
+fn curves_outline(curves: Vec<Curve>, closed: bool) -> Option<PreviewShape> {
+    Path::new(curves, closed)
+        .ok()
+        .map(|path| outline(&path, closed))
 }
 
 /// How a drawn polygon vertex shapes the outline.
@@ -243,24 +261,64 @@ impl PolygonTool {
         }
     }
 
-    /// The step that ends the tool with the vertices placed.
-    fn finish(&self) -> ToolStep {
+    /// The options of the tool plus the polygon parameters that list `vertices`.
+    fn params_of(&self, vertices: &[Placed]) -> ParamValues {
         let mut params = self.options.clone();
         let list =
-            |item: &dyn Fn(&Placed) -> Value| Value::List(self.vertices.iter().map(item).collect());
+            |item: &dyn Fn(&Placed) -> Value| Value::List(vertices.iter().map(item).collect());
         params.insert(pn(VERTICES), list(&|vertex| Value::Point(vertex.at)));
         params.insert(
             pn(KINDS),
             list(&|vertex| Value::Choice(vertex.kind.id().to_owned())),
         );
         params.insert(pn(HANDLES), list(&|vertex| Value::Point(vertex.handle)));
+        params
+    }
+
+    /// The parameters of the command that ends the tool with the vertices placed.
+    fn params(&self) -> ParamValues {
+        let mut params = self.params_of(&self.vertices);
         self.target.apply(&mut params);
-        ToolStep::Finish(params)
+        params
+    }
+
+    /// The step that ends the tool with the vertices placed.
+    fn finish(&self) -> ToolStep {
+        ToolStep::Finish(self.params())
+    }
+
+    /// Whether the gesture `pointer` closes the outline: a click on the first vertex of a closed
+    /// outline that holds enough vertices, with no length typed.
+    fn closes(&self, pointer: &PointerInput) -> bool {
+        self.closed
+            && self.length.is_none()
+            && self.vertices.len() >= MIN_VERTICES
+            && is_click(pointer)
+            && self
+                .vertices
+                .first()
+                .is_some_and(|first| first.at.distance(pointer.press) <= pointer.tolerance)
+    }
+
+    /// The open outline through `vertices`, as the command would build it: a curve vertex at
+    /// either end is drawn as a corner, so the spline through the curve vertices ends there.
+    fn chain(&self, vertices: &[Placed]) -> Option<PreviewShape> {
+        let last = vertices.len().checked_sub(1).filter(|last| *last > 0)?;
+        let mut ends = vertices.to_vec();
+        for index in [0, last] {
+            if ends[index].kind == Kind::Curve {
+                ends[index].kind = Kind::Corner;
+            }
+        }
+        let mut params = self.params_of(&ends);
+        params.insert(pn(MIRROR), Value::Choice(MIRROR_NONE.to_owned()));
+        let contour = polygon_contour(&params, ContourRole::Outline, false).ok()?;
+        Some(outline(&contour.to_path().ok()?, false))
     }
 
     /// The vertex a click or drag `input` places: at the press, or when a length was typed, at
     /// that distance from the last vertex toward the press.
-    fn place(&mut self, input: &PointerInput) -> Result<Placed, ToolError> {
+    fn placed(&self, input: &PointerInput) -> Result<Placed, ToolError> {
         let mut at = input.press;
         if let (Some(length), Some(last)) = (self.length, self.vertices.last()) {
             let direction = input.press - last.at;
@@ -269,7 +327,6 @@ impl PolygonTool {
             }
             at = last.at + direction.normalize() * length;
         }
-        self.length = None;
         let placed = if is_click(input) {
             let kind = if input.modifiers.alt {
                 Kind::Curve
@@ -315,18 +372,32 @@ impl Tool for PolygonTool {
         }
     }
 
-    fn preview(&self, _view: &ToolView<'_>, cursor_mm: DVec2) -> Preview {
-        if self.vertices.is_empty() {
+    fn preview(&self, _view: &ToolView<'_>, pointer: &PointerInput) -> Preview {
+        if self.vertices.is_empty() && is_click(pointer) {
             return Preview::default();
         }
-        let mut points: Vec<DVec2> = self.vertices.iter().map(|vertex| vertex.at).collect();
-        let marks: Vec<PreviewShape> = points.iter().copied().map(PreviewShape::Point).collect();
-        points.push(cursor_mm);
-        let mut shapes = vec![PreviewShape::Polyline {
-            points,
-            closed: false,
-        }];
-        shapes.extend(marks);
+        let mut shapes = Vec::new();
+        let mut marks: Vec<DVec2> = self.vertices.iter().map(|vertex| vertex.at).collect();
+        if self.closes(pointer) {
+            let closed = polygon_contour(&self.params(), ContourRole::Outline, true)
+                .ok()
+                .and_then(|contour| contour.to_path().ok());
+            shapes.extend(closed.map(|path| outline(&path, true)));
+        } else if let Ok(placed) = self.placed(pointer) {
+            let mut vertices = self.vertices.clone();
+            vertices.push(placed);
+            shapes.extend(self.chain(&vertices));
+            marks.push(placed.at);
+            if placed.kind == Kind::Bezier {
+                shapes.push(PreviewShape::Polyline {
+                    points: vec![placed.at, placed.at + placed.handle],
+                    closed: false,
+                });
+            }
+        } else {
+            shapes.extend(self.chain(&self.vertices));
+        }
+        shapes.extend(marks.into_iter().map(PreviewShape::Point));
         Preview { shapes }
     }
 
@@ -336,18 +407,11 @@ impl Tool for PolygonTool {
                 if self.vertices.is_empty() {
                     self.target.choose(view, pointer.press);
                 }
-                let closes = self.closed
-                    && self.length.is_none()
-                    && self.vertices.len() >= MIN_VERTICES
-                    && is_click(&pointer)
-                    && self
-                        .vertices
-                        .first()
-                        .is_some_and(|first| first.at.distance(pointer.press) <= pointer.tolerance);
-                if closes {
+                if self.closes(&pointer) {
                     return Ok(self.finish());
                 }
-                let placed = self.place(&pointer)?;
+                let placed = self.placed(&pointer)?;
+                self.length = None;
                 self.vertices.push(placed);
                 Ok(ToolStep::Continue)
             }
@@ -399,6 +463,43 @@ struct ShapeTool {
 }
 
 impl ShapeTool {
+    /// The first and second point of the shape that the gesture `pointer` ends, in millimetres,
+    /// or none when it only stores the first corner: a drag with no corner stored runs from its
+    /// press to its release, and any gesture after the first corner ends at its press.
+    fn span(&self, pointer: &PointerInput) -> Option<(DVec2, DVec2)> {
+        match (self.first, pointer.dragged) {
+            (None, true) => Some((pointer.press, pointer.release)),
+            (None, false) => None,
+            (Some(first), _) => Some((first, pointer.press)),
+        }
+    }
+
+    /// The lower-left and upper-right corners of the shape from `first` to `second` with the
+    /// keys of `pointer` held, or the refusal for a side shorter than `MIN_SHAPE_MM`.
+    fn bounds(
+        first: DVec2,
+        second: DVec2,
+        pointer: &PointerInput,
+    ) -> Result<(DVec2, DVec2), ToolError> {
+        let modifiers = pointer.modifiers;
+        let (low, high) = Self::corners(first, second, modifiers.shift, modifiers.alt);
+        let size = high - low;
+        if size.x < MIN_SHAPE_MM || size.y < MIN_SHAPE_MM {
+            return Err(out_of_range(SIZE));
+        }
+        Ok((low, high))
+    }
+
+    /// The curves of the shape in the box from `low` to `high`, which the creation command builds
+    /// from the same box.
+    fn curves(&self, low: DVec2, high: DVec2) -> Result<Vec<Curve>, GeomError> {
+        let size = high - low;
+        match self.shape {
+            Shape::Rectangle => rectangle_curves(low, size.x, size.y),
+            Shape::Ellipse => ellipse_curves((low + high) / 2.0, size.x, size.y),
+        }
+    }
+
     /// The lower-left and upper-right corners, in millimetres, of the shape from the point
     /// `first` to the point `second`. Shift makes the sides equal by the larger of the two,
     /// keeping each side's sign; Alt makes `first` the centre.
@@ -461,33 +562,14 @@ impl Tool for ShapeTool {
         }
     }
 
-    fn preview(&self, _view: &ToolView<'_>, cursor_mm: DVec2) -> Preview {
-        let Some(first) = self.first else {
-            return Preview::default();
-        };
-        let (low, high) = (first.min(cursor_mm), first.max(cursor_mm));
-        let points = match self.shape {
-            Shape::Rectangle => vec![
-                low,
-                DVec2::new(high.x, low.y),
-                high,
-                DVec2::new(low.x, high.y),
-            ],
-            Shape::Ellipse => {
-                let (centre, radii) = ((low + high) / 2.0, (high - low) / 2.0);
-                (0..ELLIPSE_PREVIEW_POINTS)
-                    .map(|step| {
-                        let angle = TAU * step as f64 / ELLIPSE_PREVIEW_POINTS as f64;
-                        centre + radii * DVec2::new(angle.cos(), angle.sin())
-                    })
-                    .collect()
-            }
-        };
+    fn preview(&self, _view: &ToolView<'_>, pointer: &PointerInput) -> Preview {
+        let shape = self
+            .span(pointer)
+            .and_then(|(first, second)| Self::bounds(first, second, pointer).ok())
+            .and_then(|(low, high)| self.curves(low, high).ok())
+            .and_then(|curves| curves_outline(curves, true));
         Preview {
-            shapes: vec![PreviewShape::Polyline {
-                points,
-                closed: true,
-            }],
+            shapes: shape.into_iter().collect(),
         }
     }
 
@@ -499,20 +581,14 @@ impl Tool for ShapeTool {
             self.target.reset();
             self.target.choose(view, pointer.press);
         }
-        let (first, second) = match (self.first.take(), pointer.dragged) {
-            (None, true) => (pointer.press, pointer.release),
-            (None, false) => {
-                self.first = Some(pointer.press);
-                return Ok(ToolStep::Continue);
-            }
-            (Some(first), _) => (first, pointer.press),
+        let span = self.span(&pointer);
+        self.first = None;
+        let Some((first, second)) = span else {
+            self.first = Some(pointer.press);
+            return Ok(ToolStep::Continue);
         };
-        let modifiers = pointer.modifiers;
-        let (low, high) = Self::corners(first, second, modifiers.shift, modifiers.alt);
+        let (low, high) = Self::bounds(first, second, &pointer)?;
         let size = high - low;
-        if size.x < MIN_SHAPE_MM || size.y < MIN_SHAPE_MM {
-            return Err(out_of_range(SIZE));
-        }
         let mut params = self.options.clone();
         params.insert(pn(WIDTH), Value::mm(size.x));
         params.insert(pn(HEIGHT), Value::mm(size.y));
@@ -546,8 +622,15 @@ impl Tool for FreehandTool {
         }
     }
 
-    fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
-        Preview::default()
+    fn preview(&self, _view: &ToolView<'_>, pointer: &PointerInput) -> Preview {
+        let shape = (pointer.dragged && pointer.samples.len() >= MIN_SAMPLES)
+            .then(|| number(&self.options, TOLERANCE).ok())
+            .flatten()
+            .and_then(|tolerance| freehand_curves(&pointer.samples, tolerance).ok())
+            .and_then(|curves| curves_outline(curves, true));
+        Preview {
+            shapes: shape.into_iter().collect(),
+        }
     }
 
     fn input(&mut self, _view: &ToolView<'_>, input: ToolInput) -> Result<ToolStep, ToolError> {
@@ -582,7 +665,7 @@ impl Tool for PasteHereTool {
         }
     }
 
-    fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
+    fn preview(&self, _view: &ToolView<'_>, _pointer: &PointerInput) -> Preview {
         Preview::default()
     }
 
@@ -629,7 +712,7 @@ impl Tool for PerpendicularTool {
         }
     }
 
-    fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
+    fn preview(&self, _view: &ToolView<'_>, _pointer: &PointerInput) -> Preview {
         Preview::default()
     }
 
@@ -700,15 +783,18 @@ impl Tool for RoundCornerTool {
         }
     }
 
-    fn preview(&self, _view: &ToolView<'_>, cursor_mm: DVec2) -> Preview {
-        match self.corner {
-            Some((_, at)) => Preview {
-                shapes: vec![PreviewShape::Polyline {
-                    points: vec![at, cursor_mm],
-                    closed: false,
-                }],
-            },
-            None => Preview::default(),
+    fn preview(&self, view: &ToolView<'_>, pointer: &PointerInput) -> Preview {
+        let shape = self
+            .corner
+            .and_then(|(corner, at)| {
+                let length = at.distance(pointer.press);
+                let curvature = number(&self.options, CURVATURE).ok()?;
+                (length.is_finite() && length >= LENGTH_TOLERANCE)
+                    .then(|| rounded_corner(view.document(), corner, length, curvature))?
+            })
+            .and_then(|curve| curves_outline(vec![curve], false));
+        Preview {
+            shapes: shape.into_iter().collect(),
         }
     }
 

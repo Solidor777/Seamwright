@@ -6,13 +6,14 @@ use seamwright_doc::pattern::{PatternError, PatternGeometry, SegmentShape};
 use seamwright_doc::{ParamName, ParamValues, Value};
 use seamwright_geom::ParamCurve;
 
-use super::{TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_POLYGON, TOOL_RECTANGLE};
+use super::{PREVIEW_TOLERANCE_MM, TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_POLYGON, TOOL_RECTANGLE};
 use crate::builtin::pattern::fixtures::{
     geometry, internal_bounds, last_internal, outline_segment, pattern_session, piece_200x100,
     point_at, run, set_selected, vertex,
 };
 use crate::{
-    KeyChord, Modifiers, PointerInput, Session, ToolError, ToolId, ToolInput, ToolProgress,
+    KeyChord, Modifiers, PointerInput, PreviewShape, Session, ToolError, ToolId, ToolInput,
+    ToolProgress,
 };
 
 /// The pick distance of every gesture these tests send, in millimetres.
@@ -54,14 +55,85 @@ fn drag(from: DVec2, to: DVec2, modifiers: Modifiers) -> ToolInput {
 
 /// A drag through `points`, with every point a sample.
 fn stroke(points: &[DVec2]) -> ToolInput {
-    ToolInput::Pointer(PointerInput {
+    ToolInput::Pointer(stroke_pointer(points))
+}
+
+/// The gesture of a drag through `points`, with every point a sample.
+fn stroke_pointer(points: &[DVec2]) -> PointerInput {
+    PointerInput {
         press: points[0],
         release: points[points.len() - 1],
         samples: points.to_vec(),
         dragged: true,
         modifiers: Modifiers::default(),
         tolerance: TOLERANCE_MM,
+    }
+}
+
+/// A gesture with the button held from `press` to `release` and `modifiers` held.
+fn held(press: DVec2, release: DVec2, modifiers: Modifiers) -> PointerInput {
+    PointerInput {
+        press,
+        release,
+        samples: Vec::new(),
+        dragged: true,
+        modifiers,
+        tolerance: TOLERANCE_MM,
+    }
+}
+
+/// The cursor at `at` with `modifiers` held and no button down.
+fn cursor(at: DVec2, modifiers: Modifiers) -> PointerInput {
+    let mut pointer = PointerInput::click(at, TOLERANCE_MM);
+    pointer.modifiers = modifiers;
+    pointer
+}
+
+/// Every combination of Shift and Alt.
+fn modifier_sets() -> [Modifiers; 4] {
+    [(false, false), (true, false), (false, true), (true, true)].map(|(shift, alt)| Modifiers {
+        shift,
+        alt,
+        ..Modifiers::default()
     })
+}
+
+/// The polylines of the running tool's preview of `pointer`, each with whether it closes.
+fn preview_lines(session: &Session, pointer: &PointerInput) -> Vec<(Vec<DVec2>, bool)> {
+    session
+        .tool_preview(pointer)
+        .unwrap()
+        .shapes
+        .into_iter()
+        .filter_map(|shape| match shape {
+            PreviewShape::Polyline { points, closed } => Some((points, closed)),
+            PreviewShape::Point(_) => None,
+        })
+        .collect()
+}
+
+/// The outline of the first piece of `session`, flattened as a preview is.
+fn created_outline(session: &Session) -> Vec<DVec2> {
+    pieces_of(session).pieces()[0]
+        .outline
+        .path
+        .flatten(PREVIEW_TOLERANCE_MM)
+}
+
+/// Asserts that `preview` and `outline` hold the same points, in any order, within a micron.
+fn assert_same_outline(preview: &[DVec2], outline: &[DVec2]) {
+    assert_eq!(preview.len(), outline.len());
+    assert_on_outline(preview, outline);
+}
+
+/// Asserts that every point of `preview` lies within a micron of a point of `outline`.
+fn assert_on_outline(preview: &[DVec2], outline: &[DVec2]) {
+    for point in preview {
+        assert!(
+            outline.iter().any(|other| other.distance(*point) < 1e-3),
+            "{point} is not on the created outline"
+        );
+    }
 }
 
 /// The geometry of the active document of `session`, for the tests that read pieces.
@@ -247,14 +319,108 @@ fn a_zero_size_shape_is_rejected_and_the_tool_continues() {
     assert_point_close(b.max, dvec2(40.0, 20.0), 1e-9);
 }
 
-/// The rectangle preview follows the cursor from the stored corner.
+/// A rectangle or ellipse held in a drag previews the outline that releasing creates, for each
+/// combination of Shift and Alt.
 #[test]
-fn the_shape_preview_runs_from_the_first_corner_to_the_cursor() {
-    let mut s = started(TOOL_RECTANGLE);
-    assert!(s.tool_preview(dvec2(5.0, 5.0)).unwrap().shapes.is_empty());
+fn a_held_shape_drag_previews_the_outline_its_release_creates() {
+    for id in [TOOL_RECTANGLE, TOOL_ELLIPSE] {
+        for modifiers in modifier_sets() {
+            let mut s = started(id);
+            let pointer = held(dvec2(10.0, 10.0), dvec2(110.0, 60.0), modifiers);
+            let lines = preview_lines(&s, &pointer);
+            assert_eq!(lines.len(), 1, "{id} {modifiers:?}");
+            assert!(lines[0].1);
+            s.tool_input(ToolInput::Pointer(pointer)).unwrap();
+            assert_same_outline(&lines[0].0, &created_outline(&s));
+        }
+    }
+}
+
+/// A rectangle or ellipse with its first corner clicked previews the outline that the second click
+/// creates, for each combination of Shift and Alt.
+#[test]
+fn a_shape_between_clicks_previews_the_outline_the_second_click_creates() {
+    for id in [TOOL_RECTANGLE, TOOL_ELLIPSE] {
+        for modifiers in modifier_sets() {
+            let mut s = started(id);
+            assert!(preview_lines(&s, &cursor(dvec2(5.0, 5.0), modifiers)).is_empty());
+            s.tool_input(click(dvec2(0.0, 0.0))).unwrap();
+            let pointer = cursor(dvec2(30.0, 50.0), modifiers);
+            let lines = preview_lines(&s, &pointer);
+            assert_eq!(lines.len(), 1, "{id} {modifiers:?}");
+            s.tool_input(ToolInput::Pointer(pointer)).unwrap();
+            assert_same_outline(&lines[0].0, &created_outline(&s));
+        }
+    }
+}
+
+/// The internal rectangle and ellipse previews are the shapes the release adds, with Shift and
+/// Alt.
+#[test]
+fn a_held_internal_shape_previews_the_contour_its_release_adds() {
+    for id in ["pattern.internal_rectangle", "pattern.internal_ellipse"] {
+        for modifiers in modifier_sets() {
+            let mut s = pattern_session();
+            let piece = piece_200x100(&mut s);
+            s.start_tool(&tool(id), &ParamValues::new()).unwrap();
+            let pointer = held(dvec2(80.0, 30.0), dvec2(110.0, 50.0), modifiers);
+            let lines = preview_lines(&s, &pointer);
+            assert_eq!(lines.len(), 1, "{id} {modifiers:?}");
+            s.tool_input(ToolInput::Pointer(pointer)).unwrap();
+            let created = last_internal(&s, piece).path.flatten(PREVIEW_TOLERANCE_MM);
+            assert_same_outline(&lines[0].0, &created);
+        }
+    }
+}
+
+/// A polygon drag previews the segment to the new vertex as the curve its handle makes, and the
+/// handle arm; the curve lies on the outline that the finished polygon holds.
+#[test]
+fn a_held_polygon_drag_previews_the_curve_its_release_creates() {
+    let mut s = started(TOOL_POLYGON);
+    for at in [dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(100.0, 100.0)] {
+        s.tool_input(click(at)).unwrap();
+    }
+    let pointer = held(dvec2(0.0, 100.0), dvec2(-30.0, 100.0), Modifiers::default());
+    let lines = preview_lines(&s, &pointer);
+    assert_eq!(lines.len(), 2);
+    let (chain, arm) = (&lines[0].0, &lines[1].0);
+    assert!(!lines[0].1);
+    assert_eq!(arm, &[dvec2(0.0, 100.0), dvec2(-30.0, 100.0)]);
+    s.tool_input(ToolInput::Pointer(pointer)).unwrap();
+    assert_eq!(
+        s.tool_input(click(dvec2(0.2, 0.1))).unwrap(),
+        ToolProgress::Finished
+    );
+    let outline = created_outline(&s);
+    assert!(chain.len() > 4, "the last segment is drawn as a curve");
+    assert_on_outline(chain, &outline);
+}
+
+/// A polygon between clicks previews the corner or the Alt curve point a click places, and the
+/// closing click previews the closed outline it creates.
+#[test]
+fn a_polygon_between_clicks_previews_the_vertex_a_click_places() {
+    let mut s = started(TOOL_POLYGON);
+    assert!(preview_lines(&s, &cursor(dvec2(5.0, 5.0), Modifiers::default())).is_empty());
     s.tool_input(click(dvec2(0.0, 0.0))).unwrap();
-    let preview = s.tool_preview(dvec2(30.0, 20.0)).unwrap();
-    assert_eq!(preview.shapes.len(), 1);
+    s.tool_input(click(dvec2(100.0, 0.0))).unwrap();
+    let alt = Modifiers {
+        alt: true,
+        ..Modifiers::default()
+    };
+    let curved = preview_lines(&s, &cursor(dvec2(120.0, 50.0), alt));
+    assert_eq!(curved.len(), 1);
+    assert_eq!(curved[0].0.first(), Some(&dvec2(0.0, 0.0)));
+    assert_eq!(curved[0].0.last(), Some(&dvec2(120.0, 50.0)));
+    s.tool_input(click_with(dvec2(120.0, 50.0), alt)).unwrap();
+    s.tool_input(click(dvec2(100.0, 100.0))).unwrap();
+    let closing = cursor(dvec2(0.2, 0.1), Modifiers::default());
+    let lines = preview_lines(&s, &closing);
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].1);
+    s.tool_input(ToolInput::Pointer(closing)).unwrap();
+    assert_same_outline(&lines[0].0, &created_outline(&s));
 }
 
 /// The freehand tool finishes with its samples.
@@ -269,6 +435,26 @@ fn the_freehand_tool_finishes_with_its_samples() {
         .collect();
     assert_eq!(s.tool_input(stroke(&ring)).unwrap(), ToolProgress::Finished);
     assert_eq!(pieces_of(&s).pieces().len(), 1);
+}
+
+/// A freehand stroke previews the outline its command fits through the samples so far.
+#[test]
+fn a_held_freehand_stroke_previews_the_outline_its_release_creates() {
+    let mut s = started(TOOL_FREEHAND);
+    let ring: Vec<DVec2> = (0..120)
+        .map(|i| {
+            let a = f64::from(i) * std::f64::consts::TAU / 120.0;
+            dvec2(40.0 * a.cos(), 40.0 * a.sin())
+        })
+        .collect();
+    let pointer = stroke_pointer(&ring);
+    let lines = preview_lines(&s, &pointer);
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].1);
+    s.tool_input(ToolInput::Pointer(pointer)).unwrap();
+    assert_same_outline(&lines[0].0, &created_outline(&s));
+    let short = started(TOOL_FREEHAND);
+    assert!(preview_lines(&short, &stroke_pointer(&ring[..2])).is_empty());
 }
 
 /// A click or a short stroke is refused by the freehand tool, which keeps running.
@@ -579,6 +765,33 @@ fn the_round_corner_tool_uses_the_typed_length() {
         geometry(&s).piece(piece).unwrap().outline.vertices().len(),
         6
     );
+}
+
+/// The round corner tool previews the Bezier its length would join the cuts with, and nothing for a
+/// length the command refuses.
+#[test]
+fn the_round_corner_preview_is_the_curve_the_click_creates() {
+    let mut s = pattern_session();
+    let piece = piece_200x100(&mut s);
+    let corner = vertex(&s, piece, 1);
+    s.start_tool(&tool("pattern.round_corner"), &ParamValues::new())
+        .unwrap();
+    s.tool_input(ToolInput::Object(corner)).unwrap();
+    let at = point_at(&s, corner);
+    let pointer = cursor(at + dvec2(0.0, 20.0), Modifiers::default());
+    let lines = preview_lines(&s, &pointer);
+    assert_eq!(lines.len(), 1);
+    assert!(!lines[0].1);
+    assert!(lines[0].0.len() > 2);
+    assert!(preview_lines(&s, &cursor(at + dvec2(0.0, 500.0), Modifiers::default())).is_empty());
+    s.tool_input(ToolInput::Pointer(pointer)).unwrap();
+    let outline = geometry(&s)
+        .piece(piece)
+        .unwrap()
+        .outline
+        .path
+        .flatten(PREVIEW_TOLERANCE_MM);
+    assert_on_outline(&lines[0].0, &outline);
 }
 
 /// The Freehand Piece tool's default shortcut is Shift+F, so that F is free for the view focus

@@ -78,7 +78,7 @@ pub(super) const KIND_CURVE: &str = "curve";
 /// The vertex kind that is a smooth node with a handle.
 pub(super) const KIND_BEZIER: &str = "bezier";
 /// The mirror choice that draws no reflection.
-const MIRROR_NONE: &str = "none";
+pub(super) const MIRROR_NONE: &str = "none";
 /// The mirror choice that reflects across the line through the first and last vertex.
 const MIRROR_LOCAL: &str = "local";
 /// The mirror choice that reflects across the horizontal line through the first vertex.
@@ -828,19 +828,20 @@ fn spiral_outline(inner: &[Curve], outer: &[Curve]) -> Result<Vec<Curve>, GeomEr
     Ok(chain)
 }
 
-/// The freehand command.
-fn create_freehand(
-    context: &mut CommandContext<'_>,
-    params: &ParamValues,
-) -> Result<(), CommandError> {
-    let tolerance = number(params, TOLERANCE)?;
+/// The closed outline that the freehand command fits through `samples`, in millimetres, within
+/// `tolerance` millimetres: samples closer than a tenth of the tolerance to the previous kept one
+/// are dropped, and fewer than three kept samples give `TooFewPoints`.
+pub(super) fn freehand_curves(
+    samples: &[DVec2],
+    tolerance: f64,
+) -> Result<Vec<Curve>, CommandError> {
     let mut kept: Vec<DVec2> = Vec::new();
-    for sample in point_list(params, SAMPLES)? {
+    for sample in samples {
         if kept
             .last()
-            .is_none_or(|last| last.distance(sample) >= tolerance / 10.0)
+            .is_none_or(|last| last.distance(*sample) >= tolerance / 10.0)
         {
-            kept.push(sample);
+            kept.push(*sample);
         }
     }
     if kept.len() < 3 {
@@ -850,11 +851,20 @@ fn create_freehand(
         }
         .into());
     }
-    let curves: Vec<Curve> = fit_cubics(&kept, tolerance, true)
+    Ok(fit_cubics(&kept, tolerance, true)
         .map_err(geometry_refused)?
         .into_iter()
         .map(Curve::Cubic)
-        .collect();
+        .collect())
+}
+
+/// The freehand command.
+fn create_freehand(
+    context: &mut CommandContext<'_>,
+    params: &ParamValues,
+) -> Result<(), CommandError> {
+    let tolerance = number(params, TOLERANCE)?;
+    let curves = freehand_curves(&point_list(params, SAMPLES)?, tolerance)?;
     let outline =
         ContourDesc::from_curves(ContourRole::Outline, true, &curves).map_err(geometry_refused)?;
     create_piece(context, params, outline)

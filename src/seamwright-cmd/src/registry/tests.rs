@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use glam::DVec2;
 use seamwright_doc::{
     CatalogError, KindId, KindSchema, Message, Namespace, ParamDef, ParamName, ParamSchema,
     ParamType, ParamValues, native,
@@ -13,7 +12,8 @@ use super::*;
 use crate::AfterEditFn;
 use crate::fixtures::{GeoMod, cmd, qn};
 use crate::{
-    DockSide, PanelContent, Preview, Prompt, ReadFn, Tool, ToolError, ToolInput, ToolStep, ToolView,
+    DockSide, PanelContent, PointerInput, Preview, Prompt, ReadFn, Tool, ToolError, ToolInput,
+    ToolStep, ToolView,
 };
 
 /// A command that does nothing, with the id `id`.
@@ -382,7 +382,7 @@ impl Tool for IdleTool {
         }
     }
 
-    fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
+    fn preview(&self, _view: &ToolView<'_>, _pointer: &PointerInput) -> Preview {
         Preview::default()
     }
 
