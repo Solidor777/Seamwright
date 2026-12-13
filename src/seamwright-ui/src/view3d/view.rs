@@ -238,8 +238,10 @@ pub(super) struct View3dView {
     menu_press: Option<Pos2>,
     /// What the context menu is on.
     menu: MenuOn,
-    /// The pin the first click of the pin tool started, until the second click or a cancel.
-    started: Option<StartedPin>,
+    /// The pin the first click of the pin tool started, with the document it was started in, until
+    /// the second click or a cancel. It is dropped when another document is active or its piece
+    /// is gone from the document.
+    started: Option<(DocumentHandle, StartedPin)>,
 }
 
 /// The view state after a drag moved the pointer to `pos` (screen points), computed from the state
@@ -965,7 +967,16 @@ impl PanelView for View3dView {
         let handle = cx.session().active();
         let snapshot = handle.and_then(|handle| self.sim.snapshot(handle));
         self.running = handle.is_some_and(|handle| self.sim.is_running(handle));
-        if !self.shared.pin_on() {
+        let piece_present = |piece: ObjectId| {
+            cx.session()
+                .active_document()
+                .is_some_and(|open| open.editor().document().object(piece).is_some())
+        };
+        if !self.shared.pin_on()
+            || self.started.as_ref().is_some_and(|(owner, started)| {
+                Some(*owner) != handle || !piece_present(started.piece)
+            })
+        {
             self.started = None;
         }
 
@@ -1046,10 +1057,11 @@ impl PanelView for View3dView {
             .as_ref()
             .zip(response.hover_pos())
             .zip(self.built.as_ref())
-            .map(|((started, at), built)| {
+            .and_then(|(((_, started), at), built)| {
+                let spot = self.cloth.spot(started.piece, started.anchor)?;
                 let ray = camera.ray(local(at), viewport);
-                let end = second_click(&self.cloth, &built.solids, started, view_direction, &ray);
-                (started.spot, end.world)
+                let end = second_click(&self.cloth, &built.solids, spot, view_direction, &ray);
+                Some((spot, end.world))
             });
         self.refresh_scene(
             gizmo,
@@ -1071,18 +1083,20 @@ impl PanelView for View3dView {
                     .session()
                     .active_document()
                     .map(|open| open.editor().document());
-                if let Some(started) = self.started.take() {
-                    let end =
-                        second_click(&self.cloth, &built.solids, &started, view_direction, &ray);
-                    let params = ParamValues::from([
-                        (name("piece"), Value::Ref(Some(started.piece))),
-                        (name("anchor"), Value::Point(started.anchor)),
-                        (name("to"), Value::Ref(end.to)),
-                        (name("at"), Value::Point3(end.at)),
-                    ]);
-                    let command = CommandId::parse(CMD_ADD_PIN)
-                        .expect("the command id constant is a qualified name");
-                    cx.run_command(command, params, None);
+                if let Some((_, started)) = self.started.take() {
+                    if let Some(spot) = self.cloth.spot(started.piece, started.anchor) {
+                        let end =
+                            second_click(&self.cloth, &built.solids, spot, view_direction, &ray);
+                        let params = ParamValues::from([
+                            (name("piece"), Value::Ref(Some(started.piece))),
+                            (name("anchor"), Value::Point(started.anchor)),
+                            (name("to"), Value::Ref(end.to)),
+                            (name("at"), Value::Point3(end.at)),
+                        ]);
+                        let command = CommandId::parse(CMD_ADD_PIN)
+                            .expect("the command id constant is a qualified name");
+                        cx.run_command(command, params, None);
+                    }
                 } else {
                     match document.and_then(|document| {
                         first_click(&self.cloth, document, &built.solids, &ray)
@@ -1090,7 +1104,9 @@ impl PanelView for View3dView {
                         Some(PinClick::Select(pin)) => {
                             cx.set_selection(Selection::from_ids([pin]));
                         }
-                        Some(PinClick::Start(started)) => self.started = Some(started),
+                        Some(PinClick::Start(started)) => {
+                            self.started = handle.map(|handle| (handle, started));
+                        }
                         None => {}
                     }
                 }
