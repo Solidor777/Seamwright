@@ -309,7 +309,6 @@ pub struct ShellApp {
     /// What the canvas commands, the canvas views and the shell share.
     canvas: CanvasShared,
     /// What the 3D view reported in its last frame.
-    #[cfg(test)]
     view3d: View3dShared,
     /// The cloth runs of the open documents.
     sim: SimControl,
@@ -541,7 +540,6 @@ impl ShellApp {
             ui_registry,
             bus,
             canvas,
-            #[cfg(test)]
             view3d,
             sim,
             #[cfg(test)]
@@ -2107,7 +2105,6 @@ impl ShellApp {
     }
 
     /// What the canvas drew in its last frame, or `None` before the first frame.
-    #[cfg(test)]
     pub(crate) fn canvas_status(&self) -> Option<crate::canvas::CanvasStatus> {
         self.canvas.status()
     }
@@ -2132,6 +2129,11 @@ impl ShellApp {
     #[cfg(test)]
     pub(crate) fn view3d_grab_held(&self) -> bool {
         self.view3d.grab_held()
+    }
+
+    /// What the 3D view shares with its commands.
+    pub(crate) fn view3d(&self) -> &View3dShared {
+        &self.view3d
     }
 
     /// The screen rectangle the 3D view drew in last frame, or `None` before its first frame.

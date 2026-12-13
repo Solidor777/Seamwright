@@ -88,7 +88,8 @@ pub(crate) use navigation::{ACTUAL_ZOOM, wheel_factor};
 pub(crate) use select::{CLICK_SLOP_POINTS, DOUBLE_CLICK_SECONDS};
 pub(crate) use settings::{CANVAS_FILE, CANVAS_TAG, CanvasSettings};
 #[cfg(test)]
-pub(crate) use shared::{Backend, CanvasStatus};
+pub(crate) use shared::Backend;
+pub(crate) use shared::CanvasStatus;
 pub(crate) use shared::{CanvasMode, CanvasRequest, CanvasShared};
 #[cfg(test)]
 pub(crate) use transform_frame::rotate_handle;

@@ -49,6 +49,7 @@ mod view;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use cloth::ClothLayer;
 pub(crate) use commands::{
     CMD_AXES_RELATIVE, CMD_AXES_WORLD, CMD_DISPLAY_LIT, CMD_DISPLAY_SHADED, CMD_DISPLAY_WIREFRAME,
     CMD_PIVOT_ORIGIN, CMD_PIVOT_SELECTION, CMD_PIVOT_SMART, CMD_PROJECTION_ORTHOGRAPHIC,
@@ -90,6 +91,10 @@ const PARAM_VIEW: &str = "view";
 struct State {
     /// The rectangle of the last frame, or `None` before the first frame.
     rect: Option<egui::Rect>,
+    /// The window layer the view drew in last.
+    layer: Option<egui::LayerId>,
+    /// The number of the pass that drew the view last, from `egui::Context::cumulative_pass_nr`.
+    frame: u64,
     /// What the gizmo does to the selection.
     mode: GizmoMode,
     /// Whether the Transform tool is on, which is when the gizmo shows.
@@ -108,6 +113,8 @@ impl Default for State {
     fn default() -> State {
         State {
             rect: None,
+            layer: None,
+            frame: 0,
             mode: GizmoMode::Move,
             tool_on: false,
             pin_on: false,
@@ -130,9 +137,20 @@ impl View3dShared {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Records the screen rectangle the view drew in, in points.
-    pub(crate) fn set_rect(&self, rect: egui::Rect) {
-        self.inner().rect = Some(rect);
+    /// Records the screen rectangle the view drew in, in points, the window layer it drew in and
+    /// the number of the drawing pass.
+    pub(crate) fn set_shown(&self, rect: egui::Rect, layer: egui::LayerId, frame: u64) {
+        let mut state = self.inner();
+        state.rect = Some(rect);
+        state.layer = Some(layer);
+        state.frame = frame;
+    }
+
+    /// The rectangle, window layer and pass number of the view's last drawing, or `None` before
+    /// its first frame.
+    pub(crate) fn shown(&self) -> Option<(egui::Rect, egui::LayerId, u64)> {
+        let state = self.inner();
+        Some((state.rect?, state.layer?, state.frame))
     }
 
     /// The rectangle of the last frame, or `None` before the first frame.

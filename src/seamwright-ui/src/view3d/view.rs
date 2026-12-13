@@ -942,7 +942,8 @@ impl PanelView for View3dView {
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), sense);
         let response = response.accessible_name(label);
         crate::control::mark_panel(&response);
-        self.shared.set_rect(rect);
+        self.shared
+            .set_shown(rect, ui.layer_id(), ui.ctx().cumulative_pass_nr());
         self.follow_document(cx);
         if cx.take_frame_request() {
             self.frame_selection(cx, f64::from(rect.width() / rect.height()));
