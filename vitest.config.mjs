@@ -13,6 +13,9 @@ export default defineConfig({
     // remaining-work test) instead of mocking the process boundary, so wall-clock cost scales with
     // host process-spawn speed. 12000ms is the measured slowest test (2887ms) x4 for the slowest
     // supported CI runner.
+    // Half of the logical processors, resolved by vitest on each machine, so the script tests leave
+    // the rest of the machine to the user's programs.
+    maxWorkers: "50%",
     testTimeout: 12000,
     hookTimeout: 12000,
   },
