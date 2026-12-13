@@ -574,17 +574,16 @@ impl Tool for ShapeTool {
     }
 
     fn preview(&self, _view: &ToolView<'_>, pointer: &PointerInput) -> Preview {
-        let path = self
+        let copies = self
             .span(pointer)
             .and_then(|(first, second)| Self::bounds(first, second, pointer).ok())
             .and_then(|(low, high)| self.curves(low, high).ok())
-            .and_then(|curves| Path::new(curves, true).ok());
-        let Some(path) = path else {
+            .and_then(|curves| Path::new(curves, true).ok())
+            .and_then(|path| Some((replica_offsets_of(&self.options, &path).ok()?, path)));
+        let Some((offsets, path)) = copies else {
             return Preview::default();
         };
         let points = path.flatten(PREVIEW_TOLERANCE_MM);
-        let offsets =
-            replica_offsets_of(&self.options, &path).unwrap_or_else(|_| vec![DVec2::ZERO]);
         Preview {
             shapes: offsets
                 .into_iter()
