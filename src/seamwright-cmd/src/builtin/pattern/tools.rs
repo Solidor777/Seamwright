@@ -20,9 +20,10 @@ use seamwright_geom::{Curve, GeomError, LENGTH_TOLERANCE, Path};
 use crate::builtin::pattern::clipboard::{self, CMD_PASTE};
 use crate::builtin::pattern::create::{
     CENTRE, CMD_CREATE_ELLIPSE, CMD_CREATE_FREEHAND, CMD_CREATE_POLYGON, CMD_CREATE_RECTANGLE,
-    CORNER, HANDLES, HEIGHT, KIND_BEZIER, KIND_CORNER, KIND_CURVE, KINDS, MIRROR, MIRROR_NONE,
-    SAMPLES, TOLERANCE, VERTICES, WIDTH, ellipse_curves, freehand_curves, mirror_def, name_def,
-    number, pn, polygon_contour, rectangle_curves, replication_defs, size_def, tolerance_def,
+    CORNER, HANDLES, HEIGHT, KIND_BEZIER, KIND_CORNER, KIND_CURVE, KINDS, SAMPLES, TOLERANCE,
+    VERTICES, WIDTH, ellipse_curves, freehand_curves, mirror_def, name_def, number, pn,
+    polygon_contour, rectangle_curves, replica_offsets_of, replication_defs, size_def,
+    tolerance_def,
 };
 use crate::builtin::pattern::curves::{
     CMD_SMOOTH_CORNER, CURVATURE, curvature_def, rounded_corner,
@@ -300,8 +301,22 @@ impl PolygonTool {
                 .is_some_and(|first| first.at.distance(pointer.press) <= pointer.tolerance)
     }
 
-    /// The open outline through `vertices`, as the command would build it: a curve vertex at
-    /// either end is drawn as a corner, so the spline through the curve vertices ends there.
+    /// The outline finishing with `vertices` creates. A closed tool with at least
+    /// `MIN_VERTICES` vertices gives the closed outline of the command, mirror and curve
+    /// vertices at the ends included. With fewer, or for an open line, finishing creates no
+    /// such outline (the command refuses, or refuses a curve vertex at an end), so the open
+    /// chain through the vertices is shown, mirrored as the command mirrors it.
+    fn finished(&self, vertices: &[Placed]) -> Option<PreviewShape> {
+        if self.closed && vertices.len() >= MIN_VERTICES {
+            let params = self.params_of(vertices);
+            let contour = polygon_contour(&params, ContourRole::Outline, true).ok()?;
+            return Some(outline(&contour.to_path().ok()?, true));
+        }
+        self.chain(vertices)
+    }
+
+    /// The open outline through `vertices`, mirrored by the tool's mirror option: a curve
+    /// vertex at either end is drawn as a corner, because an open chain cannot end in one.
     fn chain(&self, vertices: &[Placed]) -> Option<PreviewShape> {
         let last = vertices.len().checked_sub(1).filter(|last| *last > 0)?;
         let mut ends = vertices.to_vec();
@@ -310,8 +325,7 @@ impl PolygonTool {
                 ends[index].kind = Kind::Corner;
             }
         }
-        let mut params = self.params_of(&ends);
-        params.insert(pn(MIRROR), Value::Choice(MIRROR_NONE.to_owned()));
+        let params = self.params_of(&ends);
         let contour = polygon_contour(&params, ContourRole::Outline, false).ok()?;
         Some(outline(&contour.to_path().ok()?, false))
     }
@@ -379,14 +393,11 @@ impl Tool for PolygonTool {
         let mut shapes = Vec::new();
         let mut marks: Vec<DVec2> = self.vertices.iter().map(|vertex| vertex.at).collect();
         if self.closes(pointer) {
-            let closed = polygon_contour(&self.params(), ContourRole::Outline, true)
-                .ok()
-                .and_then(|contour| contour.to_path().ok());
-            shapes.extend(closed.map(|path| outline(&path, true)));
+            shapes.extend(self.finished(&self.vertices));
         } else if let Ok(placed) = self.placed(pointer) {
             let mut vertices = self.vertices.clone();
             vertices.push(placed);
-            shapes.extend(self.chain(&vertices));
+            shapes.extend(self.finished(&vertices));
             marks.push(placed.at);
             if placed.kind == Kind::Bezier {
                 shapes.push(PreviewShape::Polyline {
@@ -395,7 +406,7 @@ impl Tool for PolygonTool {
                 });
             }
         } else {
-            shapes.extend(self.chain(&self.vertices));
+            shapes.extend(self.finished(&self.vertices));
         }
         shapes.extend(marks.into_iter().map(PreviewShape::Point));
         Preview { shapes }
@@ -563,13 +574,25 @@ impl Tool for ShapeTool {
     }
 
     fn preview(&self, _view: &ToolView<'_>, pointer: &PointerInput) -> Preview {
-        let shape = self
+        let path = self
             .span(pointer)
             .and_then(|(first, second)| Self::bounds(first, second, pointer).ok())
             .and_then(|(low, high)| self.curves(low, high).ok())
-            .and_then(|curves| curves_outline(curves, true));
+            .and_then(|curves| Path::new(curves, true).ok());
+        let Some(path) = path else {
+            return Preview::default();
+        };
+        let points = path.flatten(PREVIEW_TOLERANCE_MM);
+        let offsets =
+            replica_offsets_of(&self.options, &path).unwrap_or_else(|_| vec![DVec2::ZERO]);
         Preview {
-            shapes: shape.into_iter().collect(),
+            shapes: offsets
+                .into_iter()
+                .map(|offset| PreviewShape::Polyline {
+                    points: points.iter().map(|point| *point + offset).collect(),
+                    closed: true,
+                })
+                .collect(),
         }
     }
 

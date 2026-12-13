@@ -385,7 +385,7 @@ fn a_held_polygon_drag_previews_the_curve_its_release_creates() {
     let lines = preview_lines(&s, &pointer);
     assert_eq!(lines.len(), 2);
     let (chain, arm) = (&lines[0].0, &lines[1].0);
-    assert!(!lines[0].1);
+    assert!(lines[0].1);
     assert_eq!(arm, &[dvec2(0.0, 100.0), dvec2(-30.0, 100.0)]);
     s.tool_input(ToolInput::Pointer(pointer)).unwrap();
     assert_eq!(
@@ -394,7 +394,7 @@ fn a_held_polygon_drag_previews_the_curve_its_release_creates() {
     );
     let outline = created_outline(&s);
     assert!(chain.len() > 4, "the last segment is drawn as a curve");
-    assert_on_outline(chain, &outline);
+    assert_same_outline(chain, &outline);
 }
 
 /// A polygon between clicks previews the corner or the Alt curve point a click places, and the
@@ -411,8 +411,7 @@ fn a_polygon_between_clicks_previews_the_vertex_a_click_places() {
     };
     let curved = preview_lines(&s, &cursor(dvec2(120.0, 50.0), alt));
     assert_eq!(curved.len(), 1);
-    assert_eq!(curved[0].0.first(), Some(&dvec2(0.0, 0.0)));
-    assert_eq!(curved[0].0.last(), Some(&dvec2(120.0, 50.0)));
+    assert!(curved[0].1, "three vertices preview the closed outline");
     s.tool_input(click_with(dvec2(120.0, 50.0), alt)).unwrap();
     s.tool_input(click(dvec2(100.0, 100.0))).unwrap();
     let closing = cursor(dvec2(0.2, 0.1), Modifiers::default());
@@ -804,4 +803,116 @@ fn freehand_piece_is_on_shift_f() {
         def.default_shortcut,
         Some(KeyChord::parse("Shift+F").unwrap())
     );
+}
+
+/// The tool options that make `count` copies, `interval` millimetres apart along the x axis.
+fn copies(count: i64, interval: f64) -> ParamValues {
+    let mut options = ParamValues::new();
+    options.insert(pn("count"), Value::Int(count));
+    options.insert(pn("interval"), Value::mm(interval));
+    options
+}
+
+/// The outlines of every piece of `session`, in creation order, flattened as a preview is.
+fn created_outlines(session: &Session) -> Vec<Vec<DVec2>> {
+    pieces_of(session)
+        .pieces()
+        .iter()
+        .map(|piece| piece.outline.path.flatten(PREVIEW_TOLERANCE_MM))
+        .collect()
+}
+
+/// A rectangle or ellipse tool with a copy count above one previews every copy its release
+/// creates, where it creates them.
+#[test]
+fn a_shape_drag_previews_every_copy_its_release_creates() {
+    for id in [TOOL_RECTANGLE, TOOL_ELLIPSE] {
+        let mut s = pattern_session();
+        s.start_tool(&tool(id), &copies(3, 15.0)).unwrap();
+        let pointer = held(dvec2(10.0, 10.0), dvec2(60.0, 40.0), Modifiers::default());
+        let lines = preview_lines(&s, &pointer);
+        assert_eq!(lines.len(), 3, "{id}");
+        s.tool_input(ToolInput::Pointer(pointer)).unwrap();
+        let created = created_outlines(&s);
+        assert_eq!(created.len(), 3, "{id}");
+        for (line, outline) in lines.iter().zip(&created) {
+            assert!(line.1);
+            assert_same_outline(&line.0, outline);
+        }
+    }
+}
+
+/// The internal rectangle and ellipse tools with a copy count above one preview every copy their
+/// release adds.
+#[test]
+fn an_internal_shape_drag_previews_every_copy_its_release_adds() {
+    for id in ["pattern.internal_rectangle", "pattern.internal_ellipse"] {
+        let mut s = pattern_session();
+        let piece = piece_200x100(&mut s);
+        s.start_tool(&tool(id), &copies(3, 5.0)).unwrap();
+        let pointer = held(dvec2(20.0, 30.0), dvec2(40.0, 50.0), Modifiers::default());
+        let lines = preview_lines(&s, &pointer);
+        assert_eq!(lines.len(), 3, "{id}");
+        s.tool_input(ToolInput::Pointer(pointer)).unwrap();
+        let geometry = pieces_of(&s);
+        let internals = &geometry.piece(piece).unwrap().internals;
+        assert_eq!(internals.len(), 3, "{id}");
+        for (line, contour) in lines.iter().zip(internals) {
+            assert_same_outline(&line.0, &contour.path.flatten(PREVIEW_TOLERANCE_MM));
+        }
+    }
+}
+
+/// The options of a polygon tool that mirrors across the horizontal line through its first
+/// vertex.
+fn mirrored_x() -> ParamValues {
+    let mut options = ParamValues::new();
+    options.insert(pn("mirror"), Value::Choice("x_axis".to_owned()));
+    options
+}
+
+/// An open polygon with a mirror option previews the outline finishing creates, mirrored half
+/// included, and with too few vertices to finish previews the drawn half and its reflection.
+#[test]
+fn an_open_polygon_previews_the_mirrored_outline_finishing_creates() {
+    let mut s = pattern_session();
+    s.start_tool(&tool(TOOL_POLYGON), &mirrored_x()).unwrap();
+    s.tool_input(click(dvec2(0.0, 0.0))).unwrap();
+    let few = preview_lines(&s, &cursor(dvec2(50.0, 30.0), Modifiers::default()));
+    assert_eq!(few.len(), 1);
+    assert!(
+        few[0].0.iter().any(|point| point.y < -29.0),
+        "the reflection is drawn"
+    );
+    s.tool_input(click(dvec2(50.0, 30.0))).unwrap();
+    let pointer = cursor(dvec2(100.0, 0.0), Modifiers::default());
+    let lines = preview_lines(&s, &pointer);
+    s.tool_input(ToolInput::Pointer(pointer)).unwrap();
+    s.tool_input(ToolInput::Confirm).unwrap();
+    let shape: Vec<_> = lines.iter().filter(|line| line.0.len() > 2).collect();
+    assert_eq!(shape.len(), 1);
+    assert!(shape[0].1);
+    assert_same_outline(&shape[0].0, &created_outline(&s));
+}
+
+/// A polygon whose first or last vertex is an Alt-click curve point previews the closed outline
+/// that finishing creates, not corners at those vertices.
+#[test]
+fn a_polygon_with_curve_points_at_its_ends_previews_the_curve_finishing_creates() {
+    let alt = Modifiers {
+        alt: true,
+        ..Modifiers::default()
+    };
+    let mut s = started(TOOL_POLYGON);
+    s.tool_input(click_with(dvec2(0.0, 0.0), alt)).unwrap();
+    s.tool_input(click(dvec2(100.0, 0.0))).unwrap();
+    s.tool_input(click(dvec2(100.0, 100.0))).unwrap();
+    let pointer = cursor(dvec2(0.0, 100.0), alt);
+    let lines = preview_lines(&s, &pointer);
+    let shape: Vec<_> = lines.iter().filter(|line| line.0.len() > 2).collect();
+    assert_eq!(shape.len(), 1);
+    assert!(shape[0].1);
+    s.tool_input(ToolInput::Pointer(pointer)).unwrap();
+    s.tool_input(ToolInput::Confirm).unwrap();
+    assert_same_outline(&shape[0].0, &created_outline(&s));
 }

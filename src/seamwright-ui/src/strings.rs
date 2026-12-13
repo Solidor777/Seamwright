@@ -824,7 +824,7 @@ impl Strings {
     /// use std::sync::Arc;
     ///
     /// use seamwright_cmd::{CommandId, Prompt, Tool, ToolDef, ToolError, ToolId, ToolInput, ToolStep};
-    /// use seamwright_cmd::{Preview, ToolView};
+    /// use seamwright_cmd::{PointerInput, Preview, ToolView};
     /// use seamwright_doc::{Message, ParamSchema, ParamValues};
     /// use seamwright_ui::{Strings, builtin_tables};
     ///
@@ -835,8 +835,8 @@ impl Strings {
     ///         Prompt { message: Message::parse("marks.pick").unwrap(), accepts: Vec::new() }
     ///     }
     ///
-    ///     fn preview(&self, _view: &ToolView<'_>, _cursor_mm: glam::DVec2) -> Preview {
-    ///         Preview { shapes: Vec::new() }
+    ///     fn preview(&self, _view: &ToolView<'_>, _pointer: &PointerInput) -> Preview {
+    ///         Preview::default()
     ///     }
     ///
     ///     fn input(&mut self, _view: &ToolView<'_>, _input: ToolInput) -> Result<ToolStep, ToolError> {
