@@ -61,7 +61,7 @@ const POINT: &str = "point";
 /// The name of the rounding length parameter, in millimetres.
 const LENGTH: &str = "length";
 /// The name of the handle length factor parameter of the rounding command; dimensionless.
-const CURVATURE: &str = "curvature";
+pub(super) const CURVATURE: &str = "curvature";
 /// The name of the objects parameter of the reduction command.
 const SEGMENTS: &str = "segments";
 /// The name of the reduction mode parameter.
@@ -255,6 +255,56 @@ fn scale_curvature(
     })
 }
 
+/// The handle offsets, in millimetres, of the Bezier that rounds a corner: `reach` millimetres
+/// along `toward_start` (the unit tangent at the start cut, pointing toward the corner) from the
+/// start cut, and `reach` millimetres back along `toward_end` (the unit tangent at the end cut,
+/// pointing away from the corner) from the end cut.
+fn corner_handles(toward_start: DVec2, toward_end: DVec2, reach: f64) -> (DVec2, DVec2) {
+    (toward_start * reach, -toward_end * reach)
+}
+
+/// The Bezier that the round corner command would join the two segments at the vertex `vertex`
+/// with when run with `length` and `curvature` (millimetres and a dimensionless factor), read from
+/// `doc` without changing it. `None` when the command would refuse: the vertex is not between two
+/// segments of one contour, the length reaches either segment's end, or the vertex, a joining
+/// segment or an owner is locked. The cuts lie on the original segments at `length` from the
+/// vertex, and a split keeps the tangent at its cut, so the tangents read here are the ones the
+/// command reads after splitting.
+pub(super) fn rounded_corner(
+    doc: &Document,
+    vertex: ObjectId,
+    length: f64,
+    curvature: f64,
+) -> Option<Curve> {
+    let geometry = PatternGeometry::build(doc);
+    let owner = geometry.owner(vertex)?;
+    if owner.segment.is_some() || geometry.is_locked(vertex) {
+        return None;
+    }
+    let (before, after) = joining(doc, owner.contour?, vertex).ok()??;
+    if geometry.is_locked(before.view.id) || geometry.is_locked(after.view.id) {
+        return None;
+    }
+    let (before_path, after_path) = (before.path().ok()?, after.path().ok()?);
+    if !(length > 0.0 && length < before_path.length() && length < after_path.length()) {
+        return None;
+    }
+    let cut_start = before_path
+        .point_at_length(before_path.length() - length)
+        .ok()?;
+    let cut_end = after_path.point_at_length(length).ok()?;
+    let (handle_start, handle_end) =
+        corner_handles(cut_start.tangent, cut_end.tangent, curvature * length);
+    CubicBez::new(
+        cut_start.point,
+        cut_start.point + handle_start,
+        cut_end.point + handle_end,
+        cut_end.point,
+    )
+    .ok()
+    .map(Curve::Cubic)
+}
+
 /// The round corner command: both segments at the vertex are cut `length` mm from it, the vertex and
 /// the two short parts are removed, and a Bezier joins the cuts with handles of
 /// `curvature · length` mm along the cut tangents toward the old vertex. A vertex that is not
@@ -292,7 +342,6 @@ fn smooth_corner(
         let short_before_data = SegmentData::read(tx.document(), short_before)?;
         let short_after_data = SegmentData::read(tx.document(), after)?;
         let (cut_start, cut_end) = (short_before_data.view.start, short_after_data.view.end);
-        let reach = curvature * length;
         let toward_start = short_before_data
             .path()?
             .point_at_length(0.0)
@@ -303,6 +352,8 @@ fn smooth_corner(
             .point_at_length(after_path.length())
             .map_err(refused(after))?
             .tangent;
+        let (handle_start, handle_end) =
+            corner_handles(toward_start, toward_end, curvature * length);
         let values = ParamValues::from([
             (pn("start"), Value::Ref(Some(cut_start))),
             (pn("end"), Value::Ref(Some(cut_end))),
@@ -310,8 +361,8 @@ fn smooth_corner(
                 pn("shape"),
                 Value::Choice(SegmentShape::Bezier.as_str().to_owned()),
             ),
-            (pn("handle_start"), Value::Point(toward_start * reach)),
-            (pn("handle_end"), Value::Point(-toward_end * reach)),
+            (pn("handle_start"), Value::Point(handle_start)),
+            (pn("handle_end"), Value::Point(handle_end)),
         ]);
         let rounded = tx.insert(&PatternKinds::new().segment, values)?;
         let mut segments = listed.clone();

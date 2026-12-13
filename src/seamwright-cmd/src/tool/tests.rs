@@ -25,7 +25,7 @@ impl Tool for IdleTool {
         }
     }
 
-    fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
+    fn preview(&self, _view: &ToolView<'_>, _pointer: &PointerInput) -> Preview {
         Preview::default()
     }
 
@@ -69,7 +69,8 @@ fn tool_asks_for_picks_in_order_and_issues_one_command() {
         Some(msg("geo.pick_start"))
     );
     assert_eq!(
-        s.tool_preview(DVec2::new(1.0, 1.0)).map(|p| p.shapes.len()),
+        s.tool_preview(&PointerInput::click(DVec2::new(1.0, 1.0), 0.5))
+            .map(|p| p.shapes.len()),
         Some(0)
     );
     assert_eq!(
@@ -81,7 +82,8 @@ fn tool_asks_for_picks_in_order_and_issues_one_command() {
         Some(msg("geo.pick_end"))
     );
     assert_eq!(
-        s.tool_preview(DVec2::new(5.0, 0.0)).map(|p| p.shapes),
+        s.tool_preview(&PointerInput::click(DVec2::new(5.0, 0.0), 0.5))
+            .map(|p| p.shapes),
         Some(vec![PreviewShape::Polyline {
             points: vec![DVec2::ZERO, DVec2::new(5.0, 0.0)],
             closed: false
@@ -141,7 +143,10 @@ fn cancel_ends_the_tool_without_changes() {
         Err(ToolError::NoActiveTool)
     );
     assert!(s.tool_prompt().is_none());
-    assert!(s.tool_preview(DVec2::ZERO).is_none());
+    assert!(
+        s.tool_preview(&PointerInput::click(DVec2::ZERO, 0.5))
+            .is_none()
+    );
     assert!(s.active_document().unwrap().editor().document().is_empty());
 }
 

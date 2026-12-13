@@ -327,8 +327,15 @@ pub trait Tool: Send {
     /// What the tool asks for now.
     fn prompt(&self) -> Prompt;
 
-    /// What the tool would draw with the cursor at `cursor_mm`, in millimetres.
-    fn preview(&self, view: &ToolView<'_>, cursor_mm: DVec2) -> Preview;
+    /// What the tool would create if the gesture `pointer` ended now.
+    ///
+    /// `pointer.release` is the cursor. While a button is held, `pointer.press` is where it went
+    /// down, `pointer.samples` holds the stream sampled so far when the prompt asked for one,
+    /// and `pointer.dragged` says whether the pointer has left the click distance. With no
+    /// button held, the press and the release are both the cursor and `dragged` is false.
+    /// `pointer.modifiers` holds the keys held now. The tool draws the result of its own
+    /// `input` for the same `pointer`.
+    fn preview(&self, view: &ToolView<'_>, pointer: &PointerInput) -> Preview;
 
     /// Takes one piece of input. An error leaves the tool running.
     fn input(&mut self, view: &ToolView<'_>, input: ToolInput) -> Result<ToolStep, ToolError>;
@@ -347,10 +354,9 @@ pub type FinishesWithoutClickFn = fn(&Session) -> bool;
 /// ```
 /// use std::sync::Arc;
 ///
-/// use glam::DVec2;
 /// use seamwright_cmd::{
-///     CommandId, PickKind, Preview, Prompt, Tool, ToolDef, ToolError, ToolId, ToolInput, ToolStep,
-///     ToolView,
+///     CommandId, PickKind, PointerInput, Preview, Prompt, Tool, ToolDef, ToolError, ToolId,
+///     ToolInput, ToolStep, ToolView,
 /// };
 /// use seamwright_doc::{Message, ParamSchema, ParamValues};
 ///
@@ -361,7 +367,7 @@ pub type FinishesWithoutClickFn = fn(&Session) -> bool;
 ///         Prompt { message: Message::parse("marks.pick").unwrap(), accepts: vec![PickKind::Point] }
 ///     }
 ///
-///     fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
+///     fn preview(&self, _view: &ToolView<'_>, _pointer: &PointerInput) -> Preview {
 ///         Preview::default()
 ///     }
 ///

@@ -21,15 +21,14 @@ use seamwright_doc::{ObjectId, ParamDef, ParamSchema, ParamType, ParamValues, Un
 use seamwright_geom::{Curve, LineSeg, ParamCurve, Path};
 
 use crate::builtin::pattern::create::{
-    ANGLE, COUNT, HANDLES, HEIGHT, INTERVAL, KIND_BEZIER, KIND_CORNER, KIND_CURVE, KINDS, SIZE,
-    SIZE_BY, VERTICES, WIDTH, choice, choice_type, circle_diameter, copies_defs, def,
-    ellipse_curves, flag, geometry_refused, id, list_def, mirror_def, missing, number, number_def,
-    pn, polygon_contour, rectangle_curves, size_by_def, size_def, width_height_linked,
+    ANGLE, HANDLES, HEIGHT, KIND_BEZIER, KIND_CORNER, KIND_CURVE, KINDS, SIZE, SIZE_BY, VERTICES,
+    WIDTH, choice, choice_type, circle_diameter, copies_defs, def, ellipse_curves, flag,
+    geometry_refused, id, list_def, mirror_def, missing, number, number_def, pn, polygon_contour,
+    rectangle_curves, replica_offsets_of, size_by_def, size_def, width_height_linked,
 };
 use crate::builtin::pattern::ops::{
     ContourDesc, EdgeDesc, HorizontalFrom, NodeDesc, Placement, VerticalFrom, active_geometry,
-    check_inside, check_pieces, ensure_unlocked, extent_along, insert_contour, place_inside,
-    replica_offsets, target_piece,
+    check_inside, check_pieces, ensure_unlocked, insert_contour, place_inside, target_piece,
 };
 use crate::{CommandContext, CommandDef, CommandError, Registrar, RegistryError, Selection};
 
@@ -234,12 +233,6 @@ fn add_shape(
 ) -> Result<(), CommandError> {
     let piece = target_piece(context, params)?;
     let placement = placement_of(params)?;
-    let count = match params.get(&pn(COUNT)) {
-        Some(Value::Int(count)) => usize::try_from(*count).map_err(|_| missing(COUNT))?,
-        _ => return Err(missing(COUNT)),
-    };
-    let interval = number(params, INTERVAL)?;
-    let angle = number(params, ANGLE)?;
     let desc =
         ContourDesc::from_curves(role_of(params)?, true, &curves).map_err(geometry_refused)?;
     let shape = Path::new(curves, true).map_err(geometry_refused)?;
@@ -251,7 +244,7 @@ fn add_shape(
         .path
         .bounds();
     let origin = place_inside(&outline, &shape.bounds(), &placement);
-    let offsets = replica_offsets(extent_along(&shape, angle), count, interval, angle);
+    let offsets = replica_offsets_of(params, &shape)?;
     let contours: Vec<ContourDesc> = offsets
         .into_iter()
         .map(|offset| desc.transformed(&DAffine2::from_translation(origin + offset)))

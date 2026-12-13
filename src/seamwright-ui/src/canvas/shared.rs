@@ -58,6 +58,9 @@ pub(crate) struct CanvasStatus {
     pub(crate) hover: Option<PickTarget>,
     /// The number of lines in the overlay scene: the grid, the highlights and the previews.
     pub(crate) overlay_lines: usize,
+    /// The polylines of the overlay's tool previews and guides in millimetres, each with whether
+    /// it closes back to its first point.
+    pub(crate) preview_lines: Vec<(Vec<DVec2>, bool)>,
     /// The straight distance in millimetres between the two measured points and, when both lie
     /// on one contour, the lengths along it; `None` until two points are set.
     pub(crate) measurement: Option<(f64, Option<AlongLengths>)>,

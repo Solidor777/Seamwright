@@ -19,9 +19,9 @@ use glam::{DVec2, DVec3};
 use seamwright_cmd::builtin::pattern::ops::objects_bounds;
 use seamwright_cmd::{
     CommandDef, CommandError, CommandId, DockSide, Key as ChordKey, KeyChord, MessageDef, Mod,
-    PanelContent, PanelDef, PanelId, PanelItem, PickKind, Platform, Preview, PreviewShape, Prompt,
-    Registrar, RegistryError, Selection, Session, Tool, ToolDef, ToolError, ToolId, ToolInput,
-    ToolStep, ToolView,
+    PanelContent, PanelDef, PanelId, PanelItem, PickKind, Platform, PointerInput, Preview,
+    PreviewShape, Prompt, Registrar, RegistryError, Selection, Session, Tool, ToolDef, ToolError,
+    ToolId, ToolInput, ToolStep, ToolView,
 };
 use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::scene::solid_of;
@@ -213,7 +213,7 @@ impl Tool for StampTool {
         }
     }
 
-    fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
+    fn preview(&self, _view: &ToolView<'_>, _pointer: &PointerInput) -> Preview {
         Preview::default()
     }
 
@@ -251,7 +251,7 @@ impl Tool for TraceTool {
         }
     }
 
-    fn preview(&self, _view: &ToolView<'_>, _cursor_mm: DVec2) -> Preview {
+    fn preview(&self, _view: &ToolView<'_>, _pointer: &PointerInput) -> Preview {
         Preview {
             shapes: vec![PreviewShape::Polyline {
                 points: self.points.clone(),
@@ -2136,7 +2136,10 @@ pub(crate) fn broken_and_good_pieces_file() -> Vec<u8> {
 
 /// The points the running `pad.trace` tool holds, in millimetres, read from its preview polyline.
 pub(crate) fn pad_trace_points(shell: &Shell) -> Vec<DVec2> {
-    let preview = shell.app().session().tool_preview(DVec2::ZERO);
+    let preview = shell
+        .app()
+        .session()
+        .tool_preview(&PointerInput::click(DVec2::ZERO, 0.5));
     let shapes = preview.map(|preview| preview.shapes).unwrap_or_default();
     shapes
         .into_iter()

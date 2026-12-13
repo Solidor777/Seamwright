@@ -9,15 +9,14 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use glam::DVec2;
 use seamwright_doc::view::ViewState;
 use seamwright_doc::{Editor, Fragment, GestureId, LoadWarning, Message, ObjectId, ParamValues};
 
 use crate::tool::ActiveTool;
 use crate::{
     Action, CheckKind, CommandContext, CommandDef, CommandError, CommandId, CommandStatus, Keymap,
-    KeymapConflict, PanelContent, PanelId, PendingEditFn, Platform, Preview, Prompt, Registry,
-    Selection, ToolError, ToolId, ToolInput, ToolProgress, ToolStep, ToolView,
+    KeymapConflict, PanelContent, PanelId, PendingEditFn, Platform, PointerInput, Preview, Prompt,
+    Registry, Selection, ToolError, ToolId, ToolInput, ToolProgress, ToolStep, ToolView,
 };
 
 #[cfg(test)]
@@ -1015,8 +1014,9 @@ impl Session {
         Some(self.tool.as_ref()?.tool.prompt())
     }
 
-    /// What the running tool would draw with the cursor at `cursor_mm`, in millimetres. `None`
-    /// when no tool is running or no document is active.
+    /// What the running tool would create if the gesture `pointer` ended now. `None` when no tool
+    /// is running or no document is active. A cursor with no button held is
+    /// `PointerInput::click` at the cursor, with the modifier keys held.
     ///
     /// # Examples
     ///
@@ -1024,15 +1024,16 @@ impl Session {
     /// use std::sync::Arc;
     ///
     /// use glam::DVec2;
-    /// use seamwright_cmd::{RegistryBuilder, Session};
+    /// use seamwright_cmd::{PointerInput, RegistryBuilder, Session};
     ///
     /// let session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
-    /// assert!(session.tool_preview(DVec2::new(10.0, 20.0)).is_none());
+    /// let cursor = PointerInput::click(DVec2::new(10.0, 20.0), 0.5);
+    /// assert!(session.tool_preview(&cursor).is_none());
     /// ```
-    pub fn tool_preview(&self, cursor_mm: DVec2) -> Option<Preview> {
+    pub fn tool_preview(&self, pointer: &PointerInput) -> Option<Preview> {
         let open = self.active_document()?;
         let view = ToolView::new(open.editor().document(), open.selection());
-        Some(self.tool.as_ref()?.tool.preview(&view, cursor_mm))
+        Some(self.tool.as_ref()?.tool.preview(&view, pointer))
     }
 
     /// Gives the running tool one piece of input.

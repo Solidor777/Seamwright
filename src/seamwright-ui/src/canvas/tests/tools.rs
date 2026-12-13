@@ -19,6 +19,38 @@ fn drawing_a_rectangle_on_the_canvas_creates_one_undo_step() {
     assert_eq!(shell.app().canvas_status().unwrap().drawn_pieces, 1);
 }
 
+/// While a rectangle is dragged, the overlay holds the rectangle the release creates and no
+/// straight line from the press to the pointer.
+#[test]
+fn a_rectangle_drag_shows_the_rectangle_and_no_diagonal_before_release() {
+    let mut shell = Shell::start();
+    shell.press("R");
+    let lines = shell.canvas_drag_inspect(dvec2(0.0, 0.0), dvec2(80.0, 40.0), |shell| {
+        shell.app().canvas_status().unwrap().preview_lines
+    });
+    let rectangles: Vec<_> = lines.iter().filter(|(_, closed)| *closed).collect();
+    assert_eq!(rectangles.len(), 1);
+    assert_eq!(rectangles[0].0.len(), 4);
+    for corner in [
+        dvec2(0.0, 0.0),
+        dvec2(80.0, 0.0),
+        dvec2(80.0, 40.0),
+        dvec2(0.0, 40.0),
+    ] {
+        assert!(
+            rectangles[0]
+                .0
+                .iter()
+                .any(|point| point.distance(corner) < 1e-6)
+        );
+    }
+    assert!(
+        lines
+            .iter()
+            .all(|(points, closed)| *closed || points.len() != 2)
+    );
+}
+
 /// Shift snaps a polygon edge to the nearest 45 degree direction from the previous vertex.
 #[test]
 fn shift_constrains_polygon_edges_to_45_degrees() {
