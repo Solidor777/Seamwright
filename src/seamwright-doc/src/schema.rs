@@ -313,7 +313,7 @@ pub enum SchemaError {
         name: ParamName,
         /// One of `inverted_range`, `non_finite_bound`, `empty_choice_list`, `invalid_choice_id`,
         /// `duplicate_choice_id`, `zero_text_limit`, `invalid_list_item`, `default_fails_check`,
-        /// `invalid_ratio_link`.
+        /// `invalid_ratio_link`, `invalid_applies_to`.
         reason: &'static str,
     },
     /// A grouping of the parameters is malformed.
@@ -574,6 +574,9 @@ pub struct ParamSchema {
     defs: Vec<ParamDef>,
     /// The proportional pairs of parameter names, in declaration order.
     ratio_links: Vec<(ParamName, ParamName)>,
+    /// The applicability rules: the parameter, the reference parameter it depends on and the
+    /// kinds that reference must refer to.
+    applies_to: Vec<(ParamName, ParamName, Vec<KindId>)>,
     /// The parameter groups, in display order; empty until grouped.
     groups: Vec<ParamGroup>,
 }
@@ -620,6 +623,7 @@ impl ParamSchema {
         Ok(ParamSchema {
             defs,
             ratio_links: Vec::new(),
+            applies_to: Vec::new(),
             groups: Vec::new(),
         })
     }
@@ -684,6 +688,79 @@ impl ParamSchema {
     /// ```
     pub fn ratio_links(&self) -> &[(ParamName, ParamName)] {
         &self.ratio_links
+    }
+
+    /// Says that `param` applies only while the reference parameter `reference` refers to an
+    /// object of one of `kinds`.
+    ///
+    /// `reference` must be a reference parameter defined here and differ from `param`, and
+    /// `param` must be defined here; otherwise the error is `SchemaError::InvalidDefinition`
+    /// for the first name that is not suitable (`param` when both are) with the reason
+    /// `invalid_applies_to`. A second rule for the same `param` replaces the first. The rule
+    /// changes no check and no run: the value stays stored and a command still receives it. An
+    /// interface may show a parameter that does not apply as unavailable.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_doc::{KindId, ParamDef, ParamName, ParamSchema, ParamType};
+    ///
+    /// let name = |text: &str| ParamName::new(text).unwrap();
+    /// let sphere = KindId::parse("scene.sphere").unwrap();
+    /// let schema = ParamSchema::new(vec![
+    ///     ParamDef {
+    ///         name: name("to"),
+    ///         label: "To".into(),
+    ///         ty: ParamType::Ref { kinds: vec![], optional: true },
+    ///         default: None,
+    ///     },
+    ///     ParamDef { name: name("flag"), label: "Flag".into(), ty: ParamType::Bool, default: None },
+    /// ])
+    /// .unwrap()
+    /// .with_applies_to(name("flag"), name("to"), vec![sphere.clone()])
+    /// .unwrap();
+    /// assert_eq!(schema.applies_to(&name("flag")), Some((&name("to"), &[sphere][..])));
+    /// ```
+    pub fn with_applies_to(
+        mut self,
+        param: ParamName,
+        reference: ParamName,
+        kinds: Vec<KindId>,
+    ) -> Result<ParamSchema, SchemaError> {
+        let invalid = |name: ParamName| SchemaError::InvalidDefinition {
+            name,
+            reason: "invalid_applies_to",
+        };
+        if self.get(&param).is_none() || param == reference {
+            return Err(invalid(param));
+        }
+        if !matches!(
+            self.get(&reference).map(|def| &def.ty),
+            Some(ParamType::Ref { .. })
+        ) {
+            return Err(invalid(reference));
+        }
+        self.applies_to
+            .retain(|(existing, _, _)| existing != &param);
+        self.applies_to.push((param, reference, kinds));
+        Ok(self)
+    }
+
+    /// The rule set by `with_applies_to` for `param`: the reference parameter it depends on and
+    /// the kinds that reference must refer to. `None` when the parameter always applies.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_doc::{ParamName, ParamSchema};
+    ///
+    /// assert!(ParamSchema::empty().applies_to(&ParamName::new("flag").unwrap()).is_none());
+    /// ```
+    pub fn applies_to(&self, param: &ParamName) -> Option<(&ParamName, &[KindId])> {
+        self.applies_to
+            .iter()
+            .find(|(name, _, _)| name == param)
+            .map(|(_, reference, kinds)| (reference, kinds.as_slice()))
     }
 
     /// Groups the parameters into properties.

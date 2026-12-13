@@ -286,3 +286,18 @@ fn migrating_version_one_renames_held_to_at() {
     assert_eq!(pin["anchor"], serde_json::json!({"point_mm": [0.0, 0.0]}));
     assert_eq!(migrated["objects"][1], cloth);
 }
+
+/// The strength on the target of a pin applies only while the pin's `to` refers to a piece.
+#[test]
+fn the_target_strength_applies_only_to_a_piece_target() {
+    let pin = ClothKinds::new().pin;
+    let catalog = cloth_catalog();
+    let schema = &catalog.kind(&pin).unwrap().params;
+    let name = |text: &str| ParamName::new(text).unwrap();
+    let piece = KindId::parse("pattern.piece").unwrap();
+    assert_eq!(
+        schema.applies_to(&name("target_strength")),
+        Some((&name("to"), &[piece][..]))
+    );
+    assert!(schema.applies_to(&name("strength")).is_none());
+}
