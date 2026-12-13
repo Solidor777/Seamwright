@@ -8,7 +8,7 @@
 
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Instant;
@@ -96,10 +96,21 @@ impl Drop for ClockGuard {
     }
 }
 
-/// The control calls of one connection that have no answer yet. A call dropped without an answer
-/// stays counted, so the count is above zero when the connection ends mid-call.
+/// The control calls of one connection that have no answer yet, and whether the connection has
+/// ended. A call dropped without an answer stays counted, so the count is above zero when the
+/// connection ends mid-call. A call that is answered after the connection ended asks for a
+/// release again, so its press or key-down is not left held.
 #[derive(Clone, Default)]
-struct ConnectionCalls(Arc<AtomicUsize>);
+struct ConnectionCalls(Arc<ConnectionState>);
+
+/// The shared state behind `ConnectionCalls`.
+#[derive(Default)]
+struct ConnectionState {
+    /// Calls sent to the program and not yet answered.
+    open: AtomicUsize,
+    /// Set when the connection has ended.
+    ended: AtomicBool,
+}
 
 /// What every connection shares.
 struct Shared {
@@ -182,7 +193,7 @@ impl ServerHandler for Bridge {
             .and_then(|parts| parts.extensions.get::<ConnectionCalls>())
             .cloned();
         if let Some(open) = &open {
-            open.0.fetch_add(1, Ordering::SeqCst);
+            open.0.open.fetch_add(1, Ordering::SeqCst);
         }
         let (sender, receiver) = oneshot::channel();
         self.calls.send(call, move |reply| {
@@ -190,7 +201,10 @@ impl ServerHandler for Bridge {
         });
         let reply = receiver.await;
         if let Some(open) = &open {
-            open.0.fetch_sub(1, Ordering::SeqCst);
+            open.0.open.fetch_sub(1, Ordering::SeqCst);
+            if open.0.ended.load(Ordering::SeqCst) {
+                self.calls.release_held();
+            }
         }
         match reply {
             Ok(Ok(answer)) => answer_result(&answer),
@@ -243,7 +257,7 @@ async fn respond(
 }
 
 /// Serves one connection, and asks the program to release held input when the connection ends
-/// while a call has no answer.
+/// while a call has no answer; `call_tool` asks again when such a call is answered later.
 async fn serve_connection(stream: tokio::net::TcpStream, shared: Arc<Shared>) {
     let connection = ConnectionCalls::default();
     let service = service_fn({
@@ -258,7 +272,8 @@ async fn serve_connection(stream: tokio::net::TcpStream, shared: Arc<Shared>) {
     let _ = hyper::server::conn::http1::Builder::new()
         .serve_connection(TokioIo::new(stream), service)
         .await;
-    if connection.0.load(Ordering::SeqCst) > 0 {
+    connection.0.ended.store(true, Ordering::SeqCst);
+    if connection.0.open.load(Ordering::SeqCst) > 0 {
         shared.calls.release_held();
     }
 }

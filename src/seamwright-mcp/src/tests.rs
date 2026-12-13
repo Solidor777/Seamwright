@@ -387,6 +387,37 @@ fn a_connection_closed_during_a_call_releases_what_was_held() {
 }
 
 #[test]
+fn a_call_answered_after_its_connection_closed_releases_again() {
+    let (handle, queue) = control_channel();
+    let mut server = McpServer::new();
+    let address = server.start_in(KEY, handle, 47760, 47769).expect("free");
+    let interface = Interface::start(queue, |_| None);
+    let stream = send(
+        address,
+        &bearer(KEY),
+        &tool_call("wait", json!({ "until": "input_drawn" })),
+    );
+    while interface.calls_seen() == 0 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    drop(stream);
+    let started = Instant::now();
+    while interface.releases.load(Ordering::SeqCst) == 0
+        && started.elapsed() < Duration::from_secs(5)
+    {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    interface.release.store(true, Ordering::SeqCst);
+    while interface.releases.load(Ordering::SeqCst) < 2
+        && started.elapsed() < Duration::from_secs(5)
+    {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(interface.releases.load(Ordering::SeqCst), 2);
+}
+
+#[test]
 fn a_connection_that_ends_after_its_answer_releases_nothing() {
     let (_server, address, interface) = started(47730, 47739);
     let answer = ask(address, &tool_call("list_commands", json!({})));
@@ -416,7 +447,14 @@ fn stopping_frees_the_port_and_ends_a_running_call() {
         .set_read_timeout(Some(Duration::from_secs(5)))
         .expect("a timeout");
     let mut buffer = [0u8; 16];
-    let closed = matches!(running_call.read(&mut buffer), Ok(0) | Err(_));
+    let closed = match running_call.read(&mut buffer) {
+        Ok(0) => true,
+        Ok(_) => false,
+        Err(error) => !matches!(
+            error.kind(),
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+        ),
+    };
     assert!(TcpListener::bind(address).is_ok() && closed);
 }
 
