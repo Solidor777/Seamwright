@@ -7,6 +7,7 @@
 
 pub mod builtin;
 mod command;
+pub mod control;
 mod delete;
 #[cfg(test)]
 mod fixtures;

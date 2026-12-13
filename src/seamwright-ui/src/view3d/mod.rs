@@ -332,6 +332,7 @@ impl Mod for View3dMod {
                 toggler.toggle_tool();
                 Ok(())
             })
+            .as_tool_mode()
             .with_checked(CheckKind::Toggle, move |_session| reader.tool_on()),
         )?;
         let (pin_toggler, pin_reader) = (self.shared.clone(), self.shared.clone());
@@ -342,6 +343,7 @@ impl Mod for View3dMod {
                 pin_toggler.toggle_pin();
                 Ok(())
             })
+            .as_tool_mode()
             .with_checked(CheckKind::Toggle, move |_session| pin_reader.pin_on()),
         )?;
         let apply =

@@ -425,3 +425,40 @@ fn a_newton_per_metre_number_round_trips_as_n_per_m() {
     let loaded = native::read(&bytes, &body_catalog()).unwrap();
     assert_eq!(loaded.document.content(), editor.document().content());
 }
+
+/// Every value kind but a blob has a JSON form that reads back equal; a blob is written as its
+/// byte count and refused on reading.
+#[test]
+fn every_value_kind_but_a_blob_round_trips_through_json() {
+    let id = crate::ObjectId::from_raw(3).unwrap();
+    let values = [
+        Value::Bool(true),
+        Value::Int(-7),
+        Value::Number {
+            value: 0.5,
+            unit: Unit::Dimensionless,
+        },
+        Value::mm(25.0),
+        Value::rad(1.5),
+        Value::Number {
+            value: 80.0,
+            unit: Unit::NewtonPerMetre,
+        },
+        Value::Text("hem".into()),
+        Value::Choice("solid".into()),
+        Value::Point(DVec2::new(1.0, 2.0)),
+        Value::Point3(DVec3::new(1.0, 2.0, 3.0)),
+        Value::Rotation(DVec3::new(0.1, 0.2, 0.3)),
+        Value::Ref(Some(id)),
+        Value::Ref(None),
+        Value::RefList(vec![id]),
+        Value::Path(PathBuf::from("a.swp")),
+        Value::List(vec![Value::Int(1), Value::Int(2)]),
+    ];
+    for value in values {
+        assert_eq!(Value::from_json(&value.to_json()).unwrap(), value);
+    }
+    let blob = Value::Blob(crate::Blob::new(vec![1, 2, 3]));
+    assert_eq!(blob.to_json(), serde_json::json!({ "blob": "3 bytes" }));
+    assert!(Value::from_json(&blob.to_json()).is_err());
+}
