@@ -84,7 +84,7 @@ Lengths are millimetres and angles radians, as in the project. Window positions 
 ## Safety
 
 - Off by default. A Preferences section, Remote Control, turns it on and off and shows the address, the port and an access key with Copy and Renew buttons.
-- It stays as the user left it when the program restarts, and the key stays the same until renewed. (Awaiting the owner's answer.)
+- A second preference, Keep on after a restart, decides whether it is still on when the program starts again. It is off at first, so a restart turns remote control off until the user chooses otherwise. The key stays the same until renewed.
 - Every call needs the access key. A call from a web page is refused (the protocol requires a check of the request's origin).
 - The section says in plain words that a program with the key can change open projects and open and save files as the user can.
 - While it is on, the status bar shows it, and shows when a caller is connected.
