@@ -10,7 +10,7 @@ use seamwright_cmd::control::{
 use seamwright_cmd::{CheckKind, CommandDef, CommandId, Mod, Registrar, RegistryError};
 use seamwright_doc::{ParamName, ParamValues, Value};
 
-use super::{answer, call};
+use super::{answer, begin, call, finish};
 use crate::fixtures::Shell;
 
 /// A request to run `command` with no values.
@@ -176,4 +176,122 @@ fn a_tool_that_does_not_exist_is_refused() {
     assert!(
         matches!(&refused, Err(ControlError::Refused(text)) if text.contains("pattern.nothing"))
     );
+}
+
+/// The report of a command whose call `pending` answered.
+fn report(reply: seamwright_cmd::control::ControlReply) -> CommandRan {
+    match reply {
+        Ok(ControlAnswer::Ran(ran)) => ran,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Two commands sent together each report their own undo step and their own changes.
+#[test]
+fn commands_sent_together_each_report_their_own_changes() {
+    let mut shell = Shell::start();
+    let sphere = begin(&shell, run("scene.add_sphere"));
+    let cube = begin(&shell, run("scene.add_cube"));
+    let sphere = report(finish(&mut shell, &sphere));
+    let cube = report(finish(&mut shell, &cube));
+    assert_eq!(
+        (
+            sphere.undo.as_deref(),
+            sphere.changes.added.len(),
+            cube.undo.as_deref(),
+            cube.changes.added.len()
+        ),
+        (Some("Add Sphere"), 1, Some("Add Cube"), 1)
+    );
+}
+
+/// A command sent right after "next project" acts on the project that call made the active one.
+#[test]
+fn a_command_sent_after_next_project_acts_on_that_project() {
+    let mut shell = Shell::start();
+    shell.run_command("seamwright.new");
+    let session = shell.app().session();
+    let handles: Vec<_> = session.documents().map(|(handle, _)| handle).collect();
+    let (first, second) = (handles[0], handles[1]);
+    assert_eq!(session.active(), Some(second));
+    let next = begin(&shell, run("shell.next_document"));
+    let sphere = begin(&shell, run("scene.add_sphere"));
+    finish(&mut shell, &next).unwrap();
+    finish(&mut shell, &sphere).unwrap();
+    let count = |handle| {
+        let session = shell.app().session();
+        let open = session.document(handle).unwrap();
+        open.editor().document().objects().count()
+    };
+    assert_eq!((count(first), count(second)), (1, 0));
+}
+
+/// A command run when the history already holds the most steps it keeps still names its step.
+#[test]
+fn undo_names_the_step_when_the_history_is_full() {
+    let mut shell = Shell::start();
+    let note = CommandId::parse("pad.add_note").unwrap();
+    for _ in 0..256 {
+        let session = shell.app_mut().session_mut();
+        session.run(&note, &ParamValues::new(), None).unwrap();
+    }
+    let session = shell.app().session();
+    let depth = session
+        .active_document()
+        .unwrap()
+        .editor()
+        .history()
+        .undo_len();
+    assert_eq!(depth, 256);
+    let ran = ran(&mut shell, run("scene.add_sphere"));
+    assert_eq!(ran.undo.as_deref(), Some("Add Sphere"));
+}
+
+/// Quit with work that is not saved is refused with a reason, and no dialog opens.
+#[test]
+fn quit_with_unsaved_work_is_refused_and_opens_no_dialog() {
+    let mut shell = Shell::start();
+    shell.run_command("scene.add_sphere");
+    let refused = call(&mut shell, run("shell.quit"));
+    shell.step();
+    assert!(
+        matches!(&refused, Err(ControlError::Refused(text)) if text.contains("not saved")),
+        "{refused:?}"
+    );
+    assert!(!shell.app().should_close());
+    assert_eq!(shell.app().dialog_title(), None);
+}
+
+/// After a tool is switched on with options, the tool bar shows those options, with the defaults
+/// for the ones left out, and the values typed for the tool before are gone.
+#[test]
+fn the_options_a_tool_starts_with_are_the_options_the_tool_bar_shows() {
+    let mut shell = Shell::start();
+    shell.click("Tools");
+    shell.click("pad");
+    shell.click("Stamp");
+    let anchor_before = shell.field_text("Anchor X");
+    shell.type_into("Count", "3");
+    shell.type_into("Anchor X", "9");
+    shell.blur_after_focus("Count");
+    let count = ParamName::new("count").unwrap();
+    let request = ControlRequest::SetTool {
+        tool: "pad.stamp".to_owned(),
+        on: true,
+        options: ParamValues::from([(count, Value::Int(5))]),
+    };
+    assert_eq!(answer(&mut shell, request), ControlAnswer::Done);
+    shell.step();
+    assert_eq!(shell.field_text("Count").as_deref(), Some("5"));
+    assert_eq!(shell.field_text("Anchor X"), anchor_before);
+    shell.press("Enter");
+    let open = shell.app().session().active_document().unwrap();
+    let count = ParamName::new("count").unwrap();
+    let counts: Vec<_> = open
+        .editor()
+        .document()
+        .objects()
+        .map(|object| object.value(&count).cloned())
+        .collect();
+    assert_eq!(counts, [Some(Value::Int(5))]);
 }

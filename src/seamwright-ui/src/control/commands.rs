@@ -4,11 +4,12 @@
 use seamwright_cmd::control::{
     CommandInfo, CommandRan, ControlError, ObjectChanges, ToolInfo, object_changes,
 };
-use seamwright_cmd::{CommandId, DocumentHandle, ToolId};
+use seamwright_cmd::{CommandId, DocumentHandle, ToolError, ToolId};
 use seamwright_doc::{Document, ParamSchema, ParamValues};
 
 use crate::app::ShellApp;
 use crate::labels;
+use crate::shell_mod::CMD_QUIT;
 use crate::strings::Text;
 
 /// Every command, in registration order, with what can be run and why not.
@@ -50,8 +51,9 @@ pub(super) struct Started {
 
 impl Started {
     /// Runs `command` with `params` the way a script or a mod would: with exactly the values
-    /// given, never through the parameter prompt. Refused with the text a person would see when
-    /// the command is unknown, disabled or fails, which includes a missing value.
+    /// given, never through a parameter prompt, a file picker or a dialog. Refused with the text a
+    /// person would see when the command is unknown, disabled or fails, which includes a missing
+    /// value, and when it is the quit command while a project holds work that is not saved.
     pub(super) fn begin(
         app: &mut ShellApp,
         command: &CommandId,
@@ -61,6 +63,10 @@ impl Started {
         if !known || !app.session().is_enabled(command) {
             let name = app.command_name(command);
             return Err(ControlError::Refused(app.unavailable_text(command, &name)));
+        }
+        if command.to_string() == CMD_QUIT && app.quit_asks() {
+            let text = app.strings().text(Text::ControlQuitUnsaved).to_owned();
+            return Err(ControlError::Refused(text));
         }
         let session = app.session();
         let before = session.active().and_then(|handle| {
@@ -100,7 +106,10 @@ impl Started {
         let editor = open.editor();
         ran.changes = object_changes(&before, editor.document());
         let history = editor.history();
-        if history.undo_len() > depth {
+        // A step added at the history's limit drops the oldest one, so the depth stays; the
+        // document's revision tells that the run edited it. An undo lowers the depth.
+        let edited = editor.document().revision() != before.revision();
+        if edited && history.undo_len() >= depth {
             let registry = app.session().registry();
             ran.undo = history
                 .undo_label()
@@ -133,8 +142,9 @@ pub(super) fn tools(app: &ShellApp) -> Vec<ToolInfo> {
     tools.chain(modes).collect()
 }
 
-/// Turns the tool or tool mode `tool` on or off. A tool starts with `options`; turning off a tool
-/// that is not the running one does nothing. A tool mode is switched by running its command only
+/// Turns the tool or tool mode `tool` on or off. A tool starts with `options` and the defaults of
+/// the options left out, which the tool bar then shows in place of what was typed for the tool
+/// before; turning off a tool that is not the running one does nothing. A tool mode is switched by running its command only
 /// when it is not in the state asked for.
 pub(super) fn set_tool(
     app: &mut ShellApp,
@@ -143,22 +153,33 @@ pub(super) fn set_tool(
     options: &ParamValues,
 ) -> Result<(), ControlError> {
     let registry = app.session().registry();
-    let as_tool = ToolId::parse(tool)
-        .ok()
-        .filter(|id| registry.tool(id).is_some());
-    if let Some(id) = as_tool {
+    let as_tool = ToolId::parse(tool).ok().and_then(|id| {
+        let schema = registry.tool(&id)?.options.clone();
+        Some((id, schema))
+    });
+    if let Some((id, schema)) = as_tool {
         if !on {
             if app.session().active_tool() == Some(&id) {
                 app.session_mut().cancel_tool();
             }
             return Ok(());
         }
-        let started = app.session_mut().start_tool(&id, options);
-        return started.map_err(|error| {
-            let registry = app.session().registry();
-            let text = labels::tool_error_text(app.strings(), registry, app.units(), &error);
-            ControlError::Refused(text)
+        let resolved = schema.resolve(options).map_err(ToolError::Options);
+        let started = resolved.and_then(|resolved| {
+            app.session_mut().start_tool(&id, &resolved)?;
+            Ok(resolved)
         });
+        return match started {
+            Ok(resolved) => {
+                app.remember_tool_options(&id, resolved);
+                Ok(())
+            }
+            Err(error) => {
+                let registry = app.session().registry();
+                let text = labels::tool_error_text(app.strings(), registry, app.units(), &error);
+                Err(ControlError::Refused(text))
+            }
+        };
     }
     let mode = CommandId::parse(tool)
         .ok()

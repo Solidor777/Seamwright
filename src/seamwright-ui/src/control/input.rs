@@ -8,7 +8,7 @@
 //! held.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -269,6 +269,9 @@ enum Other {
     List {
         /// Receives the reply.
         reply: Reply,
+        /// How many changes had been sent when the request arrived; the list is asked for once
+        /// they have all been answered.
+        after: u64,
         /// The tree, once asked for.
         slot: Option<TreeSlot>,
     },
@@ -285,17 +288,33 @@ enum Other {
     Seconds {
         /// Receives the reply.
         reply: Reply,
-        /// The input time the wait ends at, in seconds.
-        until: f64,
-        /// Whether that time is within the limit the caller gave.
-        reached: bool,
+        /// How many changes had been sent when the request arrived; the seconds count from the
+        /// moment they have all been answered.
+        after: u64,
+        /// The seconds to wait.
+        seconds: f64,
+        /// The most seconds the caller waits.
+        limit_s: f64,
+        /// The input time the wait ends at, in seconds, once it has started.
+        until: Option<f64>,
     },
 }
 
-/// A request for the application, kept until the changes sent before it have been drawn and no
+/// A mouse or keys call that waits for its turn among the changes.
+struct Waiting {
+    /// How many changes had been sent before it: it starts once that many are answered.
+    after: u64,
+    /// The request.
+    request: ControlRequest,
+    /// Receives the reply.
+    reply: Reply,
+}
+
+/// A request for the application, kept until the changes sent before it have been answered and no
 /// paste is in flight.
 struct AppCall {
-    /// How many changes had been sent when the call arrived.
+    /// How many changes had been sent when the call arrived. A change of the application counts
+    /// as sent itself, so the call that follows it waits for its answer.
     after: u64,
     /// The request.
     request: ControlRequest,
@@ -315,14 +334,16 @@ pub(crate) struct Driver {
     hold: Arc<Mutex<Hold>>,
     /// The change being carried out.
     current: Option<Active>,
-    /// The changes behind it, oldest first.
-    waiting: VecDeque<(ControlRequest, Reply)>,
+    /// The mouse and keys calls behind it, oldest first.
+    waiting: VecDeque<Waiting>,
     /// The requests that run beside the changes.
     others: Vec<Other>,
-    /// How many changes have been taken.
+    /// How many changes have been taken: mouse, keys, run command, set tool and select. One
+    /// runs at a time, in the order sent, and answers after the frame that shows its result.
     sent: u64,
-    /// How many changes have been answered.
-    answered: u64,
+    /// How many changes have been answered. The replies of the changes the application carries
+    /// out count into it too.
+    answered: Arc<AtomicU64>,
     /// The input time at which the last call ended while something was held.
     idle_since: Option<f64>,
     /// The input time of the last simulated button release, in seconds.
@@ -592,7 +613,7 @@ impl Driver {
             waiting: VecDeque::new(),
             others: Vec::new(),
             sent: 0,
-            answered: 0,
+            answered: Arc::default(),
             last_release: None,
             idle_since: None,
             app_calls: VecDeque::new(),
@@ -637,7 +658,7 @@ impl Driver {
     /// Takes the pending calls, advances the calls that are running and releases what a caller
     /// left held. Runs once per frame, after the toolkit has read the frame's input: a step sent here
     /// applies at the start of the next frame.
-    pub(crate) fn serve(&mut self, ctx: &egui::Context, strings: &Strings) {
+    pub(crate) fn serve(&mut self, ctx: &egui::Context, strings: &Strings, service_busy: bool) {
         self.attach(ctx);
         let (now, pasting) = ctx.input(|input| {
             let pasting = input
@@ -678,7 +699,7 @@ impl Driver {
             self.advance(ctx, strings);
         }
         self.advance_others(ctx, now);
-        self.keep_or_release_holds(ctx, now);
+        self.keep_or_release_holds(ctx, now, service_busy);
         if self.current.is_some() {
             ctx.request_repaint();
         }
@@ -690,11 +711,29 @@ impl Driver {
         self.plug_in(ctx);
         match request {
             ControlRequest::Mouse { .. } | ControlRequest::Keys(_) => {
+                let after = self.sent;
                 self.sent += 1;
-                self.waiting.push_back((request, on_reply));
+                self.waiting.push_back(Waiting {
+                    after,
+                    request,
+                    reply: on_reply,
+                });
+            }
+            ControlRequest::RunCommand { .. }
+            | ControlRequest::SetTool { .. }
+            | ControlRequest::Select { .. } => {
+                let after = self.sent;
+                self.sent += 1;
+                let reply = self.counted(on_reply);
+                self.app_calls.push_back(AppCall {
+                    after,
+                    request,
+                    reply,
+                });
             }
             ControlRequest::ListControls => self.others.push(Other::List {
                 reply: on_reply,
+                after: self.sent,
                 slot: None,
             }),
             ControlRequest::Wait {
@@ -710,15 +749,14 @@ impl Driver {
                 limit_s,
             } => self.others.push(Other::Seconds {
                 reply: on_reply,
-                until: now + seconds.min(limit_s),
-                reached: seconds <= limit_s,
+                after: self.sent,
+                seconds,
+                limit_s,
+                until: None,
             }),
             ControlRequest::ListCommands
-            | ControlRequest::RunCommand { .. }
             | ControlRequest::ListTools
-            | ControlRequest::SetTool { .. }
             | ControlRequest::ReadProject { .. }
-            | ControlRequest::Select { .. }
             | ControlRequest::Picture { .. }
             | ControlRequest::Wait {
                 until: WaitUntil::ClothSettled,
@@ -734,10 +772,12 @@ impl Driver {
 
     /// Hands over the requests for the application that can run now, oldest first.
     ///
-    /// A request waits until every change sent before it has been drawn, and while a paste is in
-    /// flight: a paste call is answered a frame or two before the pasted objects exist, and a
-    /// call after it must see them. `paste_waiting` says that the application waits for the
-    /// system clipboard's text for a command it started.
+    /// A request waits until every change sent before it has been answered, and while a paste is
+    /// in flight: a paste call is answered a frame or two before the pasted objects exist, and a
+    /// call after it must see them. A change of the application (run command, set tool, select)
+    /// is held back like any other request, and the mouse and keys calls behind it wait for its
+    /// answer. `paste_waiting` says that the application waits for the system clipboard's text
+    /// for a command it started.
     pub(crate) fn take_app_calls(&mut self, paste_waiting: bool) -> Vec<(ControlRequest, Reply)> {
         let mut ready = Vec::new();
         if paste_waiting || self.paste_hold {
@@ -746,7 +786,7 @@ impl Driver {
         while self
             .app_calls
             .front()
-            .is_some_and(|call| self.answered >= call.after)
+            .is_some_and(|call| self.answered.load(Ordering::SeqCst) >= call.after)
         {
             if let Some(call) = self.app_calls.pop_front() {
                 ready.push((call.request, call.reply));
@@ -757,7 +797,15 @@ impl Driver {
 
     /// Makes the oldest waiting change the current one.
     fn start_next(&mut self, ctx: &egui::Context) {
-        let Some((request, reply)) = self.waiting.pop_front() else {
+        let answered = self.answered.load(Ordering::SeqCst);
+        if self
+            .waiting
+            .front()
+            .is_none_or(|next| next.after > answered)
+        {
+            return;
+        }
+        let Some(Waiting { request, reply, .. }) = self.waiting.pop_front() else {
             return;
         };
         let stage = if control_name(&request).is_some() {
@@ -795,8 +843,17 @@ impl Driver {
     /// frame.
     fn finish(&mut self, reply: Reply, result: ControlReply) {
         lock(&self.hold).call_active = false;
-        self.answered += 1;
+        self.answered.fetch_add(1, Ordering::SeqCst);
         reply(result);
+    }
+
+    /// `reply` wrapped so that answering it counts one more change as answered.
+    fn counted(&self, reply: Reply) -> Reply {
+        let answered = Arc::clone(&self.answered);
+        Box::new(move |result| {
+            answered.fetch_add(1, Ordering::SeqCst);
+            reply(result);
+        })
     }
 
     /// Moves the current change one frame on: asks for the tree, sends the next step, or answers
@@ -952,12 +1009,18 @@ impl Driver {
     /// Answers the requests that run beside the changes once they can be.
     fn advance_others(&mut self, ctx: &egui::Context, now: f64) {
         let others = std::mem::take(&mut self.others);
+        let answered = self.answered.load(Ordering::SeqCst);
         for other in others {
             match other {
-                Other::List { reply, slot } => {
+                Other::List { reply, after, slot } => {
+                    if answered < after {
+                        self.others.push(Other::List { reply, after, slot });
+                        continue;
+                    }
                     let Some(asked) = slot else {
                         self.others.push(Other::List {
                             reply,
+                            after,
                             slot: Some(ask_tree(ctx)),
                         });
                         continue;
@@ -966,6 +1029,7 @@ impl Driver {
                     match tree {
                         None => self.others.push(Other::List {
                             reply,
+                            after,
                             slot: Some(asked),
                         }),
                         Some(tree) => {
@@ -985,7 +1049,7 @@ impl Driver {
                     target,
                     deadline,
                 } => {
-                    if self.answered >= target {
+                    if answered >= target {
                         reply(Ok(ControlAnswer::Waited { reached: true }));
                     } else if now >= deadline {
                         reply(Ok(ControlAnswer::Waited { reached: false }));
@@ -1000,17 +1064,37 @@ impl Driver {
                 }
                 Other::Seconds {
                     reply,
+                    after,
+                    seconds,
+                    limit_s,
                     until,
-                    reached,
                 } => {
+                    let until = match until {
+                        Some(until) => until,
+                        None if answered >= after => now + seconds.min(limit_s),
+                        None => {
+                            self.others.push(Other::Seconds {
+                                reply,
+                                after,
+                                seconds,
+                                limit_s,
+                                until: None,
+                            });
+                            continue;
+                        }
+                    };
                     if now >= until {
-                        reply(Ok(ControlAnswer::Waited { reached }));
+                        reply(Ok(ControlAnswer::Waited {
+                            reached: seconds <= limit_s,
+                        }));
                     } else {
                         ctx.request_repaint_after(Duration::from_secs_f64(until - now));
                         self.others.push(Other::Seconds {
                             reply,
-                            until,
-                            reached,
+                            after,
+                            seconds,
+                            limit_s,
+                            until: Some(until),
                         });
                     }
                 }
@@ -1022,11 +1106,14 @@ impl Driver {
     }
 
     /// Releases what is held once no call has run for the hold limit, counted over all callers.
-    fn keep_or_release_holds(&mut self, ctx: &egui::Context, now: f64) {
+    /// A call the application still carries out, such as a wait for the cloth or a picture, is a
+    /// call that runs: `service_busy` says that one does.
+    fn keep_or_release_holds(&mut self, ctx: &egui::Context, now: f64, service_busy: bool) {
         let calls = self.current.is_some()
             || !self.waiting.is_empty()
             || !self.others.is_empty()
-            || !self.app_calls.is_empty();
+            || !self.app_calls.is_empty()
+            || service_busy;
         if calls || !lock(&self.hold).any() {
             self.idle_since = None;
             return;

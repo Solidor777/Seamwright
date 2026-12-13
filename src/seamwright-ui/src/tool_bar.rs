@@ -52,6 +52,13 @@ impl ToolBar {
         remembered.map_or_else(|| defaults(&tool.options), Clone::clone)
     }
 
+    /// Makes `options` the options `tool` starts with and shows, in place of the ones the user
+    /// gave it, and forgets the values typed for the picks of the running tool.
+    pub(crate) fn set_options(&mut self, tool: &ToolId, options: ParamValues) {
+        self.options.insert(tool.clone(), options);
+        self.pending.clear();
+    }
+
     /// Forgets the values typed for the picks of the running tool.
     pub(crate) fn clear_pending(&mut self) {
         self.pending.clear();

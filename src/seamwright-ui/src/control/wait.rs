@@ -22,7 +22,7 @@ impl Wait {
         let running = app
             .session()
             .active()
-            .filter(|handle| app.sim().is_running(*handle));
+            .filter(|handle| run_goes_on(app, *handle));
         match running {
             Some(document) => Ok(Wait {
                 document,
@@ -33,15 +33,26 @@ impl Wait {
     }
 
     /// The reply once the wait is over, or `None` while the cloth still moves and the limit has
-    /// not passed. A simulation that stopped ends the wait with a refusal.
+    /// not passed. A run that ended ends the wait with a refusal. Between an edit and the restart
+    /// of the run no worker steps the cloth, and the wait goes on.
     pub(super) fn poll(&self, app: &ShellApp, now: f64) -> Option<ControlReply> {
         match app.sim().snapshot(self.document) {
+            None if run_goes_on(app, self.document) => None,
             None => Some(Err(no_simulation(app))),
             Some(snapshot) if snapshot.settled => Some(Ok(ControlAnswer::Waited { reached: true })),
             Some(_) if now >= self.deadline => Some(Ok(ControlAnswer::Waited { reached: false })),
             Some(_) => None,
         }
     }
+}
+
+/// Whether the run of `document` goes on: its pending edit is still installed, which holds from
+/// the start of the run to its end, also for the frame between an edit and the restart of the
+/// worker.
+fn run_goes_on(app: &ShellApp, document: DocumentHandle) -> bool {
+    app.session()
+        .document(document)
+        .is_some_and(|open| open.has_pending_edit())
 }
 
 /// The refusal that says no cloth simulation is running.

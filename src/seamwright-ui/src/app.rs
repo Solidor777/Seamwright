@@ -50,7 +50,9 @@ use crate::recovery_ui::{
 };
 use crate::scene_ui_mod::SceneUiMod;
 use crate::settings_file::{SETTINGS_VERSION, SettingsFile, SettingsLoad};
-use crate::shell_mod::{CMD_SAVE_LAYOUT, ShellBus, ShellRequest, assemble_registry};
+use crate::shell_mod::{
+    CMD_COMMAND_PALETTE, CMD_SAVE_LAYOUT, ShellBus, ShellRequest, assemble_registry,
+};
 use crate::shell_ui_mod::ShellUiMod;
 use crate::shortcuts::{plain, press_of};
 use crate::status::file_title;
@@ -765,7 +767,7 @@ impl ShellApp {
     /// the controls. It runs while the frame is drawn, after the frame's input was read, so the
     /// events a step submits here are applied at the start of the next frame.
     pub(crate) fn serve_control(&mut self, ctx: &egui::Context) {
-        self.driver.serve(ctx, &self.strings);
+        self.driver.serve(ctx, &self.strings, self.service.busy());
         let ready = self.driver.take_app_calls(self.clipboard.is_waiting());
         let mut service = std::mem::take(&mut self.service);
         service.serve(ctx, self, ready);
@@ -801,7 +803,9 @@ impl ShellApp {
         self.status.take()
     }
 
-    /// The title of the recovery, quit or close dialog that is open, or `None` when none is.
+    /// The title of the recovery, quit or close dialog, the parameter prompt or the command
+    /// palette that is open, or `None` when none is. The prompt is titled with the name of its
+    /// command and the palette, which has no title bar, with the name of the command that opens it.
     pub(crate) fn dialog_title(&self) -> Option<String> {
         let strings = &self.strings;
         if self.recovery_dialog.is_some() {
@@ -810,10 +814,31 @@ impl ShellApp {
         if self.quit_dialog {
             return Some(strings.text(Text::QuitTitle).to_owned());
         }
-        let handle = self.close_dialog?;
-        let path = self.session.document(handle).and_then(|open| open.path());
-        let name = file_title(strings, path);
-        Some(strings.format(Text::CloseTitle, &[("title", name.as_str())]))
+        if let Some(handle) = self.close_dialog {
+            let path = self.session.document(handle).and_then(|open| open.path());
+            let name = file_title(strings, path);
+            return Some(strings.format(Text::CloseTitle, &[("title", name.as_str())]));
+        }
+        if let Some(prompt) = &self.prompt {
+            return Some(prompt.title().to_owned());
+        }
+        self.palette.as_ref()?;
+        let palette = CommandId::parse(CMD_COMMAND_PALETTE)
+            .expect("the id constants of the shell are qualified names");
+        Some(self.command_name(&palette))
+    }
+
+    /// Whether the quit command would open the dialog that asks about unsaved work.
+    pub(crate) fn quit_asks(&self) -> bool {
+        self.session
+            .documents()
+            .any(|(handle, open)| self.unsaved_for_quit(handle, open))
+    }
+
+    /// Makes `options` the options the tool bar shows for `tool`, and forgets the values typed
+    /// for the running tool's picks.
+    pub(crate) fn remember_tool_options(&mut self, tool: &ToolId, options: ParamValues) {
+        self.tool_bar.set_options(tool, options);
     }
 
     /// The user's preferences, for changes a test makes directly.
@@ -1586,11 +1611,7 @@ impl ShellApp {
             }
             ShellRequest::Quit => {
                 self.quit_saved.clear();
-                let unsaved = self
-                    .session
-                    .documents()
-                    .any(|(handle, open)| self.unsaved_for_quit(handle, open));
-                if unsaved {
+                if self.quit_asks() {
                     self.quit_dialog = true;
                 } else {
                     self.finish_quit();

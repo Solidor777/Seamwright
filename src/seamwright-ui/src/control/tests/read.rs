@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of reading the project, choosing the selection and the order of calls around a paste.
 
-use seamwright_cmd::control::{ControlAnswer, ControlRequest, ObjectFilter, ProjectState};
+use seamwright_cmd::CommandId;
+use seamwright_cmd::control::{
+    ControlAnswer, ControlError, ControlRequest, ObjectFilter, ProjectState, ToolOn,
+};
 use seamwright_doc::{KindId, ObjectId, ParamName, ParamValues, Value};
 
-use super::{answer, begin, finish, press};
+use super::{answer, begin, call, finish, press};
 use crate::fixtures::{Shell, object_ids};
 
 /// The state of the program as the shell reads it for `filter`.
@@ -96,4 +99,98 @@ fn a_read_after_a_paste_call_sees_the_pasted_objects() {
         panic!("the read was refused");
     };
     assert_eq!(state.objects.len(), 2);
+}
+
+/// A read sent right after "next project" sees the project that call made the active one.
+#[test]
+fn a_read_after_next_project_sees_that_project() {
+    let mut shell = Shell::start();
+    shell.run_command("seamwright.new");
+    let first = shell.app().session().documents().next().unwrap().0;
+    let next = begin(
+        &shell,
+        ControlRequest::RunCommand {
+            command: CommandId::parse("shell.next_document").unwrap(),
+            params: ParamValues::new(),
+        },
+    );
+    let read = begin(
+        &shell,
+        ControlRequest::ReadProject {
+            objects: ObjectFilter::All,
+        },
+    );
+    finish(&mut shell, &next).unwrap();
+    let Ok(ControlAnswer::Project(state)) = finish(&mut shell, &read) else {
+        panic!("the read was refused");
+    };
+    let active: Vec<u64> = state
+        .projects
+        .iter()
+        .filter(|project| project.active)
+        .map(|project| project.project)
+        .collect();
+    assert_eq!(active, [first.raw()]);
+}
+
+/// A view mode that is on is the tool the state reports, as the tool list does, and a mode has no
+/// prompt.
+#[test]
+fn a_view_mode_that_is_on_is_reported_as_the_tool() {
+    let mut shell = Shell::start();
+    shell.run_command("view3d.pin_tool");
+    let state = read(&mut shell, ObjectFilter::All);
+    assert_eq!(
+        state.tool,
+        Some(ToolOn {
+            id: "view3d.pin_tool".to_owned(),
+            prompt: None
+        })
+    );
+}
+
+/// An open parameter prompt and the open command palette give their titles as the dialog.
+#[test]
+fn an_open_prompt_and_the_palette_give_their_titles() {
+    let mut shell = Shell::start();
+    let rectangle = CommandId::parse("pattern.create_rectangle").unwrap();
+    shell.app_mut().invoke(&rectangle);
+    shell.step();
+    let prompt = read(&mut shell, ObjectFilter::All).dialog;
+    let name = shell.app().command_name(&rectangle);
+    assert_eq!(prompt, Some(name));
+    shell.press("Escape");
+    shell.run_command("shell.command_palette");
+    let palette = read(&mut shell, ObjectFilter::All).dialog;
+    assert_eq!(palette.as_deref(), Some("Command Palette…"));
+}
+
+/// Select with an id that names no object is refused, names the id, and changes neither the
+/// selection nor the active project.
+#[test]
+fn select_with_an_unknown_id_changes_nothing() {
+    let mut shell = Shell::start();
+    shell.run_command("scene.add_sphere");
+    let sphere = object_ids(&shell)[0];
+    shell.select(&[sphere]);
+    let first = shell.app().session().active().unwrap();
+    shell.run_command("seamwright.new");
+    let unknown = ObjectId::from_raw(9000).unwrap();
+    let request = ControlRequest::Select {
+        project: Some(first.raw()),
+        objects: Some(vec![unknown]),
+    };
+    let refused = call(&mut shell, request);
+    assert!(matches!(&refused, Err(ControlError::Refused(text)) if text.contains("9000")));
+    let state = read(&mut shell, ObjectFilter::All);
+    assert_ne!(shell.app().session().active(), Some(first));
+    let selected = shell
+        .app()
+        .session()
+        .document(first)
+        .unwrap()
+        .selection()
+        .ids()
+        .to_vec();
+    assert_eq!((state.selection, selected), (Vec::new(), vec![sphere]));
 }

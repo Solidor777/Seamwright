@@ -401,6 +401,11 @@ fn scaled_partner(old: &FieldValue, other: &FieldValue, new: &Value) -> Option<V
 }
 
 impl ParamPrompt {
+    /// The window's title: the command's name.
+    pub(crate) fn title(&self) -> &str {
+        &self.title
+    }
+
     /// A prompt for `def`, titled `title`. Every parameter starts from its default, or missing
     /// when it has none.
     pub(crate) fn new(def: &CommandDef, title: String) -> ParamPrompt {
