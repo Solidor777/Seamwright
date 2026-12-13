@@ -1658,6 +1658,19 @@ impl Shell {
             .unwrap_or_else(|| panic!("no text {label} was drawn"))
     }
 
+    /// How many texts of the last frame read `label`, the ones painted on a canvas included.
+    pub(crate) fn texts_drawn(&self, label: &str) -> usize {
+        self.harness
+            .output()
+            .shapes
+            .iter()
+            .filter(|clipped| {
+                matches!(&clipped.shape, egui::epaint::Shape::Text(text)
+                    if text.galley.text() == label)
+            })
+            .count()
+    }
+
     /// The right edge on screen of the node labelled `label`, in points.
     pub(crate) fn right_edge_of(&self, label: &str) -> f32 {
         self.harness.get_by_label(label).rect().max.x

@@ -78,6 +78,14 @@ pub(crate) fn list_rows(
     (pieces, primitives)
 }
 
+/// The name `row_names` gives the piece `id`, as the object list shows it.
+pub(crate) fn name_in(row_names: &[ListRow], id: ObjectId) -> Option<&str> {
+    row_names
+        .iter()
+        .find(|row| row.id == id)
+        .map(|row| row.text.as_str())
+}
+
 /// The selection and the anchor after a click on `clicked`, given the displayed order `rows`.
 ///
 /// A plain click selects the row alone and makes it the anchor. With `ctrl` the row is added or

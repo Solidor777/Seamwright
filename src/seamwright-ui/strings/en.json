@@ -85,7 +85,6 @@
     "canvas.measure_along_open": "along {forward}",
     "canvas.walk_readout": "walked {walked}  next mark gap {gap}",
     "canvas.walk_no_mark": "none",
-    "canvas.unnamed_piece": "Unnamed piece",
     "canvas.zoom_percent": "{percent} %",
     "transform.anchor": "Anchor",
     "transform.anchor_top_left": "Top left",

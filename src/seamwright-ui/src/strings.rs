@@ -277,7 +277,6 @@ define_texts! {
     /// The gap of the walk readout when there is no next mark to compare.
     WalkNoMark => "canvas.walk_no_mark",
     /// The label of a piece that has no name.
-    CanvasUnnamedPiece => "canvas.unnamed_piece",
     /// The zoom of the canvas as a percentage of the true size. Placeholder: `percent`.
     CanvasZoomPercent => "canvas.zoom_percent",
     /// The label of the choice of which point of the selection bounds the transform fields use.

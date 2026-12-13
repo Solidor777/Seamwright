@@ -43,6 +43,7 @@ use super::{CMD_ZOOM_FIT, command_id, param_name, zoom_percent_text, zoom_to_par
 use crate::document_area::{paste_entry, selection_entries, show_context_menu_with};
 use crate::menu::plain_entry;
 use crate::navigation::{WheelAction, nav_button};
+use crate::object_list::{ListRow, list_rows, name_in};
 use crate::units::display_number;
 use crate::view_mod::CMD_FOCUS;
 use crate::{PanelContext, PanelView, Text};
@@ -932,6 +933,16 @@ impl CanvasView {
         });
     }
 
+    /// The pieces of the active document as the object list names them.
+    fn piece_rows(cx: &PanelContext<'_>) -> Vec<ListRow> {
+        cx.session()
+            .active_document()
+            .map_or_else(Vec::new, |open| {
+                let editor = open.editor();
+                list_rows(editor.document(), cx.strings(), editor.catalog()).0
+            })
+    }
+
     /// The text of an overlap list entry for `target`, or `None` for a kind the list does not
     /// offer.
     fn hit_label(
@@ -943,11 +954,9 @@ impl CanvasView {
         match target {
             PickTarget::Piece(id) => {
                 let name = geometry.piece(id).map_or("", |piece| piece.name.as_str());
-                let name = if name.is_empty() {
-                    strings.text(Text::CanvasUnnamedPiece)
-                } else {
-                    name
-                };
+                if name.is_empty() {
+                    return name_in(&Self::piece_rows(cx), id).map(str::to_owned);
+                }
                 Some(strings.format(Text::CanvasHitPiece, &[("name", name)]))
             }
             PickTarget::Contour(_) => Some(strings.text(Text::CanvasHitContour).to_owned()),
@@ -1181,9 +1190,9 @@ impl PanelView for CanvasView {
             tracing::info!(?backend, "the pattern canvas is drawing");
             self.logged = true;
         }
-        let unnamed = cx.strings().text(Text::CanvasUnnamedPiece).to_owned();
+        let pieces = Self::piece_rows(cx);
         let text = LabelText {
-            unnamed: &unnamed,
+            pieces: &pieces,
             units: cx.units(),
         };
         paint_labels(

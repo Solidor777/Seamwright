@@ -20,6 +20,7 @@ use seamwright_render::canvas::{
 
 use crate::DisplayUnits;
 use crate::gpu::GpuTarget;
+use crate::object_list::{ListRow, name_in};
 use crate::units::display_number;
 
 /// The two scenes of one frame and the generation of each. A generation changes whenever its
@@ -38,8 +39,8 @@ pub(super) struct Layers {
 
 /// The text of the labels of a frame and how to say a length.
 pub(super) struct LabelText<'a> {
-    /// The label of a piece that has no name.
-    pub(super) unnamed: &'a str,
+    /// The pieces as the object list names them.
+    pub(super) pieces: &'a [ListRow],
     /// The units a length is shown in.
     pub(super) units: &'a DisplayUnits,
 }
@@ -111,8 +112,9 @@ pub(super) fn paint_labels(
         let screen = view.to_screen(label.at);
         let at = rect.min + vec2(screen.x as f32, screen.y as f32);
         let words = match &label.kind {
-            LabelKind::PieceName { name, .. } if name.is_empty() => text.unnamed.to_owned(),
-            LabelKind::PieceName { name, .. } => name.clone(),
+            LabelKind::PieceName { piece, name } => {
+                name_in(text.pieces, *piece).unwrap_or(name).to_owned()
+            }
             LabelKind::SegmentLength { length, .. } => {
                 display_number(text.units, seamwright_doc::Unit::Millimetre, *length)
             }

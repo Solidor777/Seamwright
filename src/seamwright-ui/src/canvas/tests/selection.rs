@@ -596,10 +596,31 @@ fn escape_closes_the_overlap_list() {
     let mut shell = Shell::start();
     let (_, _) = two_pieces(&mut shell);
     shell.canvas_click_with(dvec2(50.0, 50.0), alt());
-    assert!(shell.has("Piece Unnamed piece"));
+    assert_eq!(shell.texts_drawn("Piece 1"), 3);
     shell.press("Escape");
-    assert!(!shell.has("Piece Unnamed piece"));
+    assert_eq!(shell.texts_drawn("Piece 1"), 2);
     assert!(selection(&shell).is_empty());
+}
+
+/// Each piece has one name: the object list, the label on the canvas and the overlap list show
+/// the same text, whether the piece was given a name or not.
+#[test]
+fn a_piece_has_the_same_name_in_the_object_list_and_on_the_canvas() {
+    let mut shell = Shell::start();
+    let (_, _) = two_pieces(&mut shell);
+    let named = [
+        ("width", Value::mm(100.0)),
+        ("height", Value::mm(100.0)),
+        ("corner", Value::Point(dvec2(400.0, 0.0))),
+        ("name", Value::Text("Front".to_owned())),
+    ];
+    shell.run_pattern("pattern.create_rectangle", &named);
+    shell.run_command("canvas.clear_selection");
+    shell.run_command("canvas.zoom_fit");
+    let drawn = ["Piece 1", "Piece 2", "Front"].map(|name| shell.texts_drawn(name));
+    assert_eq!(drawn, [2, 2, 2]);
+    shell.canvas_click_with(dvec2(250.0, 50.0), alt());
+    assert_eq!(shell.texts_drawn("Piece 2"), 3);
 }
 
 /// A locked piece does not react to a click.
