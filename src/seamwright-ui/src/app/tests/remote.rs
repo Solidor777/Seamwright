@@ -163,7 +163,8 @@ fn turning_it_on_starts_the_server_with_a_key_and_shows_it() {
     assert!(remote.on);
     assert_eq!(remote.key.as_deref(), Some("k1"));
     assert!(shell.has("k1"));
-    assert!(shell.has("Port"));
+    assert!(shell.has("http://127.0.0.1:47630/mcp"));
+    assert!(!shell.has("Port"));
     assert!(shell.has("Remote control on (127.0.0.1:47630)"));
 }
 

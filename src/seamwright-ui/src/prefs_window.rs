@@ -8,7 +8,7 @@
 
 use std::net::SocketAddr;
 
-use seamwright_cmd::control::server::RemoteServerError;
+use seamwright_cmd::control::server::{RemoteServerError, endpoint_url};
 use seamwright_cmd::{Action, Key, KeyChord, Modifiers, Platform};
 
 use crate::navigation::{DragGesture, NavAction, NavigationMap, PointerButton, WheelAction};
@@ -548,8 +548,8 @@ fn simulation(
     }
 }
 
-/// The remote-control page: the two choices, the reason the last start failed, the address and
-/// port while the server runs, the access key with its buttons, and what the key allows.
+/// The remote-control page: the two choices, the reason the last start failed, the full address
+/// a caller connects to (selectable text) while the server runs, the access key with its buttons, and what the key allows.
 fn remote_control(
     ui: &mut egui::Ui,
     strings: &Strings,
@@ -581,13 +581,10 @@ fn remote_control(
         ui.colored_label(ui.visuals().error_fg_color, text);
     }
     if let Some(address) = view.address {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(strings.text(Text::PrefsRemoteAddress));
-            ui.label(address.ip().to_string());
-        });
-        ui.horizontal(|ui| {
-            ui.label(strings.text(Text::PrefsRemotePort));
-            ui.label(address.port().to_string());
+            let url = endpoint_url(address);
+            ui.add(egui::Label::new(egui::RichText::new(url).monospace()).selectable(true));
         });
     }
     if let Some(key) = &stored.key {

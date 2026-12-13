@@ -7,6 +7,24 @@ use std::time::Instant;
 
 use super::ControlHandle;
 
+/// The only path a remote server answers, as written after the host and port of its address.
+pub const MCP_PATH: &str = "/mcp";
+
+/// The address a caller connects to for a server listening on `address`, for example
+/// `http://127.0.0.1:47630/mcp`.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::control::server::endpoint_url;
+///
+/// let address = "127.0.0.1:47630".parse().unwrap();
+/// assert_eq!(endpoint_url(address), "http://127.0.0.1:47630/mcp");
+/// ```
+pub fn endpoint_url(address: SocketAddr) -> String {
+    format!("http://{address}{MCP_PATH}")
+}
+
 /// A server that carries control calls from other programs.
 ///
 /// # Examples

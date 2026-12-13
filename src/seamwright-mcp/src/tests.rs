@@ -17,6 +17,7 @@ use seamwright_cmd::control::{
 use serde_json::{Value, json};
 
 use crate::McpServer;
+use crate::serve::Limits;
 
 /// The access key of the tests; synthetic.
 const KEY: &str = "test-key-0123";
@@ -77,6 +78,17 @@ fn read_reply(stream: &mut TcpStream) -> Reply {
 /// Sends the request without reading its answer.
 fn send(address: SocketAddr, headers: &[(&str, String)], body: &Value) -> TcpStream {
     let mut stream = TcpStream::connect(address).expect("the server listens");
+    write_request(&mut stream, address, headers, body);
+    stream
+}
+
+/// Writes a request to `stream`, a connection to `address`.
+fn write_request(
+    stream: &mut TcpStream,
+    address: SocketAddr,
+    headers: &[(&str, String)],
+    body: &Value,
+) {
     let body = body.to_string();
     let mut text = format!(
         "POST /mcp HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nContent-Length: {}\r\n",
@@ -90,7 +102,6 @@ fn send(address: SocketAddr, headers: &[(&str, String)], body: &Value) -> TcpStr
     stream
         .write_all(text.as_bytes())
         .expect("the request is sent");
-    stream
 }
 
 /// The headers of an authorised request.
@@ -527,4 +538,89 @@ fn the_server_introduces_itself_as_seamwright_with_the_program_version() {
     let info = &reply.json()["result"]["serverInfo"];
     assert_eq!(info["name"], "Seamwright");
     assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
+}
+
+/// Whether the server has closed `stream` within 5 s, and how long that took. A read that times
+/// out means the connection is still open.
+fn closed_within_five_seconds(stream: &mut TcpStream) -> (bool, Duration) {
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("a timeout");
+    let started = Instant::now();
+    let mut buffer = [0u8; 16];
+    let closed = match stream.read(&mut buffer) {
+        Ok(0) => true,
+        Ok(_) => false,
+        Err(error) => !matches!(
+            error.kind(),
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+        ),
+    };
+    (closed, started.elapsed())
+}
+
+#[test]
+fn the_sixty_fifth_connection_is_closed_and_the_others_go_on_working() {
+    let (_server, address, _interface) = started(47800, 47809);
+    let mut held: Vec<TcpStream> = (0..64)
+        .map(|_| TcpStream::connect(address).expect("the server listens"))
+        .collect();
+    let mut extra = TcpStream::connect(address).expect("the backlog takes it");
+    let (closed, _) = closed_within_five_seconds(&mut extra);
+    assert!(closed, "the connection over the limit is closed");
+    let mut first = held.remove(0);
+    write_request(
+        &mut first,
+        address,
+        &bearer(KEY),
+        &tool_call("list_commands", json!({})),
+    );
+    assert_eq!(read_reply(&mut first).status, 200);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(
+        ask(address, &tool_call("list_commands", json!({}))).status,
+        200
+    );
+}
+
+#[test]
+fn a_connection_that_sends_nothing_is_closed_after_the_idle_time() {
+    let (handle, queue) = control_channel();
+    let mut server = McpServer::new();
+    let limits = Limits {
+        idle: Duration::from_millis(300),
+        ..Limits::default()
+    };
+    let address = server
+        .start_limited(KEY, handle, 47810, 47819, limits)
+        .expect("free");
+    let _interface = listing_interface(queue);
+    let mut silent = TcpStream::connect(address).expect("the server listens");
+    let (closed, waited) = closed_within_five_seconds(&mut silent);
+    assert!(closed && waited >= Duration::from_millis(250), "{waited:?}");
+}
+
+#[test]
+fn a_call_that_runs_longer_than_the_idle_time_is_not_cut_off() {
+    let (handle, queue) = control_channel();
+    let mut server = McpServer::new();
+    let limits = Limits {
+        idle: Duration::from_millis(300),
+        ..Limits::default()
+    };
+    let address = server
+        .start_limited(KEY, handle, 47820, 47829, limits)
+        .expect("free");
+    let interface = Interface::start(queue, |_| None);
+    let mut waiting = send(
+        address,
+        &bearer(KEY),
+        &tool_call("wait", json!({ "until": "input_drawn" })),
+    );
+    while interface.calls_seen() == 0 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    std::thread::sleep(Duration::from_millis(1000));
+    interface.release.store(true, Ordering::SeqCst);
+    assert_eq!(read_reply(&mut waiting).status, 200);
 }
