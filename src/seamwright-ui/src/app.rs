@@ -54,7 +54,7 @@ use crate::shell_mod::{
     CMD_COMMAND_PALETTE, CMD_SAVE_LAYOUT, ShellBus, ShellRequest, assemble_registry,
 };
 use crate::shell_ui_mod::ShellUiMod;
-use crate::shortcuts::{plain, press_of};
+use crate::shortcuts::{plain, press_of, take_escape_claim};
 use crate::status::file_title;
 use crate::tool_bar::ToolBar;
 use crate::unit_overrides::UnitOverrides;
@@ -394,6 +394,9 @@ pub struct ShellApp {
     /// the focus away before the frame's own code runs, so this is what tells that the press
     /// belonged to the field.
     text_was_focused: bool,
+    /// Whether a widget that cancels its drag on Escape was being dragged at the end of the last
+    /// frame; an Escape press then belongs to that drag and does not end the running tool.
+    escape_claimed: bool,
     /// The latest pointer position, in screen points, or `None` while the pointer is outside the
     /// window.
     pointer: Option<egui::Pos2>,
@@ -620,6 +623,7 @@ impl ShellApp {
             clipboard: SystemClipboard::default(),
             shortcut_start: false,
             text_was_focused: false,
+            escape_claimed: false,
             pointer: None,
             recovery,
             recovery_dialog: (!crashed.is_empty()).then(|| RecoveryDialog::new(crashed)),
@@ -718,6 +722,7 @@ impl ShellApp {
         self.clipboard.request(ui.ctx());
         self.autosave_tick(ui.ctx());
         self.text_was_focused = ui.ctx().text_edit_focused();
+        self.escape_claimed = take_escape_claim(ui.ctx());
     }
 
     /// Records the run control's mode in the preferences and saves the preferences file when a
@@ -856,6 +861,59 @@ impl ShellApp {
     /// The panes between the menu bar and the status bar.
     pub(crate) fn dock(&self) -> &Dock {
         &self.dock
+    }
+
+    /// Whether running `command` must first read the system clipboard, as a person's start of it
+    /// does.
+    pub(crate) fn reads_system_clipboard(&self, command: &CommandId) -> bool {
+        let registry = self.session.registry();
+        registry
+            .command(command)
+            .is_some_and(|def| self.clipboard.must_read(def))
+    }
+
+    /// The tool named `tool` when turning it on must first read the system clipboard, as a
+    /// person's start of it does; a name that is no tool, or a tool that reads nothing, gives
+    /// `None`.
+    pub(crate) fn tool_reading_system_clipboard(&self, tool: &str) -> Option<ToolId> {
+        let registry = self.session.registry();
+        let id = ToolId::parse(tool).ok()?;
+        let command = registry.command(&registry.tool(&id)?.command)?;
+        self.clipboard.must_read(command).then_some(id)
+    }
+
+    /// Asks the toolkit for the system clipboard's text on behalf of a control call that runs
+    /// `action`, as a person's start of it does. The call takes the text from the frame's input
+    /// itself (`take_pasted`), so the shell does not start the action. A frame in which a text
+    /// field, a prompt, the palette or a dialog takes the keys leaves the request in place.
+    pub(crate) fn wait_for_paste(&mut self, action: Action) {
+        self.clipboard.wait_for_control(action);
+    }
+
+    /// Whether the toolkit has not yet answered the request `wait_for_paste` made.
+    pub(crate) fn is_waiting_for_paste(&self) -> bool {
+        self.clipboard.is_waiting()
+    }
+
+    /// Ends the wait for the system clipboard's text with `text`, which arrived as a paste event.
+    /// A pattern fragment becomes the session clipboard; any other text changes nothing, shows the
+    /// not-a-pattern message in the status bar as a person's paste does, and is returned as the
+    /// error.
+    pub(crate) fn take_pasted(&mut self, text: &str) -> Result<(), String> {
+        self.clipboard.take_waiting();
+        if self.clipboard.accept(&mut self.session, text) {
+            return Ok(());
+        }
+        let shown = self.not_pattern_text();
+        self.status = Some(shown.clone());
+        Err(shown)
+    }
+
+    /// The message a paste of text that is no pattern fragment gives.
+    pub(crate) fn not_pattern_text(&self) -> String {
+        self.strings
+            .text(Text::StatusClipboardNotPattern)
+            .to_owned()
     }
 
     /// Takes the shell's last report, leaving none.
@@ -1600,8 +1658,9 @@ impl ShellApp {
     /// palette or the recovery, quit or close dialog is open, or while the preferences window
     /// waits for a key press to give a shortcut to an action. A focused button or other
     /// non-text widget does not stop it.
-    /// While a tool runs, Escape cancels it and Enter confirms it when its prompt takes a
-    /// confirmation, and Backspace sends the take-back input when its prompt takes one, even
+    /// While a tool runs, Escape cancels it, unless a drag that Escape cancels is running (a number
+    /// field, a ruler strip or the 3D view's drag), which then keeps the press; and Enter confirms
+    /// it when its prompt takes a confirmation, and Backspace sends the take-back input when its prompt takes one, even
     /// when a non-text widget has the focus; that widget then does not see the press. Every
     /// other press is looked up in the keymap. A press that starts something is removed from
     /// the frame's events. A held key's repeat starts nothing and stays in the events.
@@ -1611,7 +1670,7 @@ impl ShellApp {
     /// `invoke`). Any other paste text is refused with a status message and starts nothing.
     fn dispatch_shortcuts(&mut self, ctx: &egui::Context) {
         if self.shortcuts_blocked(ctx) {
-            self.clipboard.take_waiting();
+            self.clipboard.drop_person_wait();
             return;
         }
         let platform = self.session.keymap().platform();
@@ -1648,8 +1707,10 @@ impl ShellApp {
                 };
                 let (confirm, back) = (accepts(&PickKind::Confirm), accepts(&PickKind::Back));
                 if chord == plain(Key::Escape) {
-                    self.apply(PanelEffect::CancelTool);
-                    used.push(index);
+                    if !self.escape_claimed {
+                        self.apply(PanelEffect::CancelTool);
+                        used.push(index);
+                    }
                     continue;
                 }
                 if chord == plain(Key::Enter) && confirm {

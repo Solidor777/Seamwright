@@ -13,7 +13,7 @@ use seamwright_doc::{
 
 use crate::editors::{
     EditorEnv, FieldValue, ParamEdit, common_params, is_editable, names_its_axes, set_param_args,
-    show_field,
+    show_field, take_cancelled_gestures,
 };
 use crate::property_heading::{property_heading, rows_by_property};
 use crate::unit_overrides::holds_length;
@@ -211,5 +211,8 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
     for edit in pending {
         let args = set_param_args(&existing, &edit.param, &edit.edit);
         cx.run_command(set_param.clone(), args, edit.gesture);
+    }
+    for gesture in take_cancelled_gestures(ui.ctx()) {
+        cx.cancel_gesture(gesture);
     }
 }

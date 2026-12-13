@@ -18,6 +18,8 @@ mod wait;
 mod tests;
 
 use seamwright_cmd::control::{ControlAnswer, ControlError, ControlRequest, WaitUntil};
+use seamwright_cmd::{Action, CommandId};
+use seamwright_doc::ParamValues;
 
 use crate::app::ShellApp;
 
@@ -32,13 +34,34 @@ enum Change {
     Done,
 }
 
+/// A command or tool that reads the system clipboard, held until the toolkit delivers the
+/// clipboard's text.
+enum Pasting {
+    /// A command to run once the text is a pattern fragment.
+    Command {
+        /// The command to run.
+        command: CommandId,
+        /// The values the call gave it.
+        params: ParamValues,
+    },
+    /// A tool to turn on once the text is a pattern fragment.
+    Tool {
+        /// The tool's name as the call gave it.
+        tool: String,
+        /// The option values the call gave it.
+        options: ParamValues,
+    },
+}
+
 /// Carries out the requests that read and change the project, and keeps the ones that wait for
-/// a later frame: a change's answer, a picture and the cloth settling.
+/// a later frame: a change's answer, a command's paste, a picture and the cloth settling.
 #[derive(Default)]
 pub(crate) struct Service {
     /// The changes made in an earlier frame, waiting to answer after the frame that shows
     /// their result.
     changed: Vec<(Change, Reply)>,
+    /// The commands that wait for the text of the system clipboard.
+    pastes: Vec<(Pasting, Reply)>,
     /// The waits for the cloth to settle.
     waits: Vec<(wait::Wait, Reply)>,
     /// The pictures not yet delivered.
@@ -48,7 +71,10 @@ pub(crate) struct Service {
 impl Service {
     /// Whether a call waits for a later frame, so the window must keep drawing.
     pub(crate) fn busy(&self) -> bool {
-        !self.changed.is_empty() || !self.waits.is_empty() || !self.pictures.is_empty()
+        !self.changed.is_empty()
+            || !self.pastes.is_empty()
+            || !self.waits.is_empty()
+            || !self.pictures.is_empty()
     }
 
     /// Answers the changes made in the last frame, carries out `calls` in order, and answers the
@@ -65,6 +91,9 @@ impl Service {
                 Change::Ran(started) => ControlAnswer::Ran(started.finish(app)),
                 Change::Done => ControlAnswer::Done,
             }));
+        }
+        for (pasting, reply) in std::mem::take(&mut self.pastes) {
+            self.poll_paste(ctx, app, pasting, reply);
         }
         for (request, reply) in calls {
             self.handle(ctx, app, now, request, reply);
@@ -86,6 +115,53 @@ impl Service {
         }
     }
 
+    /// Runs the command of `pasting`, or turns on its tool, once the toolkit has delivered the system clipboard's text,
+    /// as a person's paste does: the text is taken from the frame's input, a pattern fragment
+    /// becomes the session clipboard and the command runs; any other text is refused with the
+    /// status bar's message. Keeps the command while the toolkit has not answered yet, and refuses
+    /// it with the same message when no text came.
+    fn poll_paste(
+        &mut self,
+        ctx: &egui::Context,
+        app: &mut ShellApp,
+        pasting: Pasting,
+        reply: Reply,
+    ) {
+        let text = ctx.input_mut(|input| {
+            let at = input
+                .events
+                .iter()
+                .position(|event| matches!(event, egui::Event::Paste(_)))?;
+            match input.events.remove(at) {
+                egui::Event::Paste(text) => Some(text),
+                _ => None,
+            }
+        });
+        let outcome = match text {
+            Some(text) => app.take_pasted(&text),
+            None if app.is_waiting_for_paste() => {
+                self.pastes.push((pasting, reply));
+                return;
+            }
+            None => Err(app.not_pattern_text()),
+        };
+        match (outcome, pasting) {
+            (Ok(()), Pasting::Command { command, params }) => {
+                match commands::Started::begin(app, &command, &params) {
+                    Ok(started) => self.changed.push((Change::Ran(started), reply)),
+                    Err(error) => reply(Err(error)),
+                }
+            }
+            (Ok(()), Pasting::Tool { tool, options }) => {
+                match commands::set_tool(app, &tool, true, &options) {
+                    Ok(()) => self.changed.push((Change::Done, reply)),
+                    Err(error) => reply(Err(error)),
+                }
+            }
+            (Err(text), _) => reply(Err(ControlError::Refused(text))),
+        }
+    }
+
     /// Carries out one request, answering it now or keeping it for a later frame.
     fn handle(
         &mut self,
@@ -98,6 +174,17 @@ impl Service {
         match request {
             ControlRequest::ListCommands => reply(Ok(ControlAnswer::Commands(commands::list(app)))),
             ControlRequest::RunCommand { command, params } => {
+                if app.reads_system_clipboard(&command) {
+                    match commands::Started::check(app, &command) {
+                        Ok(()) => {
+                            app.wait_for_paste(Action::Command(command.clone()));
+                            self.pastes
+                                .push((Pasting::Command { command, params }, reply));
+                        }
+                        Err(error) => reply(Err(error)),
+                    }
+                    return;
+                }
                 match commands::Started::begin(app, &command, &params) {
                     Ok(started) => self.changed.push((Change::Ran(started), reply)),
                     Err(error) => reply(Err(error)),
@@ -105,6 +192,11 @@ impl Service {
             }
             ControlRequest::ListTools => reply(Ok(ControlAnswer::Tools(commands::tools(app)))),
             ControlRequest::SetTool { tool, on, options } => {
+                if on && let Some(id) = app.tool_reading_system_clipboard(&tool) {
+                    app.wait_for_paste(Action::Tool(id));
+                    self.pastes.push((Pasting::Tool { tool, options }, reply));
+                    return;
+                }
                 match commands::set_tool(app, &tool, on, &options) {
                     Ok(()) => self.changed.push((Change::Done, reply)),
                     Err(error) => reply(Err(error)),

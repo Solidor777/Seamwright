@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the simulated input.
 
+mod cancel;
 mod commands;
 mod find;
 mod input;

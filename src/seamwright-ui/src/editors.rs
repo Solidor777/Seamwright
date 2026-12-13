@@ -18,6 +18,7 @@ use seamwright_doc::{
 };
 
 use crate::arithmetic::{evaluate, evaluate_whole};
+use crate::shortcuts::claim_escape;
 use crate::units::display_number;
 use crate::{DisplayUnits, SchemaOwner, Strings, Text};
 
@@ -550,6 +551,20 @@ pub(crate) fn set_param_args(
     ])
 }
 
+/// The temporary-memory slot of the gestures of drags that were cut short.
+const CANCELLED_GESTURES: &str = "seamwright_cancelled_gestures";
+
+/// The gestures of the drags of number fields that were cut short since the last call, oldest
+/// first, and forgets them. A panel that applies the changes of its fields takes the steps of each
+/// back with `PanelContext::cancel_gesture`.
+pub(crate) fn take_cancelled_gestures(ctx: &egui::Context) -> Vec<GestureId> {
+    ctx.data_mut(|data| {
+        std::mem::take(
+            data.get_temp_mut_or_default::<Vec<GestureId>>(Id::unique(CANCELLED_GESTURES)),
+        )
+    })
+}
+
 /// What a drag field reports after a frame: the new value in the stored unit and the drag it
 /// belongs to.
 struct NumberChange {
@@ -565,6 +580,10 @@ struct NumberChange {
 /// returned only while the field is being dragged (including the frame the drag stops) and is
 /// removed on the first frame after that, so every change of one drag carries the same id and a
 /// typed change carries none, even when a drag ended without the field seeing its stop.
+///
+/// While the field is dragged it claims Escape for the drag. A drag that the toolkit stops with an
+/// Escape press in the same frame is cut short: its gesture is kept for `take_cancelled_gestures`,
+/// so the panel that applies the changes can take the steps of the drag back.
 fn track_gesture(ui: &Ui, response: &Response) -> Option<GestureId> {
     if response.drag_started() {
         ui.data_mut(|data| data.insert_temp(response.id, GestureId::fresh()));
@@ -572,6 +591,18 @@ fn track_gesture(ui: &Ui, response: &Response) -> Option<GestureId> {
     let gesture = (response.dragged() || response.drag_stopped())
         .then(|| ui.data(|data| data.get_temp::<GestureId>(response.id)))
         .flatten();
+    if response.dragged() {
+        claim_escape(ui.ctx());
+    }
+    if response.drag_stopped()
+        && ui.input(|input| input.key_pressed(Key::Escape))
+        && let Some(gesture) = gesture
+    {
+        ui.data_mut(|data| {
+            data.get_temp_mut_or_default::<Vec<GestureId>>(Id::unique(CANCELLED_GESTURES))
+                .push(gesture);
+        });
+    }
     if !response.dragged() {
         ui.data_mut(|data| data.remove::<GestureId>(response.id));
     }

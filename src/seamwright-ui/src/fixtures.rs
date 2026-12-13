@@ -2469,3 +2469,51 @@ pub(crate) fn pattern_geometry(shell: &Shell) -> PatternGeometry {
     let open = shell.app().session().active_document().unwrap();
     PatternGeometry::build(open.editor().document())
 }
+
+/// The window position of the middle of the pattern canvas's view of the piece made by
+/// `shell_rect` at the origin with sides of 200 mm, after the canvas is fitted around it.
+///
+/// # Examples
+///
+/// ```ignore
+/// let mut shell = Shell::start();
+/// shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(200.0, 200.0));
+/// shell.run_command("canvas.zoom_fit");
+/// let at = piece_centre(&shell);
+/// ```
+pub(crate) fn piece_centre(shell: &Shell) -> [f64; 2] {
+    let at = shell.canvas_screen_of(glam::dvec2(100.0, 100.0));
+    [f64::from(at.x), f64::from(at.y)]
+}
+
+/// The corner points of the first piece of the active project, in millimetres.
+///
+/// # Examples
+///
+/// ```ignore
+/// let mut shell = Shell::start();
+/// shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(200.0, 200.0));
+/// assert_eq!(corners(&shell).len(), 4);
+/// ```
+pub(crate) fn corners(shell: &Shell) -> Vec<glam::DVec2> {
+    let geometry = pattern_geometry(shell);
+    let outline = &geometry.pieces()[0].outline;
+    let point = |vertex: &_| geometry.point(*vertex).expect("a corner is a point");
+    outline.vertices().iter().map(point).collect()
+}
+
+/// How many steps the active project's history can undo.
+///
+/// # Examples
+///
+/// ```ignore
+/// let shell = Shell::start();
+/// assert_eq!(undo_depth(&shell), 0);
+/// ```
+pub(crate) fn undo_depth(shell: &Shell) -> usize {
+    let open = shell.app().session().active_document();
+    open.expect("a project is open")
+        .editor()
+        .history()
+        .undo_len()
+}

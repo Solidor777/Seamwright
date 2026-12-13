@@ -94,6 +94,54 @@ fn a_closed_connection_leaves_no_modifier_set_when_nothing_is_held() {
     assert!(!held(&shell));
 }
 
+/// A call that presses a button waits before it starts, so the real pointer is not shut out
+/// during the wait.
+#[test]
+fn the_real_pointer_is_free_while_a_press_waits_for_a_double_click_gap() {
+    let mut shell = Shell::start_real_rate();
+    call(&mut shell, mouse(click_at([600.0, 500.0]))).unwrap();
+    let pending = begin(&shell, mouse(click_at([610.0, 510.0])));
+    let away = egui::pos2(900.0, 600.0);
+    for _ in 0..5 {
+        shell.frame_with(vec![Event::PointerMoved(away)]);
+    }
+    assert!(
+        pending.lock().unwrap().is_none(),
+        "the call is still waiting"
+    );
+    let seen = shell.context().input(|input| input.pointer.latest_pos());
+    assert_eq!(seen, Some(away));
+}
+
+/// The control a call names is located after the wait before its press, so a control that a dialog
+/// covers during the wait is refused and nothing is pressed.
+#[test]
+fn a_control_covered_during_the_wait_before_a_press_is_not_clicked() {
+    let mut shell = Shell::start_real_rate();
+    call(&mut shell, mouse(click_at([600.0, 500.0]))).unwrap();
+    let pending = begin(&shell, click("Objects"));
+    for _ in 0..4 {
+        shell.frame();
+    }
+    let preferences = seamwright_cmd::CommandId::parse("shell.preferences").unwrap();
+    let values = seamwright_doc::ParamValues::new();
+    shell
+        .app_mut()
+        .session_mut()
+        .run(&preferences, &values, None)
+        .unwrap();
+    shell.frame();
+    shell.frame();
+    let reply = super::finish(&mut shell, &pending);
+    assert!(
+        matches!(
+            reply,
+            Err(seamwright_cmd::control::ControlError::Refused(_))
+        ),
+        "{reply:?}"
+    );
+}
+
 /// Shift as the control layer names it.
 fn shift_held() -> Modifiers {
     Modifiers {

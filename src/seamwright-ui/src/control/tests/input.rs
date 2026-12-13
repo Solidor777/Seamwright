@@ -17,7 +17,7 @@ use super::{
     begin, button_down, call, click, drag, finish, mouse, objects_and_documents, pointer_position,
     press, wait_seconds,
 };
-use crate::fixtures::{Shell, shell_rect};
+use crate::fixtures::{Shell, corners, piece_centre, shell_rect, undo_depth};
 
 /// The rectangle tool's button.
 const RECTANGLE: &str = "Rectangle Piece";
@@ -46,6 +46,108 @@ fn real_escape() -> Event {
         repeat: false,
         modifiers: Modifiers::NONE,
     }
+}
+
+/// Counts the Escape presses the toolkit reads.
+struct Escapes(Arc<AtomicUsize>);
+
+impl egui::Plugin for Escapes {
+    /// The plugin's name in egui's debug output.
+    fn debug_name(&self) -> &'static str {
+        "escape_log"
+    }
+
+    /// Counts the Escape presses of the frame that just ended.
+    fn output_hook(&mut self, ctx: &egui::Context, _output: &mut egui::FullOutput) {
+        let pressed = ctx.input(|input| input.key_pressed(Key::Escape));
+        if pressed {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+}
+
+/// Makes a piece, starts a long drag of it across the canvas and runs frames until the piece has
+/// moved. Returns the call, the piece's corners before the drag and the undo depth before it.
+fn drag_a_piece_part_way(shell: &mut Shell) -> (super::Pending, Vec<glam::DVec2>, usize) {
+    shell_rect(shell, dvec2(0.0, 0.0), dvec2(200.0, 200.0));
+    shell.run_command("canvas.zoom_fit");
+    let (before, depth) = (corners(shell), undo_depth(shell));
+    let at = piece_centre(shell);
+    let points: Vec<[f64; 2]> = (0..60)
+        .map(|i| [at[0] + f64::from(i) * 4.0, at[1]])
+        .collect();
+    let pending = begin(shell, drag(&points));
+    for _ in 0..12 {
+        shell.frame();
+    }
+    assert_ne!(corners(shell), before, "the drag moves the piece");
+    assert!(button_down(shell));
+    (pending, before, depth)
+}
+
+/// A drag whose caller goes away is cancelled, as a person's Escape cancels it: the piece goes
+/// back and no undo step is left. The Escape press reaches the toolkit once.
+#[test]
+fn a_drag_whose_caller_goes_away_is_cancelled() {
+    let mut shell = Shell::start();
+    let escapes = Arc::new(AtomicUsize::new(0));
+    shell.context().add_plugin(Escapes(Arc::clone(&escapes)));
+    let (pending, before, depth) = drag_a_piece_part_way(&mut shell);
+    shell.app().control().release_held();
+    assert_refused(finish(&mut shell, &pending));
+    shell.step();
+    assert_eq!(corners(&shell), before);
+    assert_eq!(undo_depth(&shell), depth);
+    assert!(!button_down(&shell));
+    assert_eq!(escapes.load(Ordering::SeqCst), 1);
+}
+
+/// An Escape press by the real keyboard cancels a simulated drag the same way.
+#[test]
+fn a_real_escape_cancels_a_simulated_drag() {
+    let mut shell = Shell::start();
+    let (pending, before, depth) = drag_a_piece_part_way(&mut shell);
+    shell.send(real_escape());
+    assert_refused(finish(&mut shell, &pending));
+    shell.step();
+    assert_eq!(corners(&shell), before);
+    assert_eq!(undo_depth(&shell), depth);
+}
+
+/// A drag that a call left held (press, then moves) is cancelled when the hold limit passes.
+#[test]
+fn a_drag_left_held_is_cancelled_when_the_hold_limit_passes() {
+    let mut shell = Shell::start();
+    shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(200.0, 200.0));
+    shell.run_command("canvas.zoom_fit");
+    let (before, depth) = (corners(&shell), undo_depth(&shell));
+    let at = piece_centre(&shell);
+    let place = |dx: f64| Place::At([at[0] + dx, at[1]]);
+    let button = MouseButton::Primary;
+    call(&mut shell, mouse(MouseAction::Press(place(0.0), button))).unwrap();
+    call(&mut shell, mouse(MouseAction::Move(place(40.0)))).unwrap();
+    call(&mut shell, mouse(MouseAction::Move(place(80.0)))).unwrap();
+    assert_ne!(corners(&shell), before, "the held button drags the piece");
+    shell.advance(31.0);
+    shell.step();
+    assert_eq!(corners(&shell), before);
+    assert_eq!(undo_depth(&shell), depth);
+    assert!(!button_down(&shell));
+}
+
+/// A press that is no drag is only released: no Escape press reaches the toolkit.
+#[test]
+fn a_held_press_that_is_no_drag_is_only_released() {
+    let mut shell = Shell::start();
+    let escapes = Arc::new(AtomicUsize::new(0));
+    shell.context().add_plugin(Escapes(Arc::clone(&escapes)));
+    let held = Place::At([300.0, 300.0]);
+    let pressed = mouse(MouseAction::Press(held, MouseButton::Primary));
+    call(&mut shell, pressed).unwrap();
+    shell.app().control().release_held();
+    shell.step();
+    assert!(!button_down(&shell));
+    assert_eq!(escapes.load(Ordering::SeqCst), 0);
 }
 
 /// Runs frames until the log holds `count` entries and returns it.
