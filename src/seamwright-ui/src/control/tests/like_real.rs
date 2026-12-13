@@ -72,6 +72,28 @@ impl egui::Plugin for WheelAt {
     }
 }
 
+/// A Ctrl click that a closed connection ends after its first move leaves no modifier set, though
+/// no button or key is held at that moment.
+#[test]
+fn a_closed_connection_leaves_no_modifier_set_when_nothing_is_held() {
+    let mut shell = Shell::start_real_rate();
+    let ctrl = Modifiers {
+        control: true,
+        ..Modifiers::default()
+    };
+    let pending = begin(&shell, with(ctrl, click_at([300.0, 300.0])));
+    shell.frame();
+    shell.app().control().release_held();
+    shell.frame();
+    let held = |shell: &Shell| shell.context().input(|input| input.modifiers.ctrl);
+    assert!(held(&shell), "the first move sets Ctrl");
+    for _ in 0..10 {
+        shell.frame();
+    }
+    assert!(matches!(pending.lock().unwrap().take(), Some(Err(_))));
+    assert!(!held(&shell));
+}
+
 /// Shift as the control layer names it.
 fn shift_held() -> Modifiers {
     Modifiers {

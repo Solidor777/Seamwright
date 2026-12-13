@@ -129,6 +129,11 @@ define_texts! {
     MenuRedoNamed => "menu.redo_named",
     /// The status line when there is nothing to report.
     StatusReady => "status.ready",
+    /// The status bar text while remote control is on. Placeholder: `address`.
+    StatusRemoteOn => "status.remote_on",
+    /// The status bar text while remote control is on and a program called in the last 30
+    /// seconds. Placeholder: `address`.
+    StatusRemoteCaller => "status.remote_caller",
     /// The status line after a disabled command was asked for. Placeholder: `command`.
     StatusUnavailable => "status.unavailable",
     /// The status line after a disabled command was asked for, when the command says why it is
@@ -384,6 +389,29 @@ define_texts! {
     PrefsSimulation => "prefs.simulation",
     /// The checkbox that carries a simulation run on after a 2D edit that changes a flat shape.
     PrefsResumeSimulation => "prefs.resume_simulation",
+    /// The preferences page of remote control.
+    PrefsRemoteControl => "prefs.remote_control",
+    /// The checkbox that lets other programs drive the application.
+    PrefsRemoteAllow => "prefs.remote_allow",
+    /// The checkbox that starts remote control again when the application starts.
+    PrefsRemoteKeepOn => "prefs.remote_keep_on",
+    /// The name of the address remote control listens on.
+    PrefsRemoteAddress => "prefs.remote_address",
+    /// The name of the port remote control listens on.
+    PrefsRemotePort => "prefs.remote_port",
+    /// The name of the access key.
+    PrefsRemoteKey => "prefs.remote_key",
+    /// The button that copies the access key.
+    PrefsRemoteCopy => "prefs.remote_copy",
+    /// The button that makes a new access key.
+    PrefsRemoteRenew => "prefs.remote_renew",
+    /// What a program that has the access key can do.
+    PrefsRemoteNote => "prefs.remote_note",
+    /// Why remote control did not start: every port of the range is in use. Placeholders:
+    /// `first`, `last`.
+    PrefsRemoteNoPort => "prefs.remote_no_port",
+    /// Why remote control did not start, for any other reason. Placeholder: `reason`.
+    PrefsRemoteFailed => "prefs.remote_failed",
     /// The choice of no button, or of no held key.
     PrefsButtonNone => "prefs.button_none",
     /// The choice of the main pointer button.
@@ -476,6 +504,8 @@ define_texts! {
     ControlCovered => "control.covered",
     /// Why a simulated mouse call ended: the Escape key released the simulated button.
     ControlEscaped => "control.escaped",
+    /// Why a simulated mouse or key call ended: remote control was turned off or its key renewed.
+    ControlEnded => "control.ended",
     /// Why a wait for the cloth to settle was refused: no simulation is running.
     ControlNoSimulation => "control.no_simulation",
     /// Why a picture of the window was refused: the window could not be drawn into an image.

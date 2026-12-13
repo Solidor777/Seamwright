@@ -13,6 +13,9 @@ description: Use before reading, planning, implementing or reviewing code under 
 - **Threads.** `start` binds 127.0.0.1 on the first free port of 47630 to 47639 on the caller's thread, then serves from a thread of its own with a one-thread tokio runtime. The range is a parameter of the crate-private `McpServer::start_in`, so tests that run together use ranges of their own. `stop` ends the accept loop, joins the thread and so frees the port; dropping the runtime closes every connection, which ends running calls.
 - **One tool per function.** Each function of `functions()` is a `Tool` made by `Tool::new`. A call's answer is structured content (`ControlAnswer::to_json`) plus its text form; a picture adds an image block (PNG, base64). A `ControlError` is a tool error with its text. A call the program drops without answering is a tool error "Seamwright is closing or remote control was turned off".
 - **Path.** Only `/mcp` is served; any other path is 404 after the key check.
+- **Identity.** `get_info` names the server `Seamwright` with `CARGO_PKG_VERSION`.
+- **The executable starts it.** `seamwright` depends on this crate and gives `McpServer::new()` to `ShellConfig::with_remote_server`; the preferences page decides when it runs (ui skill, `references/preferences-and-themes.md`). `McpServer::start` answers before the listener is ready for two failures it cannot know of: the runtime build and the `TcpListener::from_std` hand-over run in the server thread and are only logged.
+- **Turned off or renewed.** The program stops the server first, so a remote caller sees a closed connection; the program's replies to its queued and running calls (refusals, at once) reach no one.
 
 ## Invariants
 
@@ -24,9 +27,10 @@ description: Use before reading, planning, implementing or reviewing code under 
 ## Gotchas
 
 - rmcp does not stop a running call when the caller's connection closes: the handler runs in a task of its own to its answer, whatever `RequestContext::ct` says. Release follows the end of the hyper connection, not the token.
-- `last_call` counts authenticated requests at the HTTP level, not tool calls.
+- `last_call` counts authenticated requests at the HTTP level, not tool calls. `start_in` clears it, so the status bar's caller note shows only a caller that came in since the server last started (turned on or key renewed).
+- The executable's log filter (`logging::level_filter`) lets only warnings and errors through from the `rmcp` target, because the library logs every connection and request at info level.
 - A new direct dependency or a new allowed workspace edge needs the owner's consent; the crate-deps checker (`scripts/check-crate-deps.mjs`) lists the crate's one workspace edge, to `seamwright-cmd`.
 
 ## Tests
 
-`src/seamwright-mcp/src/tests.rs` runs the server on loopback ports 47640 to 47769 (each test its own range) with a `std::net::TcpStream` client, and an `Interface` thread that plays the interface by answering the `ControlQueue`.
+`src/seamwright-mcp/src/tests.rs` runs the server on loopback ports 47640 to 47799 (each test its own range) with a `std::net::TcpStream` client, and an `Interface` thread that plays the interface by answering the `ControlQueue`.

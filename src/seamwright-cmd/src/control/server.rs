@@ -99,7 +99,8 @@ pub trait RemoteServer {
     /// ```
     fn stop(&mut self);
 
-    /// When the last call came in; the current time while a call is running.
+    /// When the last call since the last `start` came in; the current time while a call is
+    /// running, and none until a call comes in.
     ///
     /// # Examples
     ///

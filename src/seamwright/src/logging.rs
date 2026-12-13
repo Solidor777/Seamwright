@@ -6,6 +6,45 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use tracing::Level;
+use tracing_subscriber::filter::Targets;
+use tracing_subscriber::fmt::MakeWriter;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
+use tracing_subscriber::{Layer, fmt};
+
+/// The targets of libraries whose per-request lines stay out of the log below warning level: the
+/// MCP library logs every connection and request at info level.
+const QUIET_TARGETS: [&str; 1] = ["rmcp"];
+
+/// The level filter of the log: info and above, and only warnings and errors from the
+/// `QUIET_TARGETS`.
+fn level_filter() -> Targets {
+    QUIET_TARGETS.iter().fold(
+        Targets::new().with_default(Level::INFO),
+        |targets, target| targets.with_target(*target, Level::WARN),
+    )
+}
+
+/// The subscriber that writes to `writer` through `level_filter`, with no ANSI colours.
+fn subscriber<W>(writer: W) -> impl tracing::Subscriber + Send + Sync
+where
+    W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
+{
+    let layer = fmt::layer()
+        .with_ansi(false)
+        .with_writer(writer)
+        .with_filter(level_filter());
+    tracing_subscriber::registry().with(layer)
+}
+
+/// Installs the global subscriber that writes to `writer`. Records of the `log` crate are
+/// forwarded to it. Returns whether it was installed; a subscriber that is already installed stays.
+fn install<W>(writer: W) -> bool
+where
+    W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
+{
+    subscriber(writer).try_init().is_ok()
+}
 
 /// The file name of the current run's log, inside the data folder.
 pub const LOG_FILE: &str = "seamwright.log";
@@ -60,8 +99,9 @@ fn install_panic_hook() {
     }));
 }
 
-/// Installs the global `tracing` subscriber: level INFO and above, no ANSI colours. Records from
-/// the `log` crate, which the windowing and graphics toolkits use, are forwarded to it.
+/// Installs the global `tracing` subscriber: level INFO and above, no ANSI colours, and only warnings
+/// and errors from the MCP library. Records from the `log` crate, which the windowing and graphics
+/// toolkits use, are forwarded to it.
 ///
 /// With `Some(data)` the output goes to the log file `open_log` opens there, a failed rotation of
 /// the previous log is logged as a warning, and a panic hook logs panics. Without a folder, or
@@ -76,25 +116,18 @@ fn install_panic_hook() {
 /// ```
 pub fn init(data: Option<&Path>) {
     let opened = data.map(open_log);
-    let builder = tracing_subscriber::fmt()
-        .with_max_level(Level::INFO)
-        .with_ansi(false);
     let (installed, file_sink, problem) = match opened {
         Some(Ok((file, rotation_error))) => (
-            builder.with_writer(Mutex::new(file)).try_init().is_ok(),
+            install(Mutex::new(file)),
             true,
             rotation_error.map(|error| format!("the previous log could not be replaced: {error}")),
         ),
         Some(Err(error)) => (
-            builder.with_writer(std::io::stderr).try_init().is_ok(),
+            install(std::io::stderr),
             false,
             Some(format!("the log file could not be opened: {error}")),
         ),
-        None => (
-            builder.with_writer(std::io::stderr).try_init().is_ok(),
-            false,
-            None,
-        ),
+        None => (install(std::io::stderr), false, None),
     };
     if installed && file_sink {
         install_panic_hook();

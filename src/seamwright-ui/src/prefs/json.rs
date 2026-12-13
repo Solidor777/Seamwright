@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The preferences as the body of a settings file.
 //!
-//! The body holds `theme`, `language`, `units`, `keymap`, `navigation`, `resume_simulation` and
-//! `simulation_mode`. A chord is written
+//! The body holds `theme`, `language`, `units`, `keymap`, `navigation`, `resume_simulation`,
+//! `simulation_mode` and `remote`. A chord is written
 //! as `KeyChord`'s canonical text, and an action as `command:<id>` or `tool:<id>`.
 
 use seamwright_cmd::{Action, CommandId, Key, KeyChord, Modifiers, ToolId};
@@ -11,7 +11,7 @@ use serde_json::{Map, Value as Json};
 
 use seamwright_sim::SimMode;
 
-use super::{KeymapOverrides, Preferences, ThemeChoice};
+use super::{KeymapOverrides, Preferences, RemotePreferences, ThemeChoice};
 use crate::{
     AngleUnit, DisplayUnits, DragGesture, LengthUnit, NavigationMap, PointerButton, WheelAction,
 };
@@ -143,6 +143,7 @@ pub(crate) fn to_json(preferences: &Preferences) -> Map<String, Json> {
         navigation,
         resume_simulation,
         simulation_mode,
+        remote,
     } = preferences;
     let bound = keymap.bound.iter().map(
         |(chord, action)| json!({ "chord": chord.to_string(), "action": action_text(action) }),
@@ -179,6 +180,10 @@ pub(crate) fn to_json(preferences: &Preferences) -> Map<String, Json> {
     body.insert(
         "simulation_mode".to_owned(),
         Json::from(mode_id(*simulation_mode)),
+    );
+    body.insert(
+        "remote".to_owned(),
+        json!({ "on": remote.on, "keep_on": remote.keep_on, "key": remote.key }),
     );
     body
 }
@@ -262,6 +267,23 @@ fn simulation_mode_from(body: &Map<String, Json>) -> Option<SimMode> {
     }
 }
 
+/// The remote-control choices in `body`: off, with no key, when they are absent, so a file saved
+/// before the choices existed keeps its other values, and `None` when they are malformed.
+fn remote_from(body: &Map<String, Json>) -> Option<RemotePreferences> {
+    let Some(remote) = body.get("remote") else {
+        return Some(RemotePreferences::default());
+    };
+    let key = match remote.get("key")? {
+        Json::Null => None,
+        key => Some(key.as_str()?.to_owned()),
+    };
+    Some(RemotePreferences {
+        on: remote.get("on")?.as_bool()?,
+        keep_on: remote.get("keep_on")?.as_bool()?,
+        key,
+    })
+}
+
 /// The preferences in the body of a settings file.
 ///
 /// A field that is absent, or has a value outside its set, is an error that names the field.
@@ -277,5 +299,6 @@ pub(crate) fn from_json(body: &Map<String, Json>) -> Result<Preferences, String>
         resume_simulation: resume_simulation_from(body)
             .ok_or_else(|| refused("resume_simulation"))?,
         simulation_mode: simulation_mode_from(body).ok_or_else(|| refused("simulation_mode"))?,
+        remote: remote_from(body).ok_or_else(|| refused("remote"))?,
     })
 }

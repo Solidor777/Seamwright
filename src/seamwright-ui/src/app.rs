@@ -6,6 +6,7 @@
 //! draw is collected and applied after it, in the order asked.
 
 use std::collections::BTreeMap;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::task::Poll;
@@ -14,9 +15,8 @@ use std::time::Duration;
 use seamwright_cmd::builtin::{
     CMD_CLOSE, CMD_NEW, CMD_OPEN, CMD_OPEN_RECOVERED, CMD_SAVE, CMD_SAVE_AS,
 };
-#[cfg(test)]
-use seamwright_cmd::control::ControlHandle;
-use seamwright_cmd::control::control_channel;
+use seamwright_cmd::control::server::{RemoteServer, RemoteServerError};
+use seamwright_cmd::control::{ControlHandle, control_channel};
 use seamwright_cmd::recovery::{CrashedRun, RecoveryStore};
 use seamwright_cmd::{
     Action, CommandDef, CommandError, CommandId, DocumentHandle, InterfaceSettings, Key, Keymap,
@@ -42,7 +42,7 @@ use crate::menu::{MenuBar, open_recent_effect, use_layout_effect};
 use crate::palette::{self, Palette, PaletteAction, PaletteAnswer, PaletteEntry};
 use crate::panel_context::{PanelEffect, PanelEnv};
 use crate::prefs::{PREFERENCES_FILE, PREFERENCES_TAG};
-use crate::prefs_window::{PrefsAnswer, PrefsChange, PrefsWindow};
+use crate::prefs_window::{PrefsAnswer, PrefsChange, PrefsWindow, RemoteView};
 use crate::recovery_ui::{
     AfterSave, DialogAnswer, PendingSave, RECENT_FILE, RECENT_TAG, RECOVERY_FOLDER, RecentFiles,
     RecoveryDialog, SESSION_FILE, SESSION_TAG, SessionList, recent_from_json, recent_to_json,
@@ -74,6 +74,19 @@ const WINDOW_SIZE: [f32; 2] = [1280.0, 800.0];
 
 /// The time between two autosaves, unless the configuration sets another.
 const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(120);
+
+/// How long the status bar says a program called after its last call, in seconds of wall time.
+const CALLER_SHOWN: Duration = Duration::from_secs(30);
+
+/// The remote server and what the preferences page shows about it.
+struct Remote {
+    /// The server that carries calls from other programs.
+    server: Box<dyn RemoteServer>,
+    /// The address the server listens on, while it runs.
+    address: Option<SocketAddr>,
+    /// Why the last start failed, until a start succeeds.
+    error: Option<RemoteServerError>,
+}
 
 /// Why the shell could not start or its window could not run.
 ///
@@ -130,6 +143,8 @@ pub struct ShellConfig {
     file_dialogs: Option<Box<dyn FileDialogs>>,
     /// The time between two autosaves.
     autosave_interval: Duration,
+    /// The server that carries calls from other programs, when the program has one.
+    remote_server: Option<Box<dyn RemoteServer>>,
 }
 
 impl ShellConfig {
@@ -154,6 +169,7 @@ impl ShellConfig {
             tables: Vec::new(),
             file_dialogs: None,
             autosave_interval: AUTOSAVE_INTERVAL,
+            remote_server: None,
         }
     }
 
@@ -259,6 +275,48 @@ impl ShellConfig {
         self
     }
 
+    /// Gives the program a server for remote control. The preferences window then has a
+    /// remote-control page, and the server runs while the user has remote control on.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::net::SocketAddr;
+    /// use std::path::Path;
+    /// use std::time::Instant;
+    ///
+    /// use seamwright_cmd::control::ControlHandle;
+    /// use seamwright_cmd::control::server::{RemoteServer, RemoteServerError};
+    /// use seamwright_ui::{AppDirs, ShellApp, ShellConfig};
+    ///
+    /// struct Idle;
+    ///
+    /// impl RemoteServer for Idle {
+    ///     fn new_key(&self) -> Result<String, RemoteServerError> {
+    ///         Ok("key".to_owned())
+    ///     }
+    ///
+    ///     fn start(&mut self, _key: &str, _calls: ControlHandle) -> Result<SocketAddr, RemoteServerError> {
+    ///         Ok("127.0.0.1:4000".parse().unwrap())
+    ///     }
+    ///
+    ///     fn stop(&mut self) {}
+    ///
+    ///     fn last_call(&self) -> Option<Instant> {
+    ///         None
+    ///     }
+    /// }
+    ///
+    /// let dirs = AppDirs::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("temp").as_path());
+    /// let config = ShellConfig::new(dirs).with_remote_server(Box::new(Idle));
+    /// assert!(ShellApp::new(config).is_ok());
+    /// ```
+    #[must_use]
+    pub fn with_remote_server(mut self, server: Box<dyn RemoteServer>) -> ShellConfig {
+        self.remote_server = Some(server);
+        self
+    }
+
     /// Sets the time between two autosaves.
     #[cfg(test)]
     pub(crate) fn with_autosave_interval(mut self, interval: Duration) -> ShellConfig {
@@ -312,9 +370,10 @@ pub struct ShellApp {
     view3d: View3dShared,
     /// The cloth runs of the open documents.
     sim: SimControl,
-    /// The sending side of the control channel, for tests that call the application.
-    #[cfg(test)]
+    /// The sending side of the control channel, given to the remote server when it starts.
     control: ControlHandle,
+    /// The remote server, when the program has one.
+    remote: Option<Remote>,
     /// Carries out the control requests that simulate input and read the controls.
     driver: Driver,
     /// Carries out the control requests that read and change the project.
@@ -451,8 +510,6 @@ impl ShellApp {
         let extra: Vec<&dyn Mod> = config.mods.iter().map(|a_mod| a_mod.as_ref()).collect();
         let sim = SimControl::new();
         let (control, queue) = control_channel();
-        #[cfg(not(test))]
-        drop(control);
         let (registry, toggles) = assemble_registry(&extra, &bus, &canvas, &view3d, &sim)?;
         let registry = Arc::new(registry);
         let mut ui_mods: Vec<Box<dyn UiMod>> = vec![
@@ -542,8 +599,12 @@ impl ShellApp {
             canvas,
             view3d,
             sim,
-            #[cfg(test)]
             control,
+            remote: config.remote_server.map(|server| Remote {
+                server,
+                address: None,
+                error: None,
+            }),
             driver: Driver::new(queue),
             service: Service::default(),
             canvas_file,
@@ -576,6 +637,7 @@ impl ShellApp {
             picking: None,
             gpu: GpuHealth::unavailable(),
         };
+        app.start_remote_at_launch();
         if app.recovery_dialog.is_none() {
             app.restore_session();
         }
@@ -927,10 +989,11 @@ impl ShellApp {
         }
         let message = self.status.as_deref();
         let canvas_text = status_text(env.strings, env.units, &self.canvas);
+        let remote_text = Self::remote_status(self.remote.as_ref(), env.strings, ui.ctx());
         egui::Panel::bottom("status_bar").show(ui, |ui| {
             let prompt = |ui: &mut egui::Ui| self.tool_bar.show_prompt(ui, env, effects);
-            let canvas = canvas_text.as_deref();
-            status::show(ui, env.strings, env.session, message, canvas, prompt);
+            let texts = (canvas_text.as_deref(), remote_text.as_deref());
+            status::show(ui, env.strings, env.session, message, texts, prompt);
         });
         egui::CentralPanel::default().show(ui, |ui| {
             self.dock.ui(ui, env, &self.ui_registry, effects);
@@ -961,7 +1024,12 @@ impl ShellApp {
         let preferences = match self.preferences_window.as_mut() {
             Some(window) => {
                 let resume = self.preferences.resume_simulation;
-                window.show(ui.ctx(), env, theme, resume, on_top)
+                let remote = self.remote.as_ref().map(|remote| RemoteView {
+                    preferences: &self.preferences.remote,
+                    address: remote.address,
+                    error: remote.error.as_ref(),
+                });
+                window.show(ui.ctx(), env, theme, resume, remote, on_top)
             }
             None => PrefsAnswer::default(),
         };
@@ -1034,7 +1102,7 @@ impl ShellApp {
             return;
         }
         for change in answer.changes {
-            self.change_preference(change);
+            self.change_preference(change, ctx);
         }
         self.sync_theme(ctx);
         if let Err(error) = self
@@ -1048,7 +1116,7 @@ impl ShellApp {
 
     /// Applies one change made in the preferences window to the preferences and, for the
     /// language and the keymap, to the part of the shell they govern.
-    fn change_preference(&mut self, change: PrefsChange) {
+    fn change_preference(&mut self, change: PrefsChange, ctx: &egui::Context) {
         match change {
             PrefsChange::Theme(theme) => self.preferences.theme = theme,
             PrefsChange::Language(code) => {
@@ -1060,6 +1128,15 @@ impl ShellApp {
             PrefsChange::Angle(unit) => self.preferences.units.angle = unit,
             PrefsChange::Navigation(map) => self.preferences.navigation = map,
             PrefsChange::ResumeSimulation(resume) => self.preferences.resume_simulation = resume,
+            PrefsChange::RemoteOn(true) => self.start_remote(),
+            PrefsChange::RemoteOn(false) => self.stop_remote(ctx),
+            PrefsChange::RemoteKeepOn(keep_on) => self.preferences.remote.keep_on = keep_on,
+            PrefsChange::CopyKey => {
+                if let Some(key) = &self.preferences.remote.key {
+                    ctx.copy_text(key.clone());
+                }
+            }
+            PrefsChange::RenewKey => self.renew_remote_key(ctx),
             PrefsChange::Bind { chord, action } => {
                 self.session.keymap_mut().bind(chord, action);
                 self.record_keymap();
@@ -1072,6 +1149,104 @@ impl ShellApp {
                 *self.session.keymap_mut() = self.default_keymap();
                 self.record_keymap();
             }
+        }
+    }
+
+    /// Starts the remote server at launch when the user chose to keep it on, and otherwise leaves
+    /// remote control off.
+    fn start_remote_at_launch(&mut self) {
+        let keep = self.preferences.remote.on && self.preferences.remote.keep_on;
+        self.preferences.remote.on = false;
+        if keep {
+            self.start_remote();
+        }
+    }
+
+    /// Turns remote control on: makes the access key when there is none, then starts the server
+    /// with it. A failure leaves remote control off and the reason on the preferences page.
+    fn start_remote(&mut self) {
+        let Some(remote) = self.remote.as_mut() else {
+            return;
+        };
+        let remote_prefs = &mut self.preferences.remote;
+        remote_prefs.on = false;
+        let key = match &remote_prefs.key {
+            Some(key) => key.clone(),
+            None => match remote.server.new_key() {
+                Ok(key) => {
+                    remote_prefs.key = Some(key.clone());
+                    key
+                }
+                Err(error) => {
+                    remote.error = Some(error);
+                    return;
+                }
+            },
+        };
+        match remote.server.start(&key, self.control.clone()) {
+            Ok(address) => {
+                remote.address = Some(address);
+                remote.error = None;
+                remote_prefs.on = true;
+            }
+            Err(error) => {
+                remote.address = None;
+                remote.error = Some(error);
+            }
+        }
+    }
+
+    /// Turns remote control off: stops the server, and ends every run command, set tool, select,
+    /// mouse and key call that is queued or running, releasing what callers hold. A command that
+    /// has run stays done. A step of a call that was already handed to the toolkit still lands in
+    /// the next frame, and what it pressed is released after it.
+    fn stop_remote(&mut self, ctx: &egui::Context) {
+        let Some(remote) = self.remote.as_mut() else {
+            return;
+        };
+        remote.server.stop();
+        remote.address = None;
+        self.preferences.remote.on = false;
+        self.driver.end_input_calls(ctx, &self.strings);
+    }
+
+    /// Replaces the access key. While remote control is on, the server restarts with the new key,
+    /// so the old key stops working at once.
+    fn renew_remote_key(&mut self, ctx: &egui::Context) {
+        let Some(remote) = self.remote.as_mut() else {
+            return;
+        };
+        match remote.server.new_key() {
+            Ok(key) => self.preferences.remote.key = Some(key),
+            Err(error) => {
+                remote.error = Some(error);
+                return;
+            }
+        }
+        if self.preferences.remote.on {
+            self.stop_remote(ctx);
+            self.start_remote();
+        }
+    }
+
+    /// The status bar text for remote control: its address while the server runs, with a note that
+    /// a program called when the last call is less than `CALLER_SHOWN` old. Asks for a repaint for
+    /// when the note ends.
+    fn remote_status(
+        remote: Option<&Remote>,
+        strings: &Strings,
+        ctx: &egui::Context,
+    ) -> Option<String> {
+        let remote = remote?;
+        let address = remote.address?.to_string();
+        let args = [("address", address.as_str())];
+        let age = remote.server.last_call().map(|at| at.elapsed());
+        match age.filter(|age| *age < CALLER_SHOWN) {
+            Some(age) => {
+                ctx.request_repaint_after(CALLER_SHOWN - age);
+                Some(strings.format(Text::StatusRemoteCaller, &args))
+            }
+            None => Some(strings.format(Text::StatusRemoteOn, &args)),
         }
     }
 

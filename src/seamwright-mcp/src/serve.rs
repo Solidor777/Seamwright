@@ -24,8 +24,8 @@ use hyper_util::rt::TokioIo;
 use rmcp::ErrorData;
 use rmcp::ServerHandler;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ListToolsResult,
-    PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
 };
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
@@ -41,6 +41,9 @@ const FIRST_PORT: u16 = 47630;
 
 /// The last port tried.
 const LAST_PORT: u16 = 47639;
+
+/// The name the server gives itself to callers.
+const SERVER_NAME: &str = "Seamwright";
 
 /// The only path the server answers.
 const MCP_PATH: &str = "/mcp";
@@ -167,6 +170,7 @@ fn answer_result(answer: &ControlAnswer) -> Result<CallToolResponse, ErrorData> 
 impl ServerHandler for Bridge {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new(SERVER_NAME, env!("CARGO_PKG_VERSION")))
     }
 
     async fn list_tools(
@@ -375,6 +379,7 @@ impl McpServer {
         last: u16,
     ) -> Result<SocketAddr, RemoteServerError> {
         self.stop();
+        *self.clock.last() = None;
         let listener = (first..=last)
             .find_map(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).ok())
             .ok_or(RemoteServerError::NoFreePort { first, last })?;
