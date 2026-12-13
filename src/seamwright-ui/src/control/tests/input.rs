@@ -311,3 +311,45 @@ fn waiting_for_input_ends_after_the_changes_sent_before_it() {
     send_tagged(&shell, drawn, "wait", &log);
     assert_eq!(log_after(&mut shell, &log, 2), ["drag", "wait"]);
 }
+
+/// A button a call left held is not let go while a wait for the cloth is still unanswered.
+#[test]
+fn a_button_stays_held_while_a_cloth_wait_is_unanswered() {
+    let mut shell = Shell::start_owned(|config| config);
+    shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(100.0, 100.0));
+    shell.run_command(CMD_SIMULATE);
+    let held = Place::At([300.0, 300.0]);
+    call(
+        &mut shell,
+        mouse(MouseAction::Press(held, MouseButton::Primary)),
+    )
+    .unwrap();
+    let waiting = begin(
+        &shell,
+        ControlRequest::Wait {
+            until: seamwright_cmd::control::WaitUntil::ClothSettled,
+            limit_s: 100.0,
+        },
+    );
+    shell.advance(35.0);
+    assert!(button_down(&shell));
+    finish(&mut shell, &waiting).unwrap();
+}
+
+/// A mouse call sent after a command that a paste holds back is answered after that command.
+#[test]
+fn a_mouse_call_does_not_overtake_a_command_a_paste_holds_back() {
+    let mut shell = Shell::start();
+    shell.run_command("scene.add_sphere");
+    shell.run_command("pattern.copy");
+    let log = Arc::new(Mutex::new(Vec::new()));
+    send_tagged(&shell, press("Mod+V"), "paste", &log);
+    let cube = ControlRequest::RunCommand {
+        command: CommandId::parse("scene.add_cube").unwrap(),
+        params: ParamValues::new(),
+    };
+    send_tagged(&shell, cube, "cube", &log);
+    let moved = mouse(MouseAction::Move(Place::At([300.0, 300.0])));
+    send_tagged(&shell, moved, "move", &log);
+    assert_eq!(log_after(&mut shell, &log, 3), ["paste", "cube", "move"]);
+}

@@ -879,6 +879,11 @@ fn in_open_menu(node: &egui_kittest::Node<'_>) -> bool {
     menus >= 2
 }
 
+/// The frames the harness holds a pasted text after the frame that asked for it, on top of the one
+/// it takes to reach the next frame. A real window delivers the system clipboard's text a frame
+/// or two after the request, never in the next frame's own input at once.
+const PASTE_DELAY_FRAMES: u8 = 1;
+
 /// The shell in a window of 1280 by 800 logical pixels with no display, driven through its
 /// accessibility tree.
 pub(crate) struct Shell {
@@ -943,9 +948,14 @@ impl Shell {
             .with_step_dt(step_dt)
             .build_ui_state(
                 move |ui, app: &mut ShellApp| {
-                    if let Some(text) = held.borrow_mut().take() {
-                        ui.ctx()
-                            .input_mut(|input| input.events.push(Event::Paste(text)));
+                    let due = held.borrow_mut().take();
+                    if let Some((text, frames_left)) = due {
+                        if frames_left == 0 {
+                            ui.ctx()
+                                .input_mut(|input| input.events.push(Event::Paste(text)));
+                        } else {
+                            *held.borrow_mut() = Some((text, frames_left - 1));
+                        }
                     }
                     app.frame(ui);
                     let asked = ui.ctx().viewport(|viewport| {
@@ -955,7 +965,8 @@ impl Shell {
                         viewport.commands.iter().any(paste)
                     });
                     if asked {
-                        *held.borrow_mut() = clipboard.borrow().clone();
+                        let text = clipboard.borrow().clone();
+                        *held.borrow_mut() = text.map(|text| (text, PASTE_DELAY_FRAMES));
                     }
                     ui.ctx().output(|output| {
                         for command in &output.commands {

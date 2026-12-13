@@ -412,7 +412,7 @@ pub struct ProjectState {
     pub objects: Vec<Object>,
     /// The selected objects of the active project, primary last.
     pub selection: Vec<ObjectId>,
-    /// The running tool, when one runs.
+    /// The running tool, or else the 3D view mode that is on, if any.
     pub tool: Option<ToolOn>,
     /// The title of the open dialog, when one is open.
     pub dialog: Option<String>,
@@ -446,7 +446,7 @@ pub struct ProjectInfo {
     pub active: bool,
 }
 
-/// The running tool.
+/// The running tool or the 3D view mode that is on.
 ///
 /// # Examples
 ///

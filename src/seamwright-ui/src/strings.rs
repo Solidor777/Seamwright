@@ -476,6 +476,26 @@ define_texts! {
     ControlCovered => "control.covered",
     /// Why a simulated mouse call ended: the Escape key released the simulated button.
     ControlEscaped => "control.escaped",
+    /// Why a wait for the cloth to settle was refused: no simulation is running.
+    ControlNoSimulation => "control.no_simulation",
+    /// Why a picture of the window was refused: the window could not be drawn into an image.
+    ControlNoPicture => "control.no_picture",
+    /// Why a picture of a panel was refused: the panel is not shown. Placeholder: `name`.
+    ControlNoPanel => "control.no_panel",
+    /// Why a call that names a project was refused: no open project has that number.
+    /// Placeholder: `number`.
+    ControlNoProject => "control.no_project",
+    /// Why a call that needs a project was refused: no project is open.
+    ControlNoOpenProject => "control.no_open_project",
+    /// Why a call that names a tool was refused: the program has no such tool or tool mode.
+    /// Placeholder: `name`.
+    ControlNoTool => "control.no_tool",
+    /// Why a call that selects objects was refused: the project has no object with these ids.
+    /// Placeholder: `ids`, the missing ids joined by commas.
+    ControlNoObjects => "control.no_objects",
+    /// Why a call that runs the quit command was refused: a project has work that is not saved,
+    /// so quitting would open the dialog that asks about it.
+    ControlQuitUnsaved => "control.quit_unsaved",
 }
 
 /// Why a string table or a set of tables was refused.

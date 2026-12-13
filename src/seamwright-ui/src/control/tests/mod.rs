@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the simulated input.
 
+mod commands;
 mod input;
 mod like_real;
+mod picture;
+mod read;
+mod wait;
 
 use std::sync::{Arc, Mutex};
 
 use seamwright_cmd::control::{
-    ControlReply, ControlRequest, KeysAction, MouseAction, MouseButton, Place, WaitUntil,
+    ControlAnswer, ControlReply, ControlRequest, KeysAction, MouseAction, MouseButton, Place,
+    WaitUntil,
 };
 use seamwright_cmd::{KeyChord, Modifiers};
 
@@ -44,6 +49,12 @@ pub(super) fn finish(shell: &mut Shell, pending: &Pending) -> ControlReply {
 pub(super) fn call(shell: &mut Shell, request: ControlRequest) -> ControlReply {
     let pending = begin(shell, request);
     finish(shell, &pending)
+}
+
+/// Sends `request` to the shell, runs frames until it is answered and returns the answer. Fails
+/// the test when the call is refused.
+pub(super) fn answer(shell: &mut Shell, request: ControlRequest) -> ControlAnswer {
+    call(shell, request).expect("the call is answered")
 }
 
 /// A primary-button click on the control named `name`.
