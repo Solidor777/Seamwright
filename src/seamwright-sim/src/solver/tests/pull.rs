@@ -301,3 +301,111 @@ fn a_pin_to_a_point_in_space_ignores_its_target_strength() {
     };
     assert_eq!(run(1.0), run(100_000.0));
 }
+
+/// The centroid of every vertex of `solver`, millimetres.
+fn centroid(solver: &Solver) -> DVec3 {
+    let all: Vec<DVec3> = solver.positions_mm().iter().flatten().copied().collect();
+    all.iter().copied().sum::<DVec3>() / all.len() as f64
+}
+
+/// A 200 mm square at `height_mm`, facing down when `facing` is 1 and up when it is -1, with its
+/// left middle pinned to its right middle at `strength_n_m` on both sides when `strength_n_m` is
+/// above zero.
+fn square_pinned_across(
+    mesh: &PieceMesh,
+    height_mm: f64,
+    facing: f64,
+    strength_n_m: f64,
+) -> SimPiece {
+    let mut square = piece(mesh, |p| dvec3(p.x, height_mm, facing * p.y), |_| false);
+    if strength_n_m > 0.0 {
+        let (left, right) = (dvec2(0.0, 100.0), dvec2(SIDE_MM, 100.0));
+        square.pins = vec![cloth_pin(mesh, left, 0, right, strength_n_m, strength_n_m)];
+    }
+    square
+}
+
+#[test]
+fn a_pin_across_a_square_in_free_fall_does_not_move_its_centroid_in_normal_mode() {
+    // Pass: a 200 mm square falls from 5,000 mm for 200 steps in Normal mode with its left middle
+    // pinned to its right middle at 1,000 and at 100,000 N/m on both sides; its centroid ends within
+    // 10 mm of the centroid of the same square without a pin, in every axis. The pin's forces sum to
+    // zero, so it cannot move the cloth as a whole.
+    let mesh = mesh();
+    let fall = |strength_n_m: f64| {
+        let mut solver = solver_of(vec![square_pinned_across(&mesh, 5000.0, 1.0, strength_n_m)]);
+        for _ in 0..200 {
+            solver.step();
+        }
+        centroid(&solver)
+    };
+    let free = fall(0.0);
+    for strength_n_m in [1000.0, 100_000.0] {
+        let moved = fall(strength_n_m) - free;
+        assert!(
+            moved.abs().max_element() < 10.0,
+            "strength {strength_n_m}: centroid moved {moved:?} mm against the unpinned square"
+        );
+    }
+}
+
+/// Drops the square pinned across, flat from 10 mm, in `settings` facing `facing`, and asserts that no
+/// vertex goes below the floor after any step and that it settles.
+fn assert_dropped_square_stays_above_the_floor(settings: SolverSettings, facing: f64) {
+    let mesh = mesh();
+    let square = square_pinned_across(&mesh, 10.0, facing, DEFAULT_PIN_STRENGTH_N_M);
+    let mut solver = solver_with(vec![square], settings);
+    let mut lowest = f64::MAX;
+    let steps = settle_checking(&mut solver, |height| lowest = lowest.min(height));
+    assert!(
+        lowest >= 0.0,
+        "facing {facing}: the lowest vertex reached {lowest} mm"
+    );
+    assert!(
+        steps.is_some(),
+        "facing {facing}: not settled in {SETTLE_STEPS} steps"
+    );
+}
+
+#[test]
+fn a_pin_across_a_square_dropped_flat_keeps_it_above_the_floor_in_normal_mode() {
+    // Pass: the square pinned left middle to right middle at the default strength, dropped flat from
+    // 10 mm facing up and facing down, has no vertex below 0 mm after any step and settles within
+    // 9,600 steps.
+    for facing in [1.0, -1.0] {
+        assert_dropped_square_stays_above_the_floor(SolverSettings::NORMAL, facing);
+    }
+}
+
+#[test]
+fn a_pin_across_a_square_dropped_flat_keeps_it_above_the_floor_in_fitting_mode() {
+    // Pass: as in Normal mode, in Fitting mode.
+    for facing in [1.0, -1.0] {
+        assert_dropped_square_stays_above_the_floor(SolverSettings::FITTING, facing);
+    }
+}
+
+#[test]
+fn a_square_pinned_centre_to_centre_to_one_below_it_stays_above_the_floor_in_normal_mode() {
+    // Pass: two squares face down, the upper 30 mm above the lower and pinned centre to centre to it
+    // at the default strength on both sides; no vertex goes below 0 mm after any step and they settle
+    // within 9,600 steps.
+    let mesh = mesh();
+    let centre = dvec2(SIDE_MM / 2.0, SIDE_MM / 2.0);
+    let mut upper = piece(&mesh, |p| dvec3(p.x, 40.0, p.y), |_| false);
+    upper.piece = ObjectId::from_raw(2).unwrap();
+    upper.pins = vec![cloth_pin(
+        &mesh,
+        centre,
+        1,
+        centre,
+        DEFAULT_PIN_STRENGTH_N_M,
+        DEFAULT_PIN_STRENGTH_N_M,
+    )];
+    let lower = piece(&mesh, |p| dvec3(p.x, 10.0, p.y), |_| false);
+    let mut solver = solver_of(vec![upper, lower]);
+    let mut lowest = f64::MAX;
+    let steps = settle_checking(&mut solver, |height| lowest = lowest.min(height));
+    assert!(lowest >= 0.0, "the lowest vertex reached {lowest} mm");
+    assert!(steps.is_some(), "not settled in {SETTLE_STEPS} steps");
+}

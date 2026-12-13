@@ -51,6 +51,17 @@ pub const GRAB_STIFFNESS_N_M: f64 = 50.0;
 /// A step ends when no vertex moves farther than this in one Newton iteration, metres.
 const UPDATE_TOLERANCE_M: f64 = 1e-5;
 
+/// The most Newton iterations of a step of a scene that holds a pin between two cloths.
+///
+/// A pin between cloths closes a gap of the cloth's own size; the linearised model of a nearly rigid
+/// cloth rotates it far past the answer, so the iteration needs many more steps than a scene of
+/// point pins before the step is converged.
+const PULL_MAX_NEWTON_ITERATIONS: usize = 40;
+
+/// The speed below which the Newton iteration of a Normal step that holds a pin between two cloths
+/// has converged, metres per second: 0.1 mm in a step of 1/240 s.
+const PULL_NORMAL_CONVERGED_M_S: f64 = 0.024;
+
 /// The Armijo sufficient-decrease constant of the line search, dimensionless.
 const ARMIJO: f64 = 1e-4;
 
@@ -619,7 +630,18 @@ impl Solver {
         let mut x = data.predicted.clone();
         let mut newton_iterations = 0;
         let mut cg_iterations = 0;
-        for _ in 0..self.settings.max_newton_iterations {
+        let holds_pull = self.pins.iter().any(|pin| pin.pull.is_some());
+        let newton_limit = if holds_pull {
+            PULL_MAX_NEWTON_ITERATIONS
+        } else {
+            self.settings.max_newton_iterations
+        };
+        let converged_move_m = if self.settings == SolverSettings::NORMAL {
+            PULL_NORMAL_CONVERGED_M_S * h
+        } else {
+            UPDATE_TOLERANCE_M
+        };
+        for _ in 0..newton_limit {
             newton_iterations += 1;
             let (gradient, matrix) = self.assemble(&x, &data);
             let rhs: Vec<DVec3> = gradient.iter().map(|g| -*g).collect();
@@ -640,11 +662,20 @@ impl Solver {
             cg_iterations += report.iterations;
             let alpha = self.line_search(&x, &dx, &gradient, &data);
             let mut largest = 0.0_f64;
+            let mut largest_direction = 0.0_f64;
             for (p, d) in x.iter_mut().zip(&dx) {
                 *p += alpha * *d;
                 largest = largest.max((alpha * *d).length());
+                largest_direction = largest_direction.max(d.length());
             }
-            if largest < UPDATE_TOLERANCE_M {
+            // A step with a cloth pin ends on the full Newton direction, which a short line search
+            // step does not hide (Li et al. 2020, "Incremental Potential Contact", section 4.2).
+            let converged = if holds_pull {
+                largest_direction < converged_move_m
+            } else {
+                largest < UPDATE_TOLERANCE_M
+            };
+            if converged {
                 break;
             }
         }
