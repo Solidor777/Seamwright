@@ -189,18 +189,29 @@ fn a_pinned_spot_is_covered_and_a_click_there_selects_the_pin() {
     assert_eq!(selection(&mut shell), [added.unwrap()]);
 }
 
-/// A cloth place at each corner of a piece is visible and a click there selects the piece.
+/// A cloth place at each corner and along each side of a piece is visible and a click there
+/// selects the piece.
 #[test]
-fn a_click_at_a_found_corner_of_the_cloth_lands_on_the_piece() {
+fn a_click_at_a_found_place_on_the_edge_of_the_cloth_lands_on_the_piece() {
     let (mut shell, piece) = piece_scene();
-    for corner in [[0.0, 0.0], [200.0, 0.0], [200.0, 200.0], [0.0, 200.0]] {
+    let edge = (0..10)
+        .map(|step| f64::from(step) * 20.0)
+        .flat_map(|along| {
+            [
+                [along, 0.0],
+                [200.0, along],
+                [200.0 - along, 200.0],
+                [0.0, 200.0 - along],
+            ]
+        });
+    for at in edge {
         shell.select(&[]);
-        let found = find(&mut shell, FindPlace::Cloth { piece, at: corner });
+        let found = find(&mut shell, FindPlace::Cloth { piece, at });
         click_found(&mut shell, &found);
         assert_eq!(
             (found.state, selection(&mut shell)),
             (FoundState::Visible, vec![piece]),
-            "{corner:?}"
+            "{at:?}"
         );
     }
 }
