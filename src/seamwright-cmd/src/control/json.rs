@@ -6,6 +6,9 @@
 //! the case's name as a string. Values are the one-key objects of `Value::to_json`, such as
 //! `{"mm": 25}`.
 
+use std::path::PathBuf;
+
+use glam::{DVec2, DVec3};
 use serde_json::{Map, Value as Json, json};
 
 use seamwright_doc::{
@@ -529,8 +532,10 @@ fn wait(mut args: Args<'_>) -> Result<ControlRequest, ControlError> {
         Json::String(name) if name == "cloth_settled" => WaitUntil::ClothSettled,
         Json::Object(members) if members.len() == 1 => {
             match members.get("seconds").and_then(Json::as_f64) {
-                Some(seconds) if seconds >= 0.0 => WaitUntil::Seconds(seconds),
-                _ => return Err(args.bad("until", "needs seconds, zero or more")),
+                Some(seconds) if (0.0..=MAX_LIMIT_S).contains(&seconds) => {
+                    WaitUntil::Seconds(seconds)
+                }
+                _ => return Err(args.bad("until", "needs seconds, from 0 to 600")),
             }
         }
         _ => {
@@ -686,7 +691,32 @@ fn type_tag(ty: &ParamType) -> &'static str {
     }
 }
 
-/// A parameter as JSON: its name, type tag, unit, range, default and choices.
+/// A value of this type with zero, empty or the first choice as its content, whose JSON form shows
+/// a caller how to write one. A blob has no readable form and the any-type takes every form, so
+/// neither has a sample.
+fn sample_value(ty: &ParamType) -> Option<Value> {
+    Some(match ty {
+        ParamType::Bool => Value::Bool(false),
+        ParamType::Int { .. } => Value::Int(0),
+        ParamType::Number { unit, .. } => Value::Number {
+            value: 0.0,
+            unit: *unit,
+        },
+        ParamType::Text { .. } => Value::Text(String::new()),
+        ParamType::Choice { options } => Value::Choice(options.first()?.id.clone()),
+        ParamType::Point => Value::Point(DVec2::ZERO),
+        ParamType::Point3 => Value::Point3(DVec3::ZERO),
+        ParamType::Rotation => Value::Rotation(DVec3::ZERO),
+        ParamType::Ref { .. } => Value::Ref(ObjectId::from_raw(1)),
+        ParamType::RefList { .. } => Value::RefList(ObjectId::from_raw(1).into_iter().collect()),
+        ParamType::FilePath { .. } => Value::Path(PathBuf::new()),
+        ParamType::List { item, .. } => Value::List(vec![sample_value(item)?]),
+        ParamType::Blob | ParamType::Any => return None,
+    })
+}
+
+/// A parameter as JSON: its name, type tag, unit symbol (left out for a plain number), range,
+/// default, choices and the `write` form a value of it is written in.
 fn param_json(def: &ParamDef) -> Json {
     let mut out = Map::new();
     out.insert("name".into(), json!(def.name.as_str()));
@@ -697,7 +727,9 @@ fn param_json(def: &ParamDef) -> Json {
             out.insert("max".into(), json!(max));
         }
         ParamType::Number { unit, min, max } => {
-            out.insert("unit".into(), json!(unit.symbol()));
+            if !unit.symbol().is_empty() {
+                out.insert("unit".into(), json!(unit.symbol()));
+            }
             out.insert("min".into(), json!(min));
             out.insert("max".into(), json!(max));
         }
@@ -721,6 +753,9 @@ fn param_json(def: &ParamDef) -> Json {
             out.insert("max_len".into(), json!(max_len));
         }
         _ => {}
+    }
+    if let Some(sample) = sample_value(&def.ty) {
+        out.insert("write".into(), sample.to_json());
     }
     out.insert(
         "default".into(),
