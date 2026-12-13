@@ -493,6 +493,9 @@ define_texts! {
     /// Why a call that selects objects was refused: the project has no object with these ids.
     /// Placeholder: `ids`, the missing ids joined by commas.
     ControlNoObjects => "control.no_objects",
+    /// Why a call that finds a point of a piece's cloth was refused: the project has no piece with
+    /// this id, or the piece has no drawn cloth. Placeholder: `id`.
+    ControlNoPiece => "control.no_piece",
     /// Why a call that runs the quit command was refused: a project has work that is not saved,
     /// so quitting would open the dialog that asks about it.
     ControlQuitUnsaved => "control.quit_unsaved",

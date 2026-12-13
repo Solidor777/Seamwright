@@ -2,6 +2,7 @@
 //! Tests of the simulated input.
 
 mod commands;
+mod find;
 mod input;
 mod like_real;
 mod picture;

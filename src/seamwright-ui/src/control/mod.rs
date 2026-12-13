@@ -8,6 +8,7 @@
 
 mod commands;
 mod controls;
+mod find;
 mod input;
 mod picture;
 mod read;
@@ -117,6 +118,9 @@ impl Service {
                     Ok(()) => self.changed.push((Change::Done, reply)),
                     Err(error) => reply(Err(error)),
                 }
+            }
+            ControlRequest::FindPoint(place) => {
+                reply(find::find(ctx, app, &place).map(ControlAnswer::Found))
             }
             ControlRequest::Picture { panel } => match picture::Taking::start(ctx, app, panel, now)
             {

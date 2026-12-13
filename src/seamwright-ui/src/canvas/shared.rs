@@ -52,6 +52,12 @@ pub(crate) struct CanvasStatus {
     pub(crate) cursor: Option<DVec2>,
     /// How the canvas was drawn.
     pub(crate) backend: Backend,
+    /// The screen rectangle the canvas drew in, in points.
+    pub(crate) rect: egui::Rect,
+    /// The window layer the canvas drew in.
+    pub(crate) layer: egui::LayerId,
+    /// The number of the pass that drew the canvas, from `egui::Context::cumulative_pass_nr`.
+    pub(crate) frame: u64,
     /// The number of pieces the drawn document scene was built from.
     pub(crate) drawn_pieces: usize,
     /// The object under the pointer, as the canvas draws its highlight.

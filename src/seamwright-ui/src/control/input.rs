@@ -757,6 +757,7 @@ impl Driver {
             ControlRequest::ListCommands
             | ControlRequest::ListTools
             | ControlRequest::ReadProject { .. }
+            | ControlRequest::FindPoint(_)
             | ControlRequest::Picture { .. }
             | ControlRequest::Wait {
                 until: WaitUntil::ClothSettled,
@@ -766,7 +767,6 @@ impl Driver {
                 request,
                 reply: on_reply,
             }),
-            _ => on_reply(Err(ControlError::BadRequest("not served".into()))),
         }
     }
 
