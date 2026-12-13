@@ -3,7 +3,10 @@
 //!
 //! A pin has a held side (a vertex of a piece's cloth) and a goal: a point in the world, or a point
 //! of another piece's cloth carried by that cloth's triangle. The solver and the drawing of pins
-//! compute the same place, so both go through [`goal_place`].
+//! compute the same place for a point goal and for the stronger side's excess of a cloth pull, so
+//! both go through [`goal_place`]. The shared part of a cloth pull is not that place: the solver
+//! evaluates it at each Newton iterate, aimed off the target's front by the collision thickness
+//! with no floor raise, so the drawing shows only the stronger side's goal.
 
 use glam::{DVec2, DVec3};
 use seamwright_doc::cloth::{ClothKinds, PinView};
