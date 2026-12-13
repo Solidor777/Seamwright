@@ -17,14 +17,14 @@ Part 3.4 built a pin as a cloth vertex fixed at a point in space (`sim.pin`: `pi
 - A pin has two sides: the cloth it holds (its piece and a spot on that piece) and what it is pinned to: a primitive, another cloth, or a point in space. Later the dummy.
 - A pin always moves with what it is pinned to. Editing the held piece, in 2D or 3D, never moves the pin.
 - During a run the held cloth is pulled toward the pin by a spring of the pin's strength. The cloth is never placed at the pin directly.
-- The pull is one way: the held cloth moves to the pin; what the pin is pinned to is not pulled (owner: "Yes"). Two-way joining is sewing (part 3.5).
+- A pin between cloths (two pieces, or two spots of one piece) pulls both sides toward each other, each side with its own strength, equal by default (owner: "make the pin force for both sides variable and default to a 50 50 split"). A primitive, the dummy or a point in space is never pulled: its side's strength is greyed out and ignored (owner).
 - Each pin has a strength in the property panel when the pin is selected; the default is very strong (owner).
 - A flat floor at height 0 that every simulated cloth vertex collides with, with the contact and friction of a primitive's surface. Nothing draws it. Primitives may go below it.
 
 ## Non-goals
 
 - Pinning to the dummy (no dummy exists yet; the pin model must take it without a file change of meaning).
-- Two-way pins, sewing.
+- Sewing.
 - A switch or a height setting for the floor.
 - Pins that move a primitive.
 
@@ -33,7 +33,9 @@ Part 3.4 built a pin as a cloth vertex fixed at a point in space (`sim.pin`: `pi
 - Pins are made with two clicks of the Pin tool: the spot on the cloth, then the spot on what it is pinned to ("1. is fine.").
 - A second click on empty space pins to that point in space; existing pins keep working as space pins (owner chose option 1).
 - A strength setting on each pin; default very strong.
-- One-way pull for cloth pinned to cloth.
+- Cloth pinned to cloth pulls both sides, each with its own strength, 50/50 by default. This replaces an earlier one-way pull and a Flip Pin button; "We can remove the flipping."
+- A cloth may be pinned to itself at any split: "Different parts of the cloth should be able to be pinned to itself, with the pin behaving appropriate. Its on the user to not do anything crazy with it."
+- Each pin shows a thin line to the spot it holds, and the line follows the pointer between the two clicks.
 - Built before the GPU solver.
 - The floor affects only what is simulated.
 
@@ -41,7 +43,7 @@ Part 3.4 built a pin as a cloth vertex fixed at a point in space (`sim.pin`: `pi
 
 - **Pull by a spring in the step's energy (chosen).** Each pin adds a quadratic energy, strength / 2 times the squared distance from the held vertex to the pin's current place, to the incremental potential, as the grab drag already does (`GRAB_STIFFNESS_N_M`). The solver stays one minimisation; a very strong spring settles within a fraction of a millimetre and never jumps the cloth.
 - **A moving fixed vertex.** The held vertex is fixed and moved toward the pin a little each step. Rejected: it is still a hard constraint, so the cloth cannot sag from a weak pin, and the owner's rule is a goal, not a constraint.
-- **Two-way coupling for cloth to cloth.** Rejected for now by the owner; it is sewing.
+- **A one-way pull for cloth to cloth.** Replaced: with no opposite force, a cloth pinned to itself or two cloths pinned to each other are pushed from outside for ever (measured: 29 of 40 self-pin layouts and 3 of 11 pairs never settle).
 
 ## Design
 
@@ -55,6 +57,8 @@ Part 3.4 built a pin as a cloth vertex fixed at a point in space (`sim.pin`: `pi
   - **The same cloth** is allowed: a spot pinned to another spot of its own piece.
 - `strength`: the spring stiffness, newtons per metre, from 1 to 100,000; default very strong (owner), set by measurement: the smallest round value at which a pin carrying the whole weight of a 500 mm square of the default fabric rests within 0.5 mm of its place; measured as 1,000.
 
+- `target_strength`: the stiffness with which what the pin is pinned to is pulled toward the held spot, newtons per metre, same range and default as `strength`. Read only when the pin is pinned to a piece.
+
 ### What moves a pin
 
 - Only its pinned-to object. Editing the held piece never moves a pin: the after-edit rule no longer carries pins with a 3D placement change, and Reset Cloth leaves pins where they are. The held anchor still follows a rigid 2D motion of the held piece in its pattern plane, as now, so it stays on the same spot of the cloth.
@@ -65,9 +69,9 @@ Part 3.4 built a pin as a cloth vertex fixed at a point in space (`sim.pin`: `pi
 - The pull is a plain spring: its force is the pin's strength times the distance from the spot to the pin, with no upper limit (the owner's pick, from measurement). A weak pin therefore sags in proportion to the load, a pin of any strength holds any weight, and a pin far from its spot brings the cloth across almost at once.
 - The floor wins over a pin: a pin's place below height 0 is raised to the floor plus the collision thickness before it pulls.
 - A pin's place on a primitive or a cloth is its clicked point moved out along the surface normal by the collision thickness, so the pin and the surface contact do not fight.
-- Cycles are allowed (A pinned to B and B pinned to A): each pin pulls one way, lagged one step.
+- Cycles are allowed (a piece pinned to itself, A pinned to B and B pinned to A). With equal strengths the two pulls are equal and opposite and act along one line, so a pin neither pushes nor turns the cloth from outside (measured: 27 of 27 layouts settle). Unequal strengths in a cycle may keep the cloth moving (measured: 19 of 56 self-pin runs, 6 of 44 pair runs); the owner leaves that to the user.
 
-- Each step, the solver computes every pin's place: a space point as stored; a primitive point through the primitive's placement; a cloth point through the other cloth's positions at the start of the step (lagged one step, so the step stays one minimisation with a symmetric Hessian).
+- Each step, the solver computes every pin's place: a space point as stored; a primitive point through the primitive's placement; a cloth point through the target's positions. For a pin between cloths, the part of the pull both sides share (the smaller strength) is one energy of the step's own positions, the 2 mm offset turning with the target's triangle; the stronger side's excess pulls toward the other side's position at the start of the step, so the Hessian stays symmetric.
 - The held vertex is a free vertex with the pin's spring added. No vertex is fixed any more.
 - A primitive edited during a run restarts the run as any edit does now, so the pin follows from the next step.
 
@@ -82,12 +86,6 @@ Part 3.4 built a pin as a cloth vertex fixed at a point in space (`sim.pin`: `pi
 - Second click: on a primitive, on a cloth (including the same one) or on empty space, sets the pinned-to side. On empty space the point is where the pointer ray meets the plane through the first spot facing the camera.
 - Escape or a tool change cancels a started pin. One pin is one undo step.
 - A click on an existing pin selects it (the property panel shows its strength); Delete removes it. The rest of the tool's rules (blocked by a primitive in front, locked pieces) stay as part 3.4 built them.
-
-### Flipping a pin
-
-- A Flip Pin command swaps the two sides of the selected pin: the cloth it held becomes what it is pinned to, and the other cloth becomes the held side, each keeping its own pattern point. One undo step; strength unchanged.
-- It is enabled only when the selected pins are all cloth pinned to cloth (owner: "Only active when cloth is pinned to cloth, since only cloth needs to be able to be pinned to an object, whereas non cloth should never be pulled by a pin"). A pin to a primitive or to space cannot be flipped, so nothing but cloth is ever pulled.
-- It is a button in the 3D view's tool grid, with no menu-bar entry (the 3D-only tools rule); designer's call on placement.
 
 ### Drawing
 
@@ -105,8 +103,7 @@ Part 3.4 built a pin as a cloth vertex fixed at a point in space (`sim.pin`: `pi
 - A second piece is pinned to the first; when both have settled, its pinned spot rests within 1 mm of its place on the first.
 - A piece dropped beside the cube settles on the floor with no vertex below height 0 less the collision thickness.
 - A weak pin lets its corner hang visibly lower than a strong one under the same load.
-- A cloth-to-cloth pin is flipped with the button, and after the next run the other piece's spot is the one that moved; the button is disabled with a pin to the sphere selected.
-- The project is saved and reopened with every pin's target and strength.
+- The project is saved and reopened with every pin's target and both strengths.
 
 ## Calls made by the designer, open to the owner
 
