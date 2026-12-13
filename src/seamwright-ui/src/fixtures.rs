@@ -566,6 +566,14 @@ pub(crate) fn out_of_reach_under(
         .collect()
 }
 
+/// A control or piece of text the accessibility tree places on screen.
+pub(crate) struct Placed {
+    /// The accessible name of the node, empty when it has none.
+    pub(crate) label: String,
+    /// The node's rectangle, in points from the content's top left.
+    pub(crate) rect: egui::Rect,
+}
+
 /// The roles of the nodes the user types into.
 const FIELDS: [Role; 2] = [Role::TextInput, Role::SpinButton];
 
@@ -1261,6 +1269,38 @@ impl Shell {
     /// Whether the one interactive node with the label `label` shows as selected.
     pub(crate) fn is_selected(&self, label: &str) -> bool {
         self.interactive(label).accesskit_node().toggled() == Some(Toggled::True)
+    }
+
+    /// Every control and piece of text the accessibility tree places inside `area`, with its
+    /// rectangle in points. A node whose rectangle has no area is left out.
+    pub(crate) fn placed_in(&self, area: egui::Rect) -> Vec<Placed> {
+        const SHOWN: [Role; 8] = [
+            Role::Label,
+            Role::Heading,
+            Role::TextInput,
+            Role::SpinButton,
+            Role::ComboBox,
+            Role::CheckBox,
+            Role::Button,
+            Role::MultilineTextInput,
+        ];
+        self.harness
+            .root()
+            .children_recursive()
+            .filter(|node| SHOWN.contains(&node.accesskit_node().role()))
+            .filter(|node| node.rect().area() > 0.0 && node.rect().intersects(area))
+            .map(|node| Placed {
+                label: node.accesskit_node().label().unwrap_or_default(),
+                rect: node.rect(),
+            })
+            .collect()
+    }
+
+    /// Sets the display scale of the window to `pixels_per_point`, then runs frames until idle.
+    /// The window keeps its size in points.
+    pub(crate) fn set_scale(&mut self, pixels_per_point: f32) {
+        self.harness.set_pixels_per_point(pixels_per_point);
+        self.step();
     }
 
     /// The top edge in logical pixels of the one node with the label `label`.

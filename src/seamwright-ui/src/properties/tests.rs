@@ -2,12 +2,14 @@
 //! Tests of the property panel, driven through the shell's accessibility tree.
 
 use glam::{DVec2, DVec3};
-use seamwright_cmd::CommandId;
+use seamwright_cmd::{CommandId, PanelId};
 use seamwright_doc::{ObjectId, ParamName, ParamValues, Unit, Value};
 
 use crate::LengthUnit;
 use crate::editors::{ParamEdit, set_param_args};
-use crate::fixtures::{Shell, object_ids, pattern_geometry, shell_rect, undo_len, value_of};
+use crate::fixtures::{
+    Placed, Shell, object_ids, pattern_geometry, shell_rect, undo_len, value_of,
+};
 use crate::property_heading::rows_by_property;
 
 /// A shell with `n` notes whose anchors are `(10 * i, 100 + i)` millimetres, all selected.
@@ -461,4 +463,76 @@ fn a_mixed_selection_greys_out_the_row_unless_it_applies_to_all() {
     shell.select(&pins[..1]);
     shell.step();
     assert!(shell.is_enabled(TARGET_STRENGTH));
+}
+
+/// The window widths, in points, the panel layout tests run at: the property panel is a fifth of
+/// the window, so these give panels of about 377, 313, 249, 213, 193, 173, 153 and 133 points.
+const WINDOW_WIDTHS: [f32; 8] = [1920.0, 1600.0, 1280.0, 1100.0, 1000.0, 900.0, 800.0, 700.0];
+
+/// The display scales the layout tests run at.
+const SCALES: [f32; 2] = [1.0, 1.5];
+
+/// A shell with a piece, a sphere and a pin of the piece on the sphere. Returns the shell and the
+/// three ids in that order.
+fn piece_sphere_pin() -> (Shell, [ObjectId; 3]) {
+    let mut shell = Shell::start();
+    let piece = shell_rect(&mut shell, DVec2::ZERO, DVec2::new(300.0, 300.0));
+    shell.run("scene.add_sphere", ParamValues::new());
+    let sphere = *object_ids(&shell).last().unwrap();
+    let name = |text: &str| ParamName::new(text).unwrap();
+    let args = ParamValues::from([
+        (name("piece"), Value::Ref(Some(piece))),
+        (name("anchor"), Value::Point(DVec2::new(-150.0, 150.0))),
+        (name("to"), Value::Ref(Some(sphere))),
+        (name("at"), Value::Point3(DVec3::new(0.0, 100.0, 0.0))),
+    ]);
+    shell.run("sim.add_pin", args);
+    let pin = *object_ids(&shell).last().unwrap();
+    (shell, [piece, sphere, pin])
+}
+
+/// Runs `check` with the rectangle of the property panel and the controls and texts drawn in it,
+/// once for each object of `piece_sphere_pin`, window width and display scale.
+fn in_every_layout(check: impl Fn(&str, egui::Rect, &[Placed])) {
+    let (mut shell, objects) = piece_sphere_pin();
+    let panel = PanelId::parse("shell.properties").unwrap();
+    for scale in SCALES {
+        shell.set_scale(scale);
+        for (name, id) in ["piece", "sphere", "pin"].into_iter().zip(objects) {
+            shell.select(&[id]);
+            for width in WINDOW_WIDTHS {
+                shell.resize(width, 800.0);
+                let area = shell.app().dock().panel_rect(&panel).unwrap();
+                let inside: Vec<Placed> = shell
+                    .placed_in(area)
+                    .into_iter()
+                    .filter(|placed| area.contains(placed.rect.center()))
+                    .collect();
+                check(
+                    &format!("{name} in a window {width} wide at scale {scale}"),
+                    area,
+                    &inside,
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn no_row_of_the_property_panel_is_drawn_over_another() {
+    in_every_layout(|layout, _, placed| {
+        for (index, first) in placed.iter().enumerate() {
+            for second in &placed[index + 1..] {
+                let both = first.rect.intersect(second.rect);
+                assert!(
+                    both.width() <= 0.5 || both.height() <= 0.5,
+                    "{layout}: `{}` {:?} and `{}` {:?} overlap",
+                    first.label,
+                    first.rect,
+                    second.label,
+                    second.rect,
+                );
+            }
+        }
+    });
 }

@@ -13,6 +13,9 @@ use crate::{Icon, Text, UiRegistry, labels};
 /// usual press-and-hold threshold of desktop toolkits.
 pub(crate) const HOLD_SECONDS: f64 = 0.5;
 
+#[cfg(test)]
+mod tests;
+
 /// The side of a button in a panel's grid, in points.
 const BUTTON_POINTS: f32 = 28.0;
 
@@ -54,7 +57,8 @@ fn name_of(env: PanelEnv<'_>, action: &Action) -> Option<String> {
 }
 
 /// Draws the button of `action` showing `icon`, at least `side` points square, and returns its
-/// response and its accessible name; `None` when no mod registered the command or tool.
+/// response and its accessible name; `None` when no mod registered the command or tool. A
+/// `side` above 0 also fixes the button's width to `side` points for any icon up to that wide.
 ///
 /// The accessible name is the command's or tool's text, and the tooltip is that text with the
 /// first shortcut, when there is one. A command button is greyed out while the command is
@@ -89,7 +93,17 @@ pub(crate) fn draw_button(
     let button = egui::Button::new(glyph)
         .selected(pressed)
         .min_size(vec2(side, side));
-    let response = ui.add_enabled(enabled, button);
+    let response = ui
+        .scope(|ui| {
+            if side > 0.0 {
+                // The grid reserves exactly `side` points a column. With the usual padding a
+                // wide icon glyph makes its button wider than that and the column runs past the
+                // grid's edge; the glyphs are narrower than `side` points without it.
+                ui.spacing_mut().button_padding.x = 0.0;
+            }
+            ui.add_enabled(enabled, button)
+        })
+        .inner;
     if response.gained_focus() {
         response.scroll_to_me(None);
     }

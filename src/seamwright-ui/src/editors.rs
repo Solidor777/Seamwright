@@ -811,6 +811,18 @@ fn int_editor(
     (change, response.accessible_name(name))
 }
 
+/// Runs `add_contents` in a row that wraps onto further lines at the right edge of `ui`, and
+/// returns what it returns.
+///
+/// The row sits in a vertical layout of its own. A grid cell holds a wrapping row at the height
+/// of one line, centred in the cell, so the lines after the first would run past the end of the
+/// cell and over the next row; a vertical layout starts at the top of the cell and its height is
+/// that of every line.
+fn wrapped_row<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.vertical(|ui| ui.horizontal_wrapped(add_contents).inner)
+        .inner
+}
+
 /// The editor of a point parameter: one drag field for x and one for y, in display length
 /// units. The returned response covers both fields.
 fn point_editor(
@@ -830,7 +842,7 @@ fn point_editor(
     let unbounded = f64::NEG_INFINITY..=f64::INFINITY;
     let speed = number_speed(Unit::Millimetre);
     let axis_name = |text: Text| env.strings.format(text, &[("param", name)]);
-    ui.horizontal_wrapped(|ui| {
+    wrapped_row(ui, |ui| {
         let (x_change, x_response) = drag_number(
             ui,
             Unit::Millimetre,
@@ -857,7 +869,6 @@ fn point_editor(
             });
         (change, x_response.union(y_response))
     })
-    .inner
 }
 
 /// Whether the editor of a parameter of type `ty` names each of its fields by an axis, so that a
@@ -894,7 +905,7 @@ fn triple_editor(
     };
     let unbounded = f64::NEG_INFINITY..=f64::INFINITY;
     let speed = number_speed(unit);
-    ui.horizontal_wrapped(|ui| {
+    wrapped_row(ui, |ui| {
         let mut change = None;
         let mut responses = Vec::with_capacity(3);
         for ((shown, mixed), (text, edit)) in parts.into_iter().zip(axes) {
@@ -915,7 +926,6 @@ fn triple_editor(
             .expect("a three-component editor has three fields");
         (change, response)
     })
-    .inner
 }
 
 /// The editor of a 3D point parameter: x, y and z drag fields in display length units.
