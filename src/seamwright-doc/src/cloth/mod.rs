@@ -6,7 +6,7 @@
 //! and internal contours, and the draped world positions in millimetres. A `sim.pin` object
 //! stores the held spot (the anchor on the piece in pattern millimetres), what the pin is pinned
 //! to (a primitive, another piece or nothing for a point in space), the pinned point in the frame of
-//! that target in millimetres, and the pull strength in newtons per metre. Typed views read both
+//! that target in millimetres, and the pull strengths on both sides in newtons per metre. Typed views read both
 //! kinds, [`migrate_section`] reads the layout of an older file, and [`cloth_fits`] decides whether
 //! a stored mesh still lies on its piece, which the file reader uses to drop a stale mesh.
 
@@ -31,8 +31,9 @@ pub const SECTION_VERSION: u32 = 2;
 /// The strength a new pin pulls with, in newtons per metre.
 pub const DEFAULT_PIN_STRENGTH_N_M: f64 = 1_000.0;
 
-/// The smallest strength a pin may store, in newtons per metre.
-pub const MIN_PIN_STRENGTH_N_M: f64 = 1.0;
+/// The smallest strength a pin may store, in newtons per metre. A strength of 0 leaves that side of
+/// the pin unpulled.
+pub const MIN_PIN_STRENGTH_N_M: f64 = 0.0;
 
 /// The largest strength a pin may store, in newtons per metre.
 pub const MAX_PIN_STRENGTH_N_M: f64 = 100_000.0;
@@ -153,6 +154,16 @@ fn schema(defs: Vec<ParamDef>, group: ParamGroup) -> ParamSchema {
         .expect("the cloth parameter tables are valid")
 }
 
+/// The type of a pin strength: newtons per metre from [`MIN_PIN_STRENGTH_N_M`] to
+/// [`MAX_PIN_STRENGTH_N_M`].
+fn strength_type() -> ParamType {
+    ParamType::Number {
+        unit: Unit::NewtonPerMetre,
+        min: MIN_PIN_STRENGTH_N_M,
+        max: MAX_PIN_STRENGTH_N_M,
+    }
+}
+
 /// A strength of `value` newtons per metre as a stored number.
 fn strength_value(value: f64) -> Value {
     Value::Number {
@@ -220,19 +231,21 @@ pub fn kind_schemas() -> Vec<KindSchema> {
             ),
             def(
                 "strength",
-                "Strength",
-                ParamType::Number {
-                    unit: Unit::NewtonPerMetre,
-                    min: MIN_PIN_STRENGTH_N_M,
-                    max: MAX_PIN_STRENGTH_N_M,
-                },
+                "Strength on piece",
+                strength_type(),
+                Some(strength_value(DEFAULT_PIN_STRENGTH_N_M)),
+            ),
+            def(
+                "target_strength",
+                "Strength on target",
+                strength_type(),
                 Some(strength_value(DEFAULT_PIN_STRENGTH_N_M)),
             ),
         ],
         group(
             KIND_PIN,
             "Pin",
-            &["piece", "anchor", "to", "at", "strength"],
+            &["piece", "anchor", "to", "at", "strength", "target_strength"],
         ),
     );
     vec![
@@ -477,6 +490,7 @@ impl ClothView {
 ///     to: None,
 ///     at: DVec3::Z,
 ///     strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+///     target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
 /// };
 /// assert_eq!(pin.at.z, 1.0);
 /// ```
@@ -493,6 +507,9 @@ pub struct PinView {
     pub at: DVec3,
     /// How strongly the pin pulls its spot toward its place, in newtons per metre.
     pub strength_n_m: f64,
+    /// How strongly a pin pinned to a piece pulls that piece's triangle toward the held spot, in
+    /// newtons per metre. A pin to a primitive or to space does not read it.
+    pub target_strength_n_m: f64,
 }
 
 impl PinView {
@@ -530,6 +547,7 @@ impl PinView {
     /// assert_eq!(view.at, glam::DVec3::ZERO);
     /// assert_eq!(view.to, None);
     /// assert_eq!(view.strength_n_m, cloth::DEFAULT_PIN_STRENGTH_N_M);
+    /// assert_eq!(view.target_strength_n_m, cloth::DEFAULT_PIN_STRENGTH_N_M);
     /// ```
     pub fn read(object: &Object) -> Result<PinView, ClothError> {
         check_kind(object, KIND_PIN)?;
@@ -546,19 +564,22 @@ impl PinView {
             Value::Point3(point) => *point,
             _ => return Err(ClothError::BadValue { param: "at" }),
         };
-        let strength_n_m = match value(object, "strength")? {
+        let strength = |param: &'static str| match value(object, param)? {
             Value::Number {
                 value,
                 unit: Unit::NewtonPerMetre,
-            } => *value,
-            _ => return Err(ClothError::BadValue { param: "strength" }),
+            } => Ok(*value),
+            _ => Err(ClothError::BadValue { param }),
         };
+        let strength_n_m = strength("strength")?;
+        let target_strength_n_m = strength("target_strength")?;
         Ok(PinView {
             piece,
             anchor,
             to,
             at,
             strength_n_m,
+            target_strength_n_m,
         })
     }
 
@@ -577,8 +598,9 @@ impl PinView {
     ///     to: None,
     ///     at: DVec3::Z,
     ///     strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+    ///     target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
     /// };
-    /// assert_eq!(pin.values().len(), 5);
+    /// assert_eq!(pin.values().len(), 6);
     /// ```
     pub fn values(&self) -> ParamValues {
         ParamValues::from([
@@ -587,6 +609,10 @@ impl PinView {
             (name("to"), Value::Ref(self.to)),
             (name("at"), Value::Point3(self.at)),
             (name("strength"), strength_value(self.strength_n_m)),
+            (
+                name("target_strength"),
+                strength_value(self.target_strength_n_m),
+            ),
         ])
     }
 }
@@ -595,8 +621,8 @@ impl PinView {
 ///
 /// A section of version 1 stores a pin's pinned point as `held`; this renames that member to `at`
 /// in the values of every stored `sim.pin` object and leaves the rest of the entry unchanged. The
-/// pin's `to` and `strength` then take their defaults, so the pin reads as a space pin at the
-/// default strength.
+/// pin's `to`, `strength` and `target_strength` then take their defaults, so the pin reads as a
+/// space pin at the default strengths.
 ///
 /// # Errors
 ///

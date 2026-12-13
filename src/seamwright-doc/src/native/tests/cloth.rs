@@ -35,6 +35,7 @@ fn draped_editor() -> (Editor, ObjectId, ObjectId, Vec<ObjectId>) {
                     to: None,
                     at: held,
                     strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+                    target_strength_n_m: 400.0,
                 };
                 pins.push(tx.insert(&kinds.pin, pin.values())?);
             }
@@ -92,6 +93,7 @@ fn cloth_and_pins_round_trip_through_the_native_format() {
     );
     let held = PinView::read(loaded.document.object(pins[1]).unwrap()).unwrap();
     assert_eq!(held.at, DVec3::new(100.0, 0.0, 250.0));
+    assert_eq!(held.target_strength_n_m, 400.0);
     assert_eq!(loaded.history.undo_len(), editor.history().undo_len());
 }
 
@@ -203,7 +205,7 @@ fn version_one_catalog() -> std::sync::Arc<Catalog> {
     std::sync::Arc::new(catalog)
 }
 
-/// A file saved with the earlier pin layout opens its pins as space pins at the default strength,
+/// A file saved with the earlier pin layout opens its pins as space pins at the default strengths,
 /// and its history is dropped with the warning for a migrated section.
 #[test]
 fn a_version_one_file_opens_its_pins_as_space_pins_at_default_strength() {
@@ -226,6 +228,7 @@ fn a_version_one_file_opens_its_pins_as_space_pins_at_default_strength() {
     assert_eq!(view.to, None);
     assert_eq!(view.at, DVec3::new(10.0, 20.0, 30.0));
     assert_eq!(view.strength_n_m, DEFAULT_PIN_STRENGTH_N_M);
+    assert_eq!(view.target_strength_n_m, DEFAULT_PIN_STRENGTH_N_M);
     assert_eq!(loaded.history.undo_len(), 0);
     assert_eq!(
         loaded.warnings,

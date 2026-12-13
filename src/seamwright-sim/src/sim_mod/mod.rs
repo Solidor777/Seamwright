@@ -135,7 +135,7 @@ fn mode_def(control: &SimControl, id: &str, label: &str, mode: SimMode) -> Comma
 }
 
 /// Inserts one pin on the piece the `piece` parameter names, pinned to `to` (or to space) at
-/// `at`, at the default strength, or refuses a reference to anything else than a piece. The pin's
+/// `at`, at the default strengths, or refuses a reference to anything else than a piece. The pin's
 /// kind refuses a `to` that is not a primitive or a piece.
 fn add_pin(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<(), CommandError> {
     let Some(Value::Ref(Some(piece))) = params.get(&pn("piece")) else {
@@ -157,6 +157,13 @@ fn add_pin(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<(),
             (pn("at"), params[&pn("at")].clone()),
             (
                 pn("strength"),
+                Value::Number {
+                    value: DEFAULT_PIN_STRENGTH_N_M,
+                    unit: Unit::NewtonPerMetre,
+                },
+            ),
+            (
+                pn("target_strength"),
                 Value::Number {
                     value: DEFAULT_PIN_STRENGTH_N_M,
                     unit: Unit::NewtonPerMetre,

@@ -47,7 +47,8 @@ pub fn nearest_vertex(mesh: &PieceMesh, anchor: DVec2) -> u32 {
 /// primitive of `document` as a solid in object order, and the cotton fabric.
 ///
 /// A `sim.pin` pulls the vertex nearest its anchor ([`nearest_vertex`]) toward its place with a
-/// spring of the pin's strength; two pins on one vertex both pull. A pin whose piece or target
+/// spring of the pin's strength, and for a pin to another piece or spot of cloth the target
+/// triangle is pulled back with the pin's target strength; two pins on one vertex both pull. A pin whose piece or target
 /// piece has no cloth in `cloths` is left out.
 ///
 /// # Examples

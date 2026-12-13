@@ -49,6 +49,7 @@ fn point_pin(vertex: u32, place: DVec3, strength_n_m: f64) -> SimPin {
         vertex,
         goal: PinGoal::Point(place),
         strength_n_m,
+        target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
     }
 }
 
@@ -198,13 +199,14 @@ fn cloth_pin(mesh: &PieceMesh, vertex: u32, target: usize) -> SimPin {
             weights,
         },
         strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+        target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
     }
 }
 
 #[test]
-fn a_cloth_pin_does_not_pull_what_it_is_pinned_to() {
-    // Pass: under Fitting for 240 steps, piece A hung from two space pins has the same positions,
-    // within 0.1 mm, whether or not piece B is pinned to it.
+fn a_cloth_pin_pulls_what_it_is_pinned_to() {
+    // Pass: under Fitting for 240 steps, piece A hung from two space pins has a vertex at least
+    // 1 mm from where it is without piece B pinned to it.
     let mesh = rectangle(200.0, 200.0, 20.0);
     let corners = [dvec2(0.0, 200.0), dvec2(200.0, 200.0)];
     let top_pins = |mesh: &PieceMesh| -> Vec<SimPin> {
@@ -237,7 +239,7 @@ fn a_cloth_pin_does_not_pull_what_it_is_pinned_to() {
         .zip(&without)
         .map(|(a, b)| a.distance(*b))
         .fold(0.0, f64::max);
-    assert!(worst <= 0.1, "piece A differs by {worst} mm");
+    assert!(worst >= 1.0, "piece A differs by only {worst} mm");
 }
 
 #[test]
@@ -265,6 +267,7 @@ fn a_spot_pinned_to_its_own_piece_settles() {
         vertex: spot,
         goal,
         strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+        target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
     });
     let mut solver = solver_of(
         vec![hung(&mesh, 1, 0.0, pins)],

@@ -7,6 +7,7 @@ mod floor;
 mod hanging;
 mod normal;
 mod pins;
+mod pull;
 mod sphere;
 mod stepping;
 mod timing;
@@ -53,6 +54,7 @@ pub(super) fn piece(
             vertex: i as u32,
             goal: PinGoal::Point(positions[i]),
             strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+            target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
         })
         .collect();
     SimPiece {

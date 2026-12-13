@@ -118,6 +118,7 @@ fn add_pin(
         to,
         at,
         strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+        target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
     };
     insert_sim(session, KIND_PIN, &pin.values());
     let kind = seamwright_doc::KindId::parse(KIND_PIN).unwrap();
