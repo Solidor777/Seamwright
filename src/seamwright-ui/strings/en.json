@@ -223,6 +223,7 @@
     "prefs.remote_allow": "Allow remote control",
     "prefs.remote_keep_on": "Keep on after a restart",
     "prefs.remote_address": "Address",
+    "prefs.remote_copy_address": "Copy Address",
     "prefs.remote_key": "Key",
     "prefs.remote_copy": "Copy",
     "prefs.remote_renew": "Renew",

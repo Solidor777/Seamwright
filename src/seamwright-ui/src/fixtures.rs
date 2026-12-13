@@ -1658,16 +1658,6 @@ impl Shell {
             .unwrap_or_else(|| panic!("no text {label} was drawn"))
     }
 
-    /// The text the last frame put on the system clipboard, if any. Unlike `copied_text`, this
-    /// includes text a label copied: the toolkit writes that after the shell's frame has run.
-    pub(crate) fn copied_in_last_frame(&self) -> Option<&str> {
-        let commands = &self.harness.output().platform_output.commands;
-        commands.iter().find_map(|command| match command {
-            egui::OutputCommand::CopyText(text) => Some(text.as_str()),
-            _ => None,
-        })
-    }
-
     /// The right edge on screen of the node labelled `label`, in points.
     pub(crate) fn right_edge_of(&self, label: &str) -> f32 {
         self.harness.get_by_label(label).rect().max.x

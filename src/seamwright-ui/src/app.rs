@@ -1605,7 +1605,6 @@ impl ShellApp {
     /// when a non-text widget has the focus; that widget then does not see the press. Every
     /// other press is looked up in the keymap. A press that starts something is removed from
     /// the frame's events. A held key's repeat starts nothing and stays in the events.
-    /// While text in a label is selected, a copy event stays in the events, so the label copies it.
     /// A paste event whose text is a pattern fragment becomes the session clipboard before the
     /// keymap runs its chord, or before the command that waits for the text runs (a command that
     /// reads the system clipboard, started any other way, asks the toolkit for the text first, see
@@ -1617,13 +1616,8 @@ impl ShellApp {
         }
         let platform = self.session.keymap().platform();
         let events = ctx.input(|input| input.events.clone());
-        let labels = ctx.plugin::<egui::text_selection::LabelSelectionState>();
-        let text_selected = labels.lock().has_selection();
         let mut used = Vec::new();
         for (index, event) in events.iter().enumerate() {
-            if text_selected && matches!(event, egui::Event::Copy) {
-                continue;
-            }
             let Some(chord) = press_of(event, platform) else {
                 continue;
             };

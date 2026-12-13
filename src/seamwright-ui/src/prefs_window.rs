@@ -549,7 +549,7 @@ fn simulation(
 }
 
 /// The remote-control page: the two choices, the reason the last start failed, the full address
-/// a caller connects to (selectable text) while the server runs, the access key with its buttons, and what the key allows.
+/// a caller connects to with its copy button while the server runs, the access key with its buttons, and what the key allows.
 fn remote_control(
     ui: &mut egui::Ui,
     strings: &Strings,
@@ -581,11 +581,19 @@ fn remote_control(
         ui.colored_label(ui.visuals().error_fg_color, text);
     }
     if let Some(address) = view.address {
+        let url = endpoint_url(address);
         ui.horizontal_wrapped(|ui| {
             ui.label(strings.text(Text::PrefsRemoteAddress));
-            let url = endpoint_url(address);
-            ui.add(egui::Label::new(egui::RichText::new(url).monospace()).selectable(true));
+            ui.add(egui::Label::new(egui::RichText::new(&url).monospace()).selectable(true));
         });
+        // The shell takes the copy shortcut for the selected objects, so text selected here is
+        // copied with a button.
+        if ui
+            .button(strings.text(Text::PrefsRemoteCopyAddress))
+            .clicked()
+        {
+            ui.ctx().copy_text(url);
+        }
     }
     if let Some(key) = &stored.key {
         ui.horizontal_wrapped(|ui| {

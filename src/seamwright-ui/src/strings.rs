@@ -397,6 +397,8 @@ define_texts! {
     PrefsRemoteKeepOn => "prefs.remote_keep_on",
     /// The name of the full address a program connects to, including the port and the path.
     PrefsRemoteAddress => "prefs.remote_address",
+    /// The button that copies the full address.
+    PrefsRemoteCopyAddress => "prefs.remote_copy_address",
     /// The name of the access key.
     PrefsRemoteKey => "prefs.remote_key",
     /// The button that copies the access key.

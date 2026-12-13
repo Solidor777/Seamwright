@@ -1,6 +1,6 @@
 # Command invocation, shortcuts and the tool bar
 
-Files: `invoke` (`FileDialogs`, `ParamPrompt`, `PromptAnswer`, path helpers), `shortcuts` (`chord_from_key`, `press_of`), `tool_bar` (`ToolBar`). The orchestration (`invoke`, `run_invoked`, `answer_prompt`, `dispatch_shortcuts`, `start_tool`) lives in `app.rs`, because `ShellApp`'s fields are private. While text in a label is selected (`LabelSelectionState::has_selection`), `dispatch_shortcuts` leaves a copy event in the frame, so the label copies it; the toolkit writes that copy at the end of the frame, which `Shell::copied_in_last_frame` reads and `copied_text` does not see.
+Files: `invoke` (`FileDialogs`, `ParamPrompt`, `PromptAnswer`, path helpers), `shortcuts` (`chord_from_key`, `press_of`), `tool_bar` (`ToolBar`). The orchestration (`invoke`, `run_invoked`, `answer_prompt`, `dispatch_shortcuts`, `start_tool`) lives in `app.rs`, because `ShellApp`'s fields are private.
 
 ## Seams
 
