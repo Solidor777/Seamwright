@@ -706,6 +706,11 @@ impl Behavior<Pane> for DockBehavior<'_> {
         };
         let area = ui.max_rect();
         self.rects.push((panel.clone(), area));
+        if let Some(def) = self.env.session.registry().panel(&panel) {
+            let name = self.env.strings.panel_label(def);
+            let id = egui::Id::unique(("pane_node", panel.to_string()));
+            crate::control::name_panel(ui.ctx(), id, area, &name);
+        }
         let pressed = ui.input(|input| {
             input.pointer.primary_pressed()
                 || input.pointer.button_pressed(egui::PointerButton::Secondary)

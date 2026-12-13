@@ -10,6 +10,7 @@ mod builtin_tree;
 mod button_row;
 mod canvas;
 mod clipboard;
+mod control;
 mod dirs;
 mod dock;
 mod document_area;

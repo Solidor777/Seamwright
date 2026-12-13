@@ -20,6 +20,7 @@ description: Use before reading, planning, implementing or reviewing code under 
 | Schema editors and the property panel | `references/schema-editors.md` |
 | The 3D view panel, its drawing and picking, the Transform tool and gizmo, the object list | `references/view3d.md` |
 | The end-to-end exit tests | `references/exit-tests.md` |
+| The control driver: simulated mouse and keys, named controls | `references/control-driver.md` |
 | Literal shapes the comment scan refuses | `references/strings-and-comment-scan.md` |
 | The menus: skeleton, sections, placement, built-in tree, entry drawing, checks, reasons, held-open View, the Window document list | `references/menus.md` |
 | egui, eframe, egui_kittest, egui_tiles signatures | `references/toolkit-notes.md`, then `references/toolkit-changes-since-0.34.md` before using an egui API from memory |
@@ -43,6 +44,7 @@ Files by subject in `src/seamwright-ui/src/`: `app` (`ShellApp`, `ShellConfig`, 
 - **System clipboard.** `SystemClipboard` mirrors the session clipboard and answers paste; the rules are in `references/invoke-shortcuts-tool-bar.md`.
 - **The transform panel.** `canvas.transform` (`TransformPanelView`, right dock) is a `PanelView` that reads the selection's bounds and queues `pattern.move`, `scale` or `rotate` through `PanelContext::run_command` with the drag's `GestureId`, and shows its lengths in the unit list of its one property `canvas.transform`; the pattern skill holds its rules.
 - **Exit case tables.** Every new non-internal command needs a row in `app/tests/exit_cases/` and a new non-centre panel a toggle command row; the files, the row builder and the front-tab rule for `scene.objects` are in `references/exit-tests.md`.
+- **Control driver.** `ShellApp::serve_control` runs mouse and key calls as one-frame steps: `references/control-driver.md`.
 - **Folders, settings and the shell bus.** `AppDirs` resolves the per-user `config` and `data` folders; `SettingsFile` reads and writes the small JSON files in them. A shell command pushes a `ShellRequest` onto `ShellBus`, which `ShellApp::frame` drains after the panel effects (`references/lifecycle.md`).
 - **The executable's log.** `logging::open_log` and `logging::init`, and the Windows release console setting, are in `references/executable.md`.
 - **What this crate calls.** Every other library crate of the workspace, the toolkit (`eframe`, `egui`, `egui_tiles`), `glam`, `serde`, `serde_json`, `thiserror` and `tracing`. `rfd` and `tracing-subscriber` belong to the executable, not to this crate.
