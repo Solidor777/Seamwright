@@ -4,6 +4,7 @@
   "src/seamwright-doc/": "seamwright-codebase-doc",
   "src/seamwright-cmd/": "seamwright-codebase-cmd",
   "src/seamwright-sim/": "seamwright-codebase-sim",
+  "src/seamwright-mcp/": "seamwright-codebase-mcp",
   "src/seamwright-doc/src/pattern/": "seamwright-codebase-pattern",
   "src/seamwright-cmd/src/builtin/pattern/": "seamwright-codebase-pattern",
   "src/seamwright-ui/src/canvas/": "seamwright-codebase-pattern",

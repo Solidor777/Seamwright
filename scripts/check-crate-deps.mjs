@@ -34,9 +34,10 @@ export const ALLOWED_WORKSPACE_DEPS = Object.freeze({
   "seamwright-cmd": ["seamwright-geom", "seamwright-doc"],
   "seamwright-io": ["seamwright-geom", "seamwright-doc", "seamwright-cmd"],
   "seamwright-sim": ["seamwright-geom", "seamwright-doc", "seamwright-cmd"],
+  "seamwright-mcp": ["seamwright-cmd"],
   "seamwright-render": ["seamwright-geom", "seamwright-doc"],
   "seamwright-ui": ["seamwright-geom", "seamwright-doc", "seamwright-cmd", "seamwright-io", "seamwright-sim", "seamwright-render"],
-  seamwright: ["seamwright-ui"],
+  seamwright: ["seamwright-ui", "seamwright-mcp"],
 });
 
 /**
@@ -168,7 +169,7 @@ export const SELF_TEST_SPECIMENS = [
   { label: "workspace edge against the direction", input: specimen(WORKSPACE, WORKSPACE, { "seamwright-doc": ["seamwright-cmd"] }), finding: true },
   { label: "workspace member with no row in the table", input: specimen(["seamwright-extra"], ["seamwright-extra"], {}), finding: true },
   {
-    label: "the eight members with allowed edges and eframe under the interface crate only",
+    label: "every workspace member with allowed edges and eframe under the interface crate only",
     input: specimen([...WORKSPACE, "eframe"], WORKSPACE, { ...ALLOWED_WORKSPACE_DEPS, "seamwright-ui": [...ALLOWED_WORKSPACE_DEPS["seamwright-ui"], "eframe"] }),
     finding: false,
   },

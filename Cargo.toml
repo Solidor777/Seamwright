@@ -4,6 +4,7 @@ members = [
     "src/seamwright-geom",
     "src/seamwright-doc",
     "src/seamwright-cmd",
+    "src/seamwright-mcp",
     "src/seamwright-io",
     "src/seamwright-sim",
     "src/seamwright-render",
@@ -19,16 +20,23 @@ publish = false
 
 [workspace.dependencies]
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "wayland", "x11"] }
+base64 = "0.23"
 egui = "0.37"
 egui_kittest = "0.37"
 egui_tiles = { version = "0.18", features = ["serde"] }
+getrandom = "0.3"
 glam = "0.34"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 log = "0.4"
+rmcp = { version = "3", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rfd = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 spade = "2"
 thiserror = "2"
+tokio = { version = "1", features = ["rt", "net", "sync", "macros"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "tracing-log"] }
 trash = "5"
