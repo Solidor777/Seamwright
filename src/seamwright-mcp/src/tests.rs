@@ -499,6 +499,18 @@ fn the_last_call_is_the_current_time_while_one_runs() {
 }
 
 #[test]
+fn a_restart_forgets_the_callers_of_the_run_before() {
+    let (mut server, address, _interface) = started(47780, 47789);
+    ask(address, &tool_call("list_commands", json!({})));
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(server.last_call().is_some());
+    let (handle, queue) = control_channel();
+    server.start_in(KEY, handle, 47790, 47799).expect("free");
+    let _interface = listing_interface(queue);
+    assert!(server.last_call().is_none());
+}
+
+#[test]
 fn the_server_introduces_itself_as_seamwright_with_the_program_version() {
     let (_server, address, _interface) = started(47770, 47779);
     let reply = ask(

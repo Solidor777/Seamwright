@@ -271,6 +271,69 @@ fn turning_off_ends_calls_that_are_running_or_queued() {
     assert!(!button_down(&shell));
 }
 
+/// Starts a drag that holds the primary button, then queues a command that adds a sphere behind
+/// it. Returns the slot the command's answer goes to.
+fn drag_with_a_command_queued_behind(shell: &mut Shell) -> Arc<Mutex<Option<ControlReply>>> {
+    let points: Vec<[f64; 2]> = (0..40)
+        .map(|i| [300.0 + f64::from(i) * 4.0, 300.0])
+        .collect();
+    let _drag = begin(
+        shell,
+        ControlRequest::Mouse {
+            action: MouseAction::Drag {
+                points,
+                button: MouseButton::Primary,
+            },
+            modifiers: Modifiers::default(),
+        },
+    );
+    for _ in 0..6 {
+        shell.frame();
+    }
+    assert!(button_down(shell));
+    begin(
+        shell,
+        ControlRequest::RunCommand {
+            command: seamwright_cmd::CommandId::parse("scene.add_sphere").unwrap(),
+            params: seamwright_doc::ParamValues::new(),
+        },
+    )
+}
+
+/// The number of objects of the active document.
+fn object_count(shell: &Shell) -> usize {
+    let session = shell.app().session();
+    session
+        .active_document()
+        .map_or(0, |open| open.editor().document().objects().count())
+}
+
+/// A command queued behind a running drag is refused when remote control is turned off or the
+/// key is renewed, and changes nothing afterwards.
+#[test]
+fn turning_off_or_renewing_ends_a_queued_command() {
+    for renew in [false, true] {
+        let record = Record::default();
+        let mut shell = shell_with(Recording::new(&record));
+        shell.click("Allow remote control");
+        let before = object_count(&shell);
+        let queued = drag_with_a_command_queued_behind(&mut shell);
+        let ctx = shell.context();
+        let change = if renew {
+            PrefsChange::RenewKey
+        } else {
+            PrefsChange::RemoteOn(false)
+        };
+        shell.app_mut().change_preference(change, &ctx);
+        for _ in 0..80 {
+            shell.frame();
+        }
+        let reply = queued.lock().unwrap().take();
+        assert!(matches!(reply, Some(Err(_))), "renew {renew}: {reply:?}");
+        assert_eq!(object_count(&shell), before, "renew {renew}");
+    }
+}
+
 /// A server with no free port leaves remote control off and the page says why.
 #[test]
 fn a_server_that_cannot_start_says_why_and_stays_off() {

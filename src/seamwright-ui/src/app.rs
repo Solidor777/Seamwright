@@ -1198,9 +1198,10 @@ impl ShellApp {
         }
     }
 
-    /// Turns remote control off: stops the server, and ends every simulated mouse or key call that
-    /// is queued or running, releasing what callers hold, so that no call presses anything
-    /// afterwards.
+    /// Turns remote control off: stops the server, and ends every run command, set tool, select,
+    /// mouse and key call that is queued or running, releasing what callers hold. A command that
+    /// has run stays done. A step of a call that was already handed to the toolkit still lands in
+    /// the next frame, and what it pressed is released after it.
     fn stop_remote(&mut self, ctx: &egui::Context) {
         let Some(remote) = self.remote.as_mut() else {
             return;

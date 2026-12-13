@@ -379,6 +379,7 @@ impl McpServer {
         last: u16,
     ) -> Result<SocketAddr, RemoteServerError> {
         self.stop();
+        *self.clock.last() = None;
         let listener = (first..=last)
             .find_map(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).ok())
             .ok_or(RemoteServerError::NoFreePort { first, last })?;

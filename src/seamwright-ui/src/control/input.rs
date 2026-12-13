@@ -521,6 +521,19 @@ fn key_steps(action: &KeysAction) -> Result<VecDeque<Step>, ControlError> {
     Ok(steps)
 }
 
+/// Whether `request` changes the program or simulates input: the calls that wait their turn
+/// among the changes.
+fn is_change(request: &ControlRequest) -> bool {
+    matches!(
+        request,
+        ControlRequest::Mouse { .. }
+            | ControlRequest::Keys(_)
+            | ControlRequest::RunCommand { .. }
+            | ControlRequest::SetTool { .. }
+            | ControlRequest::Select { .. }
+    )
+}
+
 /// The place a mouse action happens at, when it has one.
 fn place_of(action: &MouseAction) -> Option<&Place> {
     match action {
@@ -997,19 +1010,19 @@ impl Driver {
         });
     }
 
-    /// Ends every simulated mouse and key call that is queued or running, each with the refusal
-    /// `Text::ControlEnded`, and releases every held button and key. A call of another kind
-    /// carries on. A call ended here presses nothing afterwards.
+    /// Ends every mouse, key, run command, set tool and select call that is queued or running,
+    /// each with the refusal `Text::ControlEnded`, and releases every held button and key and the
+    /// modifiers a running call set. A call of another kind (a read, list, wait or picture)
+    /// carries on. A command that has already run stays done. A step of a running call that was
+    /// already handed to the toolkit still lands in the next frame; what it pressed is released
+    /// in the frame after it, and the call presses nothing more.
     pub(crate) fn end_input_calls(&mut self, ctx: &egui::Context, strings: &Strings) {
         self.release_all(ctx);
         let now = ctx.input(|input| input.time);
         let text = strings.text(Text::ControlEnded).to_owned();
         let ended = || Err(ControlError::Refused(text.clone()));
         for call in self.queue.take() {
-            if matches!(
-                call.request,
-                ControlRequest::Mouse { .. } | ControlRequest::Keys(_)
-            ) {
+            if is_change(&call.request) {
                 (call.on_reply)(ended());
             } else {
                 self.enqueue(ctx, call, now);
@@ -1017,6 +1030,13 @@ impl Driver {
         }
         for waiting in std::mem::take(&mut self.waiting) {
             self.finish(waiting.reply, ended());
+        }
+        for call in std::mem::take(&mut self.app_calls) {
+            if is_change(&call.request) {
+                (call.reply)(ended());
+            } else {
+                self.app_calls.push_back(call);
+            }
         }
         let running = matches!(
             self.current.as_ref().map(|active| &active.request),
@@ -1027,9 +1047,17 @@ impl Driver {
         }
     }
 
-    /// Releases every held button and key, now, and lets the real mouse work again.
+    /// Releases every held button and key, now, and lets the real mouse work again. While a mouse
+    /// or key call runs, the modifiers it set are cleared too, also when nothing else is held.
     pub(crate) fn release_all(&mut self, ctx: &egui::Context) {
-        let events = lock(&self.hold).release_all();
+        let mut events = lock(&self.hold).release_all();
+        let input_running = matches!(
+            self.current.as_ref().map(|active| &active.request),
+            Some(ControlRequest::Mouse { .. } | ControlRequest::Keys(_))
+        );
+        if events.is_empty() && input_running {
+            events.push(Event::ModifiersChanged(Modifiers::NONE));
+        }
         if events.is_empty() {
             return;
         }
