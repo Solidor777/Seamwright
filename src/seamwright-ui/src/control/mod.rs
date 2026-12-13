@@ -10,4 +10,5 @@ mod input;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use controls::{mark_panel, name_panel};
 pub(crate) use input::{Driver, wake};

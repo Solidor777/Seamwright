@@ -25,7 +25,7 @@ use super::shared::CanvasMode;
 const PICK_TOLERANCE_POINTS: f64 = 6.0;
 
 /// The longest time between two clicks that make a double-click, in seconds.
-const DOUBLE_CLICK_SECONDS: f64 = 0.5;
+pub(crate) const DOUBLE_CLICK_SECONDS: f64 = 0.5;
 
 /// The distance the pointer must move between two samples of a lasso, in screen points.
 const LASSO_SAMPLE_POINTS: f32 = 2.0;

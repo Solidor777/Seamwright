@@ -913,6 +913,24 @@ impl Shell {
         root: &Path,
         configure: impl FnOnce(ShellConfig) -> ShellConfig,
     ) -> Shell {
+        Shell::start_at_rate(root, configure, 1.0 / 4.0)
+    }
+
+    /// A shell over a fresh scratch folder whose frames last 1/60 s, the frame rate of a window
+    /// on a 60 Hz display, with `PadMod` added.
+    pub(crate) fn start_real_rate() -> Shell {
+        let scratch = scratch_dir();
+        let mut shell = Shell::start_at_rate(&scratch, |config| config, 1.0 / 60.0);
+        shell.owned = Some(scratch);
+        shell
+    }
+
+    /// A shell like [`Shell::start_at`] whose frames last `step_dt` seconds.
+    fn start_at_rate(
+        root: &Path,
+        configure: impl FnOnce(ShellConfig) -> ShellConfig,
+        step_dt: f32,
+    ) -> Shell {
         let config = ShellConfig::new(AppDirs::at(root)).with_mod(Box::new(PadMod));
         let app = ShellApp::new(configure(config)).unwrap();
         let copied = Rc::new(RefCell::new(None));
@@ -922,6 +940,7 @@ impl Shell {
         let held = Rc::clone(&answer);
         let harness = Harness::builder()
             .with_size(egui::vec2(1280.0, 800.0))
+            .with_step_dt(step_dt)
             .build_ui_state(
                 move |ui, app: &mut ShellApp| {
                     if let Some(text) = held.borrow_mut().take() {
@@ -1032,6 +1051,14 @@ impl Shell {
 
     /// Runs exactly one frame.
     pub(crate) fn frame(&mut self) {
+        self.harness.step();
+    }
+
+    /// Sends `events` with the next frame and runs exactly that one frame.
+    pub(crate) fn frame_with(&mut self, events: Vec<Event>) {
+        for event in events {
+            self.harness.event(event);
+        }
         self.harness.step();
     }
 

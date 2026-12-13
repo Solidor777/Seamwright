@@ -758,8 +758,8 @@ impl ShellApp {
     }
 
     /// Takes the control calls that arrived and carries out the ones that simulate input or read
-    /// the controls. It runs before the frame's input is read, so the events a step adds to
-    /// the frame are handled in it.
+    /// the controls. It runs while the frame is drawn, after the frame's input was read, so the
+    /// events a step submits here are applied at the start of the next frame.
     pub(crate) fn serve_control(&mut self, ctx: &egui::Context) {
         self.driver.serve(ctx, &self.strings);
     }

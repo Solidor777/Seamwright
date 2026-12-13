@@ -245,7 +245,7 @@ fn only_a_double_click_is_a_double_click() {
 }
 
 /// Counts the frames in which the toolkit reports a double click of the primary button.
-struct DoubleClicks(Arc<AtomicUsize>);
+pub(super) struct DoubleClicks(pub(super) Arc<AtomicUsize>);
 
 impl egui::Plugin for DoubleClicks {
     /// The plugin's name in egui's debug output.

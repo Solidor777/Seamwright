@@ -5,8 +5,13 @@
 use egui::accesskit::{NodeId, Role, Toggled, TreeUpdate};
 use seamwright_cmd::control::ControlInfo;
 
-/// The roles a person can act on. A node of another role is not listed as a control.
-const CONTROL_ROLES: [Role; 14] = [
+/// The kind a panel is listed with.
+const KIND_PANEL: &str = "panel";
+
+/// The roles a person can act on, and the role of a panel. A node of another role is not listed
+/// as a control.
+const CONTROL_ROLES: [Role; 15] = [
+    Role::Pane,
     Role::Button,
     Role::CheckBox,
     Role::RadioButton,
@@ -47,8 +52,12 @@ pub(crate) enum Refusal {
     Covered,
 }
 
-/// The role as lower-case words joined by underscores, such as `menu_item`.
+/// The role as lower-case words joined by underscores, such as `menu_item`; a pane is a
+/// `panel`.
 fn role_name(role: Role) -> String {
+    if role == Role::Pane {
+        return KIND_PANEL.to_owned();
+    }
     let debug = format!("{role:?}");
     let mut name = String::with_capacity(debug.len() + 4);
     for (at, letter) in debug.chars().enumerate() {
@@ -60,7 +69,29 @@ fn role_name(role: Role) -> String {
     name
 }
 
-/// Every named control of `update`, from the top of the window to the bottom and, on one level,
+/// Gives the pane of a panel, the part `rect` of the window, a node named `name` in the
+/// accessibility tree, so that the list of controls names the panel and says where it is.
+pub(crate) fn name_panel(ctx: &egui::Context, id: egui::Id, rect: egui::Rect, name: &str) {
+    ctx.accesskit_node_builder(id, |node| {
+        node.set_role(Role::Pane);
+        node.set_label(name);
+        node.set_bounds(egui::accesskit::Rect {
+            x0: f64::from(rect.min.x),
+            y0: f64::from(rect.min.y),
+            x1: f64::from(rect.max.x),
+            y1: f64::from(rect.max.y),
+        });
+    });
+}
+
+/// Marks the node of `response`, a widget that fills a panel's view and has a name, as a panel.
+pub(crate) fn mark_panel(response: &egui::Response) {
+    response.ctx.accesskit_node_builder(response.id, |node| {
+        node.set_role(Role::Pane);
+    });
+}
+
+/// Every named control and panel of `update`, from the top of the window to the bottom and, on one level,
 /// from left to right.
 ///
 /// The bounds of a node are in egui points from the content's top left; the root node's scale is
@@ -115,7 +146,9 @@ pub(crate) fn locate(
     controls: &[Control],
     name: &str,
 ) -> Result<egui::Pos2, Refusal> {
-    let mut named = controls.iter().filter(|control| control.info.name == name);
+    let mut named = controls
+        .iter()
+        .filter(|control| control.info.kind != KIND_PANEL && control.info.name == name);
     let Some(control) = named.next() else {
         return Err(Refusal::None);
     };

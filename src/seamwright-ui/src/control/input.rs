@@ -20,11 +20,21 @@ use seamwright_cmd::control::{
 use seamwright_cmd::{Key, KeyChord, Platform};
 
 use super::controls::{self, Control, Refusal};
+use crate::canvas::{CLICK_SLOP_POINTS, DOUBLE_CLICK_SECONDS};
 use crate::shortcuts::key_of;
 use crate::strings::{Strings, Text};
 
 /// Seconds without any call after which a held button or key is released.
 const HOLD_LIMIT_S: f64 = 30.0;
+
+/// Every pointer button the toolkit tells apart.
+const REAL_BUTTONS: [PointerButton; 5] = [
+    PointerButton::Primary,
+    PointerButton::Secondary,
+    PointerButton::Middle,
+    PointerButton::Extra1,
+    PointerButton::Extra2,
+];
 
 /// The function that receives the reply of a call.
 type Reply = Box<dyn FnOnce(ControlReply) + Send>;
@@ -50,6 +60,11 @@ struct Hold {
     pos: Option<Pos2>,
     /// Whether a real Escape press was taken from the input since the driver last looked.
     escaped: bool,
+    /// Whether a mouse call is running, from the frame it starts to the frame it is answered.
+    /// The real pointer is ignored for as long as it is.
+    call_active: bool,
+    /// The real buttons the toolkit holds down, as they were when the last mouse call started.
+    real_down: Vec<PointerButton>,
 }
 
 impl Hold {
@@ -77,6 +92,7 @@ impl Hold {
                     ..
                 } => {
                     self.pos = Some(*pos);
+                    self.real_down.retain(|held| held != button);
                     self.buttons.retain(|held| held != button);
                     if *pressed {
                         self.buttons.push(*button);
@@ -127,8 +143,10 @@ impl Hold {
     }
 }
 
-/// The plugin that drops the real pointer's events while a simulated button is held, and takes
-/// a real Escape press, which releases the button.
+/// The plugin that drops the real pointer's events while a simulated button is held or a mouse
+/// call is running, and takes a real Escape press while a button is held, which releases it.
+/// The real release of a button the person pressed before the gate closed is let through at the
+/// simulated pointer's position, so the toolkit does not keep that button down.
 struct Gate {
     /// What the simulated devices hold.
     hold: Arc<Mutex<Hold>>,
@@ -140,28 +158,49 @@ impl egui::Plugin for Gate {
         "seamwright_input_gate"
     }
 
-    /// Removes the real pointer events and Escape presses of this frame's input while a
-    /// simulated button is held. Events the inspection plugin adds come later in the hook order.
+    /// Removes the real pointer events of this frame's input while a simulated button is held
+    /// or a mouse call is running, and the Escape presses while a button is held. Events the
+    /// inspection plugin adds come later in the hook order.
     fn input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
         let mut hold = lock(&self.hold);
-        if hold.buttons.is_empty() {
+        let held = !hold.buttons.is_empty();
+        if !held && !hold.call_active {
             return;
         }
-        input.events.retain(|event| match event {
-            Event::PointerMoved(_)
-            | Event::PointerButton { .. }
-            | Event::PointerGone
-            | Event::MouseWheel { .. } => false,
-            Event::Key {
-                key: egui::Key::Escape,
-                pressed,
-                ..
-            } => {
-                hold.escaped |= *pressed;
-                false
-            }
-            _ => true,
-        });
+        let pos = hold.pos;
+        let events = std::mem::take(&mut input.events);
+        input.events = events
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::PointerButton {
+                    button,
+                    pressed: false,
+                    modifiers,
+                    pos: real,
+                } if hold.real_down.contains(&button) && !hold.buttons.contains(&button) => {
+                    hold.real_down.retain(|down| *down != button);
+                    Some(Event::PointerButton {
+                        pos: pos.unwrap_or(real),
+                        button,
+                        pressed: false,
+                        modifiers,
+                    })
+                }
+                Event::PointerMoved(_)
+                | Event::PointerButton { .. }
+                | Event::PointerGone
+                | Event::MouseWheel { .. } => None,
+                Event::Key {
+                    key: egui::Key::Escape,
+                    pressed,
+                    ..
+                } if held => {
+                    hold.escaped |= pressed;
+                    None
+                }
+                other => Some(other),
+            })
+            .collect();
     }
 }
 
@@ -172,6 +211,8 @@ struct Step {
     /// Whether the frame asks the toolkit for the system clipboard, which it answers with a paste
     /// event on a later frame.
     paste: bool,
+    /// Whether the frame only puts the modifiers back to the ones the held keys make.
+    restore: bool,
 }
 
 impl Step {
@@ -180,6 +221,16 @@ impl Step {
         Step {
             events,
             paste: false,
+            restore: false,
+        }
+    }
+
+    /// A step that only puts the modifiers back to the ones the held keys make.
+    fn restore() -> Step {
+        Step {
+            events: Vec::new(),
+            paste: false,
+            restore: true,
         }
     }
 }
@@ -258,6 +309,8 @@ pub(crate) struct Driver {
     answered: u64,
     /// The input time at which the last call ended while something was held.
     idle_since: Option<f64>,
+    /// The input time and the position of the last simulated button release, in egui points.
+    last_release: Option<(f64, Pos2)>,
 }
 
 /// The egui modifiers that `modifiers` stand for on `platform`: `Mod` is Cmd on macOS and Ctrl
@@ -393,14 +446,15 @@ fn key_events(chord: &KeyChord, down: bool, up: bool) -> Result<Vec<Event>, Cont
 
 /// The steps of the keyboard action `action`.
 ///
-/// The toolkit reports Cmd or Ctrl with C and X as copy and cut events instead of key events, and
-/// asks the system clipboard for the text of a paste with V; a chord of those keys with only the
-/// Mod modifier is sent the same way.
+/// The toolkit reports the main shortcut key with C and X as copy and cut events instead of key
+/// events, and asks the system clipboard for the text of a paste with V; a chord of those keys
+/// that is only that key on this platform, `Mod` or on Windows and Linux `Ctrl`, is sent the same
+/// way.
 fn key_steps(action: &KeysAction) -> Result<VecDeque<Step>, ControlError> {
     let mut steps = VecDeque::new();
     match action {
         KeysAction::Press(chord) => {
-            let only_command = chord.modifiers
+            let only_command = chord.normalized(Platform::current()).modifiers
                 == seamwright_cmd::Modifiers {
                     command: true,
                     ..seamwright_cmd::Modifiers::default()
@@ -411,6 +465,7 @@ fn key_steps(action: &KeysAction) -> Result<VecDeque<Step>, ControlError> {
                 Key::V if only_command => Step {
                     events: Vec::new(),
                     paste: true,
+                    restore: false,
                 },
                 _ => Step::of(key_events(chord, true, true)?),
             };
@@ -450,12 +505,16 @@ fn control_name(request: &ControlRequest) -> Option<&str> {
 /// The steps of a change request, with `at` the position of the control it names.
 fn plan(request: &ControlRequest, at: Option<Pos2>) -> Result<VecDeque<Step>, ControlError> {
     match request {
-        ControlRequest::Mouse { action, .. } => {
+        ControlRequest::Mouse { action, modifiers } => {
             let at = match place_of(action) {
                 Some(Place::At(point)) => Some(point_of(*point)),
                 _ => at,
             };
-            mouse_steps(action, at)
+            let mut steps = mouse_steps(action, at)?;
+            if egui_modifiers(*modifiers, Platform::current()) != Modifiers::NONE {
+                steps.push_back(Step::restore());
+            }
+            Ok(steps)
         }
         ControlRequest::Keys(action) => key_steps(action),
         _ => Ok(VecDeque::new()),
@@ -512,6 +571,7 @@ impl Driver {
             others: Vec::new(),
             sent: 0,
             answered: 0,
+            last_release: None,
             idle_since: None,
         }
     }
@@ -571,11 +631,11 @@ impl Driver {
             self.enqueue(ctx, call, now);
         }
         if self.current.is_none() {
-            self.start_next();
+            self.start_next(ctx);
         }
         self.advance(ctx, strings);
         if self.current.is_none() && !self.waiting.is_empty() {
-            self.start_next();
+            self.start_next(ctx);
             self.advance(ctx, strings);
         }
         self.advance_others(ctx, now);
@@ -619,7 +679,7 @@ impl Driver {
     }
 
     /// Makes the oldest waiting change the current one.
-    fn start_next(&mut self) {
+    fn start_next(&mut self, ctx: &egui::Context) {
         let Some((request, reply)) = self.waiting.pop_front() else {
             return;
         };
@@ -634,6 +694,19 @@ impl Driver {
                 }
             }
         };
+        let mut hold = lock(&self.hold);
+        hold.call_active = matches!(request, ControlRequest::Mouse { .. });
+        if hold.call_active {
+            let down =
+                |button: &PointerButton| ctx.input(|input| input.pointer.button_down(*button));
+            let held = hold.buttons.clone();
+            hold.real_down = REAL_BUTTONS
+                .iter()
+                .copied()
+                .filter(|button| down(button) && !held.contains(button))
+                .collect();
+        }
+        drop(hold);
         self.current = Some(Active {
             request,
             reply,
@@ -641,8 +714,10 @@ impl Driver {
         });
     }
 
-    /// Replies to a change and counts it as answered.
+    /// Replies to a change and counts it as answered. The real pointer works again from the next
+    /// frame.
     fn finish(&mut self, reply: Reply, result: ControlReply) {
+        lock(&self.hold).call_active = false;
         self.answered += 1;
         reply(result);
     }
@@ -659,6 +734,14 @@ impl Driver {
             }
             _ => Modifiers::NONE,
         };
+        let is_keys = matches!(active.request, ControlRequest::Keys(_));
+        let is_wheel = matches!(
+            active.request,
+            ControlRequest::Mouse {
+                action: MouseAction::Wheel { .. },
+                ..
+            }
+        );
         match &mut active.stage {
             Stage::Tree(slot) => {
                 let Some(asked) = slot.as_ref() else {
@@ -686,12 +769,21 @@ impl Driver {
                 }
             }
             Stage::Steps { steps, last } => {
-                if let Some(step) = steps.pop_front() {
+                let now = ctx.input(|input| input.time);
+                if steps
+                    .front()
+                    .is_some_and(|step| self.presses_too_soon(ctx, step, now))
+                {
+                    self.current = Some(active);
+                } else if let Some(step) = steps.pop_front() {
                     let done = Arc::new(AtomicBool::new(false));
                     *last = Some(Arc::clone(&done));
-                    self.send_step(ctx, step, call_mods, steps.is_empty(), done);
+                    let trailing = is_keys && steps.is_empty();
+                    self.send_step(ctx, step, (call_mods, trailing, now), done);
                     self.current = Some(active);
-                } else if last.as_ref().is_none_or(|flag| flag.load(Ordering::SeqCst)) {
+                } else if last.as_ref().is_none_or(|flag| flag.load(Ordering::SeqCst))
+                    && !(is_wheel && ctx.input(|input| input.is_scrolling()))
+                {
                     self.finish(active.reply, Ok(ControlAnswer::Done));
                 } else {
                     self.current = Some(active);
@@ -700,16 +792,46 @@ impl Driver {
         }
     }
 
-    /// Sends one step: the modifiers held now, the events, and the modifiers held after them. The
-    /// held modifiers go again with every step because losing the window focus clears them.
+    /// Whether `step` presses a button so soon after the last simulated release, and so near it,
+    /// that the toolkit or the pattern canvas would count it as the second click of a double
+    /// click.
+    fn presses_too_soon(&self, ctx: &egui::Context, step: &Step, now: f64) -> bool {
+        let Some((released, at)) = self.last_release else {
+            return false;
+        };
+        let press = step.events.iter().find_map(|event| match event {
+            Event::PointerButton {
+                pos, pressed: true, ..
+            } => Some(*pos),
+            _ => None,
+        });
+        let Some(press) = press else {
+            return false;
+        };
+        let (delay, reach) = ctx.options(|options| {
+            let input = &options.input_options;
+            (input.max_double_click_delay, input.max_click_dist)
+        });
+        now - released <= delay.max(DOUBLE_CLICK_SECONDS)
+            && press.distance(at) <= reach.max(CLICK_SLOP_POINTS)
+    }
+
+    /// Sends one step, with `(call_mods, trailing, now)`: the modifiers the call gives, whether
+    /// the modifiers the held keys make follow the events in the same frame, and the input time.
+    ///
+    /// Every button and wheel event carries the call's modifiers and the held keys', as a real
+    /// event does, and the modifiers go again at the start of every step because losing the window
+    /// focus clears them. A call's own modifiers end in a step of their own, a frame after its
+    /// last event, so the toolkit still holds them while it reads that event.
     fn send_step(
-        &self,
+        &mut self,
         ctx: &egui::Context,
-        step: Step,
-        call_mods: Modifiers,
-        last_step: bool,
+        mut step: Step,
+        (call_mods, trailing, now): (Modifiers, bool, f64),
         done: Arc<AtomicBool>,
     ) {
+        let mut hold = lock(&self.hold);
+        let held = hold.modifiers();
         let key_mods = step
             .events
             .iter()
@@ -717,11 +839,33 @@ impl Driver {
                 Event::Key { modifiers, .. } => all.plus(*modifiers),
                 _ => all,
             });
-        let mut hold = lock(&self.hold);
-        let mut events = vec![Event::ModifiersChanged(key_mods.plus(hold.modifiers()))];
+        let carried = call_mods.plus(held);
+        for event in &mut step.events {
+            if let Event::PointerButton { modifiers, .. } | Event::MouseWheel { modifiers, .. } =
+                event
+            {
+                *modifiers = carried;
+            }
+        }
+        let first = if step.restore {
+            held
+        } else {
+            key_mods.plus(held)
+        };
+        let mut events = vec![Event::ModifiersChanged(first)];
         hold.observe(&step.events);
+        for event in &step.events {
+            if let Event::PointerButton {
+                pos,
+                pressed: false,
+                ..
+            } = event
+            {
+                self.last_release = Some((now, *pos));
+            }
+        }
         events.extend(step.events);
-        if last_step {
+        if trailing {
             events.push(Event::ModifiersChanged(hold.modifiers()));
         }
         drop(hold);

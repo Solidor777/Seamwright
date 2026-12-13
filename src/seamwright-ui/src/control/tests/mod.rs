@@ -2,6 +2,7 @@
 //! Tests of the simulated input.
 
 mod input;
+mod like_real;
 
 use std::sync::{Arc, Mutex};
 

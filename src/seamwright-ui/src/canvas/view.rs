@@ -1119,6 +1119,7 @@ impl PanelView for CanvasView {
         let name = cx.strings().text(Text::CanvasArea).to_owned();
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let response = response.accessible_name(name);
+        crate::control::mark_panel(&response);
         let size = dvec2(f64::from(rect.width()), f64::from(rect.height()));
         self.previous_rect = self.current_rect;
         self.current_rect = rect;
