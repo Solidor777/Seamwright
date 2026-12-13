@@ -3,11 +3,11 @@
 
 use glam::{DVec2, DVec3};
 use seamwright_cmd::CommandId;
-use seamwright_doc::{ObjectId, ParamName, ParamValues, Value};
+use seamwright_doc::{ObjectId, ParamName, ParamValues, Unit, Value};
 
 use crate::LengthUnit;
 use crate::editors::{ParamEdit, set_param_args};
-use crate::fixtures::{Shell, pattern_geometry, undo_len, value_of};
+use crate::fixtures::{Shell, object_ids, pattern_geometry, shell_rect, undo_len, value_of};
 use crate::property_heading::rows_by_property;
 
 /// A shell with `n` notes whose anchors are `(10 * i, 100 + i)` millimetres, all selected.
@@ -381,4 +381,84 @@ fn running_set_param_with_a_particle_distance_outside_5_to_50_mm_is_refused() {
         );
         assert_eq!(undo_len(&shell), steps);
     }
+}
+
+/// The label of the pin parameter that applies only to a pin on a piece.
+const TARGET_STRENGTH: &str = "Strength on target";
+
+/// A shell with a 100 mm square piece and, for each of `targets`, a pin of the piece pinned to a
+/// new object of that kind (`"piece"` stands for a second piece, `"sphere"` for a sphere, `""`
+/// for nothing). Returns the shell and the pins' ids in order.
+fn pins_shell(targets: &[&str]) -> (Shell, Vec<ObjectId>) {
+    let mut shell = Shell::start();
+    let piece = shell_rect(&mut shell, DVec2::ZERO, DVec2::splat(100.0));
+    let mut pins = Vec::new();
+    for target in targets {
+        let to = match *target {
+            "piece" => Some(shell_rect(
+                &mut shell,
+                DVec2::splat(200.0),
+                DVec2::splat(100.0),
+            )),
+            "sphere" => {
+                shell.run("scene.add_sphere", ParamValues::new());
+                Some(*object_ids(&shell).last().unwrap())
+            }
+            _ => None,
+        };
+        let params = [
+            ("piece", Value::Ref(Some(piece))),
+            ("anchor", Value::Point(DVec2::ZERO)),
+            ("to", Value::Ref(to)),
+            ("at", Value::Point3(DVec3::ZERO)),
+        ];
+        shell.run_pattern("sim.add_pin", &params);
+        pins.push(*object_ids(&shell).last().unwrap());
+    }
+    (shell, pins)
+}
+
+/// A pin to a sphere and a pin in space show the strength on the target greyed out with its value.
+#[test]
+fn a_pin_not_on_a_piece_shows_its_target_strength_greyed_out() {
+    let (mut shell, pins) = pins_shell(&["sphere", ""]);
+    for pin in pins {
+        shell.select(&[pin]);
+        shell.step();
+        assert!(shell.has(TARGET_STRENGTH));
+        assert!(!shell.is_enabled(TARGET_STRENGTH));
+        assert_eq!(shell.field_number(TARGET_STRENGTH), Some(1000.0));
+        assert!(shell.is_enabled("Strength on piece"));
+    }
+}
+
+/// A pin to a piece shows it enabled, and typing a value changes it in one undo step.
+#[test]
+fn a_pin_on_a_piece_takes_a_typed_target_strength() {
+    let (mut shell, pins) = pins_shell(&["piece"]);
+    shell.select(&pins);
+    shell.step();
+    assert!(shell.is_enabled(TARGET_STRENGTH));
+    let steps = undo_len(&shell);
+    shell.enter_value(TARGET_STRENGTH, "250");
+    assert_eq!(
+        value_of(&shell, pins[0], "target_strength"),
+        Value::Number {
+            value: 250.0,
+            unit: Unit::NewtonPerMetre
+        }
+    );
+    assert_eq!(undo_len(&shell), steps + 1);
+}
+
+/// With a pin on a piece and a pin on a sphere selected, the row is greyed out.
+#[test]
+fn a_mixed_selection_greys_out_the_row_unless_it_applies_to_all() {
+    let (mut shell, pins) = pins_shell(&["piece", "sphere"]);
+    shell.select(&pins);
+    shell.step();
+    assert!(!shell.is_enabled(TARGET_STRENGTH));
+    shell.select(&pins[..1]);
+    shell.step();
+    assert!(shell.is_enabled(TARGET_STRENGTH));
 }

@@ -654,6 +654,75 @@ fn ratio_link_refuses_unsuitable_pairs() {
     );
 }
 
+/// An applicability rule is stored, read back, and changes no check.
+#[test]
+fn applies_to_is_stored_and_read_back() {
+    let to = ParamDef {
+        name: n("to"),
+        label: "To".into(),
+        ty: ParamType::Ref {
+            kinds: Vec::new(),
+            optional: true,
+        },
+        default: None,
+    };
+    let schema = ParamSchema::new(vec![width(), to]).unwrap();
+    assert!(schema.applies_to(&n("width")).is_none());
+    let kind = KindId::parse("scene.sphere").unwrap();
+    let ruled = schema
+        .clone()
+        .with_applies_to(n("width"), n("to"), vec![kind.clone()])
+        .unwrap();
+    assert_eq!(ruled.applies_to(&n("width")), Some((&n("to"), &[kind][..])));
+    assert!(ruled.applies_to(&n("to")).is_none());
+    let given = ParamValues::from([(n("width"), Value::mm(40.0))]);
+    assert_eq!(ruled.resolve(&given), schema.resolve(&given));
+}
+
+/// An unknown parameter, an unknown or non-reference target of the rule and a parameter ruled by
+/// itself are refused.
+#[test]
+fn applies_to_refuses_unsuitable_rules() {
+    let to = ParamDef {
+        name: n("to"),
+        label: "To".into(),
+        ty: ParamType::Ref {
+            kinds: Vec::new(),
+            optional: true,
+        },
+        default: None,
+    };
+    let schema = ParamSchema::new(vec![width(), height(), to]).unwrap();
+    let invalid = |name: &str| {
+        Err(SchemaError::InvalidDefinition {
+            name: n(name),
+            reason: "invalid_applies_to",
+        })
+    };
+    assert_eq!(
+        schema
+            .clone()
+            .with_applies_to(n("missing"), n("to"), vec![]),
+        invalid("missing")
+    );
+    assert_eq!(
+        schema
+            .clone()
+            .with_applies_to(n("width"), n("missing"), vec![]),
+        invalid("missing")
+    );
+    assert_eq!(
+        schema
+            .clone()
+            .with_applies_to(n("width"), n("height"), vec![]),
+        invalid("height")
+    );
+    assert_eq!(
+        schema.with_applies_to(n("to"), n("to"), vec![]),
+        invalid("to")
+    );
+}
+
 /// A 3D point and a rotation each accept only their own variant and refuse a non-finite
 /// component, also under the any-type; their units are millimetres and radians.
 #[test]

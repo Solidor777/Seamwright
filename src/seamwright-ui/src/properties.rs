@@ -7,7 +7,9 @@
 
 use seamwright_cmd::CommandId;
 use seamwright_cmd::builtin::CMD_SET_PARAM;
-use seamwright_doc::{GestureId, Object, ObjectId, ParamName, Value};
+use seamwright_doc::{
+    Document, GestureId, Object, ObjectId, ParamDef, ParamName, ParamSchema, Value,
+};
 
 use crate::editors::{
     EditorEnv, FieldValue, ParamEdit, common_params, is_editable, names_its_axes, set_param_args,
@@ -44,6 +46,28 @@ struct PendingEdit {
     edit: ParamEdit,
     /// The drag the edit belongs to.
     gesture: Option<GestureId>,
+}
+
+/// Whether the parameter `def` of `schema` applies to every object of `objects`: it has no
+/// applicability rule, or each object's reference parameter named by the rule refers to an object of
+/// one of the rule's kinds. An empty reference does not satisfy a rule.
+fn applies_to_all(
+    schema: Option<&ParamSchema>,
+    document: Option<&Document>,
+    objects: &[&Object],
+    def: &ParamDef,
+) -> bool {
+    let Some((reference, kinds)) = schema.and_then(|schema| schema.applies_to(&def.name)) else {
+        return true;
+    };
+    objects.iter().all(|object| {
+        let Some(Value::Ref(Some(target))) = object.value(reference) else {
+            return false;
+        };
+        document
+            .and_then(|document| document.object(*target))
+            .is_some_and(|target| kinds.contains(target.kind()))
+    })
 }
 
 /// Draws the heading and the parameter rows of the objects `ids` of the active document, and
@@ -92,9 +116,9 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
             enabled,
         };
         let shown = common_params(&objects, catalog);
-        let properties = catalog
-            .kind(first.kind())
-            .map(|schema| rows_by_property(&schema.params, &shown))
+        let params = catalog.kind(first.kind()).map(|schema| &schema.params);
+        let properties = params
+            .map(|params| rows_by_property(params, &shown))
             .unwrap_or_default();
         egui::Grid::new(("object_fields", first.id()))
             .num_columns(2)
@@ -118,6 +142,11 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
                         ..env
                     };
                     for def in defs {
+                        let applies = applies_to_all(params, document, &objects, def);
+                        let env = EditorEnv {
+                            enabled: enabled && applies,
+                            ..env
+                        };
                         let values: Vec<&Value> = objects
                             .iter()
                             .filter_map(|object| object.value(&def.name))
@@ -139,7 +168,7 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
                         if response.gained_focus() {
                             response.scroll_to_me(None);
                         }
-                        if focus_wanted && enabled && is_editable(&def.ty) {
+                        if focus_wanted && env.enabled && is_editable(&def.ty) {
                             response.request_focus();
                             focus_wanted = false;
                         }
@@ -150,7 +179,9 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
                             let reset =
                                 egui::Button::new(strings.text(Text::PropertiesResetToDefault));
                             let default = def.default.as_ref();
-                            if ui.add_enabled(default.is_some(), reset).clicked()
+                            if ui
+                                .add_enabled(applies && default.is_some(), reset)
+                                .clicked()
                                 && let Some(default) = default
                             {
                                 pending.push(PendingEdit {

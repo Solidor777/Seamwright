@@ -154,6 +154,13 @@ fn schema(defs: Vec<ParamDef>, group: ParamGroup) -> ParamSchema {
         .expect("the cloth parameter tables are valid")
 }
 
+/// Marks `param` of `schema` as applying only while `reference` refers to a piece.
+fn applies_to_piece(schema: ParamSchema, param: &str, reference: &str) -> ParamSchema {
+    schema
+        .with_applies_to(name(param), name(reference), vec![kind_id(KIND_PIECE)])
+        .expect("the cloth parameter tables are valid")
+}
+
 /// The type of a pin strength: newtons per metre from [`MIN_PIN_STRENGTH_N_M`] to
 /// [`MAX_PIN_STRENGTH_N_M`].
 fn strength_type() -> ParamType {
@@ -213,40 +220,44 @@ pub fn kind_schemas() -> Vec<KindSchema> {
             &["piece", "vertices", "triangles", "boundary", "positions"],
         ),
     );
-    let pin = schema(
-        vec![
-            def("piece", "Piece", piece_ref(), None),
-            def(
-                "anchor",
-                "Anchor",
-                ParamType::Point,
-                Some(Value::Point(DVec2::ZERO)),
+    let pin = applies_to_piece(
+        schema(
+            vec![
+                def("piece", "Piece", piece_ref(), None),
+                def(
+                    "anchor",
+                    "Anchor",
+                    ParamType::Point,
+                    Some(Value::Point(DVec2::ZERO)),
+                ),
+                def("to", "Pinned to", pin_target(), Some(Value::Ref(None))),
+                def(
+                    "at",
+                    "Pinned at",
+                    ParamType::Point3,
+                    Some(Value::Point3(DVec3::ZERO)),
+                ),
+                def(
+                    "strength",
+                    "Strength on piece",
+                    strength_type(),
+                    Some(strength_value(DEFAULT_PIN_STRENGTH_N_M)),
+                ),
+                def(
+                    "target_strength",
+                    "Strength on target",
+                    strength_type(),
+                    Some(strength_value(DEFAULT_PIN_STRENGTH_N_M)),
+                ),
+            ],
+            group(
+                KIND_PIN,
+                "Pin",
+                &["piece", "anchor", "to", "at", "strength", "target_strength"],
             ),
-            def("to", "Pinned to", pin_target(), Some(Value::Ref(None))),
-            def(
-                "at",
-                "Pinned at",
-                ParamType::Point3,
-                Some(Value::Point3(DVec3::ZERO)),
-            ),
-            def(
-                "strength",
-                "Strength on piece",
-                strength_type(),
-                Some(strength_value(DEFAULT_PIN_STRENGTH_N_M)),
-            ),
-            def(
-                "target_strength",
-                "Strength on target",
-                strength_type(),
-                Some(strength_value(DEFAULT_PIN_STRENGTH_N_M)),
-            ),
-        ],
-        group(
-            KIND_PIN,
-            "Pin",
-            &["piece", "anchor", "to", "at", "strength", "target_strength"],
         ),
+        "target_strength",
+        "to",
     );
     vec![
         KindSchema {
