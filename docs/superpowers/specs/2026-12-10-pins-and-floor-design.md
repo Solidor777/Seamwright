@@ -55,9 +55,9 @@ Part 3.4 built a pin as a cloth vertex fixed at a point in space (`sim.pin`: `pi
   - **A primitive:** the primitive's id and the point in the primitive's own frame (before its position, rotation and scale). Moving, turning or scaling the primitive carries the pin; changing a size keeps the pin's place in that frame.
   - **Another cloth:** the other piece's id and a point in that piece's pattern plane, millimetres. The pin's place each step is that pattern point mapped through the other cloth's current positions (the triangle of its flat mesh that holds the point, by barycentric weights). A pattern point survives a remesh, and a rigid 2D motion of that piece moves the point with it, as it moves a held anchor. A pattern point left outside its piece by a 2D edit uses the nearest point of the piece's mesh.
   - **The same cloth** is allowed: a spot pinned to another spot of its own piece.
-- `strength`: the spring stiffness, newtons per metre, from 1 to 100,000; default very strong (owner), set by measurement: the smallest round value at which a pin carrying the whole weight of a 500 mm square of the default fabric rests within 0.5 mm of its place; measured as 1,000.
+- `strength`: the spring stiffness, newtons per metre, from 0 to 100,000 (0 does not pull that side, owner); default very strong (owner), set by measurement: the smallest round value at which a pin carrying the whole weight of a 500 mm square of the default fabric rests within 0.5 mm of its place; measured as 1,000.
 
-- `target_strength`: the stiffness with which what the pin is pinned to is pulled toward the held spot, newtons per metre, same range and default as `strength`. Read only when the pin is pinned to a piece.
+- `target_strength`: the stiffness with which what the pin is pinned to is pulled toward the held spot, newtons per metre, same range and default as `strength`. Read only when the pin is pinned to a piece; otherwise the property panel greys it out, by a rule of the parameter schema that any kind may use (owner).
 
 ### What moves a pin
 

@@ -34,9 +34,9 @@ Execution method: parallel
 The owner's ruling, recorded in the design, changes three things below. Where a later line says otherwise, this section holds.
 
 - **Flip Pin is removed**: its command, button, strings and tests. The exit check and the showings leave it out.
-- **`target_strength`** joins the pin kind in section version 2 (N/m, 1 to 100,000, default `DEFAULT_PIN_STRENGTH_N_M`). A pin on a piece pulls both sides, each with its own strength; for a primitive or space it is ignored, and the property panel greys it out.
+- **`target_strength`** joins the pin kind in section version 2 (N/m, default `DEFAULT_PIN_STRENGTH_N_M`). Both strengths run from 0 to 100,000; 0 leaves that side unpulled. A pin on a piece pulls both sides, each with its own strength; for a primitive or space it is ignored, and the property panel greys it out.
 - **Task 5b, the two-way pull** (`src/seamwright-doc/src/cloth/`, `src/seamwright-sim/src/`; waits on Task 5; buddy check in place of the group review). Task 6 measures the solver after it.
-- **Task 5c, the greyed field** (the parameter schema and the property panel; waits on 5b and on the owner's consent to the schema addition).
+- **Task 5c, the greyed field** (the parameter schema and the property panel; waits on 5b; the owner approved the schema addition).
 - **Task 4's hold and crossing tests** allow 7,200 steps (30 s), the readings' own time.
 - **Task 7** waits on Tasks 3 and 5 only.
 
