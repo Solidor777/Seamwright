@@ -858,6 +858,49 @@ impl ShellApp {
         &self.dock
     }
 
+    /// Whether running `command` must first read the system clipboard, as a person's start of it
+    /// does.
+    pub(crate) fn reads_system_clipboard(&self, command: &CommandId) -> bool {
+        let registry = self.session.registry();
+        registry
+            .command(command)
+            .is_some_and(|def| self.clipboard.must_read(def))
+    }
+
+    /// Asks the toolkit for the system clipboard's text on behalf of `command`, as a person's
+    /// start of it does. A control call takes the text from the frame's input itself
+    /// (`take_pasted`), so the command is not started from here.
+    pub(crate) fn wait_for_paste(&mut self, command: &CommandId) {
+        self.clipboard
+            .wait_for(Action::Command(command.clone()), false);
+    }
+
+    /// Whether the toolkit has not yet answered the request `wait_for_paste` made.
+    pub(crate) fn is_waiting_for_paste(&self) -> bool {
+        self.clipboard.is_waiting()
+    }
+
+    /// Ends the wait for the system clipboard's text with `text`, which arrived as a paste event.
+    /// A pattern fragment becomes the session clipboard; any other text changes nothing, shows the
+    /// not-a-pattern message in the status bar as a person's paste does, and is returned as the
+    /// error.
+    pub(crate) fn take_pasted(&mut self, text: &str) -> Result<(), String> {
+        self.clipboard.take_waiting();
+        if self.clipboard.accept(&mut self.session, text) {
+            return Ok(());
+        }
+        let shown = self.not_pattern_text();
+        self.status = Some(shown.clone());
+        Err(shown)
+    }
+
+    /// The message a paste of text that is no pattern fragment gives.
+    pub(crate) fn not_pattern_text(&self) -> String {
+        self.strings
+            .text(Text::StatusClipboardNotPattern)
+            .to_owned()
+    }
+
     /// Takes the shell's last report, leaving none.
     pub(crate) fn take_status(&mut self) -> Option<String> {
         self.status.take()

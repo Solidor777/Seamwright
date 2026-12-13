@@ -6,13 +6,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use glam::dvec2;
 use seamwright_cmd::control::{
-    CommandInfo, CommandRan, ControlAnswer, ControlError, ControlRequest, ToolInfo, WaitUntil,
+    CommandInfo, CommandRan, ControlAnswer, ControlError, ControlRequest, ObjectFilter, ToolInfo,
+    WaitUntil,
 };
 use seamwright_cmd::{CheckKind, CommandDef, CommandId, Mod, Registrar, RegistryError};
 use seamwright_doc::{ParamName, ParamValues, Value};
 
 use super::{answer, begin, call, finish};
-use crate::fixtures::{Shell, shell_rect};
+use crate::fixtures::{Shell, piece_count, shell_rect};
 
 /// A request to run `command` with no values.
 fn run(command: &str) -> ControlRequest {
@@ -315,4 +316,68 @@ fn the_options_a_tool_starts_with_are_the_options_the_tool_bar_shows() {
         .map(|object| object.value(&count).cloned())
         .collect();
     assert_eq!(counts, [Some(Value::Int(5))]);
+}
+
+/// The text a shell puts on the system clipboard when it copies a piece.
+fn copied_piece_text() -> String {
+    let mut source = Shell::start();
+    shell_rect(&mut source, dvec2(0.0, 0.0), dvec2(100.0, 50.0));
+    source.press("Mod+C");
+    source
+        .copied_text()
+        .expect("the copy fills the system clipboard")
+}
+
+/// Running Paste takes the system clipboard's text, as a person's paste does, and answers after the
+/// paste ran: a shell that never copied pastes the piece another shell copied.
+#[test]
+fn run_command_paste_pastes_the_system_clipboards_fragment() {
+    let text = copied_piece_text();
+    let mut shell = Shell::start();
+    shell.set_system_clipboard(&text);
+    assert_eq!(piece_count(&shell), 0);
+    let ran = ran(&mut shell, run("pattern.paste"));
+    assert_eq!(
+        (ran.changes.added.is_empty(), ran.undo.is_some()),
+        (false, true)
+    );
+    assert_eq!(piece_count(&shell), 1);
+}
+
+/// Text on the system clipboard that is no pattern fragment is refused with the message a person
+/// sees, and the earlier in-app copy does not stand in for it.
+#[test]
+fn run_command_paste_refuses_text_that_is_no_fragment() {
+    let mut shell = Shell::start();
+    shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(100.0, 50.0));
+    shell.press("Mod+C");
+    shell.set_system_clipboard("plain words from a mail program");
+    let refused = call(&mut shell, run("pattern.paste"));
+    let message = "The clipboard holds no pattern pieces.";
+    assert!(
+        matches!(&refused, Err(ControlError::Refused(text)) if text == message),
+        "{refused:?}"
+    );
+    assert_eq!(piece_count(&shell), 1);
+    assert!(shell.has(message));
+}
+
+/// A call sent after a paste is answered once the paste ran, so it sees the pasted piece.
+#[test]
+fn a_call_after_run_command_paste_sees_the_pasted_piece() {
+    let text = copied_piece_text();
+    let mut shell = Shell::start();
+    shell.set_system_clipboard(&text);
+    let paste = begin(&shell, run("pattern.paste"));
+    let read = begin(
+        &shell,
+        ControlRequest::ReadProject {
+            objects: ObjectFilter::All,
+        },
+    );
+    finish(&mut shell, &paste).unwrap();
+    match finish(&mut shell, &read) {
+        Ok(ControlAnswer::Project(project)) => assert!(project.objects.len() > 1),
+        other => panic!("{other:?}"),
+    }
 }

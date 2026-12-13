@@ -6,13 +6,14 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use glam::dvec2;
 use seamwright_cmd::Modifiers;
 use seamwright_cmd::control::server::{RemoteServer, RemoteServerError};
 use seamwright_cmd::control::{
     ControlHandle, ControlReply, ControlRequest, MouseAction, MouseButton, Place,
 };
 
-use crate::fixtures::{Shell, scratch_dir};
+use crate::fixtures::{Shell, corners, piece_centre, scratch_dir, shell_rect, undo_depth};
 use crate::prefs_window::PrefsChange;
 
 /// The address the recording server reports.
@@ -126,6 +127,11 @@ fn begin(shell: &Shell, request: ControlRequest) -> Arc<Mutex<Option<ControlRepl
         *put.lock().unwrap() = Some(reply);
     });
     slot
+}
+
+/// The mouse request of `action` with `modifiers` held.
+fn mouse_request(action: MouseAction, modifiers: Modifiers) -> ControlRequest {
+    ControlRequest::Mouse { action, modifiers }
 }
 
 /// A press of the primary button at a point of the window, with no modifier held.
@@ -362,4 +368,68 @@ fn a_caller_shows_in_the_status_bar_for_thirty_seconds() {
     shell.step();
     assert!(!shell.has(with_caller));
     assert!(shell.has("Remote control on (127.0.0.1:47630)"));
+}
+
+/// Turning remote control off while a drag runs cancels the drag: the piece goes back and the drag
+/// leaves no undo step.
+#[test]
+fn turning_off_cancels_a_drag_that_runs() {
+    let record = Record::default();
+    let mut shell = shell_with(Recording::new(&record));
+    shell.click("Allow remote control");
+    shell.press("Escape");
+    shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(200.0, 200.0));
+    shell.run_command("canvas.zoom_fit");
+    let (before, depth) = (corners(&shell), undo_depth(&shell));
+    let at = piece_centre(&shell);
+    let points: Vec<[f64; 2]> = (0..60)
+        .map(|i| [at[0] + f64::from(i) * 4.0, at[1]])
+        .collect();
+    let drag = MouseAction::Drag {
+        points,
+        button: MouseButton::Primary,
+    };
+    let pending = begin(&shell, mouse_request(drag, Modifiers::default()));
+    for _ in 0..12 {
+        shell.frame();
+    }
+    assert_ne!(corners(&shell), before, "the drag moves the piece");
+    let ctx = shell.context();
+    shell
+        .app_mut()
+        .change_preference(PrefsChange::RemoteOn(false), &ctx);
+    shell.step();
+    assert!(matches!(pending.lock().unwrap().take(), Some(Err(_))));
+    assert_eq!(corners(&shell), before);
+    assert_eq!(undo_depth(&shell), depth);
+    assert!(!button_down(&shell));
+}
+
+/// Turning remote control off after a call set a modifier leaves no modifier set, though no button
+/// is down.
+#[test]
+fn turning_off_leaves_no_modifier_set_when_no_button_is_down() {
+    let record = Record::default();
+    let mut shell = shell_with(Recording::new(&record));
+    shell.click("Allow remote control");
+    let control = Modifiers {
+        control: true,
+        ..Modifiers::default()
+    };
+    let wheel = MouseAction::Wheel {
+        at: Place::At([300.0, 300.0]),
+        by: [0.0, -120.0],
+    };
+    let pending = begin(&shell, mouse_request(wheel, control));
+    shell.frame();
+    shell.frame();
+    let held = |shell: &Shell| shell.context().input(|input| input.modifiers.ctrl);
+    assert!(held(&shell), "the call sets Ctrl");
+    let ctx = shell.context();
+    shell
+        .app_mut()
+        .change_preference(PrefsChange::RemoteOn(false), &ctx);
+    shell.step();
+    assert!(matches!(pending.lock().unwrap().take(), Some(Err(_))));
+    assert!(!held(&shell));
 }

@@ -59,15 +59,7 @@ impl Started {
         command: &CommandId,
         params: &ParamValues,
     ) -> Result<Started, ControlError> {
-        let known = app.session().registry().command(command).is_some();
-        if !known || !app.session().is_enabled(command) {
-            let name = app.command_name(command);
-            return Err(ControlError::Refused(app.unavailable_text(command, &name)));
-        }
-        if command.to_string() == CMD_QUIT && app.quit_asks() {
-            let text = app.strings().text(Text::ControlQuitUnsaved).to_owned();
-            return Err(ControlError::Refused(text));
-        }
+        Started::check(app, command)?;
         let session = app.session();
         let before = session.active().and_then(|handle| {
             let open = session.document(handle)?;
@@ -86,6 +78,21 @@ impl Started {
             ControlError::Refused(text)
         })?;
         Ok(Started { before })
+    }
+
+    /// Refuses with the text a person would see when `command` is unknown or disabled, or is the
+    /// quit command while a project holds work that is not saved.
+    pub(super) fn check(app: &ShellApp, command: &CommandId) -> Result<(), ControlError> {
+        let known = app.session().registry().command(command).is_some();
+        if !known || !app.session().is_enabled(command) {
+            let name = app.command_name(command);
+            return Err(ControlError::Refused(app.unavailable_text(command, &name)));
+        }
+        if command.to_string() == CMD_QUIT && app.quit_asks() {
+            let text = app.strings().text(Text::ControlQuitUnsaved).to_owned();
+            return Err(ControlError::Refused(text));
+        }
+        Ok(())
     }
 
     /// What the run did: the label of the undo step it added, the objects it changed and the text

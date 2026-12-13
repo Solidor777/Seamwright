@@ -21,7 +21,7 @@ use seamwright_cmd::control::{
 use seamwright_cmd::{Key, KeyChord, Platform};
 
 use super::controls::{self, Control, Refusal};
-use crate::canvas::DOUBLE_CLICK_SECONDS;
+use crate::canvas::{CLICK_SLOP_POINTS, DOUBLE_CLICK_SECONDS};
 use crate::shortcuts::key_of;
 use crate::strings::{Strings, Text};
 
@@ -70,6 +70,11 @@ struct Hold {
     call_active: bool,
     /// The real buttons the toolkit holds down, as they were when the last mouse call started.
     real_down: Vec<PointerButton>,
+    /// Where the held primary button went down, in egui points.
+    press_at: Option<Pos2>,
+    /// Whether the held primary button has moved beyond the click slop since it went down, which
+    /// makes the press a drag.
+    dragging: bool,
 }
 
 impl Hold {
@@ -89,7 +94,13 @@ impl Hold {
     fn observe(&mut self, events: &[Event]) {
         for event in events {
             match event {
-                Event::PointerMoved(pos) => self.pos = Some(*pos),
+                Event::PointerMoved(pos) => {
+                    self.pos = Some(*pos);
+                    let slop = CLICK_SLOP_POINTS;
+                    if self.press_at.is_some_and(|at| (*pos - at).length() >= slop) {
+                        self.dragging = true;
+                    }
+                }
                 Event::PointerButton {
                     pos,
                     button,
@@ -99,6 +110,10 @@ impl Hold {
                     self.pos = Some(*pos);
                     self.real_down.retain(|held| held != button);
                     self.buttons.retain(|held| held != button);
+                    if *button == PointerButton::Primary {
+                        self.press_at = pressed.then_some(*pos);
+                        self.dragging = false;
+                    }
                     if *pressed {
                         self.buttons.push(*button);
                     }
@@ -120,10 +135,25 @@ impl Hold {
         }
     }
 
-    /// The events that release everything held, and the state after them.
+    /// The events that release everything held, and the state after them. A primary button that
+    /// is dragging is released after an Escape press, which makes the pane that reads the drag
+    /// cancel it as it does for a person; a press that is no drag is only released.
     fn release_all(&mut self) -> Vec<Event> {
         let mut events = Vec::new();
         let pos = self.pos.unwrap_or(Pos2::ZERO);
+        if self.dragging && self.buttons.contains(&PointerButton::Primary) {
+            for pressed in [true, false] {
+                events.push(Event::Key {
+                    key: egui::Key::Escape,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                });
+            }
+        }
+        self.press_at = None;
+        self.dragging = false;
         for button in self.buttons.drain(..) {
             events.push(Event::PointerButton {
                 pos,
@@ -534,6 +564,20 @@ fn is_change(request: &ControlRequest) -> bool {
     )
 }
 
+/// Whether `request` is a mouse call that presses a button.
+fn presses_button(request: &ControlRequest) -> bool {
+    matches!(
+        request,
+        ControlRequest::Mouse {
+            action: MouseAction::Press(..)
+                | MouseAction::Click(..)
+                | MouseAction::DoubleClick(..)
+                | MouseAction::Drag { .. },
+            ..
+        }
+    )
+}
+
 /// The place a mouse action happens at, when it has one.
 fn place_of(action: &MouseAction) -> Option<&Place> {
     match action {
@@ -808,14 +852,16 @@ impl Driver {
         ready
     }
 
-    /// Makes the oldest waiting change the current one.
+    /// Makes the oldest waiting change the current one. A call that presses a button waits, before
+    /// it starts, until its press cannot be read as the second click of the last simulated one;
+    /// the control it names is located and the real pointer is shut out only after that wait.
     fn start_next(&mut self, ctx: &egui::Context) {
         let answered = self.answered.load(Ordering::SeqCst);
-        if self
-            .waiting
-            .front()
-            .is_none_or(|next| next.after > answered)
-        {
+        let now = ctx.input(|input| input.time);
+        if self.waiting.front().is_none_or(|next| {
+            next.after > answered
+                || (presses_button(&next.request) && self.presses_too_soon(ctx, now))
+        }) {
             return;
         }
         let Some(Waiting { request, reply, .. }) = self.waiting.pop_front() else {
@@ -917,12 +963,7 @@ impl Driver {
             }
             Stage::Steps { steps, last } => {
                 let now = ctx.input(|input| input.time);
-                if steps
-                    .front()
-                    .is_some_and(|step| self.presses_too_soon(ctx, step, now))
-                {
-                    self.current = Some(active);
-                } else if let Some(step) = steps.pop_front() {
+                if let Some(step) = steps.pop_front() {
                     let done = Arc::new(AtomicBool::new(false));
                     *last = Some(Arc::clone(&done));
                     let trailing = is_keys && steps.is_empty();
@@ -939,19 +980,13 @@ impl Driver {
         }
     }
 
-    /// Whether `step` presses a button so soon after the last simulated release that the toolkit or
-    /// the pattern canvas could count two calls as one double click. The place does not matter: the
-    /// canvas remembers its last click through clicks outside it.
-    fn presses_too_soon(&self, ctx: &egui::Context, step: &Step, now: f64) -> bool {
-        let presses = step
-            .events
-            .iter()
-            .any(|event| matches!(event, Event::PointerButton { pressed: true, .. }));
+    /// Whether a press at input time `now` follows the last simulated release so closely that the
+    /// toolkit or the pattern canvas could count two calls as one double click. The place does not
+    /// matter: the canvas remembers its last click through clicks outside it.
+    fn presses_too_soon(&self, ctx: &egui::Context, now: f64) -> bool {
         let delay = ctx.options(|options| options.input_options.max_double_click_delay);
-        presses
-            && self
-                .last_release
-                .is_some_and(|released| now - released <= delay.max(DOUBLE_CLICK_SECONDS))
+        self.last_release
+            .is_some_and(|released| now - released <= delay.max(DOUBLE_CLICK_SECONDS))
     }
 
     /// Sends one step, with `(call_mods, trailing, now)`: the modifiers the call gives, whether
