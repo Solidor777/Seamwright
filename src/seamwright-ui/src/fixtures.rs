@@ -932,8 +932,14 @@ impl Shell {
     /// A shell over a fresh scratch folder whose frames last 1/60 s, the frame rate of a window
     /// on a 60 Hz display, with `PadMod` added.
     pub(crate) fn start_real_rate() -> Shell {
+        Shell::start_with_frames_of(1.0 / 60.0)
+    }
+
+    /// A shell over a fresh scratch folder whose frames last `step_dt` seconds of input time,
+    /// with `PadMod` added. Long frames pass much input time in little real time.
+    pub(crate) fn start_with_frames_of(step_dt: f32) -> Shell {
         let scratch = scratch_dir();
-        let mut shell = Shell::start_at_rate(&scratch, |config| config, 1.0 / 60.0);
+        let mut shell = Shell::start_at_rate(&scratch, |config| config, step_dt);
         shell.owned = Some(scratch);
         shell
     }
