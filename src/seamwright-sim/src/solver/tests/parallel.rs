@@ -194,6 +194,37 @@ fn assemble_oracle(solver: &Solver, x: &[DVec3], data: &StepData) -> (Vec<DVec3>
     (gradient, matrix)
 }
 
+/// The incremental potential of `solver` at `x`, joules, by the plain loop: every term added in
+/// order on one thread, vertices, then pins, membranes, hinges and the grab.
+fn energy_oracle(solver: &Solver, x: &[DVec3], data: &StepData) -> f64 {
+    let h = solver.settings.time_step_s;
+    let mut energy = 0.0;
+    for (i, &xi) in x.iter().enumerate() {
+        let m = solver.mass[i];
+        energy += m / (2.0 * h * h) * (xi - data.predicted[i]).length_squared();
+        energy += DAMPING_PER_S * m / (2.0 * h) * (xi - data.start[i]).length_squared();
+        energy += m * GRAVITY_M_S2 * xi.y;
+        energy += penalty(&solver.solids, x[i], m, &data.targets[i]).energy;
+        energy += data.friction[i].iter().map(|f| f.energy(x[i])).sum::<f64>();
+    }
+    for (pin, place) in solver.pins.iter().zip(&data.places) {
+        energy += match &pin.pull {
+            Some(pull) => pull.energy(x, &pull.step(*place, &data.start)),
+            None => pin.spring.energy(x[pin.vertex], *place),
+        };
+    }
+    for (triangle, membrane) in &solver.membranes {
+        energy += membrane.energy(triangle.map(|v| x[v as usize]));
+    }
+    for hinge in &solver.hinges {
+        energy += hinge.energy(x);
+    }
+    if let Some((vertex, target)) = solver.grab {
+        energy += 0.5 * GRAB_STIFFNESS_N_M * (x[vertex] - target).length_squared();
+    }
+    energy
+}
+
 #[test]
 fn assembly_matches_the_element_loop() {
     // Pass: the gradient and every block of the Newton matrix of the oracle scene, at deformed
@@ -232,6 +263,31 @@ fn assembly_gives_the_same_bits_in_pools_of_one_two_and_seven_threads() {
         let data = solver.step_data();
         let (gradient, matrix) = solver.assemble(&deformed(&data), &data);
         (vector_bits(&gradient), matrix.entry_bits())
+    });
+    assert!(runs.iter().all(|run| *run == runs[0]));
+}
+
+#[test]
+fn energy_matches_the_element_loop() {
+    // Pass: the incremental potential of the oracle scene at deformed positions equals, bit for
+    // bit, that of the plain loop over elements.
+    let solver = oracle_scene();
+    let data = solver.step_data();
+    let x = deformed(&data);
+    assert_eq!(
+        solver.energy(&x, &data).to_bits(),
+        energy_oracle(&solver, &x, &data).to_bits()
+    );
+}
+
+#[test]
+fn energy_gives_the_same_bits_in_pools_of_one_two_and_seven_threads() {
+    // Pass: the incremental potential of the oracle scene is equal bit for bit whether its tasks
+    // run in a pool of one, two or seven threads.
+    let runs = in_pools(|| {
+        let solver = oracle_scene();
+        let data = solver.step_data();
+        solver.energy(&deformed(&data), &data).to_bits()
     });
     assert!(runs.iter().all(|run| *run == runs[0]));
 }
