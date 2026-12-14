@@ -221,7 +221,21 @@ fn a_renewed_key_replaces_the_old_one() {
     let record = Record::default();
     let mut shell = shell_with(Recording::new(&record));
     shell.click("Allow remote control");
-    shell.click("Renew");
+    let click = begin(
+        &shell,
+        mouse_request(
+            MouseAction::Click(Place::Control("Renew".to_owned()), MouseButton::Primary),
+            Modifiers::default(),
+        ),
+    );
+    for _ in 0..80 {
+        shell.frame();
+    }
+    let reply = click.lock().unwrap().take();
+    assert!(
+        matches!(reply, Some(Err(_))),
+        "the click that renews the key is ended by it: {reply:?}"
+    );
     assert_eq!(record.log(), ["start k1", "stop", "start k2"]);
     assert_eq!(shell.app().preferences().remote.key.as_deref(), Some("k2"));
     assert!(shell.app().preferences().remote.on);

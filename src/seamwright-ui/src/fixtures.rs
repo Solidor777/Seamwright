@@ -17,6 +17,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use glam::{DVec2, DVec3};
 use seamwright_cmd::builtin::pattern::ops::objects_bounds;
+use seamwright_cmd::control::{
+    ControlAnswer, ControlReply, ControlRequest, KeysAction, MouseAction, MouseButton, Place,
+};
 use seamwright_cmd::{
     CommandDef, CommandError, CommandId, DockSide, Key as ChordKey, KeyChord, MessageDef, Mod,
     PanelContent, PanelDef, PanelId, PanelItem, PickKind, Platform, PointerInput, Preview,
@@ -887,6 +890,43 @@ fn in_open_menu(node: &egui_kittest::Node<'_>) -> bool {
     menus >= 2
 }
 
+/// The most frames a call of the control layer may take before the test gives up.
+const CONTROL_FRAME_LIMIT: usize = 2000;
+
+/// The control layer's modifiers for the toolkit's `modifiers`: the command flag is the main
+/// shortcut key, Ctrl alone is the Control key.
+fn control_modifiers(modifiers: Modifiers) -> seamwright_cmd::Modifiers {
+    seamwright_cmd::Modifiers {
+        alt: modifiers.alt,
+        shift: modifiers.shift,
+        control: modifiers.ctrl && !modifiers.command,
+        command: modifiers.command,
+    }
+}
+
+/// The control layer's button for the toolkit's `button`. Fails the test for a button the control
+/// layer does not simulate.
+fn control_button(button: egui::PointerButton) -> MouseButton {
+    match button {
+        egui::PointerButton::Primary => MouseButton::Primary,
+        egui::PointerButton::Middle => MouseButton::Middle,
+        egui::PointerButton::Secondary => MouseButton::Secondary,
+        other => panic!("the control layer does not simulate the {other:?} button"),
+    }
+}
+
+/// The window position `at`, in points, as a place of a control call.
+fn place(at: egui::Pos2) -> Place {
+    Place::At([f64::from(at.x), f64::from(at.y)])
+}
+
+/// The `steps` + 1 positions from `from` to `to` in `steps` equal moves, both ends included.
+fn along(from: egui::Pos2, to: egui::Pos2, steps: usize) -> Vec<egui::Pos2> {
+    (0..=steps)
+        .map(|step| from + (to - from) * (step as f32 / steps as f32))
+        .collect()
+}
+
 /// The frames the harness holds a pasted text after the frame that asked for it, on top of the one
 /// it takes to reach the next frame. A real window delivers the system clipboard's text a frame
 /// or two after the request, never in the next frame's own input at once.
@@ -903,6 +943,8 @@ pub(crate) struct Shell {
     owned: Option<ScratchDir>,
     /// The text of the latest copy-text output of any frame.
     copied: Rc<RefCell<Option<String>>>,
+    /// Whether the 3D view press in progress holds Ctrl and so goes on as real events.
+    view3d_ctrl: bool,
 }
 
 impl Shell {
@@ -997,6 +1039,7 @@ impl Shell {
             root: root.to_path_buf(),
             owned: None,
             copied,
+            view3d_ctrl: false,
         };
         shell.step();
         shell
@@ -1092,12 +1135,90 @@ impl Shell {
         self.harness.run();
     }
 
-    /// Asks the window to close, as its close button does, then runs frames until idle.
+    /// Asks the window to close, as the operating system's close button does, then runs frames
+    /// until idle. The close button is not a simulated input, so it is sent as a real window event.
     pub(crate) fn request_close(&mut self) {
         let viewports = &mut self.harness.input_mut().viewports;
         let window = viewports.entry(egui::ViewportId::ROOT).or_default();
         window.events.push(egui::ViewportEvent::Close);
         self.step();
+    }
+
+    /// Sends `request` through the control layer, runs frames until it is answered and returns the
+    /// answer. Fails the test with the refusal's text when the call is refused.
+    fn control(&mut self, request: ControlRequest) -> ControlAnswer {
+        let slot: Arc<Mutex<Option<ControlReply>>> = Arc::default();
+        let put = Arc::clone(&slot);
+        self.app().control().send(request, move |reply| {
+            *put.lock().unwrap() = Some(reply);
+        });
+        for _ in 0..CONTROL_FRAME_LIMIT {
+            let reply = slot.lock().unwrap().take();
+            if let Some(reply) = reply {
+                return reply.unwrap_or_else(|error| panic!("the call was refused: {error}"));
+            }
+            self.harness.step();
+        }
+        panic!("the call was not answered within {CONTROL_FRAME_LIMIT} frames");
+    }
+
+    /// Sends the mouse input `action` with `modifiers` held through the control layer, then runs
+    /// frames until idle.
+    fn mouse(&mut self, action: MouseAction, modifiers: Modifiers) {
+        let modifiers = control_modifiers(modifiers);
+        self.control(ControlRequest::Mouse { action, modifiers });
+        self.step();
+    }
+
+    /// Sends the keyboard input `action` through the control layer, then runs frames until idle.
+    fn keys(&mut self, action: KeysAction) {
+        self.control(ControlRequest::Keys(action));
+        self.step();
+    }
+
+    /// Clicks `button` at the screen position `at` with `modifiers` held, then runs frames until
+    /// idle.
+    fn click_at(&mut self, at: egui::Pos2, button: egui::PointerButton, modifiers: Modifiers) {
+        let action = MouseAction::Click(place(at), control_button(button));
+        self.mouse(action, modifiers);
+    }
+
+    /// Moves the pointer to the screen position `at` with `modifiers` held, then runs frames until
+    /// idle.
+    fn move_to(&mut self, at: egui::Pos2, modifiers: Modifiers) {
+        self.mouse(MouseAction::Move(place(at)), modifiers);
+    }
+
+    /// Presses `button` at the screen position `at` with `modifiers` held, then runs frames until
+    /// idle. The button stays down.
+    fn press_at(&mut self, at: egui::Pos2, button: egui::PointerButton, modifiers: Modifiers) {
+        let action = MouseAction::Press(place(at), control_button(button));
+        self.mouse(action, modifiers);
+    }
+
+    /// Lets go of `button` at the screen position `at` with `modifiers` held, then runs frames
+    /// until idle.
+    fn release_at(&mut self, at: egui::Pos2, button: egui::PointerButton, modifiers: Modifiers) {
+        let action = MouseAction::Release(place(at), control_button(button));
+        self.mouse(action, modifiers);
+    }
+
+    /// Drags `button` through the screen positions `points` with `modifiers` held, one frame per
+    /// position, then runs frames until idle.
+    fn drag_through(
+        &mut self,
+        points: &[egui::Pos2],
+        button: egui::PointerButton,
+        modifiers: Modifiers,
+    ) {
+        let action = MouseAction::Drag {
+            points: points
+                .iter()
+                .map(|at| [f64::from(at.x), f64::from(at.y)])
+                .collect(),
+            button: control_button(button),
+        };
+        self.mouse(action, modifiers);
     }
 
     /// Resizes the window to `width` by `height` logical pixels, then runs frames until idle.
@@ -1255,21 +1376,17 @@ impl Shell {
         self.interactive(label).accesskit_node().is_focused()
     }
 
-    /// Clicks the one interactive node with the label `label`, then runs frames until idle.
+    /// Clicks the one interactive node with the label `label` through the control layer, then
+    /// runs frames until idle.
     pub(crate) fn click(&mut self, label: &str) {
-        self.interactive(label).click();
-        self.step();
+        self.click_with(label, Modifiers::default());
     }
 
     /// Clicks the one interactive node with the label `label` while `modifiers` are held, then
     /// runs frames until idle.
     pub(crate) fn click_with(&mut self, label: &str, modifiers: Modifiers) {
-        self.harness.event(Event::ModifiersChanged(modifiers));
-        self.interactive(label).click();
-        self.step();
-        self.harness
-            .event(Event::ModifiersChanged(Modifiers::default()));
-        self.step();
+        let at = self.interactive(label).rect().center();
+        self.click_at(at, egui::PointerButton::Primary, modifiers);
     }
 
     /// Whether the one interactive node with the label `label` shows as selected.
@@ -1317,8 +1434,8 @@ impl Shell {
     /// Clicks the one interactive node with the label `label` with the secondary button, then
     /// runs frames until idle.
     pub(crate) fn secondary_click(&mut self, label: &str) {
-        self.interactive(label).click_secondary();
-        self.step();
+        let at = self.interactive(label).rect().center();
+        self.click_at(at, egui::PointerButton::Secondary, Modifiers::default());
     }
 
     /// Presses and releases the secondary button at the centre of the node labelled "Pattern canvas", whatever its role, then runs frames until idle.
@@ -1343,17 +1460,7 @@ impl Shell {
         at: fn(egui::Rect) -> egui::Pos2,
     ) {
         let center = at(self.harness.get_by_label("Pattern canvas").rect());
-        let button = |pressed| Event::PointerButton {
-            pos: center,
-            button: pointer_button,
-            pressed,
-            modifiers: Modifiers::default(),
-        };
-        self.harness.hover_at(center);
-        self.harness.step();
-        self.harness.event(button(true));
-        self.harness.event(button(false));
-        self.step();
+        self.click_at(center, pointer_button, Modifiers::default());
     }
 
     /// Whether the one interactive node with the label `label` can be acted on.
@@ -1390,25 +1497,24 @@ impl Shell {
     /// presses Enter, then runs frames until idle.
     pub(crate) fn enter_value(&mut self, label: &str, text: &str) {
         self.click(label);
-        self.harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
-        self.harness.event(Event::Text(text.to_owned()));
-        self.harness.key_press(Key::Enter);
-        self.step();
+        self.press("Mod+A");
+        self.type_text(text);
+        self.press("Enter");
     }
 
-    /// Presses and releases the chord `chord`, written as in a keymap, with the modifiers the
-    /// keyboard of this platform sends, then runs frames until idle.
+    /// Presses and releases the chord `chord`, written as in a keymap, through the control layer
+    /// with the modifiers the keyboard of this platform sends, then runs frames until idle.
     pub(crate) fn press(&mut self, chord: &str) {
-        let (key, modifiers) = press_parts(chord);
-        self.harness.key_press_modifiers(modifiers, key);
-        self.step();
+        self.keys(KeysAction::Press(KeyChord::parse(chord).unwrap()));
     }
 
-    /// Presses the chord `chord`, sends `repeats` repeats of the press as a held key does, and
-    /// releases it, then runs frames until idle.
+    /// Holds the chord `chord` down, sends `repeats` repeats of the press as a held key does, and
+    /// lets it go, then runs frames until idle. The repeats are real key events in a frame of their
+    /// own, before the release, as a held key sends them: the control layer has no key repeat.
     pub(crate) fn press_held(&mut self, chord: &str, repeats: usize) {
         let (key, modifiers) = press_parts(chord);
-        self.harness.key_down_modifiers(modifiers, key);
+        let parsed = KeyChord::parse(chord).unwrap();
+        self.keys(KeysAction::Down(parsed));
         for _ in 0..repeats {
             self.harness.event(Event::Key {
                 key,
@@ -1418,8 +1524,8 @@ impl Shell {
                 modifiers,
             });
         }
-        self.harness.key_up_modifiers(modifiers, key);
-        self.step();
+        self.harness.step();
+        self.keys(KeysAction::Up(parsed));
     }
 
     /// Starts the tool `tool` on the shell's session with its default options, then runs frames
@@ -1460,25 +1566,25 @@ impl Shell {
         self.copied.borrow().clone()
     }
 
-    /// Types `text` into the widget that has the keyboard focus, then runs frames until idle.
+    /// Types `text` into the widget that has the keyboard focus through the control layer, then
+    /// runs frames until idle.
     pub(crate) fn type_text(&mut self, text: &str) {
-        self.send(Event::Text(text.to_owned()));
+        self.keys(KeysAction::Type(text.to_owned()));
     }
 
     /// Clicks the field with the label `label`, selects its whole text and types `text` over it,
     /// without pressing Enter, then runs frames until idle.
     pub(crate) fn type_into(&mut self, label: &str, text: &str) {
-        self.field(label).click();
-        self.step();
-        self.harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        let at = self.field(label).rect().center();
+        self.click_at(at, egui::PointerButton::Primary, Modifiers::default());
+        self.press("Mod+A");
         self.type_text(text);
     }
 
     /// Clicks the field with the label `label` and presses Tab, then runs frames until idle.
     pub(crate) fn blur_after_focus(&mut self, label: &str) {
         self.click(label);
-        self.harness.key_press(Key::Tab);
-        self.step();
+        self.press("Tab");
     }
 
     /// Presses the primary button on the field with the label `label`, moves right by `dx`
@@ -1491,25 +1597,9 @@ impl Shell {
     /// by `dx - dy`, so equal `dx` and `dy` start a real drag that leaves the value as it was.
     pub(crate) fn drag_by(&mut self, label: &str, dx: f32, dy: f32, steps: usize) {
         let start = self.interactive(label).rect().center();
-        let button = |pos, pressed| Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::default(),
-        };
-        self.harness.hover_at(start);
-        self.harness.step();
-        self.harness.event(button(start, true));
-        self.harness.step();
-        let mut at = start;
-        for _ in 0..steps {
-            at.x += dx / steps as f32;
-            at.y += dy / steps as f32;
-            self.harness.hover_at(at);
-            self.harness.step();
-        }
-        self.harness.event(button(at, false));
-        self.step();
+        let end = start + egui::vec2(dx, dy);
+        let points = along(start, end, steps);
+        self.drag_through(&points, egui::PointerButton::Primary, Modifiers::default());
     }
 
     /// The labels to click, from the menu bar down, to reach the entry of the command `command`
@@ -1746,32 +1836,11 @@ impl Shell {
         });
     }
 
-    /// Sends one pointer button event at the screen position `pos`, then runs one frame.
-    fn canvas_button(
-        &mut self,
-        pos: egui::Pos2,
-        button: egui::PointerButton,
-        pressed: bool,
-        modifiers: Modifiers,
-    ) {
-        self.harness.event(Event::PointerButton {
-            pos,
-            button,
-            pressed,
-            modifiers,
-        });
-        self.harness.step();
-    }
-
     /// Clicks the primary button at the pattern point `at` in millimetres with `modifiers` held,
     /// then runs frames until idle.
     pub(crate) fn canvas_click_with(&mut self, at: DVec2, modifiers: Modifiers) {
         let pos = self.canvas_screen_of(at);
-        self.harness.hover_at(pos);
-        self.harness.step();
-        self.canvas_button(pos, egui::PointerButton::Primary, true, modifiers);
-        self.canvas_button(pos, egui::PointerButton::Primary, false, modifiers);
-        self.step();
+        self.click_at(pos, egui::PointerButton::Primary, modifiers);
     }
 
     /// Clicks the primary button at the pattern point `at` in millimetres, then runs frames until
@@ -1809,49 +1878,52 @@ impl Shell {
             shift,
             ..Modifiers::default()
         };
-        self.harness.hover_at(at);
-        self.harness.step();
-        self.canvas_button(at, egui::PointerButton::Primary, true, modifiers);
-        self.canvas_button(at, egui::PointerButton::Primary, false, modifiers);
-        self.step();
+        self.click_at(at, egui::PointerButton::Primary, modifiers);
     }
 
-    /// Moves the pointer to the screen position `at` in the 3D view and presses the primary button
-    /// there, with Ctrl held when `ctrl` is set, then runs one frame. The button stays down.
+    /// Presses the primary button at the screen position `at` in the 3D view, with Ctrl held when
+    /// `ctrl` is set, then runs frames until idle. The button stays down. A control call lets go
+    /// of its modifiers when it ends, so a press that keeps Ctrl through the moves and the
+    /// release that follow is sent as real events; without Ctrl it goes through the control layer.
     pub(crate) fn press_view3d(&mut self, at: egui::Pos2, ctrl: bool) {
-        let modifiers = if ctrl {
-            Modifiers::COMMAND
+        self.view3d_ctrl = ctrl;
+        if ctrl {
+            self.harness.hover_at(at);
+            self.harness.step();
+            self.harness
+                .event(Event::ModifiersChanged(Modifiers::COMMAND));
+            self.harness.event(Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::COMMAND,
+            });
+            self.harness.step();
         } else {
-            Modifiers::default()
-        };
-        self.harness.hover_at(at);
-        self.harness.step();
-        self.harness.event(Event::ModifiersChanged(modifiers));
-        self.canvas_button(at, egui::PointerButton::Primary, true, modifiers);
+            self.press_at(at, egui::PointerButton::Primary, Modifiers::default());
+        }
     }
 
-    /// Moves the held pointer to the screen position `to`, then runs one frame.
+    /// Moves the pointer to the screen position `to`, then runs frames until idle. Real events
+    /// while a Ctrl press from `press_view3d` is held.
     pub(crate) fn move_view3d(&mut self, to: egui::Pos2) {
-        self.harness.hover_at(to);
-        self.harness.step();
+        if self.view3d_ctrl {
+            self.harness.hover_at(to);
+            self.harness.step();
+        } else {
+            self.move_to(to, Modifiers::default());
+        }
     }
 
     /// Lets go of the primary button at the screen position `at` and of every modifier, then runs
     /// frames until idle.
     pub(crate) fn release_view3d(&mut self, at: egui::Pos2) {
-        self.canvas_button(
-            at,
-            egui::PointerButton::Primary,
-            false,
-            Modifiers::default(),
-        );
-        self.harness
-            .event(Event::ModifiersChanged(Modifiers::default()));
-        self.step();
+        self.release_button_view3d(at, egui::PointerButton::Primary);
     }
 
     /// Moves the held pointer to the screen position `to` and lets go of the primary button there
-    /// in the same frame, with Ctrl held, then runs frames until idle.
+    /// in the same frame, with Ctrl held, then runs frames until idle. The same-frame move and
+    /// release is a real event pair: a control release moves and releases in two frames.
     pub(crate) fn move_and_release_view3d(&mut self, to: egui::Pos2) {
         let release = Event::PointerButton {
             pos: to,
@@ -1867,6 +1939,7 @@ impl Shell {
         self.harness
             .event(Event::ModifiersChanged(Modifiers::default()));
         self.step();
+        self.view3d_ctrl = false;
     }
 
     /// Drags the primary button in the 3D view from the screen position `from` to `to` in
@@ -1879,15 +1952,18 @@ impl Shell {
         ctrl: bool,
         steps: usize,
     ) {
-        self.press_view3d(from, ctrl);
-        for step in 1..=steps {
-            self.move_view3d(from + (to - from) * (step as f32 / steps as f32));
-        }
-        self.release_view3d(to);
+        let modifiers = if ctrl {
+            Modifiers::COMMAND
+        } else {
+            Modifiers::default()
+        };
+        let points = along(from, to, steps);
+        self.drag_through(&points, egui::PointerButton::Primary, modifiers);
     }
 
     /// Drags `button` in the 3D view from the screen position `from` to `to` in `steps` equal
-    /// moves with one frame each, then releases and runs frames until idle.
+    /// moves with one frame each, then releases and runs frames until idle. With no steps the
+    /// drag is a click.
     pub(crate) fn drag_button_view3d(
         &mut self,
         button: egui::PointerButton,
@@ -1895,26 +1971,37 @@ impl Shell {
         to: egui::Pos2,
         steps: usize,
     ) {
-        self.press_button_view3d(from, button);
-        for step in 1..=steps {
-            self.move_view3d(from + (to - from) * (step as f32 / steps as f32));
+        if steps == 0 {
+            self.click_at(from, button, Modifiers::default());
+            return;
         }
-        self.release_button_view3d(to, button);
+        let points = along(from, to, steps);
+        self.drag_through(&points, button, Modifiers::default());
     }
 
-    /// Moves the pointer to the screen position `at` in the 3D view and presses `button` there,
-    /// then runs one frame. The button stays down.
+    /// Presses `button` at the screen position `at` in the 3D view, then runs frames until idle.
+    /// The button stays down.
     pub(crate) fn press_button_view3d(&mut self, at: egui::Pos2, button: egui::PointerButton) {
-        self.harness.hover_at(at);
-        self.harness.step();
-        self.canvas_button(at, button, true, Modifiers::default());
+        self.view3d_ctrl = false;
+        self.press_at(at, button, Modifiers::default());
     }
 
     /// Lets go of `button` at the screen position `at` in the 3D view, then runs frames until
     /// idle.
     pub(crate) fn release_button_view3d(&mut self, at: egui::Pos2, button: egui::PointerButton) {
-        self.canvas_button(at, button, false, Modifiers::default());
-        self.step();
+        if std::mem::take(&mut self.view3d_ctrl) {
+            self.harness.event(Event::PointerButton {
+                pos: at,
+                button,
+                pressed: false,
+                modifiers: Modifiers::default(),
+            });
+            self.harness
+                .event(Event::ModifiersChanged(Modifiers::default()));
+            self.step();
+        } else {
+            self.release_at(at, button, Modifiers::default());
+        }
     }
 
     /// Drags the secondary button in the 3D view from `from` to `to` (see
@@ -1931,7 +2018,7 @@ impl Shell {
     /// Presses and releases the secondary button at the screen position `at` in the 3D view, then
     /// runs frames until idle.
     pub(crate) fn right_click_view3d(&mut self, at: egui::Pos2) {
-        self.drag_button_view3d(egui::PointerButton::Secondary, at, at, 0);
+        self.click_at(at, egui::PointerButton::Secondary, Modifiers::default());
     }
 
     /// Moves the pointer to the screen position `at` in the 3D view and scrolls the wheel by
@@ -1948,40 +2035,26 @@ impl Shell {
         });
     }
 
-    /// Clicks the primary button twice in a row at the pattern point `at` in millimetres, with both
-    /// clicks in one frame so that no frame time separates them, then runs frames until idle.
+    /// Clicks the primary button twice in a row at the pattern point `at` in millimetres, as one
+    /// double click, then runs frames until idle.
     pub(crate) fn canvas_double_click(&mut self, at: DVec2) {
         let pos = self.canvas_screen_of(at);
-        self.harness.hover_at(pos);
-        self.harness.step();
-        let clicks = [true, false, true, false].map(|pressed| Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::default(),
-        });
-        self.harness.input_mut().events.extend(clicks);
-        self.step();
+        let action = MouseAction::DoubleClick(place(pos), MouseButton::Primary);
+        self.mouse(action, Modifiers::default());
     }
 
     /// Clicks the secondary button at the pattern point `at` in millimetres, then runs frames until
     /// idle.
     pub(crate) fn canvas_right_click(&mut self, at: DVec2) {
         let pos = self.canvas_screen_of(at);
-        self.harness.hover_at(pos);
-        self.harness.step();
-        let modifiers = Modifiers::default();
-        self.canvas_button(pos, egui::PointerButton::Secondary, true, modifiers);
-        self.canvas_button(pos, egui::PointerButton::Secondary, false, modifiers);
-        self.step();
+        self.click_at(pos, egui::PointerButton::Secondary, Modifiers::default());
     }
 
     /// Moves the pointer to the pattern point `at` in millimetres without pressing, then runs
     /// frames until idle.
     pub(crate) fn canvas_hover(&mut self, at: DVec2) {
         let pos = self.canvas_screen_of(at);
-        self.harness.hover_at(pos);
-        self.step();
+        self.move_to(pos, Modifiers::default());
     }
 
     /// Drags the primary button from the pattern point `from` to `to` in millimetres with
@@ -2002,19 +2075,9 @@ impl Shell {
     ) {
         let start = self.canvas_screen_of(from);
         let end = self.canvas_screen_of(to);
-        self.harness.hover_at(start);
-        self.harness.step();
-        self.canvas_button(start, egui::PointerButton::Primary, true, modifiers);
-        for step in 1..=10 {
-            self.harness
-                .hover_at(start + (end - start) * (step as f32 / 10.0));
-            self.harness.step();
-        }
-        for _ in 0..held {
-            self.harness.step();
-        }
-        self.canvas_button(end, egui::PointerButton::Primary, false, modifiers);
-        self.step();
+        let mut points = along(start, end, 10);
+        points.extend(std::iter::repeat_n(end, held));
+        self.drag_through(&points, egui::PointerButton::Primary, modifiers);
     }
 
     /// Drags the primary button from the pattern point `from` to `to` in millimetres in `steps`
@@ -2022,17 +2085,8 @@ impl Shell {
     pub(crate) fn canvas_drag_steps(&mut self, from: DVec2, to: DVec2, steps: usize) {
         let start = self.canvas_screen_of(from);
         let end = self.canvas_screen_of(to);
-        let modifiers = Modifiers::default();
-        self.harness.hover_at(start);
-        self.harness.step();
-        self.canvas_button(start, egui::PointerButton::Primary, true, modifiers);
-        for step in 1..=steps {
-            self.harness
-                .hover_at(start + (end - start) * (step as f32 / steps as f32));
-            self.harness.step();
-        }
-        self.canvas_button(end, egui::PointerButton::Primary, false, modifiers);
-        self.step();
+        let points = along(start, end, steps);
+        self.drag_through(&points, egui::PointerButton::Primary, Modifiers::default());
     }
 
     /// Drags the secondary button from the pattern point `from` to `to` in millimetres in
@@ -2040,17 +2094,12 @@ impl Shell {
     pub(crate) fn canvas_right_drag(&mut self, from: DVec2, to: DVec2, steps: usize) {
         let start = self.canvas_screen_of(from);
         let end = self.canvas_screen_of(to);
-        let modifiers = Modifiers::default();
-        self.harness.hover_at(start);
-        self.harness.step();
-        self.canvas_button(start, egui::PointerButton::Secondary, true, modifiers);
-        for step in 1..=steps {
-            self.harness
-                .hover_at(start + (end - start) * (step as f32 / steps as f32));
-            self.harness.step();
-        }
-        self.canvas_button(end, egui::PointerButton::Secondary, false, modifiers);
-        self.step();
+        let points = along(start, end, steps);
+        self.drag_through(
+            &points,
+            egui::PointerButton::Secondary,
+            Modifiers::default(),
+        );
     }
 
     /// Makes `ids` the selection of the active document, then runs frames until idle. Fails the
@@ -2073,18 +2122,9 @@ impl Shell {
     ) -> R {
         let start = self.canvas_screen_of(from);
         let end = self.canvas_screen_of(to);
-        let modifiers = Modifiers::default();
-        self.harness.hover_at(start);
-        self.harness.step();
-        self.canvas_button(start, egui::PointerButton::Primary, true, modifiers);
-        for step in 1..=10 {
-            self.harness
-                .hover_at(start + (end - start) * (step as f32 / 10.0));
-            self.harness.step();
-        }
+        self.hold_and_move(&along(start, end, 10));
         let seen = inspect(self);
-        self.canvas_button(end, egui::PointerButton::Primary, false, modifiers);
-        self.step();
+        self.release_at(end, egui::PointerButton::Primary, Modifiers::default());
         seen
     }
 
@@ -2100,22 +2140,23 @@ impl Shell {
     ) {
         let start = self.canvas_screen_of(from);
         let end = self.canvas_screen_of(to);
-        let modifiers = Modifiers::default();
-        self.harness.hover_at(start);
-        self.harness.step();
-        self.canvas_button(start, egui::PointerButton::Primary, true, modifiers);
-        for step in 1..=10 {
-            self.harness
-                .hover_at(start + (end - start) * (step as f32 / 10.0));
-            self.harness.step();
-        }
+        self.hold_and_move(&along(start, end, 10));
         before_release(self);
-        self.harness.hover_at(start + (end - start) * 0.5);
-        self.harness.step();
-        self.harness.hover_at(end);
-        self.harness.step();
-        self.canvas_button(end, egui::PointerButton::Primary, false, modifiers);
-        self.step();
+        self.move_to(start + (end - start) * 0.5, Modifiers::default());
+        self.move_to(end, Modifiers::default());
+        self.release_at(end, egui::PointerButton::Primary, Modifiers::default());
+    }
+
+    /// Presses the primary button at the first of `points` and moves the pointer to each of the
+    /// others in turn with one call each, so that the button stays down afterwards.
+    fn hold_and_move(&mut self, points: &[egui::Pos2]) {
+        let Some((&start, rest)) = points.split_first() else {
+            return;
+        };
+        self.press_at(start, egui::PointerButton::Primary, Modifiers::default());
+        for &at in rest {
+            self.move_to(at, Modifiers::default());
+        }
     }
 
     /// Drags the rotate handle of the selected pieces' transform frame so that the pointer turns
@@ -2135,22 +2176,12 @@ impl Shell {
         let zoom = self.app().canvas_status().unwrap().view.zoom;
         let pivot = bounds.centre();
         let arm = crate::canvas::rotate_handle(bounds, zoom) - pivot;
-        let start = self.canvas_screen_of(pivot + arm);
-        self.harness.hover_at(start);
-        self.harness.step();
-        self.harness.event(Event::ModifiersChanged(modifiers));
-        self.canvas_button(start, egui::PointerButton::Primary, true, modifiers);
-        let mut at = start;
+        let mut points = vec![self.canvas_screen_of(pivot + arm)];
         for step in 1..=10 {
             let turned = DVec2::from_angle(radians * f64::from(step) / 10.0).rotate(arm);
-            at = self.canvas_screen_of(pivot + turned);
-            self.harness.hover_at(at);
-            self.harness.step();
+            points.push(self.canvas_screen_of(pivot + turned));
         }
-        self.canvas_button(at, egui::PointerButton::Primary, false, modifiers);
-        self.harness
-            .event(Event::ModifiersChanged(Modifiers::default()));
-        self.step();
+        self.drag_through(&points, egui::PointerButton::Primary, modifiers);
     }
 
     /// Drags the primary button through the pattern points `path` in millimetres with `modifiers`
@@ -2161,54 +2192,27 @@ impl Shell {
         let Some((&start, rest)) = screen.split_first() else {
             return;
         };
-        self.harness.hover_at(start);
-        self.harness.step();
-        self.canvas_button(start, egui::PointerButton::Primary, true, modifiers);
+        let mut points = vec![start];
         let mut from = start;
         for &to in rest {
-            for step in 1..=10 {
-                self.harness
-                    .hover_at(from + (to - from) * (step as f32 / 10.0));
-                self.harness.step();
-            }
+            points.extend(along(from, to, 10).into_iter().skip(1));
             from = to;
         }
-        self.canvas_button(from, egui::PointerButton::Primary, false, modifiers);
-        self.step();
+        self.drag_through(&points, egui::PointerButton::Primary, modifiers);
     }
 
-    /// Drags like `canvas_drag_path` with `modifiers` held as keys for the whole drag, so that
-    /// the frame logic reads them as held, then lets the keys go and runs frames until idle.
+    /// Drags like `canvas_drag_path`. The control layer holds `modifiers` through the whole call,
+    /// so that the frame logic reads them as held.
     pub(crate) fn canvas_drag_path_keys(&mut self, path: &[DVec2], modifiers: Modifiers) {
-        self.harness.event(Event::ModifiersChanged(modifiers));
         self.canvas_drag_path(path, modifiers);
-        self.harness
-            .event(Event::ModifiersChanged(Modifiers::default()));
-        self.step();
     }
 
     /// Presses the middle button at the centre of the canvas, moves by `delta` logical pixels
     /// in ten equal moves with one frame each, and releases.
     pub(crate) fn canvas_pan_drag(&mut self, delta: egui::Vec2) {
         let start = self.harness.get_by_label("Pattern canvas").rect().center();
-        let button = |pos, pressed| Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Middle,
-            pressed,
-            modifiers: Modifiers::default(),
-        };
-        self.harness.hover_at(start);
-        self.harness.step();
-        self.harness.event(button(start, true));
-        self.harness.step();
-        let mut at = start;
-        for _ in 0..10 {
-            at += delta / 10.0;
-            self.harness.hover_at(at);
-            self.harness.step();
-        }
-        self.harness.event(button(at, false));
-        self.step();
+        let points = along(start, start + delta, 10);
+        self.drag_through(&points, egui::PointerButton::Middle, Modifiers::default());
     }
 }
 

@@ -17,7 +17,11 @@ use crate::prefs::PREFERENCES_FILE;
 /// A shell whose 3D view is in front and whose document holds a 500 mm square piece lying level
 /// 400 mm above a cube.
 fn shell_with_square() -> Shell {
-    let mut shell = shell_with_view();
+    square_over_cube(shell_with_view())
+}
+
+/// `shell` with a 500 mm square piece lying level 400 mm above a cube.
+fn square_over_cube(mut shell: Shell) -> Shell {
     let size = [("width", Value::mm(500.0)), ("height", Value::mm(500.0))];
     shell.run_pattern("pattern.create_rectangle", &size);
     shell.run_command("scene.add_cube");
@@ -112,7 +116,9 @@ fn holding_simulate_opens_the_three_modes_without_toggling() {
 /// A press released before the hold time opens no pop-up.
 #[test]
 fn a_short_press_opens_no_pop_up() {
-    let mut shell = shell_with_square();
+    let mut shell = Shell::start_real_rate();
+    shell.show_panel("view3d.main");
+    let mut shell = square_over_cube(shell);
     let at = press_simulate(&mut shell, HOLD_SECONDS / 4.0);
     shell.release_view3d(at);
     assert!(!shell.has_in_menu("Fitting"));
