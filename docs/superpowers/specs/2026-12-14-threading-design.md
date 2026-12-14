@@ -362,3 +362,35 @@ Large scene:
 - In the large scene the upload is four fifths of that cost, and inside it the byte vectors and the writes into the buffers take nine tenths; the cloth build is one fifth, three fifths of it reading the piece cloths out of the document.
 - No frame of these spans passed 16.7 ms. The wait for the next screen image reads 0.03 ms a frame in these runs; the runs of "The scenes and the machine" read about 6 ms. The cause was not looked for (inferred: the screen was off during these runs, so nothing waited for it).
 - The solver steps of these runs are steps of the solver part's final code: 5.7 to 7.4 s for the 645 steps of the small scene (8.8 to 11.5 ms a step) and 12.6 to 14.4 s for the first 150 steps of the large scene (84 to 96 ms a step), with other programs using 7.5 to 9.7 processors.
+
+### The cloth vertex loop in tasks
+
+The render thread's cloth vertex loop was built in tasks and taken out again. The build in tasks computed the triangle normals and then the 28 bytes of each vertex with `rayon`'s parallel iterators, a vertex adding the normals of the triangles around it in a fixed order from a list built once per mesh, and prepared the cloths of a scene side by side. A test held its bytes equal in pools of one, two and seven threads. The words of "The render thread" that say the vertex data is made "in tasks, by piece and by chunk of vertices" are not built: by the rule of "Tasks", a loop stays in tasks only when a profile shows a gain, and none shows one.
+
+Each cell is the mean of `cloth.vertices` in milliseconds a call over the span (the first 500 solver steps of the small scene, the first 130 of the large one), with the processor time other programs used during the run in brackets. In these runs the window drew about four frames a second (17 to 68 calls in a span; see "After the render thread" on the wait for the screen), so a mean rests on few calls.
+
+Sizing, three runs of each size in turn:
+
+| Fewest items a task | Small scene | Large scene |
+|---|---|---|
+| 256 | 2.241 (9.2), 0.387 (6.2), 4.038 (9.3) | 5.486 (8.8), 2.450 (6.5), 1.947 (9.1) |
+| 1,024 | 0.063 (9.4), 0.064 (6.6), 0.068 (9.4) | 3.269 (8.8), 0.738 (5.2), 5.012 (8.3) |
+| 4,096 | 0.064 (9.5), 0.061 (7.7), 0.079 (8.8) | 2.136 (8.5), 1.144 (7.1), left out |
+
+The third large run at 4,096 reached 86 steps in its time and is left out. The lowest mean in the large scene is at 4,096, which was compared with one thread.
+
+One thread against tasks of 4,096, the two builds in turn:
+
+| | Small, run 1 | Small, run 2 | Small, run 3 | Large, run 1 | Large, run 2 | Large, run 3 |
+|---|---|---|---|---|---|---|
+| One thread, `cloth.vertices` ms a call | 0.038 (5.9) | 0.026 (6.0) | 0.023 (6.0) | 0.238 (7.8) | 0.228 (6.7) | 0.212 (5.7) |
+| In tasks, `cloth.vertices` ms a call | 0.061 (6.1) | 0.062 (7.8) | 0.071 (6.8) | 1.195 (7.4) | 1.929 (7.0) | 0.646 (6.8) |
+| One thread, fastest and median call | 0.019, 0.026 | 0.018, 0.027 | 0.019, 0.023 | 0.167, 0.223 | 0.155, 0.215 | 0.145, 0.205 |
+| In tasks, fastest and median call | 0.051, 0.059 | 0.052, 0.058 | 0.064, 0.069 | 0.482, 0.690 | 0.512, 1.090 | 0.438, 0.572 |
+| One thread, sum of `solver.step`, ms | 4,711 | 4,734 | 4,646 | 13,422 | 11,040 | 9,233 |
+| In tasks, sum of `solver.step`, ms | 4,861 | 5,499 | 4,941 | 15,379 | 17,242 | 9,647 |
+
+- In tasks the loop is slower in every pair: 0.064 against 0.029 ms a call in the small scene and 1.26 against 0.23 ms in the large scene (means of the three runs). The fastest call in tasks is slower than the median call on one thread in every run of both scenes.
+- The solver steps are no faster beside the loop in tasks: the mean sum is 5,100 ms against a largest one-thread sum of 4,734 ms in the small scene, and 14,089 ms against 13,422 ms in the large scene.
+- At 1,024 and 4,096 items the small scene's loops are not split (798 vertices and 1,494 triangles; a loop is split only when each half holds the fewest items), and a call still costs twice the one-thread call. Inferred, not separated by a measurement: the render thread is no pool thread, so each call hands its work to a pool thread and waits for it, and the pool's threads are busy with the solver's tasks while a run is on, which also fits the long calls of the large scene (nine tenths of its calls under 2.6 to 4.4 ms, the longest 4.9 to 8.6 ms). The build in tasks also gathers each vertex's triangles through a list where the one-thread loop adds each triangle to its three corners; the two costs were not measured apart.
+- Kept: the vertex loop on one thread, the render thread's own. The crate does not depend on `rayon`.
