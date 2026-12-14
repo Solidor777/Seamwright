@@ -33,8 +33,12 @@ pub(crate) struct Header {
     pub(crate) groups_not_seen: Vec<String>,
 }
 
-/// `text` as one field of a line: white space becomes `_`, so fields split on spaces.
+/// `text` as one field of a line: white space becomes `_` and an empty text is `_`, so fields
+/// split on spaces and no field is missing.
 pub(crate) fn field(text: &str) -> String {
+    if text.is_empty() {
+        return "_".to_owned();
+    }
     text.chars()
         .map(|c| if c.is_whitespace() { '_' } else { c })
         .collect()
@@ -46,6 +50,17 @@ fn ms(ns: u64) -> String {
         "0".to_owned()
     } else {
         format!("{:.3}", ns as f64 / 1e6)
+    }
+}
+
+/// `ns` nanoseconds in milliseconds with all six decimals, so the text holds the exact value; an
+/// exact zero is `0`. A frame's start is written this way: a reader places a span in a frame by
+/// comparing the span's start with it.
+fn exact_ms(ns: u64) -> String {
+    if ns == 0 {
+        "0".to_owned()
+    } else {
+        format!("{}.{:06}", ns / 1_000_000, ns % 1_000_000)
     }
 }
 
@@ -230,7 +245,7 @@ impl Printer<'_> {
         for (index, row) in self.folded.rows.iter().enumerate() {
             let mut line = format!(
                 "{index} {} {} {}",
-                ms(row.start_ns.saturating_sub(self.dump.started_ns)),
+                exact_ms(row.start_ns.saturating_sub(self.dump.started_ns)),
                 ms(row.work_ns),
                 ms(row.wait_ns)
             );

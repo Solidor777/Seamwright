@@ -3,9 +3,9 @@
 //!
 //! The macros [`group!`], [`scope!`] and [`frame!`] are always available. With the `profile`
 //! Cargo feature off, which is the default, every type of this crate has no size and every function
-//! is empty, so a build without the feature holds no timer code, data or names. With the feature
-//! on, scopes that run inside a recording session are kept as spans, and the session returns them
-//! as a text profile when it ends.
+//! is empty: a scope does no work and keeps no data, and its name is text nothing reads. With the
+//! feature on, scopes that run inside a recording session are kept as spans, and the session
+//! returns them as a text profile when it ends.
 //!
 //! Times are nanoseconds from the first use of the clock in the process. This crate depends on the
 //! standard library only.

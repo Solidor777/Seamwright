@@ -17,6 +17,9 @@
   /** The format number this page reads. */
   const FORMAT = 1;
 
+  /** The deepest a span can be: the recorder keeps a span's depth in 16 bits. */
+  const MAX_DEPTH = 65535;
+
   /** The sections after the header, by the start of their heading line, in file order. */
   const HEADINGS = [
     ["summary", "# summary"],
@@ -164,7 +167,7 @@
     if (f.length < 5 || f.length > 6 || f.some((value) => !Number.isInteger(value) || value < 0)) return false;
     const [thread, name, depth, delta, length] = f;
     const spans = state.lists[thread];
-    if (!spans || name >= profile.names.length) return false;
+    if (!spans || name >= profile.names.length || depth > MAX_DEPTH) return false;
     state.last[thread] += delta;
     spans.start.push(state.last[thread]);
     spans.length.push(length);

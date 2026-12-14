@@ -269,6 +269,18 @@ fn track_spans_land_on_their_track() {
 }
 
 #[test]
+fn a_track_span_that_runs_past_the_end_of_the_clock_is_cut_there() {
+    crate::group!(FAR, "t_far");
+    static SPAN: crate::Site = crate::Site::new("far.span");
+    let session = crate::start(only(&["t_far"]));
+    crate::record_track_span("far", &FAR, &SPAN, 0, u64::MAX - 10, u64::MAX);
+    let text = session.finish().unwrap();
+    let span = named(&text, "far.span");
+    assert_eq!(span.len(), 1);
+    assert_eq!(span[0].len, 10);
+}
+
+#[test]
 fn the_frame_thread_is_listed_first() {
     crate::group!(FIRST, "t_first");
     let session = crate::start(only(&["t_first"]));
@@ -301,19 +313,23 @@ fn an_unwritable_output_path_is_reported_not_panicked() {
     std::fs::create_dir_all(&folder).unwrap();
     let blocker = folder.join("a-file");
     std::fs::write(&blocker, "x").unwrap();
+    // Each error is read while its session still runs: the start of another test's session
+    // clears it, and no other session starts before this one ends.
     let session = crate::start(SessionConfig {
         output: Some(blocker.join("profile.txt")),
         ..only(&[])
     });
-    let text = session.finish();
+    crate::write_now();
     let error = crate::last_write_error();
+    let text = session.finish();
     let good = folder.join("made").join("profile.txt");
     let session = crate::start(SessionConfig {
         output: Some(good.clone()),
         ..only(&[])
     });
-    let written = session.finish().unwrap();
+    crate::write_now();
     let no_error = crate::last_write_error();
+    let written = session.finish().unwrap();
     let on_disk = std::fs::read_to_string(&good).unwrap();
     assert!(text.is_some());
     assert!(error.is_some_and(|error| error.contains("profile.txt")));

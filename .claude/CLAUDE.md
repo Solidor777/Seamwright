@@ -53,7 +53,7 @@ pnpm gate:push
 | `pnpm docs:check-rust-examples` | push | a documented function lacks a usage example |
 | `cargo build --release` | push | the release build fails |
 | `pnpm lint:binary-size` | push | the release binary passes its size budget |
-| `pnpm lint:profile-compiled-out` | push | the release binary holds the name of a scope timer or the first line of a profile file |
+| `pnpm lint:profile-compiled-out` | push | the release binary holds a scope timer name that contains a dot, or the first line of a profile file |
 | `cargo clippy --all-targets --features seamwright/profile -- -D warnings -D missing-docs -D clippy::missing-docs-in-private-items` | push | clippy reports a warning, or an item lacks a doc comment, in the build that records scope timers |
 | `cargo test --all --features seamwright/profile` | push | a test fails in the build that records scope timers |
 

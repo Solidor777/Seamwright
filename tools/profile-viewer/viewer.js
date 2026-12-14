@@ -491,7 +491,7 @@
       state.frame === null
         ? `Scopes of the whole run · ${frames.start.length} frames`
         : `Scopes of frame ${state.frame} · ${api.formatMs(frames.work[state.frame])} work, ${api.formatMs(frames.wait[state.frame])} wait`;
-    let rows = api.scopeTable(profile, state.frame, state.hidden);
+    let rows = api.scopeTable(profile, state.frame, state.hidden, state.rows);
     if (state.frame !== null) rows = rows.filter((row) => row.total > 0);
     if (state.search !== "") rows = rows.filter((row) => row.path.toLowerCase().includes(state.search));
     const sort = state.sort;
@@ -694,6 +694,10 @@
     const at = inside(dom.timeline, event);
     const found = spanUnder(at.x, at.y);
     if (found) selectScope(api.spanPath(state.profile, state.rows[found.thread], found.thread, found.depth, found.index));
+  });
+  dom.timeline.addEventListener("pointercancel", () => {
+    press = null;
+    dom.timeline.classList.remove("dragging");
   });
   dom.timeline.addEventListener("pointerleave", () => {
     hideTip();

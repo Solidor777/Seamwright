@@ -596,10 +596,13 @@ impl Solver {
                 .zip(&self.v)
                 .map(|(p, v)| *p + h * *v)
                 .collect();
-            let targets: Vec<Vec<f64>> = start
-                .iter()
-                .map(|p| targets(&self.solids, *p, self.fabric.thickness_m))
-                .collect();
+            let targets: Vec<Vec<f64>> = {
+                seamwright_prof::scope!(SIM, "contact.detect");
+                start
+                    .iter()
+                    .map(|p| targets(&self.solids, *p, self.fabric.thickness_m))
+                    .collect()
+            };
             let friction = (0..self.x.len())
                 .map(|i| {
                     Friction::lagged(

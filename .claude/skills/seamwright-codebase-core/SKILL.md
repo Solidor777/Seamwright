@@ -82,7 +82,8 @@ Each has an `-opus` twin for escalation. Each invokes this skill, then the domai
 - Temporary and scratch files go under `temp/` through `makeTempDir` in `scripts/lib/temp-dir.mjs` and are recycled with `trash`. The script tests' folders sit under `temp/script-tests/`, which the vitest global setup `scripts/lib/recycle-scratch.mjs` recycles (npm `trash`) when the run ends.
 - A public Rust item named `test_*` or `*_for_test` fails `pnpm lint:test-seams` unless it sits under `#[cfg(test)]`.
 - Scripts never call a permanent-delete API. A test in the script suite enforces it.
-- Line 1 of every authored source file is the SPDX line (the block-comment form for `.css`, the HTML-comment form for `.svelte`). A shebang line is not allowed on a covered file.
+- Line 1 of every authored source file is the SPDX line (the block-comment form for `.css`, the HTML-comment form for `.svelte` and `.html`). A shebang line is not allowed on a covered file.
+- `tools/` is one of the roots of the shared file list (`ROOTS` in `scripts/lib/gate-corpus.mjs`), the debug-code scan reads `src/` and `tools/`, and the script test run includes the tests under `tools/`.
 - Ported files and bundled third-party assets are listed in `docs/PROVENANCE.md`. `package.json` and the Cargo package manifests declare `GPL-3.0-only`.
 - Documentation claims follow `.claude/doc-truthfulness-rules.md`.
 

@@ -74,27 +74,85 @@
     return index === frames.start.length - 1 && timeMs >= end ? -1 : index;
   }
 
+  /** Nanoseconds in a millisecond: spans are in nanoseconds, the frames table in milliseconds. */
+  const NS_PER_MS = 1e6;
+
   /** The depth of a column path below the frame: 1 for `interface`, 2 for `interface/draw`. */
   const depthOfPath = (path) => path.split("/").length;
+
+  /**
+   * The calls of each scope in one frame, counted from the frame's spans.
+   *
+   * A top-level span belongs to the frame it starts in, and the spans inside it go with it, as
+   * the recorder counts them. A top-level span of a thread other than the one that marks frames
+   * is also a call of that thread's own line. The file gives a frame's start to the nanosecond,
+   * so the split matches the recorder's. 
+   * @param {object} profile - a parsed profile.
+   * @param {Array<Array<{start: Float64Array, length: Float64Array, name: Int32Array}>>} rows - for
+   * each thread, its rows from `rowsByDepth`.
+   * @param {number} frameIndex - the frame.
+   * @returns {Map<string, {calls: number, total: number, min: number, max: number}>} by scope
+   * path, with the sum, the smallest and the largest call in milliseconds; empty when the frame's
+   * spans were dropped.
+   */
+  function frameCalls(profile, rows, frameIndex) {
+    const starts = profile.frames.start;
+    // Rounded: a start read as milliseconds is a whole number of nanoseconds.
+    const from = Math.round(starts[frameIndex] * NS_PER_MS);
+    const to = frameIndex + 1 < starts.length ? Math.round(starts[frameIndex + 1] * NS_PER_MS) : Infinity;
+    const found = new Map();
+    const count = (path, lengthNs) => {
+      const ms = lengthNs / NS_PER_MS;
+      const entry = found.get(path);
+      if (!entry) found.set(path, { calls: 1, total: ms, min: ms, max: ms });
+      else {
+        entry.calls += 1;
+        entry.total += ms;
+        entry.min = Math.min(entry.min, ms);
+        entry.max = Math.max(entry.max, ms);
+      }
+    };
+    rows.forEach((threadRows, thread) => {
+      const top = threadRows[0];
+      if (!top) return;
+      const first = bisect(top.start.length, (i) => top.start[i] < from);
+      const end = bisect(top.start.length, (i) => top.start[i] < to);
+      for (let i = first; i < end; i++) {
+        if (thread !== 0) count(`[${profile.threads[thread]}]`, top.length[i]);
+        count(spanPath(profile, threadRows, thread, 0, i), top.length[i]);
+        const rootEnd = top.start[i] + top.length[i];
+        for (let depth = 1; depth < threadRows.length; depth++) {
+          const row = threadRows[depth];
+          const lo = bisect(row.start.length, (k) => row.start[k] < top.start[i]);
+          const hi = bisect(row.start.length, (k) => row.start[k] < rootEnd);
+          for (let k = lo; k < hi; k++) count(spanPath(profile, threadRows, thread, depth, k), row.length[k]);
+        }
+      }
+    });
+    return found;
+  }
 
   /**
    * The scope table of one frame, or of the whole run.
    *
    * The whole run reads the summary. One frame reads its row of the frames table, which holds a
-   * total for each scope: self time is the total less the totals of the scopes directly inside,
-   * the call count comes from the slowest-frames list when the frame is in it, and the smallest
-   * and largest call are not in the file.
+   * total for each scope: self time is the total less the totals of the scopes directly inside.
+   * The call count and the smallest and largest call come from the frame's spans. A frame whose
+   * spans were dropped has a call count only when the slowest-frames list holds it. The time no
+   * scope covers is one value for a frame.
    * @param {object} profile - a parsed profile.
    * @param {number | null} frameIndex - a frame, or null for the whole run.
    * @param {Set<string>} hiddenGroups - groups whose scopes are left out.
+   * @param {Array<Array<{start: Float64Array, length: Float64Array, name: Int32Array}>>} [rows] -
+   * for each thread, its rows from `rowsByDepth`; made from the profile when left out.
    * @returns {Array<{path: string, name: string, group: string | null, depth: number, column: number, calls: number | null, total: number, self: number, mean: number | null, min: number | null, max: number | null}>}
    * `column` is the scope's column in the frames table, or -1 for a scope outside every frame.
    */
-  function scopeTable(profile, frameIndex, hiddenGroups) {
+  function scopeTable(profile, frameIndex, hiddenGroups, rows) {
     const inFrame = profile.summary.filter((line) => line.root === "frame" && line.depth > 0);
-    let rows;
+    let table;
     if (frameIndex === null) {
-      rows = profile.summary
+      table = profile.summary
         .filter((line) => line.depth > 0)
         .map((line) => ({
           path: line.path,
@@ -112,15 +170,18 @@
     } else {
       const values = profile.rows[frameIndex] || [];
       const slow = profile.slowest.find((entry) => entry.frame === frameIndex);
-      const calls = new Map((slow ? slow.lines : []).map((line) => [line.path, line.calls]));
-      rows = profile.columns.map((path, column) => {
+      const listed = new Map((slow ? slow.lines : []).map((line) => [line.path, line.calls]));
+      const counted = frameCalls(profile, rows || profile.spans.map(rowsByDepth), frameIndex);
+      table = profile.columns.map((path, column) => {
         const depth = depthOfPath(path);
         let inside = 0;
         profile.columns.forEach((other, i) => {
           if (other.startsWith(path + "/") && depthOfPath(other) === depth + 1) inside += values[i] || 0;
         });
         const total = values[column] || 0;
-        const count = calls.has(path) ? calls.get(path) : null;
+        const spans = counted.get(path);
+        const uncovered = path === "[not-covered]";
+        const count = spans ? spans.calls : uncovered ? 1 : listed.has(path) ? listed.get(path) : null;
         const line = inFrame.find((entry) => entry.path === path);
         return {
           path,
@@ -131,13 +192,13 @@
           calls: count,
           total,
           self: Math.max(0, total - inside),
-          mean: count ? total / count : null,
-          min: null,
-          max: null,
+          mean: spans ? spans.total / spans.calls : count ? total / count : null,
+          min: spans ? spans.min : uncovered ? total : null,
+          max: spans ? spans.max : uncovered ? total : null,
         };
       });
     }
-    return rows.filter((row) => row.group === null || !hiddenGroups.has(row.group));
+    return table.filter((row) => row.group === null || !hiddenGroups.has(row.group));
   }
 
   /**

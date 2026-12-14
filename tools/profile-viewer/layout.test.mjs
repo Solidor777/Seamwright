@@ -67,16 +67,36 @@ test("scopeTable for one frame equals that frame's row", () => {
   expect(table.map((row) => row.path)).toEqual(profile.columns);
   expect(table.map((row) => row.total)).toEqual(profile.rows[0]);
   const interfaceRow = table[0];
-  expect(interfaceRow).toMatchObject({ name: "interface", group: "ui", depth: 1, column: 0, calls: 1, total: 4.25, mean: 4.25, min: null, max: null });
+  expect(interfaceRow).toMatchObject({ name: "interface", group: "ui", depth: 1, column: 0, calls: 1, total: 4.25, mean: 4.25, min: 4.25, max: 4.25 });
   expect(interfaceRow.self).toBeCloseTo(2.25, 9);
   expect(table[2].self).toBeCloseTo(0.2, 9);
   expect(table[9]).toMatchObject({ path: "[not-covered]", group: null, total: 0.75, self: 0.75 });
 });
 
-test("scopeTable for a frame outside the slowest list has no call counts", () => {
-  const few = { ...profile, slowest: profile.slowest.slice(0, 1) };
-  const table = scopeTable(few, 1, new Set());
-  expect(table[0]).toMatchObject({ path: "interface", total: 3, calls: null, mean: null });
+test("scopeTable for one frame counts the calls of its spans", () => {
+  const few = { ...profile, slowest: [] };
+  const first = scopeTable(few, 0, new Set());
+  // Two solver passes start in the first frame; the second ends after the next frame starts.
+  expect(first[5]).toMatchObject({ path: "[seamwright-sim]/physics", calls: 2, total: 23, mean: 11.5, min: 9, max: 14 });
+  expect(first[6]).toMatchObject({ path: "[seamwright-sim]/physics/solver.step", calls: 2, total: 19, min: 7, max: 12 });
+  expect(first[8]).toMatchObject({ path: "[gpu]/view3d.paint", calls: 1, min: 2, max: 2 });
+  // A thread's own line counts its top-level spans; the time no scope covers is one value.
+  expect(first[4]).toMatchObject({ path: "[seamwright-sim]", calls: 2, total: 23, min: 9, max: 14 });
+  expect(first[9]).toMatchObject({ path: "[not-covered]", calls: 1, mean: 0.75, min: 0.75, max: 0.75 });
+  const second = scopeTable(few, 1, new Set());
+  expect(second[0]).toMatchObject({ path: "interface", calls: 1, total: 3, mean: 3, min: 3, max: 3 });
+  expect(second[1]).toMatchObject({ path: "interface/draw", calls: 1, min: 2, max: 2 });
+  expect(second[5]).toMatchObject({ path: "[seamwright-sim]/physics", calls: null, total: 0 });
+  const last = scopeTable(few, 2, new Set());
+  expect(last[0]).toMatchObject({ path: "interface", calls: 1, total: 1, min: 1, max: 1 });
+});
+
+test("scopeTable for a frame whose spans were dropped has totals only", () => {
+  const empty = profile.spans.map(() => ({ start: new Float64Array(0), length: new Float64Array(0), name: new Int32Array(0), depth: new Int32Array(0) }));
+  const dropped = { ...profile, spans: empty, slowest: profile.slowest.slice(0, 1) };
+  expect(scopeTable(dropped, 1, new Set())[0]).toMatchObject({ path: "interface", total: 3, calls: null, mean: null, min: null, max: null });
+  // The slowest-frames list still gives the calls of a frame it holds.
+  expect(scopeTable(dropped, 0, new Set())[0]).toMatchObject({ path: "interface", total: 4.25, calls: 1, mean: 4.25, min: null, max: null });
 });
 
 test("scopeTable for the whole run equals the summary totals", () => {

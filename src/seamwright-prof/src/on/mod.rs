@@ -817,7 +817,8 @@ pub fn last_write_error() -> Option<String> {
 }
 
 /// Marks the start of a frame on the calling thread. The frame runs to the next mark. The thread
-/// that marks the first frame of a session is the session's frame thread.
+/// that marks the first frame of a session is the session's frame thread; a mark from any other
+/// thread starts a frame too, so one thread marks every frame.
 ///
 /// When the session holds more spans than its budget, the spans of the fastest finished frames are
 /// dropped here; those frames keep their totals.
@@ -878,8 +879,9 @@ pub fn set_gpu_timing(state: GpuTiming) {
 }
 
 /// Records a span measured elsewhere (on the GPU, for one) on the track named `track`:
-/// `start_ns` on the recorder's clock, `len_ns` long, at `depth` on that track. Nothing is
-/// recorded when no session runs or the running session does not record `group`.
+/// `start_ns` on the recorder's clock, `len_ns` long, at `depth` on that track. A length that runs
+/// past the end of the clock is cut there. Nothing is recorded when no session runs or the
+/// running session does not record `group`.
 ///
 /// # Examples
 ///
@@ -913,7 +915,7 @@ pub fn record_track_span(
         name,
         depth,
         start_ns,
-        len_ns,
+        len_ns: len_ns.min(u64::MAX - start_ns),
     };
     match state.tracks.iter_mut().find(|(name, _)| *name == track) {
         Some((_, spans)) => spans.push(span),

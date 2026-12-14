@@ -20,7 +20,7 @@
 - Line 1 of every authored source file is the SPDX licence line in the form its file type takes.
 - Every Rust item has a doc comment; every documented function has a usage example; test bodies live in sibling `tests.rs` files; no lint suppression of any kind.
 - Scope and group names are fixed text, lower case, with no white space (`[a-z0-9_.]+`).
-- Times are stored in nanoseconds and printed in milliseconds with three decimals.
+- Times are stored in nanoseconds and printed in milliseconds with three decimals. A frame's start is printed with six, which is exact.
 - Group selection: environment variable `SEAMWRIGHT_PROFILE` (comma-separated; unset or `all` records every group). Output path: `SEAMWRIGHT_PROFILE_OUT`; unset, `debug/dumps/profile.txt` under the current directory.
 - Commit trailers carry no session link. Commit each task when `pnpm gate:commit` passes.
 
@@ -313,5 +313,9 @@ Where the work differs from the tasks above:
 - Scopes beyond the listed ones: `panel.top_bar`, `panel.tool_grid`, `view3d.pick_cloth`, `canvas.overlay`, `canvas.submit`, `view3d.submit`, `sim.piece_cloths`. Panel scopes are named `panel_draw.<panel id>`.
 - GPU timer: `begin_frame` takes no device; buffers are mapped with `map_buffer_on_submit`; a frame or scope that cannot be timed is logged once; `Group::recorded` and `GpuTiming` (with `set_gpu_timing`) joined the recorder's interface. The GPU time of the interface library's own drawing is not measured.
 - The compiled-out gate also collects `Site::new` and `Group::new` names and does not read test files. Eight scope names that other strings of the program started with got new names.
-- The viewer has helpers beyond the listed ones (`rowsByDepth`, `spanPath`, `ticks`, `formatMs`, `colourIndex`, `stripColumns`, `columnOfFrame`), a dark theme only, and no smallest or largest call in the table of one frame (the file holds them for the whole run only).
+- The viewer has helpers beyond the listed ones (`rowsByDepth`, `spanPath`, `ticks`, `formatMs`, `colourIndex`, `stripColumns`, `columnOfFrame`), and a dark theme only. The table of one frame takes its call counts and its smallest and largest call from the frame's spans, so a frame whose spans were dropped at the span budget shows totals only.
 - Task 8, Step 3: the cost of a scope in a group that is off was measured with a probe of ten million scopes in each build, not by comparing the solver step mean of two runs. A step of 15 ms holds 24 scopes, so the difference to find is about 2 µs a step, which is below the spread between runs. No scope was added for the uncovered time: it lies inside the interface library's painter.
+- Contact detection is the scope `contact.detect` inside `predict`. The worker's wait has no scope (Task 4: a wait is not work); it shows as the gap between `physics` spans on the worker's track.
+- One more GPU scope than listed: `view3d.gizmo_draw`.
+- The GPU timer keeps a handle to its device: a read-back buffer whose frame was never submitted (the window skips a frame when it has no image to draw to) is replaced after eight timed frames.
+- The compiled-out gate searches for the names that contain a dot (Task 6). A name without one is not searched for.

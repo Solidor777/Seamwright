@@ -42,7 +42,7 @@ In a test, start a session directly: `seamwright_prof::start(SessionConfig { gro
 
 ## Invariants
 
-- A build without the feature holds no timer code, data or names. Work done only to feed a scope (a lookup, a formatted name) sits behind `Group::recorded()` or the feature.
+- A build without the feature is to hold no timer code, data or names: the timer types have no size and the functions are empty there. Work done only to feed a scope (a lookup, a formatted name) sits behind `Group::recorded()` or the feature. The gate checks the names that contain a dot, so it is evidence for this rule and not a proof of it.
 - A scope or group name is a literal: the macros take nothing else, and the compiled-out gate collects names from the source text. The gate searches the binary only for names that contain a dot; a dotted name is one no other string of the program starts with (first gotcha).
 - The summary's totals stay whole when spans are dropped: dropping only removes span lines.
 - The profile file is not shown in the program. The viewer is a separate page.
@@ -53,15 +53,20 @@ In a test, start a session directly: `seamwright_prof::start(SessionConfig { gro
 - The compiled-out gate searches for names as bytes. Rust string literals have no end mark in the binary, so a scope name is found when it is the start of a longer string or spans two strings stored side by side. A name that is also an interface string key (`panel.` and a panel id), the start of a command id, or a word followed by the first letter of the next string fails the gate in a build that holds no timer. Pick a name no other string starts with (`panel_draw.…`, `view3d.gizmo_draw`, `sim.piece_cloths`).
 - Sessions are process-wide, so in a test run other tests' threads show up as extra `[thread]` tracks in a summary. A test reads the frame thread's lines only, and uses group and scope names of its own.
 - The header's scope cost is measured at each session start (20,000 scopes in a session that is thrown away): about 75 ns recorded on the development machine; a scope of a switched-off group costs about 2.5 ns and a scope with no session about 1.3 ns.
-- The time between the interface scope and the render scopes of a frame is the interface library's own (tessellation, the wait for the next screen image, opening the pass). It shows as `[not-covered]`; in the measured drape run it was 70 % of the frame thread's work time.
+- The time between the interface scope and the render scopes of a frame is spent inside the interface library's painter, which no scope of ours covers. It shows as `[not-covered]`; in the measured drape run it was 70 % of the frame thread's work time. Reading the library's source suggests the wait for the next screen image is the large part; that has not been measured.
 - A long scope on another thread (a solver step) is counted whole in the frame it starts in, so a frame's `[thread]` column can be larger than the frame.
-- The per-frame scope table of the viewer has no smallest and largest call (the file keeps them for the whole run only) and call counts only for the ten slowest frames.
-- The GPU track covers our own draw calls inside the interface library's pass, not the library's drawing.
+- The viewer's table of one frame reads totals from the frames table and counts calls, smallest and largest call from the frame's spans (`frameCalls` in `layout.js`). A frame whose spans were dropped at the span budget shows totals only. A frame's start is written to the nanosecond (six decimals) for this: a top-level span belongs to the frame it starts in.
+- Two sibling scopes with the same name in different groups share one column of the frames table; give siblings different names.
+- `cargo build --release -p seamwright --features profile` writes the same file the size gate and the compiled-out gate read. Run them through `pnpm gate:push`, which builds the shipping binary first, or build without the feature before running one alone.
+- The recorder's scope depth and oldest-open-scope mark of a thread outlive a session: a scope held open across the end of one session makes that thread's scopes in the next session orphans (dropped) until it closes. The program runs one session, so only tests can meet this.
+- Past the span budget, a thread that keeps a top-level scope open stops frames from being dropped, and every frame mark then gathers and sorts all spans again. No scope of the program stays open that long today; do not wrap a thread's whole loop in one scope.
+- The GPU track covers our own draw calls inside the interface library's pass, not the library's drawing. A frame's GPU times are resolved by the next timed frame, so the last frame painted before the window goes idle has none, and neither has the frame before a frame the window skips.
 
 ## Tests
 
 - `src/seamwright-prof/src/on/tests.rs` (recorder), `on/aggregate/tests.rs`, `on/write/tests.rs` (the writer, against the sample file), `off/tests.rs` (the empty build).
-- `src/seamwright-sim/src/solver/tests/profile.rs` and `src/seamwright-ui/src/app/tests/profile.rs` check the scope tree of a solver step and of a window frame; they pass in both builds.
-- `src/seamwright-render/src/gpu_timer/tests.rs` needs a GPU device with the timestamp features.
+- `src/seamwright-sim/src/solver/tests/profile.rs` checks the scope tree of a solver step and runs in both builds (without the feature it checks that nothing is recorded). `src/seamwright-ui/src/app/tests/profile.rs` checks the scope tree of a window frame and is compiled only with the feature.
+- `src/seamwright-render/src/gpu_timer/tests.rs` is compiled only with the feature. On a machine whose adapter lacks the timestamp features its timer tests pass without checking anything, so a green run there says nothing about the timer.
+- The recorder's file tests write under `temp/prof-tests/` at the workspace root; recycle that folder with `trash` when a body of work ends.
 - `tools/profile-viewer/parse.test.mjs` and `layout.test.mjs` run with `pnpm run test:scripts`.
 - `scripts/check-profile-compiled-out.test.mjs` covers the gate.

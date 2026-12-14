@@ -126,6 +126,16 @@ test("a line that cannot be read ends its section with a warning that names the 
   expect(result.profile.warnings[0]).toContain("Line 71 ");
 });
 
+test("a span deeper than the recorder can nest ends the spans section with a warning", () => {
+  const broken = SAMPLE.replace("0 3 0 4000000 1000000\n", "0 3 65536 4000000 1000000\n");
+  const result = parse(broken);
+  expect(result.ok).toBe(true);
+  expect(result.profile.spans[0].start).toHaveLength(3);
+  expect(result.profile.warnings[0]).toContain("Line 71 ");
+  const deepest = SAMPLE.replace("0 3 0 4000000 1000000\n", "0 3 65535 4000000 1000000\n");
+  expect(parse(deepest).profile.warnings).toEqual([]);
+});
+
 test("CRLF line ends read the same as LF", () => {
   const result = parse(SAMPLE.replace(/\n/g, "\r\n"));
   expect(result.ok).toBe(true);

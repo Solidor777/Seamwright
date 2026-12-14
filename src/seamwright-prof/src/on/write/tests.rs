@@ -129,7 +129,7 @@ fn section_line_numbers_point_at_their_headings() {
 }
 
 #[test]
-fn a_zero_value_prints_as_0_and_others_with_three_decimals() {
+fn a_zero_value_prints_as_0_and_a_time_with_three_decimals() {
     let text = sample_text();
     let frames: Vec<&str> = text
         .lines()
@@ -139,7 +139,10 @@ fn a_zero_value_prints_as_0_and_others_with_three_decimals() {
         .collect();
     assert_eq!(frames.len(), 3);
     // Frame 2 has interface work only: no draw, no render, no worker step, no GPU span.
-    assert_eq!(frames[2], "2 50.000 1.000 19.000 1.000 0 0 0 0 0 0 0 0 0");
+    assert_eq!(
+        frames[2],
+        "2 50.000000 1.000 19.000 1.000 0 0 0 0 0 0 0 0 0"
+    );
 }
 
 #[test]
@@ -235,4 +238,19 @@ fn sibling_scopes_are_listed_in_the_order_they_first_ran() {
         .collect();
     assert_eq!(summary[1..], ["  outer", "    early", "    late"]);
     assert!(text.contains("\n# columns: outer outer/early outer/late [not-covered]\n"));
+}
+
+#[test]
+fn an_empty_text_is_one_field() {
+    assert_eq!(super::field(""), "_");
+    assert_eq!(super::field("render worker"), "render_worker");
+    assert_eq!(super::field("main"), "main");
+}
+
+#[test]
+fn a_frame_start_is_written_to_the_nanosecond() {
+    assert_eq!(super::exact_ms(0), "0");
+    assert_eq!(super::exact_ms(10_000_000), "10.000000");
+    assert_eq!(super::exact_ms(1_234_567), "1.234567");
+    assert_eq!(super::exact_ms(190_000_123_456), "190000.123456");
 }
