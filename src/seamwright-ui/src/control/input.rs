@@ -305,7 +305,8 @@ enum Other {
         /// The tree, once asked for.
         slot: Option<TreeSlot>,
     },
-    /// A wait for the changes sent before it.
+    /// A wait for the changes sent before it and for the 3D view's render thread: it is reached
+    /// once those changes are answered and the thread has published every scene handed to it.
     Drawn {
         /// Receives the reply.
         reply: Reply,
@@ -715,8 +716,15 @@ impl Driver {
     /// Takes the pending calls, advances the calls that are running and releases what a caller
     /// left held. A release a caller asked for also refuses the presses that still wait for the
     /// double-click gap. Runs once per frame, after the toolkit has read the frame's input: a step sent here
-    /// applies at the start of the next frame.
-    pub(crate) fn serve(&mut self, ctx: &egui::Context, strings: &Strings, service_busy: bool) {
+    /// applies at the start of the next frame. `scene_ready` says whether the 3D view's render
+    /// thread has published every scene handed to it; a wait for the drawn input needs it.
+    pub(crate) fn serve(
+        &mut self,
+        ctx: &egui::Context,
+        strings: &Strings,
+        service_busy: bool,
+        scene_ready: bool,
+    ) {
         self.attach(ctx);
         let (now, pasting) = ctx.input(|input| {
             let pasting = input
@@ -759,7 +767,7 @@ impl Driver {
             self.start_next(ctx);
             self.advance(ctx, strings);
         }
-        self.advance_others(ctx, now);
+        self.advance_others(ctx, now, scene_ready);
         self.keep_or_release_holds(ctx, now, service_busy);
         if self.current.is_some() {
             ctx.request_repaint();
@@ -1128,8 +1136,9 @@ impl Driver {
         submit(ctx, Request::ApplyEvents { events }, |_| {});
     }
 
-    /// Answers the requests that run beside the changes once they can be.
-    fn advance_others(&mut self, ctx: &egui::Context, now: f64) {
+    /// Answers the requests that run beside the changes once they can be. `scene_ready` says
+    /// whether the 3D view's render thread has published every scene handed to it.
+    fn advance_others(&mut self, ctx: &egui::Context, now: f64, scene_ready: bool) {
         let others = std::mem::take(&mut self.others);
         let answered = self.answered.load(Ordering::SeqCst);
         for other in others {
@@ -1171,7 +1180,7 @@ impl Driver {
                     target,
                     deadline,
                 } => {
-                    if answered >= target {
+                    if answered >= target && scene_ready {
                         reply(Ok(ControlAnswer::Waited { reached: true }));
                     } else if now >= deadline {
                         reply(Ok(ControlAnswer::Waited { reached: false }));

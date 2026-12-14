@@ -927,6 +927,9 @@ impl View3dView {
             display: built.key.display,
         };
         let scene = Arc::new(scene);
+        if let Some(link) = self.shared.render() {
+            link.hand_over(Arc::clone(&scene));
+        }
         #[cfg(test)]
         self.shared
             .set_drawn(Arc::clone(&scene), snapshot.map(Arc::clone));
@@ -1155,8 +1158,10 @@ impl PanelView for View3dView {
         if cx.gpu_available() {
             if let Some(built) = &self.built
                 && let Some(drawn) = &built.drawn
+                && let Some(link) = self.shared.render()
             {
-                paint_gpu(&painter, rect, &drawn.scene, drawn.generation, &camera);
+                let scene = (&drawn.scene, drawn.generation);
+                paint_gpu(&painter, rect, scene, &camera, link);
             }
         } else {
             let message = cx.strings().text(Text::View3dNoGpu).to_owned();

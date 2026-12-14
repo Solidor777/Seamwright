@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The paint callback of the 3D view: it keeps one `View3dRenderer` and one `ScenePreparer` in
-//! the render state's callback resources, prepares the scene of a frame into a set of buffers
-//! and draws the set into the window's render pass.
+//! The paint callback of the 3D view: it keeps one `View3dRenderer` in the render state's
+//! callback resources and draws, into the window's render pass, the newest set of buffers the
+//! render thread published with the pin markers, lines and gizmo of the frame's scene.
+//!
+//! The set can be one scene older than the frame's scene: the frame that hands a scene to the
+//! render thread does not wait for it, and the thread asks for a repaint when the set is ready.
 
 use std::sync::Arc;
 
@@ -10,22 +13,22 @@ use eframe::wgpu;
 use egui::{Painter, Rect};
 use glam::DVec2;
 use seamwright_render::view3d::{
-    Camera, DEPTH_FORMAT, SceneBuffers, ScenePreparer, View3dRenderer, View3dScene,
+    Camera, DEPTH_FORMAT, RenderLink, SceneBuffers, View3dRenderer, View3dScene,
 };
 
 use crate::gpu::{GpuTarget, begin_timing};
 use crate::prof::RENDER;
 
-/// The renderer of the 3D view, the buffers of the scene it draws and the generation of that
-/// scene.
+/// The renderer of the 3D view, the set of buffers it draws and the generation of the scene its
+/// overlay was uploaded from.
 struct Slot {
     /// The renderer, which holds the pin markers, the lines and the gizmo of the scene.
     renderer: View3dRenderer,
-    /// What turns a scene's solids and cloths into a set of buffers.
-    preparer: ScenePreparer,
-    /// The set of the scene last prepared, or `None` before the first.
+    /// The newest set the render thread had published at the last prepare step, or `None`
+    /// before the first. Holding it here keeps the render thread from writing it while it is
+    /// drawn.
     buffers: Option<Arc<SceneBuffers>>,
-    /// The generation of the scene prepared last, or `None` before the first.
+    /// The generation of the scene whose overlay was uploaded last, or `None` before the first.
     uploaded: Option<u64>,
 }
 
@@ -34,8 +37,10 @@ struct View3dCallback {
     /// The scene to draw.
     scene: Arc<View3dScene>,
     /// The generation of `scene`. It changes whenever the scene is rebuilt, so the renderer
-    /// uploads a scene only when its generation is new.
+    /// uploads the overlay of a scene only when its generation is new.
     generation: u64,
+    /// The link to the render thread, which publishes the sets of buffers.
+    link: RenderLink,
     /// The camera the scene is seen through.
     camera: Camera,
     /// The size of the drawn area, in points.
@@ -59,15 +64,14 @@ impl CallbackTrait for View3dCallback {
         };
         let slot = resources.entry::<Slot>().or_insert_with(|| Slot {
             renderer: View3dRenderer::new(device, format, DEPTH_FORMAT),
-            preparer: ScenePreparer::new(),
             buffers: None,
             uploaded: None,
         });
         if slot.uploaded != Some(self.generation) {
-            slot.buffers = Some(slot.preparer.prepare(device, queue, &self.scene));
             slot.renderer.upload_overlay(device, queue, &self.scene);
             slot.uploaded = Some(self.generation);
         }
+        slot.buffers = self.link.latest();
         slot.renderer.set_camera(queue, &self.camera, self.viewport);
         Vec::new()
     }
@@ -93,17 +97,19 @@ impl CallbackTrait for View3dCallback {
     }
 }
 
-/// Adds the paint callback that draws `scene` through `camera` into `rect`.
+/// Adds the paint callback that draws `scene`, a scene with its generation, through `camera`
+/// into `rect`, from the sets of buffers the render thread behind `link` publishes.
 pub(super) fn paint_gpu(
     painter: &Painter,
     rect: Rect,
-    scene: &Arc<View3dScene>,
-    generation: u64,
+    (scene, generation): (&Arc<View3dScene>, u64),
     camera: &Camera,
+    link: RenderLink,
 ) {
     let callback = View3dCallback {
         scene: Arc::clone(scene),
         generation,
+        link,
         camera: *camera,
         viewport: DVec2::new(f64::from(rect.width()), f64::from(rect.height())),
     };

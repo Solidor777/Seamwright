@@ -23,6 +23,7 @@ use seamwright_cmd::{
     Mod, OpenDocument, PanelId, PickKind, Platform, RegistryError, Session, ToolId, ToolInput,
 };
 use seamwright_doc::{ParamName, ParamType, ParamValues, Value};
+use seamwright_render::view3d::RenderThread;
 use seamwright_sim::SimControl;
 
 use crate::button_row;
@@ -862,7 +863,12 @@ impl ShellApp {
     /// the controls. It runs while the frame is drawn, after the frame's input was read, so the
     /// events a step submits here are applied at the start of the next frame.
     pub(crate) fn serve_control(&mut self, ctx: &egui::Context) {
-        self.driver.serve(ctx, &self.strings, self.service.busy());
+        self.driver.serve(
+            ctx,
+            &self.strings,
+            self.service.busy(),
+            self.view3d.scene_ready(),
+        );
         let ready = self.driver.take_app_calls(self.clipboard.is_waiting());
         let mut service = std::mem::take(&mut self.service);
         service.serve(ctx, self, ready);
@@ -2464,6 +2470,9 @@ struct ShellWindow {
     started_frame: Option<u64>,
     /// The frame rate cap's schedule.
     pacer: FramePacer,
+    /// The render thread, or `None` in a window without a GPU. Dropping the window ends and
+    /// joins it.
+    render: Option<RenderThread>,
 }
 
 impl ShellWindow {
@@ -2499,6 +2508,11 @@ impl eframe::App for ShellWindow {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
+
+    fn on_exit(&mut self) {
+        // The render thread ends and is joined here, while the window's GPU device exists.
+        drop(self.render.take());
+    }
 }
 
 /// Opens the window and runs the shell in it until the user quits.
@@ -2532,10 +2546,18 @@ pub fn run(config: ShellConfig) -> Result<(), ShellError> {
     };
     let create: eframe::AppCreator<'_> = Box::new(move |creation| {
         app.gpu = gpu::attach(creation.wgpu_render_state.as_ref());
+        let render = creation.wgpu_render_state.as_ref().map(|state| {
+            let ctx = creation.egui_ctx.clone();
+            let repaint = Arc::new(move || ctx.request_repaint());
+            RenderThread::start(state.device.clone(), state.queue.clone(), repaint)
+        });
+        app.view3d
+            .set_render(render.as_ref().map(RenderThread::link));
         Ok(Box::new(ShellWindow {
             app,
             started_frame: None,
             pacer: FramePacer::new(),
+            render,
         }))
     });
     eframe::run_native(&title, options, create)

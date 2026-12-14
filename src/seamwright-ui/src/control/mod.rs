@@ -104,7 +104,7 @@ impl Service {
                 None => self.waits.push((wait, reply)),
             }
         }
-        for (taking, reply) in std::mem::take(&mut self.pictures) {
+        for (mut taking, reply) in std::mem::take(&mut self.pictures) {
             match taking.poll(ctx, app, now) {
                 Some(answer) => reply(answer),
                 None => self.pictures.push((taking, reply)),
@@ -214,8 +214,7 @@ impl Service {
             ControlRequest::FindPoint(place) => {
                 reply(find::find(ctx, app, &place).map(ControlAnswer::Found))
             }
-            ControlRequest::Picture { panel } => match picture::Taking::start(ctx, app, panel, now)
-            {
+            ControlRequest::Picture { panel } => match picture::Taking::start(app, panel, now) {
                 Ok(taking) => self.pictures.push((taking, reply)),
                 Err(error) => reply(Err(error)),
             },

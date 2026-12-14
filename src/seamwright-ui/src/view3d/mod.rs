@@ -27,9 +27,9 @@ use seamwright_doc::{
     KindId, Message, ObjectId, ParamDef, ParamName, ParamSchema, ParamType, ParamValues,
     QualifiedName, Value,
 };
-use seamwright_render::view3d::GizmoMode;
 #[cfg(test)]
 use seamwright_render::view3d::View3dScene;
+use seamwright_render::view3d::{GizmoMode, RenderLink};
 #[cfg(test)]
 use seamwright_sim::Snapshot;
 use seamwright_sim::{
@@ -112,6 +112,12 @@ struct State {
     tool_on: bool,
     /// Whether the pin tool is on. It and the Transform tool are never both on.
     pin_on: bool,
+    /// The link to the render thread, or `None` in a window without a GPU.
+    render: Option<RenderLink>,
+    /// Whether the scene counts as not published whatever the render thread says. It stands in
+    /// for a render thread that has not published, which a window without a GPU never has.
+    #[cfg(test)]
+    held: bool,
     /// The last scene the view built and the snapshot it drew running cloth from.
     #[cfg(test)]
     drawn: Option<(Arc<View3dScene>, Option<Arc<Snapshot>>)>,
@@ -129,6 +135,9 @@ impl Default for State {
             mode: GizmoMode::Move,
             tool_on: false,
             pin_on: false,
+            render: None,
+            #[cfg(test)]
+            held: false,
             #[cfg(test)]
             drawn: None,
             #[cfg(test)]
@@ -191,6 +200,34 @@ impl View3dShared {
     #[cfg(test)]
     pub(crate) fn grab_held(&self) -> bool {
         self.inner().grab_held
+    }
+
+    /// Sets the link to the render thread; `None` for a window without a GPU.
+    pub(crate) fn set_render(&self, link: Option<RenderLink>) {
+        self.inner().render = link;
+    }
+
+    /// The link to the render thread, or `None` in a window without a GPU.
+    pub(crate) fn render(&self) -> Option<RenderLink> {
+        self.inner().render.clone()
+    }
+
+    /// Whether the set of buffers the view draws was made from the newest scene the view built:
+    /// true without a render thread, else when the thread has published every scene handed to
+    /// it.
+    pub(crate) fn scene_ready(&self) -> bool {
+        let state = self.inner();
+        #[cfg(test)]
+        if state.held {
+            return false;
+        }
+        state.render.as_ref().is_none_or(RenderLink::caught_up)
+    }
+
+    /// Makes `scene_ready` answer false while `held` is true.
+    #[cfg(test)]
+    pub(crate) fn hold_scene(&self, held: bool) {
+        self.inner().held = held;
     }
 
     /// What the gizmo does to the selection.

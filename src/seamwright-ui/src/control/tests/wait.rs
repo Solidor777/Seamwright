@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Tests of the wait for the cloth to settle.
+//! Tests of the wait for the cloth to settle and of the wait for the drawn input.
 
 use glam::dvec2;
 use seamwright_cmd::CommandId;
@@ -15,6 +15,44 @@ fn settled(limit_s: f64) -> ControlRequest {
         until: WaitUntil::ClothSettled,
         limit_s,
     }
+}
+
+/// A wait for the input sent so far to be drawn that gives up after `limit_s` seconds of input
+/// time.
+fn drawn(limit_s: f64) -> ControlRequest {
+    ControlRequest::Wait {
+        until: WaitUntil::InputDrawn,
+        limit_s,
+    }
+}
+
+/// A wait for the drawn input is not answered while the 3D view's scene is not published, and
+/// is answered as reached once it is.
+#[test]
+fn a_drawn_wait_waits_for_the_3d_scene_to_be_published() {
+    let mut shell = Shell::start();
+    shell.app().view3d().hold_scene(true);
+    let waiting = begin(&shell, drawn(600.0));
+    for _ in 0..10 {
+        shell.frame();
+    }
+    assert!(waiting.lock().unwrap().is_none());
+    shell.app().view3d().hold_scene(false);
+    assert_eq!(
+        finish(&mut shell, &waiting),
+        Ok(ControlAnswer::Waited { reached: true })
+    );
+}
+
+/// A wait for the drawn input whose scene is never published ends unreached at its limit.
+#[test]
+fn a_drawn_wait_for_a_scene_never_published_ends_at_its_limit() {
+    let mut shell = Shell::start();
+    shell.app().view3d().hold_scene(true);
+    assert_eq!(
+        call(&mut shell, drawn(0.01)),
+        Ok(ControlAnswer::Waited { reached: false })
+    );
 }
 
 /// A wait ends when the cloth settles, or at its limit when it has not.
