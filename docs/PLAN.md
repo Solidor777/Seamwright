@@ -192,7 +192,7 @@
 
 - Open choice: select the mod runtime technology, with a written comparison.
 - Build the runtime that loads mods without recompiling, with a stable interface and sandboxing.
-- Add a scripting console that runs registered commands.
+- Add a scripting console that runs registered commands through the control layer, the same requests that mods, scripts and the remote server use.
 - Add mod packaging, versioning, enable and disable, and a mod manager panel.
 - Publish the mod interface reference and two example mods.
 - Exit: an example mod adds a tool, a panel and a file format without changes to the program.

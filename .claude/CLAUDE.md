@@ -117,6 +117,13 @@ pnpm gate:push
 - **Good:** `#[cfg(test)] mod tests;`
 - **Bad:** `#[cfg(test)] mod tests { /* test bodies */ }`
 
+### Control Layer
+- The control layer (`control` in `seamwright-cmd`, carried out in `seamwright-ui`, served to other programs by `seamwright-mcp`) is the one way agents, mods, scripts and end-to-end tests drive the running program. Commands, tool options and named controls are covered with no extra work.
+- A feature with a new kind of place to click (a view, a canvas, a handle, a marker) adds that place to Find point (`control/find.rs` in `seamwright-ui`) before the feature is finished.
+- An end-to-end test does the steps it tests with simulated clicks, drags and hotkeys. Only its set-up may call commands or set values directly.
+- **Good:** a pin test sets up the piece and the sphere with commands, then clicks the Pin tool button and clicks the cloth and the sphere through the control layer.
+- **Bad:** a pin test that runs `sim.add_pin` to make the pin it claims to test, so the click a person would make is never made.
+
 ### Comments
 - Optimize for machine context and exact state. Lead with load-bearing facts: invariants, constraints, hidden coupling. No narrative.
 - State what the code does or why it exists, in the present tense. Express historical reasons as present constraints.
