@@ -19,7 +19,7 @@ The first profiles left most of a frame unnamed: in the measured drape run 71 % 
 ## What was measured first
 
 - Read from the toolkit's source: it marks its steps with the macros of the `profiling` crate, which do nothing until one of that crate's features is on. It has a frame rate limit for web pages only.
-- A trial build with the crate's `profile-with-tracing` feature and a `tracing` layer of ours recorded the toolkit's steps. In a run of 828 frames with no cap the toolkit's painter took 12,136 ms, of which 11,760 ms was `get_current_texture`, the wait for the next screen image.
+- A trial build with the crate's `profile-with-tracing` feature and a `tracing` layer of ours recorded the toolkit's steps. In its one run (828 frames, no cap) the toolkit's painter took 12,136 ms, of which 11,760 ms was `get_current_texture`, the wait for the next screen image. That trial also counted the time between frames as work, which the design below does not.
 
 ## Approaches
 
@@ -33,7 +33,7 @@ The first profiles left most of a frame unnamed: in the measured drape run 71 % 
 
 1. Wait at the start of a frame until the frame is due (chosen). It caps every redraw, whatever asked for it.
 2. Ask for the next redraw only after a delay. It does not cap redraws the toolkit asks for itself (input, animations).
-3. Rely on the screen's refresh. The cap would be the refresh rate (359 Hz on the development machine), not a setting.
+3. Rely on the screen's refresh. The cap would be the display's rate, not a setting, and the wait would sit inside the frame's work (see Measured after).
 
 ## Design
 
@@ -42,30 +42,49 @@ The first profiles left most of a frame unnamed: in the measured drape run 71 % 
 - Module `toolkit_timers` of the interface crate, compiled only with the feature `profile`. It exports `toolkit_timers()`, the layer, and `is_toolkit_timer(metadata)`, which the executable's log filter uses to leave the toolkit's spans and its frame-mark event out of the log.
 - The layer takes spans whose target starts with `eframe` or `egui`. Each place that makes a span gets one scope site in the group `toolkit`. The scope name is the last two parts of the toolkit's label, in lower case: `Queue::submit` becomes `queue.submit`.
 - The window marks a frame from inside toolkit spans that are already entered. `begin_frame` opens their scopes at the mark, and recording stops when the outermost of them ends. A toolkit span outside a frame opens no scope, so the time between two frames stays wait.
-- The frame mark moves from the window's `ui` to the first pass of the toolkit's frame (`ShellWindow::start_frame`), once a frame. The toolkit runs `logic` and `ui` once for each pass, and a frame can have two passes.
+- The window marks a frame at the first pass of each frame it draws (`ShellWindow::start_frame`, called from `ui`), once a frame. The toolkit runs `ui` once for each pass, and a frame can have two passes. A window that is not shown runs no pass and marks no frame.
 
 ### Frame cap
 
 - `Preferences::frame_rate_cap`, frames a second, 10 to 1000, default 60. Stored as `frame_rate_cap` in the preferences file; a file without it reads 60. A number field on the Appearance page of the preferences sets it.
-- `FramePacer` (module `frame_pacer`) keeps the time the next frame is due. `ShellWindow::start_frame` sleeps until then, before the frame mark. A frame that starts late by less than one interval leaves the schedule as it is, so the next wait is shorter and the rate over many frames is the cap. After a gap of an interval or more the schedule starts again.
+- `FramePacer` (module `frame_pacer`) keeps the time the next frame is due. `ShellWindow::start_frame` sleeps until then, before the frame mark. A frame that starts late by less than one interval leaves the schedule as it is, so the next wait is shorter and the rate over many frames is the cap. After a gap of an interval or more the schedule starts again, and so it does when the due time is more than one interval away (the cap was raised).
+- The number field gives its value when typing ends or a drag is let go, so the preferences file is written once for an edit.
+- A preferences file whose `frame_rate_cap` is not a whole number from 10 to 1000 is refused, as a file with any other value outside its set is.
 
 ## Measured after
 
-A drape run of 958 frames with the cap at 60, release build with the feature, development machine:
+Two drape runs of the same scene, one after the other, with the same release build with the feature, on the development machine. Its display reported a refresh rate of 59 Hz. Each number is from one run.
 
-- Time between frames while the window drew without a pause (943 frames): median 16.54 ms, mean 16.67 ms, 99 % within 17.11 ms.
-- Frame work: mean 1.86 ms, median 1.54 ms. Unnamed time on the frame thread: 1.0 ms of 1,782.5 ms.
-- The file: 2.5 MB, 94 spans a frame, 265 columns in the frames table.
+| | Cap 60 (the default) | Cap 1000 |
+|---|---|---|
+| Frames | 1,064 | 1,071 |
+| Time between frames while the window drew without a pause, median | 16.54 ms | 16.66 ms |
+| The same, mean | 16.67 ms | 16.14 ms |
+| Frame work, mean | 1.74 ms | 19.62 ms |
+| `get_current_texture`, mean | 0.03 ms | 14.32 ms |
+| Frames whose work passed 16.7 ms | 3 | 345 |
+| Unnamed time on the frame thread | 1.0 ms of 1,855 ms | 0.5 ms of 21,011 ms |
+
+- On this display the window drew about 60 frames a second with and without the cap: without it, the wait for the next screen image held the rate. The cap moved the wait: at 60 the frame sleeps before its mark and the screen image is ready at once; at 1000 the frame waits inside `get_current_texture`, which counts as work.
+- An earlier profile, from a build before this work, had a median of 2.8 ms between frames in the same scene. These runs do not explain that rate, and no run here shows the cap lowering a frame rate. The pacer's tests cover the schedule on made-up times.
+- The file of the run at cap 60: 2.6 MB, 88 spans a frame, 264 columns in the frames table.
 
 ## Limits
 
 - The wait blocks the thread that also takes input, so an input event that arrives during the wait is seen one frame later. The render thread of the threading design removes this.
+- With a cap above the display's rate the wait for the screen image is inside the frame and counts as work, so the 16.7 ms check reads true for most frames. Subtract `get_current_texture`, or measure at a cap the display reaches.
 - What the toolkit does for a window event that draws no frame is not recorded. A resize reconfigured the surface in 7 and 9 ms in the trial run.
 - A frame's toolkit scopes hang under the event that led to the redraw, of which there are three kinds, so the frames table holds the toolkit's tree three times.
-- The window tests run the shell's frame directly, without the window's wrapper: they are not paced and record no toolkit scopes.
+- The window tests run the shell's frame directly, without the window's wrapper: they are not paced and record no toolkit scopes. Nothing tests `ShellWindow` itself; it runs only inside the toolkit's event loop.
+- The cap was run on Windows only.
 
 ## Calls made without the owner
 
-- The range of the cap (10 to 1000) and its place on the Appearance page.
+- Dependencies: the workspace dependency `profiling` (feature `profile-with-tracing`), optional in the interface crate, which brings `profiling-procmacros` and an edge from `profiling` to `tracing` into the lock file; and `tracing-subscriber` as an optional dependency of the interface crate. Until now only the executable listed `tracing-subscriber`.
+- Public items: `seamwright_ui::toolkit_timers` and `seamwright_ui::is_toolkit_timer` (with the feature only), and the field `Preferences::frame_rate_cap`.
+- The interface crate holds the layer, because the window that marks frames lives there. The executable adds the layer to its subscriber and filters the toolkit's spans out of the log.
 - Toolkit spans outside a frame are left out, to keep a frame's work the time of one redraw. Recording them needs a rule for what a frame's work is.
-- The interface crate holds the layer, because the window that marks frames lives there.
+- The wait for the cap is a sleep on the interface thread, before the frame's mark.
+- The range of the cap (10 to 1000, no "unlimited"), its place on the Appearance page, and that a file with a cap outside the range is refused.
+- One `Site` is made at run time and leaked for each place in the toolkit that makes a span.
+- CI runs the Rust gates as three jobs, each with only the setup its steps use.

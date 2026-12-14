@@ -186,3 +186,11 @@
 - Measured a drape run of 958 frames with the cap at 60: the median time between frames was 16.54 ms and the mean 16.67 ms while the window drew without a pause, and the frame thread's unnamed time was 1.0 ms of 1,782.5 ms. A run without the cap showed that the time the earlier profiles left unnamed was the wait for the next screen image (11,760 ms of the painter's 12,136 ms over 828 frames).
 - Split the Rust gates in CI into three jobs (`rust`, `rust-release`, `rust-profile`): as one job they passed the 45-minute limit on the Windows runner, where the tests took 24 minutes and the release build 11.
 - Wrote the frame rate lines of the architecture document and the project rules, the design note for the toolkit timers and the cap, and updated the scope-timer, interface and render skills.
+
+## 2026-12-14 — The frame rate cap measured against no cap, and the review's fixes
+
+- Corrects the section above. Its sentence on a run without the cap rests on a trial build that counted the time between frames as work, and it sets the capped rate against an earlier profile these runs do not explain. The dependency change is also larger than it says: `profiling` brings `profiling-procmacros` and an edge to `tracing` into the lock file, and the interface crate lists `tracing-subscriber` as an optional dependency.
+- Measured two drape runs of one scene with one build, on a display that reported 59 Hz. With the cap at 60 (1,064 frames) the median time between frames was 16.54 ms, the mean frame work 1.74 ms and the frame thread's unnamed time 1.0 ms of 1,855 ms. With the cap at 1000 (1,071 frames) the median was 16.66 ms: the wait for the next screen image (`get_current_texture`, 15,304 ms of the painter's 15,876 ms) held the rate and counted as frame work, mean 19.62 ms. The cap moved the wait out of the frame; these runs show no frame rate it lowered.
+- Started a frame at the first interface pass, where it had started at the toolkit's logic step: a window that is not shown runs that step alone, which marked a frame that never drew.
+- Made the frame rate field give its value when a drag is let go, and made a raised cap take effect at the next frame.
+- Gave each of the three Rust jobs in CI only the setup its steps use.
