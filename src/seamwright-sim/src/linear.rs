@@ -5,13 +5,20 @@
 //! Source: Shewchuk 1994, "An introduction to the conjugate gradient method without the
 //! agonizing pain", with the preconditioned form. The preconditioner is block symmetric
 //! Gauss-Seidel on the 3 by 3 blocks (Saad 2003, "Iterative Methods for Sparse Linear Systems",
-//! 2nd edition, section 10.2, SSOR with omega = 1): symmetric positive definite whenever the
-//! matrix is, so conjugate gradients stay valid; it needs only the inverses of the diagonal
-//! blocks, cannot break down as an incomplete factorisation can, and is deterministic.
+//! 2nd edition, section 10.2, SSOR with omega = 1) over a multicolour ordering of the rows
+//! (section 12.4): symmetric positive definite whenever the matrix is, so conjugate gradients
+//! stay valid; it needs only the inverses of the diagonal blocks, cannot break down as an
+//! incomplete factorisation can, and is deterministic. Rows of one colour share no block, so a
+//! sweep computes the rows of a colour in tasks.
 
 use std::sync::Arc;
 
 use glam::{DMat3, DVec3};
+use rayon::prelude::*;
+
+/// The fewest rows one task of a colour's sweep gets; a colour splits only while half of it holds
+/// at least this many.
+const ROWS_PER_TASK: usize = 256;
 
 /// The off-diagonal block positions of a matrix from vertex pairs given in either order, any number
 /// of times: each distinct pair once, smaller index first, ascending. Computed once per solver so a
@@ -34,16 +41,20 @@ pub(crate) struct BlockPattern {
     vertices: usize,
     /// The (row, column) pairs with row < column, sorted, one per stored off-diagonal block.
     pairs: Vec<(u32, u32)>,
-    /// Row `i` owns `lower[lower_start[i]..lower_start[i + 1]]`.
-    lower_start: Vec<usize>,
-    /// For each row, its neighbours of smaller index by ascending column: the column and the index
-    /// of the stored block, whose transpose is the block at that row and column.
-    lower: Vec<(u32, usize)>,
-    /// Row `i` owns `upper[upper_start[i]..upper_start[i + 1]]`.
-    upper_start: Vec<usize>,
-    /// For each row, its neighbours of larger index by ascending column: the column and the index
-    /// of the stored block at that row and column.
-    upper: Vec<(u32, usize)>,
+    /// The rows of each colour, ascending. The colouring is greedy in row order: each row takes
+    /// the smallest colour that none of its neighbours of smaller index has, so no stored pair
+    /// joins two rows of one colour.
+    colours: Vec<Vec<u32>>,
+    /// Row `i` owns `earlier[earlier_start[i]..earlier_start[i + 1]]`.
+    earlier_start: Vec<usize>,
+    /// For each row, its neighbours of a smaller colour by ascending column: the column, the
+    /// index of the stored block, and whether the block at that row and column is the transpose
+    /// of the stored one.
+    earlier: Vec<(u32, usize, bool)>,
+    /// Row `i` owns `later[later_start[i]..later_start[i + 1]]`.
+    later_start: Vec<usize>,
+    /// For each row, its neighbours of a larger colour by ascending column, as in `earlier`.
+    later: Vec<(u32, usize, bool)>,
 }
 
 /// The position of one block of a matrix.
@@ -62,45 +73,77 @@ impl BlockPattern {
     /// come from `sorted_pairs`: ascending, each pair once with the smaller index first. The diagonal
     /// is always present.
     pub(crate) fn new(vertices: usize, pairs: Vec<(u32, u32)>) -> BlockPattern {
-        let mut lower_start = vec![0usize; vertices + 1];
-        let mut upper_start = vec![0usize; vertices + 1];
+        // Each row's neighbours by ascending column. Pairs are sorted by (row, column), so a row
+        // meets its neighbours of smaller index, whose block is the transpose of the stored one,
+        // before those of larger index, each run ascending.
+        let mut start = vec![0usize; vertices + 1];
         for &(i, j) in &pairs {
-            upper_start[i as usize + 1] += 1;
-            lower_start[j as usize + 1] += 1;
+            start[i as usize + 1] += 1;
+            start[j as usize + 1] += 1;
         }
         for i in 0..vertices {
-            lower_start[i + 1] += lower_start[i];
-            upper_start[i + 1] += upper_start[i];
+            start[i + 1] += start[i];
         }
-        let mut lower = vec![(0, 0); pairs.len()];
-        let mut upper = vec![(0, 0); pairs.len()];
-        let mut lower_next = lower_start.clone();
-        let mut upper_next = upper_start.clone();
-        // Pairs are sorted by (row, column), so each row's entries fill in ascending column order.
+        let mut neighbours = vec![(0u32, 0usize, false); 2 * pairs.len()];
+        let mut next = start.clone();
         for (index, &(i, j)) in pairs.iter().enumerate() {
-            upper[upper_next[i as usize]] = (j, index);
-            upper_next[i as usize] += 1;
-            lower[lower_next[j as usize]] = (i, index);
-            lower_next[j as usize] += 1;
+            neighbours[next[i as usize]] = (j, index, false);
+            next[i as usize] += 1;
+            neighbours[next[j as usize]] = (i, index, true);
+            next[j as usize] += 1;
         }
+        let mut colour = vec![0usize; vertices];
+        let mut colours: Vec<Vec<u32>> = Vec::new();
+        for row in 0..vertices {
+            let mut taken = vec![false; colours.len()];
+            for &(column, _, _) in &neighbours[start[row]..start[row + 1]] {
+                if (column as usize) < row {
+                    taken[colour[column as usize]] = true;
+                }
+            }
+            let free = taken.iter().position(|taken| !taken);
+            colour[row] = free.unwrap_or(colours.len());
+            if free.is_none() {
+                colours.push(Vec::new());
+            }
+            colours[colour[row]].push(row as u32);
+        }
+        let mut earlier_start = Vec::with_capacity(vertices + 1);
+        let mut later_start = Vec::with_capacity(vertices + 1);
+        let mut earlier = Vec::with_capacity(pairs.len());
+        let mut later = Vec::with_capacity(pairs.len());
+        for row in 0..vertices {
+            earlier_start.push(earlier.len());
+            later_start.push(later.len());
+            for &entry in &neighbours[start[row]..start[row + 1]] {
+                if colour[entry.0 as usize] < colour[row] {
+                    earlier.push(entry);
+                } else {
+                    later.push(entry);
+                }
+            }
+        }
+        earlier_start.push(earlier.len());
+        later_start.push(later.len());
         BlockPattern {
             vertices,
             pairs,
-            lower_start,
-            lower,
-            upper_start,
-            upper,
+            colours,
+            earlier_start,
+            earlier,
+            later_start,
+            later,
         }
     }
 
-    /// The entries of `lower` that row `row` owns.
-    fn lower_of(&self, row: usize) -> std::ops::Range<usize> {
-        self.lower_start[row]..self.lower_start[row + 1]
+    /// The entries of `earlier` that row `row` owns.
+    fn earlier_of(&self, row: usize) -> std::ops::Range<usize> {
+        self.earlier_start[row]..self.earlier_start[row + 1]
     }
 
-    /// The entries of `upper` that row `row` owns.
-    fn upper_of(&self, row: usize) -> std::ops::Range<usize> {
-        self.upper_start[row]..self.upper_start[row + 1]
+    /// The entries of `later` that row `row` owns.
+    fn later_of(&self, row: usize) -> std::ops::Range<usize> {
+        self.later_start[row]..self.later_start[row + 1]
     }
 
     /// The position of the block at block row `row` and block column `column`. Panics when the
@@ -203,74 +246,99 @@ struct RowBlock {
     block: DMat3,
 }
 
-/// The block symmetric Gauss-Seidel preconditioner of a matrix with diagonal blocks D, strictly
-/// lower blocks L and strictly upper blocks U = L^T: M = (D + L) D^-1 (D + U). Applying M^-1 is a
-/// forward block sweep then a backward block sweep.
+/// The block symmetric Gauss-Seidel preconditioner of a matrix on a multicolour ordering of its
+/// rows. With the rows taken colour by colour, D the diagonal blocks, L the blocks at columns of
+/// an earlier colour and U = L^T those at columns of a later colour, M = (D + L) D^-1 (D + U).
+/// Applying M^-1 is a forward block sweep over the colours, then a backward one.
 ///
 /// It holds the off-diagonal blocks in row order, each beside its column, so a sweep reads one
 /// run of memory and transposes nothing: a copy made for one solve, since the matrix stores each
 /// pair once.
 pub(crate) struct SymmetricGaussSeidel {
-    /// Where the blocks of the matrix sit, with each row's share of `lower` and `upper`.
+    /// Where the blocks of the matrix sit, with the colours and each row's share of `earlier`
+    /// and `later`.
     pattern: Arc<BlockPattern>,
     /// The inverse of each diagonal block.
     inverse: Vec<DMat3>,
-    /// Each row's blocks of smaller column by ascending column, in the order of the pattern's
-    /// `lower`.
-    lower: Vec<RowBlock>,
-    /// Each row's blocks of larger column by ascending column, in the order of the pattern's
-    /// `upper`.
-    upper: Vec<RowBlock>,
+    /// Each row's blocks at columns of an earlier colour, in the order of the pattern's
+    /// `earlier`.
+    earlier: Vec<RowBlock>,
+    /// Each row's blocks at columns of a later colour, in the order of the pattern's `later`.
+    later: Vec<RowBlock>,
 }
 
 impl SymmetricGaussSeidel {
     /// The preconditioner of `matrix`.
     pub(crate) fn new(matrix: &BlockMatrix) -> SymmetricGaussSeidel {
         let pattern = Arc::clone(&matrix.pattern);
-        let lower = pattern
-            .lower
-            .iter()
-            .map(|&(column, index)| RowBlock {
-                column,
-                block: matrix.blocks[index].transpose(),
-            })
-            .collect();
-        let upper = pattern
-            .upper
-            .iter()
-            .map(|&(column, index)| RowBlock {
-                column,
-                block: matrix.blocks[index],
-            })
-            .collect();
+        let copy = |entries: &[(u32, usize, bool)]| -> Vec<RowBlock> {
+            entries
+                .iter()
+                .map(|&(column, index, transposed)| {
+                    let stored = matrix.blocks[index];
+                    RowBlock {
+                        column,
+                        block: if transposed {
+                            stored.transpose()
+                        } else {
+                            stored
+                        },
+                    }
+                })
+                .collect()
+        };
+        let earlier = copy(&pattern.earlier);
+        let later = copy(&pattern.later);
         let inverse = matrix.diagonal.iter().map(|d| d.inverse()).collect();
         SymmetricGaussSeidel {
             pattern,
             inverse,
-            lower,
-            upper,
+            earlier,
+            later,
         }
     }
 
-    /// Writes `M^-1 r` into `z`.
+    /// Writes `M^-1 r` into `z`. The rows of a colour read only rows of other colours, so they
+    /// are computed in tasks into a buffer and copied into `z` by the calling thread: the result
+    /// does not depend on the number of workers.
     pub(crate) fn apply(&self, r: &[DVec3], z: &mut [DVec3]) {
-        let n = r.len();
         let pattern = &*self.pattern;
-        // Forward sweep: solve (D + L) u = r, storing u in z.
-        for i in 0..n {
-            let mut sum = r[i];
-            for entry in &self.lower[pattern.lower_of(i)] {
-                sum -= entry.block * z[entry.column as usize];
+        let mut values: Vec<DVec3> = Vec::new();
+        // Forward sweep: solve (D + L) u = r colour by colour, storing u in z.
+        for rows in &pattern.colours {
+            let solved: &[DVec3] = z;
+            rows.par_iter()
+                .with_min_len(ROWS_PER_TASK)
+                .map(|&row| {
+                    let i = row as usize;
+                    let mut sum = r[i];
+                    for entry in &self.earlier[pattern.earlier_of(i)] {
+                        sum -= entry.block * solved[entry.column as usize];
+                    }
+                    self.inverse[i] * sum
+                })
+                .collect_into_vec(&mut values);
+            for (&row, value) in rows.iter().zip(&values) {
+                z[row as usize] = *value;
             }
-            z[i] = self.inverse[i] * sum;
         }
-        // Backward sweep: z = u - D^-1 U z, from the last row up.
-        for i in (0..n).rev() {
-            let mut sum = DVec3::ZERO;
-            for entry in &self.upper[pattern.upper_of(i)] {
-                sum += entry.block * z[entry.column as usize];
+        // Backward sweep: z = u - D^-1 U z, from the last colour to the first.
+        for rows in pattern.colours.iter().rev() {
+            let solved: &[DVec3] = z;
+            rows.par_iter()
+                .with_min_len(ROWS_PER_TASK)
+                .map(|&row| {
+                    let i = row as usize;
+                    let mut sum = DVec3::ZERO;
+                    for entry in &self.later[pattern.later_of(i)] {
+                        sum += entry.block * solved[entry.column as usize];
+                    }
+                    solved[i] - self.inverse[i] * sum
+                })
+                .collect_into_vec(&mut values);
+            for (&row, value) in rows.iter().zip(&values) {
+                z[row as usize] = *value;
             }
-            z[i] -= self.inverse[i] * sum;
         }
     }
 }
