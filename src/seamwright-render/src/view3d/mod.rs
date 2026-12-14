@@ -10,6 +10,7 @@ mod gizmo;
 mod gpu;
 mod navigate;
 mod pick;
+mod thread;
 
 pub use camera::Camera;
 pub use gizmo::{
@@ -24,3 +25,4 @@ pub use navigate::{
     orbit_pivot, pan, side_camera, zoom,
 };
 pub use pick::{ClothHit, first_hit, pick, pick_cloth, selection_centre};
+pub use thread::{RenderLink, RenderThread};
