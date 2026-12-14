@@ -337,6 +337,11 @@ fn frames_that_are_never_submitted_do_not_end_the_timing() {
     for _ in 0..2 * SLOTS {
         draw(&SKIPPED);
     }
+    // The device finishes the submitted frames, so their read-back buffers are mapped and free.
+    // An adapter that maps a buffer only when the device is polled would leave every buffer
+    // waiting here, and the timer would drop the next frame for a reason this test is not about.
+    let polled = device.poll(wgpu::PollType::wait_indefinitely());
+    assert!(polled.is_ok(), "device poll failed");
     draw(&AFTER);
     read_back(&device, &queue, &timer, &target);
     let text = session.finish().unwrap();
