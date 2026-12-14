@@ -652,41 +652,52 @@ impl View3dRenderer {
         seamwright_prof::scope!(crate::prof::RENDER, "upload");
         self.display = scene.display;
         let wireframe = scene.display == DisplayMode::Wireframe;
-        let mut meshes = solid_meshes(scene);
-        let cloths = cloth_meshes(scene);
-        let (faces, cloth_faces) = if wireframe {
-            (Vec::new(), Vec::new())
-        } else {
-            (solid_bytes(&meshes), solid_bytes(&cloths))
+        let mut meshes = {
+            seamwright_prof::scope!(crate::prof::RENDER, "upload.meshes");
+            solid_meshes(scene)
         };
+        let cloths = {
+            seamwright_prof::scope!(crate::prof::RENDER, "upload.normals");
+            cloth_meshes(scene)
+        };
+        let (faces, cloth_faces, edges, scene_lines, lines, triangles) = {
+            seamwright_prof::scope!(crate::prof::RENDER, "upload.bytes");
+            let (faces, cloth_faces) = if wireframe {
+                (Vec::new(), Vec::new())
+            } else {
+                (solid_bytes(&meshes), solid_bytes(&cloths))
+            };
+            let edges = if wireframe {
+                meshes.extend(cloths);
+                wire_bytes(&meshes)
+            } else {
+                Vec::new()
+            };
+            let mut scene_lines = Vec::new();
+            let line_colour = Rgba(colour_bytes(PIN_COLOUR));
+            for line in &scene.lines {
+                push_flat(&mut scene_lines, line.from, line_colour);
+                push_flat(&mut scene_lines, line.to, line_colour);
+            }
+            let mut lines = Vec::new();
+            for line in &scene.gizmo.lines {
+                push_flat(&mut lines, line.from, line.colour);
+                push_flat(&mut lines, line.to, line.colour);
+            }
+            let mut triangles = Vec::new();
+            for triangle in &scene.gizmo.triangles {
+                for corner in triangle.corners {
+                    push_flat(&mut triangles, corner, triangle.colour);
+                }
+            }
+            (faces, cloth_faces, edges, scene_lines, lines, triangles)
+        };
+        seamwright_prof::scope!(crate::prof::RENDER, "upload.write");
         self.solids.write(device, queue, &faces);
         self.cloths.write(device, queue, &cloth_faces);
-        let edges = if wireframe {
-            meshes.extend(cloths);
-            wire_bytes(&meshes)
-        } else {
-            Vec::new()
-        };
         self.wires.write(device, queue, &edges);
-        let mut scene_lines = Vec::new();
-        let line_colour = Rgba(colour_bytes(PIN_COLOUR));
-        for line in &scene.lines {
-            push_flat(&mut scene_lines, line.from, line_colour);
-            push_flat(&mut scene_lines, line.to, line_colour);
-        }
         self.lines.write(device, queue, &scene_lines);
-        let mut lines = Vec::new();
-        for line in &scene.gizmo.lines {
-            push_flat(&mut lines, line.from, line.colour);
-            push_flat(&mut lines, line.to, line.colour);
-        }
         self.gizmo_lines.write(device, queue, &lines);
-        let mut triangles = Vec::new();
-        for triangle in &scene.gizmo.triangles {
-            for corner in triangle.corners {
-                push_flat(&mut triangles, corner, triangle.colour);
-            }
-        }
         self.gizmo_triangles.write(device, queue, &triangles);
     }
 

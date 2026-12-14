@@ -303,3 +303,62 @@ Open after this part:
 - A step of the small scene takes 8.4 to 10.4 ms and real time needs 4.17 ms; the linear solve is the larger half of a step and runs on one thread.
 - Unverified: whether tasks pay for the matrix product, the sweeps or the line-search energies on cloth of 27,000 vertices and more.
 - The loops in tasks slow down with the machine's load far more than the one-thread code does: two of nine large-scene runs of builds with loops in tasks fell behind their neighbours by half or more.
+
+### Before the render thread
+
+The build is the release build with the feature `profile` at the final code of the solver part, with scopes added inside the cloth build of the 3D view and inside the upload; nothing else differs. Three runs of each scene, small and large in turn. Each column is one run; a scope's cell is its sum in milliseconds and its number of calls, over the span from the start of the first solver step to the end of the 645th (small scene) or the 150th (large scene).
+
+Small scene:
+
+| Sum in ms and calls | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Other programs, processors | 8.31 | 9.68 | 7.88 |
+| Length of the span, s | 6.79 | 7.43 | 5.67 |
+| Frames | 407 | 445 | 340 |
+| Window thread, median work in a frame | 1.68 | 1.59 | 1.58 |
+| Frames over 16.7 ms | 0 | 0 | 0 |
+| `interface` | 403.9 / 407 | 344.7 / 445 | 265.2 / 340 |
+| `view3d.scene` | 29.5 / 407 | 25.2 / 445 | 20.8 / 340 |
+| `view3d.cloth_build` | 28.6 / 401 | 24.5 / 425 | 20.3 / 339 |
+| `view3d.geometry` | 7.9 / 401 | 7.0 / 425 | 5.7 / 339 |
+| `sim.piece_cloths` | 13.4 / 401 | 11.4 / 425 | 9.3 / 339 |
+| `view3d.cloth_lists` | 6.2 / 401 | 4.9 / 425 | 4.4 / 339 |
+| `view3d.pin_places` | 0.4 / 401 | 0.4 / 425 | 0.3 / 339 |
+| `view3d.prepare` | 49.0 / 407 | 48.5 / 445 | 39.6 / 341 |
+| `upload` | 44.2 / 401 | 43.8 / 425 | 35.9 / 339 |
+| `upload.meshes` | 1.1 / 401 | 1.1 / 425 | 0.9 / 339 |
+| `upload.normals` | 4.7 / 401 | 4.6 / 425 | 3.6 / 339 |
+| `upload.bytes` | 18.5 / 401 | 17.3 / 425 | 15.2 / 339 |
+| `upload.write` | 19.4 / 401 | 20.3 / 425 | 15.9 / 339 |
+| the wait for the next screen image | 15.4 / 407 | 14.5 / 445 | 10.8 / 341 |
+| `solver.step` | 6788.5 / 645 | 7422.1 / 645 | 5662.8 / 645 |
+
+Large scene:
+
+| Sum in ms and calls | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Other programs, processors | 7.50 | 7.82 | 7.78 |
+| Length of the span, s | 12.62 | 14.40 | 12.73 |
+| Frames | 758 | 865 | 765 |
+| Window thread, median work in a frame | 1.34 | 1.45 | 1.42 |
+| Frames over 16.7 ms | 0 | 0 | 0 |
+| `interface` | 578.8 / 758 | 655.3 / 865 | 578.0 / 765 |
+| `view3d.scene` | 44.1 / 758 | 44.0 / 865 | 43.6 / 765 |
+| `view3d.cloth_build` | 43.4 / 150 | 43.3 / 150 | 43.0 / 150 |
+| `view3d.geometry` | 2.5 / 150 | 2.5 / 150 | 2.6 / 150 |
+| `sim.piece_cloths` | 26.1 / 150 | 25.9 / 150 | 26.2 / 150 |
+| `view3d.cloth_lists` | 14.3 / 150 | 14.3 / 150 | 13.7 / 150 |
+| `view3d.pin_places` | 0.2 / 150 | 0.2 / 150 | 0.2 / 150 |
+| `view3d.prepare` | 183.6 / 759 | 182.4 / 865 | 181.4 / 766 |
+| `upload` | 173.2 / 150 | 171.4 / 150 | 172.0 / 150 |
+| `upload.meshes` | 0.4 / 150 | 0.4 / 150 | 0.4 / 150 |
+| `upload.normals` | 13.9 / 150 | 13.6 / 150 | 12.4 / 150 |
+| `upload.bytes` | 85.2 / 150 | 81.2 / 150 | 82.7 / 150 |
+| `upload.write` | 66.5 / 150 | 68.5 / 150 | 69.8 / 150 |
+| the wait for the next screen image | 24.9 / 759 | 29.0 / 865 | 25.7 / 766 |
+| `solver.step` | 12618.3 / 150 | 14398.6 / 150 | 12722.8 / 150 |
+
+- The window thread's cost of a new snapshot, `(sum(view3d.cloth_build) + sum(upload)) / calls(upload)`: 0.18, 0.16, 0.17 ms in the small scene and 1.44, 1.43, 1.43 ms in the large scene.
+- In the large scene the upload is four fifths of that cost, and inside it the byte vectors and the writes into the buffers take nine tenths; the cloth build is one fifth, three fifths of it reading the piece cloths out of the document.
+- No frame of these spans passed 16.7 ms. The wait for the next screen image reads 0.03 ms a frame in these runs; the runs of "The scenes and the machine" read about 6 ms. The cause was not looked for (inferred: the screen was off during these runs, so nothing waited for it).
+- The solver steps of these runs are steps of the solver part's final code: 5.7 to 7.4 s for the 645 steps of the small scene (8.8 to 11.5 ms a step) and 12.6 to 14.4 s for the first 150 steps of the large scene (84 to 96 ms a step), with other programs using 7.5 to 9.7 processors.

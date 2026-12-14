@@ -274,3 +274,38 @@ fn a_snapshot_of_another_mesh_is_not_drawn() {
     let (cloths, ..) = layer.build(document, &nobody, Some(&snapshot(lifted.clone())));
     assert_eq!(cloths[0].positions, lifted);
 }
+
+/// A frame that rebuilds the scene of a piece records the parts of the cloth build one level
+/// below the cloth build, which sits one level below the scene scope. The new piece is the
+/// selection, so clearing the selection is the change that rebuilds the scene. Only the lines of
+/// the thread that marks the frame are read: tests that run beside this one draw shells of their
+/// own.
+#[cfg(feature = "profile")]
+#[test]
+fn a_scene_build_records_the_parts_of_the_cloth_build() {
+    let mut shell = shell_with_piece();
+    assert_eq!(selected(&shell), vec![the_piece(&shell)]);
+    let session = seamwright_prof::start(seamwright_prof::SessionConfig {
+        groups: Some(vec!["ui".to_owned()]),
+        ..seamwright_prof::SessionConfig::default()
+    });
+    seamwright_prof::frame!();
+    shell.select(&[]);
+    let text = session.finish().unwrap();
+    let depth = |name: &str| {
+        let head = format!("{name} ui ");
+        let line = text
+            .lines()
+            .skip_while(|line| !line.starts_with("# summary"))
+            .skip(1)
+            .take_while(|line| !line.is_empty() && !line.starts_with("  ["))
+            .find(|line| line.trim_start().starts_with(&head))
+            .unwrap_or_else(|| panic!("no summary line for {name}"));
+        line.len() - line.trim_start().len()
+    };
+    let scene = depth("view3d.scene");
+    assert_eq!(depth("view3d.cloth_build"), scene + 2);
+    for part in ["view3d.geometry", "view3d.cloth_lists", "view3d.pin_places"] {
+        assert_eq!(depth(part), scene + 4, "{part}");
+    }
+}

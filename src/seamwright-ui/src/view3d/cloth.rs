@@ -68,73 +68,87 @@ impl ClothLayer {
         selection: &Selection,
         snapshot: Option<&Snapshot>,
     ) -> (Vec<SceneCloth>, Vec<ScenePin>, Vec<SceneLine>) {
-        let geometry = PatternGeometry::build(document);
+        seamwright_prof::scope!(UI, "view3d.cloth_build");
+        let geometry = {
+            seamwright_prof::scope!(UI, "view3d.geometry");
+            PatternGeometry::build(document)
+        };
         let built = piece_cloths(document, &geometry, &mut self.meshes);
-        self.meshes_built = built
-            .iter()
-            .map(|cloth| (cloth.piece, Arc::clone(&cloth.mesh)))
-            .collect();
-        self.locked = built
-            .iter()
-            .filter(|cloth| {
-                document
-                    .object(cloth.piece)
-                    .and_then(|object| PieceView::read(object).ok())
-                    .is_some_and(|view| view.locked)
-            })
-            .map(|cloth| cloth.piece)
-            .collect();
-        let drawn: Vec<_> = built
-            .into_iter()
-            .map(|mut cloth| {
-                let running = snapshot
-                    .and_then(|snapshot| snapshot.pieces.iter().find(|(id, _)| *id == cloth.piece))
-                    .filter(|(_, positions)| positions.len() == cloth.positions.len())
-                    .map(|(_, positions)| positions.clone());
-                if let Some(positions) = running {
-                    cloth.positions = positions;
-                }
-                cloth
-            })
-            .collect();
-        self.cloths = drawn
-            .iter()
-            .map(|cloth| {
-                let scene = SceneCloth {
-                    positions: cloth.positions.clone(),
-                    triangles: cloth.mesh.triangles.clone(),
-                    selected: selection.contains(cloth.piece),
-                };
-                (cloth.piece, scene)
-            })
-            .collect();
-        let places = pin_places(document, &drawn);
-        self.pins = places
-            .iter()
-            .filter_map(|placed| {
-                let marker = SolidShape::Sphere {
-                    radius: PIN_RADIUS_MM,
-                };
-                let solid = Solid::new(marker, placed.place, DVec3::ZERO, 1.0).ok()?;
-                Some((placed.pin, placed.place, solid))
-            })
-            .collect();
-        let pins = self
-            .pins
-            .iter()
-            .map(|(id, at, _)| ScenePin {
-                at: *at,
-                selected: selection.contains(*id),
-            })
-            .collect();
-        let lines = places
-            .iter()
-            .map(|placed| SceneLine {
-                from: placed.spot,
-                to: placed.place,
-            })
-            .collect();
-        let cloths = self.cloths.iter().map(|(_, cloth)| cloth.clone()).collect();
+        let (drawn, cloths) = {
+            seamwright_prof::scope!(UI, "view3d.cloth_lists");
+            self.meshes_built = built
+                .iter()
+                .map(|cloth| (cloth.piece, Arc::clone(&cloth.mesh)))
+                .collect();
+            self.locked = built
+                .iter()
+                .filter(|cloth| {
+                    document
+                        .object(cloth.piece)
+                        .and_then(|object| PieceView::read(object).ok())
+                        .is_some_and(|view| view.locked)
+                })
+                .map(|cloth| cloth.piece)
+                .collect();
+            let drawn: Vec<_> = built
+                .into_iter()
+                .map(|mut cloth| {
+                    let running = snapshot
+                        .and_then(|snapshot| {
+                            snapshot.pieces.iter().find(|(id, _)| *id == cloth.piece)
+                        })
+                        .filter(|(_, positions)| positions.len() == cloth.positions.len())
+                        .map(|(_, positions)| positions.clone());
+                    if let Some(positions) = running {
+                        cloth.positions = positions;
+                    }
+                    cloth
+                })
+                .collect();
+            self.cloths = drawn
+                .iter()
+                .map(|cloth| {
+                    let scene = SceneCloth {
+                        positions: cloth.positions.clone(),
+                        triangles: cloth.mesh.triangles.clone(),
+                        selected: selection.contains(cloth.piece),
+                    };
+                    (cloth.piece, scene)
+                })
+                .collect();
+            let cloths = self.cloths.iter().map(|(_, cloth)| cloth.clone()).collect();
+            (drawn, cloths)
+        };
+        let (pins, lines) = {
+            seamwright_prof::scope!(UI, "view3d.pin_places");
+            let places = pin_places(document, &drawn);
+            self.pins = places
+                .iter()
+                .filter_map(|placed| {
+                    let marker = SolidShape::Sphere {
+                        radius: PIN_RADIUS_MM,
+                    };
+                    let solid = Solid::new(marker, placed.place, DVec3::ZERO, 1.0).ok()?;
+                    Some((placed.pin, placed.place, solid))
+                })
+                .collect();
+            let pins = self
+                .pins
+                .iter()
+                .map(|(id, at, _)| ScenePin {
+                    at: *at,
+                    selected: selection.contains(*id),
+                })
+                .collect();
+            let lines = places
+                .iter()
+                .map(|placed| SceneLine {
+                    from: placed.spot,
+                    to: placed.place,
+                })
+                .collect();
+            (pins, lines)
+        };
         (cloths, pins, lines)
     }
 
