@@ -38,6 +38,15 @@ pub use on::{
 /// ```
 pub const ENABLED: bool = cfg!(feature = "profile");
 
+/// The number of the profile file format, written in the file's first line.
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(seamwright_prof::FORMAT_VERSION, 1);
+/// ```
+pub const FORMAT_VERSION: u32 = 1;
+
 /// The span budget of a session that names none: the most spans kept in memory before the spans
 /// of the fastest finished frames are folded into the totals and dropped. A span takes 24 bytes.
 ///

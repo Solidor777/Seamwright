@@ -7,14 +7,19 @@
 //! span is kept only when its guard's generation is still the running one, so nothing recorded
 //! for one session reaches the next.
 
+mod aggregate;
+mod fold;
 mod write;
 
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 use std::time::Instant;
 
+use self::aggregate::Aggregator;
+use self::fold::{Piece, Split, remove};
+use self::write::Header;
 use crate::SessionConfig;
 
 /// The environment variable that lists the groups to record, comma-separated. Unset, empty or
@@ -26,6 +31,15 @@ const OUTPUT_VARIABLE: &str = "SEAMWRIGHT_PROFILE_OUT";
 
 /// The profile file used when `OUTPUT_VARIABLE` is unset, relative to the current directory.
 const DEFAULT_OUTPUT: [&str; 3] = ["debug", "dumps", "profile.txt"];
+
+/// How many scopes the measurement of the cost of one scope times.
+const COST_SAMPLES: u32 = 20_000;
+
+/// The group of the scopes that the cost measurement times.
+static COST_GROUP: Group = Group::new("prof");
+
+/// The site of the scopes that the cost measurement times.
+static COST_SITE: Site = Site::new("scope_cost");
 
 /// The generation of the running session; 0 while none runs. A scope reads this first, so a
 /// build that is not recording pays one atomic read per scope.
@@ -81,19 +95,15 @@ pub(crate) struct Track {
     pub(crate) spans: Vec<Span>,
 }
 
-/// Everything a session recorded, ready to be written.
+/// The names and the kept spans of a session, ready to be written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Dump {
     /// The group and scope name of every name id.
     pub(crate) names: Vec<(String, String)>,
     /// The tracks. When the session has frames, the thread that marked them is first.
     pub(crate) tracks: Vec<Track>,
-    /// The start of every frame, nanoseconds.
-    pub(crate) frames: Vec<u64>,
     /// When the session started, nanoseconds.
     pub(crate) started_ns: u64,
-    /// When the dump was taken, nanoseconds.
-    pub(crate) ended_ns: u64,
 }
 
 /// A timer group: a name, and whether the running session records it.
@@ -204,8 +214,10 @@ impl Site {
 struct ThreadShared {
     /// The thread's name with white space replaced, or `thread-N` for an unnamed thread.
     name: String,
-    /// When the oldest scope still open at depth 0 on this thread opened, nanoseconds;
-    /// `u64::MAX` when none is open.
+    /// When the scope open at depth 0 on this thread opened, nanoseconds: `u64::MAX` when none
+    /// is open, and 0 while one is opening and its start is not read yet. The frame thread reads
+    /// this to tell which frames can gain no more spans, so the 0 is stored before the clock is
+    /// read and `u64::MAX` after the span is in the buffer.
     oldest_open_ns: AtomicU64,
     /// The spans of scopes that have closed, in closing order.
     spans: Mutex<Vec<Span>>,
@@ -246,6 +258,14 @@ thread_local! {
     static LOCAL: Local = Local::register();
 }
 
+/// Where the spans of a gathered track came from.
+enum Source {
+    /// A thread's buffer.
+    Thread(Arc<ThreadShared>),
+    /// The named track of this index in `State::tracks`.
+    Named(usize),
+}
+
 /// What the running session has gathered apart from the thread buffers.
 struct State {
     /// The session's generation.
@@ -254,6 +274,8 @@ struct State {
     config: SessionConfig,
     /// When the session started, nanoseconds.
     started_ns: u64,
+    /// The measured cost of one recorded scope, nanoseconds.
+    scope_cost_ns: u64,
     /// The group and scope name of every name id.
     names: Vec<(&'static str, &'static str)>,
     /// The id of every group and scope name pair.
@@ -262,6 +284,10 @@ struct State {
     seen: BTreeSet<&'static str>,
     /// The start of every frame, nanoseconds.
     frames: Vec<u64>,
+    /// For every frame, whether its spans were folded and dropped to stay inside the budget.
+    dropped: Vec<bool>,
+    /// The frames folded so far: the dropped ones.
+    aggregator: Aggregator,
     /// The thread that marked the first frame.
     frame_thread: Option<Arc<ThreadShared>>,
     /// The spans recorded on named tracks, by track name, in first-use order.
@@ -269,6 +295,24 @@ struct State {
 }
 
 impl State {
+    /// The state of a session that starts now.
+    fn new(generation: u32, config: SessionConfig, scope_cost_ns: u64) -> State {
+        State {
+            generation,
+            config,
+            started_ns: now_ns(),
+            scope_cost_ns,
+            names: Vec::new(),
+            ids: HashMap::new(),
+            seen: BTreeSet::new(),
+            frames: Vec::new(),
+            dropped: Vec::new(),
+            aggregator: Aggregator::new(),
+            frame_thread: None,
+            tracks: Vec::new(),
+        }
+    }
+
     /// Whether the session records the group named `name`.
     fn wants(&self, name: &str) -> bool {
         match &self.config.groups {
@@ -288,56 +332,160 @@ impl State {
         id
     }
 
-    /// What the session has recorded so far. With `take` the thread buffers are emptied;
-    /// without it they are copied.
-    fn dump(&self, take: bool) -> Dump {
-        let threads = lock(&THREADS);
+    /// How many spans the session holds in the thread buffers and the named tracks.
+    fn buffered(&self) -> usize {
+        let threads: usize = lock(&THREADS)
+            .iter()
+            .map(|thread| lock(&thread.spans).len())
+            .sum();
+        threads
+            + self
+                .tracks
+                .iter()
+                .map(|(_, spans)| spans.len())
+                .sum::<usize>()
+    }
+
+    /// The spans recorded so far as tracks, each sorted by start and then depth, and where each
+    /// track came from. When the session has frames, the frame thread is first. With `take` the
+    /// thread buffers are emptied; without it they are copied.
+    fn gather(&self, take: bool) -> (Vec<Track>, Vec<Source>) {
         let mut tracks = Vec::new();
-        let mut frame_track = None;
-        for thread in threads.iter() {
-            let mut buffer = lock(&thread.spans);
-            let spans = if take {
-                std::mem::take(&mut *buffer)
-            } else {
-                buffer.clone()
-            };
+        let mut sources = Vec::new();
+        for thread in lock(&THREADS).iter() {
             let marks_frames = self
                 .frame_thread
                 .as_ref()
                 .is_some_and(|marker| Arc::ptr_eq(marker, thread));
-            if marks_frames {
-                frame_track = Some(tracks.len());
-            } else if spans.is_empty() {
+            let spans = {
+                let mut buffer = lock(&thread.spans);
+                if take {
+                    std::mem::take(&mut *buffer)
+                } else {
+                    buffer.clone()
+                }
+            };
+            if !marks_frames && spans.is_empty() {
                 continue;
             }
-            tracks.push(Track {
-                name: thread.name.clone(),
-                spans,
-            });
+            let at = if marks_frames { 0 } else { tracks.len() };
+            tracks.insert(
+                at,
+                Track {
+                    name: thread.name.clone(),
+                    spans,
+                },
+            );
+            sources.insert(at, Source::Thread(Arc::clone(thread)));
         }
-        if let Some(at) = frame_track {
-            tracks[..=at].rotate_right(1);
-        }
-        for (name, spans) in &self.tracks {
+        for (index, (name, spans)) in self.tracks.iter().enumerate() {
             tracks.push(Track {
                 name: (*name).to_owned(),
                 spans: spans.clone(),
             });
+            sources.push(Source::Named(index));
         }
         for track in &mut tracks {
             track.spans.sort_by_key(|span| (span.start_ns, span.depth));
         }
-        Dump {
+        (tracks, sources)
+    }
+
+    /// Folds the fastest frames that can gain no more spans and removes their spans, until the
+    /// session holds at most half its span budget. A frame can gain no more spans when it ended
+    /// before every thread's open top-level scope started.
+    fn trim(&mut self) {
+        // Read before the buffers are taken: a top-level scope that closes in between is then
+        // still counted as open, and its frame is kept.
+        let limit = lock(&THREADS)
+            .iter()
+            .map(|thread| thread.oldest_open_ns.load(Ordering::SeqCst))
+            .min()
+            .unwrap_or(u64::MAX);
+        let (mut tracks, sources) = self.gather(true);
+        let mut left: usize = tracks.iter().map(|track| track.spans.len()).sum();
+        let split = Split::new(&tracks, &self.frames, self.frame_thread.is_some());
+        let mut candidates: Vec<usize> = (0..self.frames.len().saturating_sub(1))
+            .filter(|index| !self.dropped[*index] && self.frames[index + 1] <= limit)
+            .collect();
+        candidates.sort_by_key(|index| (split.work_ns(*index), *index));
+        let mut gone: Vec<Piece> = Vec::new();
+        for index in candidates {
+            if left <= self.config.span_budget / 2 {
+                break;
+            }
+            split.fold_frame(&mut self.aggregator, index, self.frames[index + 1]);
+            self.dropped[index] = true;
+            left -= split.len(index);
+            gone.extend(split.pieces(index).iter().cloned());
+        }
+        remove(&mut tracks, gone);
+        for (track, source) in tracks.into_iter().zip(sources) {
+            match source {
+                Source::Thread(thread) => {
+                    let mut buffer = lock(&thread.spans);
+                    let newer = std::mem::replace(&mut *buffer, track.spans);
+                    buffer.extend(newer);
+                }
+                Source::Named(index) => self.tracks[index].1 = track.spans,
+            }
+        }
+    }
+
+    /// What the header states about the session.
+    fn header(&self) -> Header {
+        Header {
+            release: !cfg!(debug_assertions),
+            groups: self.config.groups.clone(),
+            scope_cost_ns: self.scope_cost_ns,
+            gpu_timing: "no",
+            frames_without_spans: self.dropped.iter().filter(|dropped| **dropped).count(),
+            groups_not_seen: self
+                .config
+                .groups
+                .iter()
+                .flatten()
+                .filter(|group| !self.seen.contains(group.as_str()))
+                .cloned()
+                .collect(),
+        }
+    }
+
+    /// The profile as text, from `tracks` (as `gather` returns them) and the frames folded so
+    /// far in `aggregator`. Scopes still open are left out with everything inside them.
+    fn report(&self, mut aggregator: Aggregator, mut tracks: Vec<Track>) -> String {
+        let ended_ns = now_ns();
+        let frame_track = self.frame_thread.is_some();
+        let split = Split::new(&tracks, &self.frames, frame_track);
+        let mut gone: Vec<Piece> = split.orphans().to_vec();
+        for index in 0..self.frames.len() {
+            if self.dropped[index] {
+                // Spans that reached a dropped frame after it was folded: GPU times arrive some
+                // frames late.
+                split.fold_late(&mut aggregator, index);
+                gone.extend(split.pieces(index).iter().cloned());
+            } else {
+                let next_ns = self.frames.get(index + 1).copied().unwrap_or(ended_ns);
+                split.fold_frame(&mut aggregator, index, next_ns);
+            }
+        }
+        split.fold_unframed(&mut aggregator);
+        remove(&mut tracks, gone);
+        let mut at = 0;
+        tracks.retain(|track| {
+            at += 1;
+            (frame_track && at == 1) || !track.spans.is_empty()
+        });
+        let dump = Dump {
             names: self
                 .names
                 .iter()
                 .map(|(group, name)| ((*group).to_owned(), (*name).to_owned()))
                 .collect(),
             tracks,
-            frames: self.frames.clone(),
             started_ns: self.started_ns,
-            ended_ns: now_ns(),
-        }
+        };
+        write::render(&dump, &aggregator.finish(self.frames.len()), &self.header())
     }
 }
 
@@ -391,22 +539,21 @@ impl ScopeGuard {
         let Some(name) = site.id(group, generation) else {
             return ScopeGuard { open: None };
         };
-        let Ok(depth) = LOCAL.try_with(|local| {
+        let Ok((depth, start_ns)) = LOCAL.try_with(|local| {
             let depth = local.depth.get();
             local.depth.set(depth.saturating_add(1));
-            depth
+            let oldest = &local.shared.oldest_open_ns;
+            if depth == 0 {
+                oldest.store(0, Ordering::SeqCst);
+            }
+            let start_ns = now_ns();
+            if depth == 0 {
+                oldest.store(start_ns, Ordering::SeqCst);
+            }
+            (depth, start_ns)
         }) else {
             return ScopeGuard { open: None };
         };
-        let start_ns = now_ns();
-        if depth == 0 {
-            let _ = LOCAL.try_with(|local| {
-                local
-                    .shared
-                    .oldest_open_ns
-                    .store(start_ns, Ordering::Relaxed);
-            });
-        }
         ScopeGuard {
             open: Some(Open {
                 generation,
@@ -426,19 +573,25 @@ impl Drop for ScopeGuard {
         let end_ns = now_ns();
         let _ = LOCAL.try_with(|local| {
             local.depth.set(local.depth.get().saturating_sub(1));
+            {
+                // The generation is read under the buffer's lock: a session that ends or starts
+                // takes or clears the buffer under the same lock after it has changed the
+                // generation, so a span of an ended session never reaches the next one.
+                let mut spans = lock(&local.shared.spans);
+                if GENERATION.load(Ordering::SeqCst) == open.generation {
+                    spans.push(Span {
+                        name: open.name,
+                        depth: open.depth,
+                        start_ns: open.start_ns,
+                        len_ns: end_ns.saturating_sub(open.start_ns),
+                    });
+                }
+            }
             if open.depth == 0 {
                 local
                     .shared
                     .oldest_open_ns
-                    .store(u64::MAX, Ordering::Relaxed);
-            }
-            if GENERATION.load(Ordering::Relaxed) == open.generation {
-                lock(&local.shared.spans).push(Span {
-                    name: open.name,
-                    depth: open.depth,
-                    start_ns: open.start_ns,
-                    len_ns: end_ns.saturating_sub(open.start_ns),
-                });
+                    .store(u64::MAX, Ordering::SeqCst);
             }
         });
     }
@@ -477,13 +630,15 @@ impl Session {
     /// Ends the session when it still runs and returns its profile.
     fn end(&self) -> Option<String> {
         if GENERATION
-            .compare_exchange(self.generation, 0, Ordering::AcqRel, Ordering::Relaxed)
+            .compare_exchange(self.generation, 0, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
             return None;
         }
-        let state = lock(&STATE).take()?;
-        let text = write::render(&state.dump(true));
+        let mut state = lock(&STATE).take()?;
+        let aggregator = std::mem::replace(&mut state.aggregator, Aggregator::new());
+        let (tracks, _) = state.gather(true);
+        let text = state.report(aggregator, tracks);
         store(&state.config, &text);
         *lock(&BUSY) = false;
         FREED.notify_one();
@@ -530,28 +685,43 @@ pub fn start(config: SessionConfig) -> Session {
     }
     *busy = true;
     drop(busy);
-    {
-        let mut threads = lock(&THREADS);
-        threads.retain(|thread| Arc::strong_count(thread) > 1);
-        for thread in threads.iter() {
-            lock(&thread.spans).clear();
-        }
-    }
+    lock(&THREADS).retain(|thread| Arc::strong_count(thread) > 1);
+    clear_buffers();
     *lock(&WRITE_ERROR) = None;
-    let generation = LAST_GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
-    *lock(&STATE) = Some(State {
-        generation,
-        config,
-        started_ns: now_ns(),
-        names: Vec::new(),
-        ids: HashMap::new(),
-        seen: BTreeSet::new(),
-        frames: Vec::new(),
-        frame_thread: None,
-        tracks: Vec::new(),
-    });
-    GENERATION.store(generation, Ordering::Release);
+    let scope_cost_ns = measure_scope_cost();
+    let generation = next_generation();
+    *lock(&STATE) = Some(State::new(generation, config, scope_cost_ns));
+    GENERATION.store(generation, Ordering::SeqCst);
     Session { generation }
+}
+
+/// A generation no session has had.
+fn next_generation() -> u32 {
+    LAST_GENERATION.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// Empties every thread's span buffer.
+fn clear_buffers() {
+    for thread in lock(&THREADS).iter() {
+        lock(&thread.spans).clear();
+    }
+}
+
+/// The mean cost of one recorded scope, nanoseconds: `COST_SAMPLES` scopes are timed in a
+/// session of their own, which is then thrown away.
+fn measure_scope_cost() -> u64 {
+    let generation = next_generation();
+    *lock(&STATE) = Some(State::new(generation, SessionConfig::default(), 0));
+    GENERATION.store(generation, Ordering::SeqCst);
+    let started_ns = now_ns();
+    for _ in 0..COST_SAMPLES {
+        drop(ScopeGuard::enter(&COST_GROUP, &COST_SITE));
+    }
+    let cost_ns = now_ns().saturating_sub(started_ns) / u64::from(COST_SAMPLES);
+    GENERATION.store(0, Ordering::SeqCst);
+    *lock(&STATE) = None;
+    clear_buffers();
+    cost_ns
 }
 
 /// Starts a session configured by the environment: `SEAMWRIGHT_PROFILE` lists the groups to
@@ -598,11 +768,14 @@ pub fn start_from_env() -> Session {
 /// seamwright_prof::write_now();
 /// ```
 pub fn write_now() {
-    let Ok(state) = STATE.try_lock() else {
-        return;
+    let state = match STATE.try_lock() {
+        Ok(state) => state,
+        Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+        Err(TryLockError::WouldBlock) => return,
     };
-    if let Some(state) = state.as_ref() {
-        let text = write::render(&state.dump(false));
+    if let Some(state) = state.as_ref().filter(|state| state.config.output.is_some()) {
+        let (tracks, _) = state.gather(false);
+        let text = state.report(state.aggregator.clone(), tracks);
         store(&state.config, &text);
     }
 }
@@ -624,6 +797,9 @@ pub fn last_write_error() -> Option<String> {
 /// Marks the start of a frame on the calling thread. The frame runs to the next mark. The thread
 /// that marks the first frame of a session is the session's frame thread.
 ///
+/// When the session holds more spans than its budget, the spans of the fastest finished frames are
+/// dropped here; those frames keep their totals.
+///
 /// # Examples
 ///
 /// ```
@@ -634,15 +810,19 @@ pub fn mark_frame() {
     if generation == 0 {
         return;
     }
-    let now = now_ns();
-    let Ok(shared) = LOCAL.try_with(|local| Arc::clone(&local.shared)) else {
+    let mut state = lock(&STATE);
+    let Some(state) = state.as_mut().filter(|s| s.generation == generation) else {
         return;
     };
-    let mut state = lock(&STATE);
-    if let Some(state) = state.as_mut().filter(|s| s.generation == generation) {
-        state.frames.push(now);
-        state.frame_thread.get_or_insert(shared);
+    if state.frame_thread.is_none() {
+        state.frame_thread = LOCAL.try_with(|local| Arc::clone(&local.shared)).ok();
     }
+    if state.buffered() > state.config.span_budget {
+        state.trim();
+    }
+    // Read after the trim, so the time it takes falls in the wait of the frame before.
+    state.frames.push(now_ns());
+    state.dropped.push(false);
 }
 
 /// The time on the recorder's clock: nanoseconds since the clock's first use in the process.

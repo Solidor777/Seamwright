@@ -320,3 +320,177 @@ fn an_unwritable_output_path_is_reported_not_panicked() {
     assert_eq!(no_error, None);
     assert_eq!(on_disk, written);
 }
+
+/// The value of `key` in the header of `text`: the words after it, up to the next `;`.
+fn header_value<'a>(text: &'a str, key: &str) -> &'a str {
+    text.lines()
+        .take(4)
+        .flat_map(|line| line.trim_start_matches("# ").split("; "))
+        .find_map(|part| part.strip_prefix(key))
+        .unwrap_or_else(|| panic!("no {key} in the header"))
+        .trim()
+}
+
+/// The rows of the frames table of `text`, each split into its numbers.
+fn frame_rows(text: &str) -> Vec<Vec<f64>> {
+    section(text, "# frames (ms)")
+        .iter()
+        .map(|line| line.split(' ').map(|part| part.parse().unwrap()).collect())
+        .collect()
+}
+
+#[test]
+fn the_header_states_a_scope_cost() {
+    let text = crate::start(only(&[])).finish().unwrap();
+    let cost: u64 = header_value(&text, "scope cost")
+        .strip_suffix(" ns")
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(cost < 100_000, "{cost}");
+    // The scopes that were timed leave nothing behind.
+    assert!(section(&text, "# names").is_empty());
+    assert!(spans_of(&text).is_empty());
+}
+
+#[test]
+fn the_budget_drops_the_spans_of_the_fastest_frames_first() {
+    crate::group!(BUDGET, "t_budget");
+    let session = crate::start(SessionConfig {
+        span_budget: 40,
+        ..only(&["t_budget"])
+    });
+    for frame in 0..20 {
+        crate::frame!();
+        crate::scope!(BUDGET, "budget.frame");
+        {
+            // Long enough to show in a table printed in thousandths of a millisecond.
+            crate::scope!(BUDGET, "budget.a");
+            let until = crate::now_ns() + 50_000;
+            while crate::now_ns() < until {
+                std::hint::spin_loop();
+            }
+        }
+        {
+            crate::scope!(BUDGET, "budget.b");
+        }
+        {
+            crate::scope!(BUDGET, "budget.c");
+            if frame == 5 || frame == 6 {
+                std::thread::sleep(Duration::from_millis(15));
+            }
+        }
+    }
+    let text = session.finish().unwrap();
+    let rows = frame_rows(&text);
+    let kept = named(&text, "budget.frame");
+    let slow: Vec<&Recorded> = kept.iter().filter(|span| span.len >= 15_000_000).collect();
+    // Every frame keeps its row, and the rows of the slow frames say so.
+    assert_eq!(rows.len(), 20);
+    for (index, row) in rows.iter().enumerate() {
+        assert_eq!(row[2] >= 15.0, index == 5 || index == 6, "frame {index}");
+        assert!(
+            row[4] > 0.0,
+            "frame {index} has no time in its first column"
+        );
+    }
+    // The spans of the two slow frames are still there, whole.
+    assert_eq!(slow.len(), 2);
+    for span in &slow {
+        let inside = spans_of(&text)
+            .into_iter()
+            .filter(|inner| {
+                inner.depth == 1 && inner.start >= span.start && inner.end() <= span.end()
+            })
+            .count();
+        assert_eq!(inside, 3);
+    }
+    assert!(spans_of(&text).len() <= 40);
+    assert!(kept.len() < 20);
+    assert_eq!(
+        header_value(&text, "frames without spans"),
+        (20 - kept.len()).to_string()
+    );
+    // The totals still count every frame.
+    let summary = section(&text, "# summary");
+    assert!(summary[0].starts_with("frame - 20 "), "{}", summary[0]);
+    assert!(
+        summary[1].starts_with("  budget.frame t_budget 20 "),
+        "{}",
+        summary[1]
+    );
+}
+
+#[test]
+fn a_frame_with_an_open_scope_on_any_thread_is_not_dropped() {
+    crate::group!(OPEN, "t_open");
+    let frame = || {
+        crate::frame!();
+        crate::scope!(OPEN, "open.frame");
+        for _ in 0..3 {
+            crate::scope!(OPEN, "open.part");
+        }
+    };
+    let session = crate::start(SessionConfig {
+        span_budget: 8,
+        ..only(&["t_open"])
+    });
+    frame();
+    frame();
+    crate::frame!();
+    let (ready, is_ready) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    let holder = std::thread::spawn(move || {
+        crate::scope!(OPEN, "open.held");
+        ready.send(()).unwrap();
+        let _ = released.recv_timeout(BOUND);
+    });
+    is_ready.recv_timeout(BOUND).unwrap();
+    for _ in 3..20 {
+        frame();
+    }
+    let text = session.finish().unwrap();
+    release.send(()).unwrap();
+    holder.join().unwrap();
+    // Frames 0 and 1 ended before the held scope opened, so only they could be dropped. Frame 2
+    // has no scope of its own.
+    assert_eq!(header_value(&text, "frames without spans"), "2");
+    assert_eq!(named(&text, "open.frame").len(), 17);
+    assert_eq!(named(&text, "open.part").len(), 51);
+    assert!(named(&text, "open.held").is_empty());
+    assert_eq!(frame_rows(&text).len(), 20);
+}
+
+#[test]
+fn a_profile_written_while_the_session_runs_leaves_the_session_whole() {
+    crate::group!(NOW, "t_now");
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("temp")
+        .join("prof-tests")
+        .join("now")
+        .join("profile.txt");
+    let session = crate::start(SessionConfig {
+        output: Some(file.clone()),
+        ..only(&["t_now"])
+    });
+    crate::frame!();
+    {
+        crate::scope!(NOW, "now.first");
+    }
+    crate::write_now();
+    let early = std::fs::read_to_string(&file).unwrap();
+    crate::frame!();
+    {
+        crate::scope!(NOW, "now.second");
+    }
+    let text = session.finish().unwrap();
+    assert_eq!(named(&early, "now.first").len(), 1);
+    assert!(named(&early, "now.second").is_empty());
+    assert_eq!(header_value(&early, "frames"), "1");
+    assert_eq!(named(&text, "now.first").len(), 1);
+    assert_eq!(named(&text, "now.second").len(), 1);
+    assert_eq!(header_value(&text, "frames"), "2");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+}
