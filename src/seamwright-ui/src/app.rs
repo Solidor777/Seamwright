@@ -2502,6 +2502,7 @@ pub fn run(config: ShellConfig) -> Result<(), ShellError> {
     let options = eframe::NativeOptions {
         viewport,
         depth_buffer: 32,
+        wgpu_options: gpu::wgpu_options(),
         ..eframe::NativeOptions::default()
     };
     let create: eframe::AppCreator<'_> = Box::new(move |creation| {

@@ -10,7 +10,8 @@ use egui::{Painter, Rect};
 use glam::DVec2;
 use seamwright_render::view3d::{Camera, DEPTH_FORMAT, View3dRenderer, View3dScene};
 
-use crate::gpu::GpuTarget;
+use crate::gpu::{GpuTarget, begin_timing};
+use crate::prof::RENDER;
 
 /// The renderer of the 3D view and the generation of the scene it last uploaded.
 struct Slot {
@@ -39,9 +40,12 @@ impl CallbackTrait for View3dCallback {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         _screen: &ScreenDescriptor,
-        _encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut wgpu::CommandEncoder,
         resources: &mut CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
+        seamwright_prof::scope!(RENDER, "render");
+        seamwright_prof::scope!(RENDER, "view3d.prepare");
+        begin_timing(resources, encoder);
         let Some(format) = resources.get::<GpuTarget>().map(|target| target.format) else {
             return Vec::new();
         };
@@ -63,9 +67,17 @@ impl CallbackTrait for View3dCallback {
         pass: &mut wgpu::RenderPass<'static>,
         resources: &CallbackResources,
     ) {
-        if let Some(slot) = resources.get::<Slot>() {
-            slot.renderer.paint(pass);
+        seamwright_prof::scope!(RENDER, "render");
+        seamwright_prof::scope!(RENDER, "view3d.paint");
+        let Some(slot) = resources.get::<Slot>() else {
+            return;
+        };
+        #[cfg(feature = "profile")]
+        if let Some(timer) = resources.get::<seamwright_render::gpu_timer::GpuTimer>() {
+            slot.renderer.paint_timed(pass, timer);
+            return;
         }
+        slot.renderer.paint(pass);
     }
 }
 

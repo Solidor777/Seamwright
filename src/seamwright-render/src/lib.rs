@@ -7,4 +7,9 @@
 pub mod canvas;
 #[cfg(test)]
 mod fixtures;
+#[cfg(feature = "profile")]
+pub mod gpu_timer;
+mod prof;
 pub mod view3d;
+
+pub use prof::RENDER;

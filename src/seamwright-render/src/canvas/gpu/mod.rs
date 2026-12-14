@@ -17,6 +17,10 @@ use glam::DVec2;
 use wgpu::util::DeviceExt;
 
 use super::{CanvasScene, FillVertex, LineInstance, PointInstance, PointShape, Viewport};
+#[cfg(feature = "profile")]
+use crate::gpu_timer::GpuTimer;
+#[cfg(feature = "profile")]
+use seamwright_prof::Site;
 
 #[cfg(test)]
 mod tests;
@@ -520,6 +524,7 @@ impl CanvasRenderer {
         layer: Layer,
         scene: &CanvasScene,
     ) {
+        seamwright_prof::scope!(crate::prof::RENDER, "upload");
         let data = &mut self.layers[layer.index()];
         data.fills.write(device, queue, &fill_bytes(&scene.fills));
         data.lines.write(device, queue, &line_bytes(&scene.lines));
@@ -557,23 +562,56 @@ impl CanvasRenderer {
     /// }
     /// ```
     pub fn paint(&self, pass: &mut wgpu::RenderPass<'_>) {
-        for data in &self.layers {
-            pass.set_bind_group(0, &data.bind_group, &[]);
-            if let (Some(buffer), true) = (&data.fills.buffer, data.fills.count > 0) {
-                pass.set_pipeline(&self.fill_pipeline);
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..data.fills.count, 0..1);
-            }
-            if let (Some(buffer), true) = (&data.lines.buffer, data.lines.count > 0) {
-                pass.set_pipeline(&self.line_pipeline);
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..6, 0..data.lines.count);
-            }
-            if let (Some(buffer), true) = (&data.points.buffer, data.points.count > 0) {
-                pass.set_pipeline(&self.point_pipeline);
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..6, 0..data.points.count);
-            }
+        self.paint_layer(pass, Layer::Document);
+        self.paint_layer(pass, Layer::Overlay);
+    }
+
+    /// Draws what [`CanvasRenderer::paint`] draws and times it on the GPU with `timer`: the
+    /// scope `canvas.document` around the document layer and `canvas.overlay` around the
+    /// overlay layer.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use seamwright_render::canvas::gpu::CanvasRenderer;
+    /// use seamwright_render::gpu_timer::GpuTimer;
+    ///
+    /// fn draw(r: &CanvasRenderer, pass: &mut wgpu::RenderPass<'_>, timer: &GpuTimer) {
+    ///     r.paint_timed(pass, timer);
+    /// }
+    /// ```
+    #[cfg(feature = "profile")]
+    pub fn paint_timed(&self, pass: &mut wgpu::RenderPass<'_>, timer: &GpuTimer) {
+        /// The GPU scope of the document layer.
+        static DOCUMENT: Site = Site::new("canvas.document");
+        /// The GPU scope of the overlay layer.
+        static OVERLAY: Site = Site::new("canvas.overlay");
+        let layer = timer.scope(pass, &DOCUMENT);
+        self.paint_layer(pass, Layer::Document);
+        layer.end(pass);
+        let layer = timer.scope(pass, &OVERLAY);
+        self.paint_layer(pass, Layer::Overlay);
+        layer.end(pass);
+    }
+
+    /// Draws `layer` into `pass` as fills, lines, then points.
+    fn paint_layer(&self, pass: &mut wgpu::RenderPass<'_>, layer: Layer) {
+        let data = &self.layers[layer.index()];
+        pass.set_bind_group(0, &data.bind_group, &[]);
+        if let (Some(buffer), true) = (&data.fills.buffer, data.fills.count > 0) {
+            pass.set_pipeline(&self.fill_pipeline);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..data.fills.count, 0..1);
+        }
+        if let (Some(buffer), true) = (&data.lines.buffer, data.lines.count > 0) {
+            pass.set_pipeline(&self.line_pipeline);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..6, 0..data.lines.count);
+        }
+        if let (Some(buffer), true) = (&data.points.buffer, data.points.count > 0) {
+            pass.set_pipeline(&self.point_pipeline);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..6, 0..data.points.count);
         }
     }
 }

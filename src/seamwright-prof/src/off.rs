@@ -2,7 +2,7 @@
 //! The stand-ins used without the `profile` feature: types with no size and empty functions, so
 //! the macros type-check their arguments and leave nothing in the build.
 
-use crate::SessionConfig;
+use crate::{GpuTiming, SessionConfig};
 
 /// A timer group. Without the `profile` feature it holds nothing.
 ///
@@ -27,6 +27,20 @@ impl Group {
     #[inline(always)]
     pub const fn new(_name: &'static str) -> Group {
         Group
+    }
+
+    /// Whether the running session records this group. Without the `profile` feature nothing
+    /// is recorded.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// static SIM: seamwright_prof::Group = seamwright_prof::Group::new("sim");
+    /// assert!(!SIM.recorded());
+    /// ```
+    #[inline(always)]
+    pub fn recorded(&self) -> bool {
+        false
     }
 }
 
@@ -190,6 +204,17 @@ pub fn mark_frame() {}
 pub fn now_ns() -> u64 {
     0
 }
+
+/// Sets what the header of a profile states about GPU timing. Without the `profile` feature it
+/// does nothing.
+///
+/// # Examples
+///
+/// ```
+/// seamwright_prof::set_gpu_timing(seamwright_prof::GpuTiming::Yes);
+/// ```
+#[inline(always)]
+pub fn set_gpu_timing(_state: GpuTiming) {}
 
 /// Records a span measured elsewhere (on the GPU, for one) on the track named `track`. Without
 /// the `profile` feature it does nothing.

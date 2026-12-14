@@ -19,8 +19,9 @@ use seamwright_render::canvas::{
 };
 
 use crate::DisplayUnits;
-use crate::gpu::GpuTarget;
+use crate::gpu::{GpuTarget, begin_timing};
 use crate::object_list::{ListRow, name_in};
+use crate::prof::RENDER;
 use crate::units::display_number;
 
 /// The two scenes of one frame and the generation of each. A generation changes whenever its
@@ -163,9 +164,12 @@ impl CallbackTrait for CanvasCallback {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         screen: &ScreenDescriptor,
-        _encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut wgpu::CommandEncoder,
         resources: &mut CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
+        seamwright_prof::scope!(RENDER, "render");
+        seamwright_prof::scope!(RENDER, "canvas.prepare");
+        begin_timing(resources, encoder);
         let Some((format, depth_format)) = resources
             .get::<GpuTarget>()
             .map(|target| (target.format, target.depth_format))
@@ -205,12 +209,20 @@ impl CallbackTrait for CanvasCallback {
         pass: &mut wgpu::RenderPass<'static>,
         resources: &CallbackResources,
     ) {
-        if let Some(slot) = resources
+        seamwright_prof::scope!(RENDER, "render");
+        seamwright_prof::scope!(RENDER, "canvas.paint");
+        let Some(slot) = resources
             .get::<Renderers>()
             .and_then(|renderers| renderers.slots.get(&self.view_id))
-        {
-            slot.renderer.paint(pass);
+        else {
+            return;
+        };
+        #[cfg(feature = "profile")]
+        if let Some(timer) = resources.get::<seamwright_render::gpu_timer::GpuTimer>() {
+            slot.renderer.paint_timed(pass, timer);
+            return;
         }
+        slot.renderer.paint(pass);
     }
 }
 

@@ -5,7 +5,7 @@
 use std::sync::mpsc;
 use std::time::Duration;
 
-use crate::SessionConfig;
+use crate::{GpuTiming, SessionConfig};
 
 /// The longest a test waits for something that must happen.
 const BOUND: Duration = Duration::from_secs(20);
@@ -493,4 +493,28 @@ fn a_profile_written_while_the_session_runs_leaves_the_session_whole() {
     assert_eq!(named(&text, "now.second").len(), 1);
     assert_eq!(header_value(&text, "frames"), "2");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+}
+
+#[test]
+fn a_group_is_recorded_only_while_a_session_lists_it() {
+    crate::group!(LISTED, "t_listed");
+    crate::group!(UNLISTED, "t_unlisted");
+    let session = crate::start(only(&["t_listed"]));
+    assert!(LISTED.recorded());
+    assert!(!UNLISTED.recorded());
+    session.finish().unwrap();
+    let other = crate::start(only(&["t_unlisted"]));
+    assert!(!LISTED.recorded());
+    assert!(UNLISTED.recorded());
+    other.finish().unwrap();
+}
+
+#[test]
+fn the_header_states_the_gpu_timing() {
+    let session = crate::start(only(&["t_gpu_header"]));
+    crate::set_gpu_timing(GpuTiming::Unavailable);
+    let text = session.finish().unwrap();
+    crate::set_gpu_timing(GpuTiming::No);
+    let build = text.lines().nth(1).unwrap();
+    assert!(build.ends_with("; gpu timing unavailable"), "{build}");
 }

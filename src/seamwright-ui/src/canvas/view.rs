@@ -1177,7 +1177,7 @@ impl PanelView for CanvasView {
             ),
         );
         let backend = {
-            seamwright_prof::scope!(UI, "canvas.paint");
+            seamwright_prof::scope!(UI, "canvas.submit");
             if cx.gpu_available() {
                 paint_gpu(&painter, rect, self.id, &self.view, &layers);
                 Backend::Gpu

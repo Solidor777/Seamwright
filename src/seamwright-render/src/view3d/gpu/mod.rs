@@ -29,6 +29,10 @@ use wgpu::util::DeviceExt;
 use super::{Camera, GizmoDrawing};
 use crate::canvas::Rgba;
 use crate::canvas::gpu::GrowBuffer;
+#[cfg(feature = "profile")]
+use crate::gpu_timer::GpuTimer;
+#[cfg(feature = "profile")]
+use seamwright_prof::Site;
 
 #[cfg(test)]
 mod tests;
@@ -645,6 +649,7 @@ impl View3dRenderer {
     /// }
     /// ```
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &View3dScene) {
+        seamwright_prof::scope!(crate::prof::RENDER, "upload");
         self.display = scene.display;
         let wireframe = scene.display == DisplayMode::Wireframe;
         let mut meshes = solid_meshes(scene);
@@ -725,6 +730,58 @@ impl View3dRenderer {
     /// ```
     pub fn paint(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_bind_group(0, &self.bind_group, &[]);
+        self.paint_solids(pass);
+        self.paint_cloths(pass);
+        self.paint_lines(pass);
+        self.paint_gizmo(pass);
+    }
+
+    /// Draws what [`View3dRenderer::paint`] draws and times it on the GPU with `timer`: the
+    /// scope `view3d.paint` around all of it and, inside, `view3d.solids` (the solids and
+    /// pins), `view3d.cloth`, `view3d.lines` (the wireframe edges, the lines and the ground
+    /// grid) and `view3d.gizmo`.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use seamwright_render::gpu_timer::GpuTimer;
+    /// use seamwright_render::view3d::View3dRenderer;
+    ///
+    /// fn draw(r: &View3dRenderer, pass: &mut wgpu::RenderPass<'_>, timer: &GpuTimer) {
+    ///     r.paint_timed(pass, timer);
+    /// }
+    /// ```
+    #[cfg(feature = "profile")]
+    pub fn paint_timed(&self, pass: &mut wgpu::RenderPass<'_>, timer: &GpuTimer) {
+        /// The GPU scope of everything the 3D view draws.
+        static PAINT: Site = Site::new("view3d.paint");
+        /// The GPU scope of the solids and pins.
+        static SOLIDS: Site = Site::new("view3d.solids");
+        /// The GPU scope of the cloths.
+        static CLOTH: Site = Site::new("view3d.cloth");
+        /// The GPU scope of the wireframe edges, the lines and the ground grid.
+        static LINES: Site = Site::new("view3d.lines");
+        /// The GPU scope of the gizmo.
+        static GIZMO: Site = Site::new("view3d.gizmo");
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        let all = timer.scope(pass, &PAINT);
+        let part = timer.scope(pass, &SOLIDS);
+        self.paint_solids(pass);
+        part.end(pass);
+        let part = timer.scope(pass, &CLOTH);
+        self.paint_cloths(pass);
+        part.end(pass);
+        let part = timer.scope(pass, &LINES);
+        self.paint_lines(pass);
+        part.end(pass);
+        let part = timer.scope(pass, &GIZMO);
+        self.paint_gizmo(pass);
+        part.end(pass);
+        all.end(pass);
+    }
+
+    /// Draws the solids and pins into `pass`, whose bind group 0 is this renderer's.
+    fn paint_solids(&self, pass: &mut wgpu::RenderPass<'_>) {
         if let (Some(buffer), true) = (&self.solids.buffer, self.solids.count > 0) {
             pass.set_pipeline(match self.display {
                 DisplayMode::Shaded => &self.shaded_pipeline,
@@ -733,6 +790,10 @@ impl View3dRenderer {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..self.solids.count, 0..1);
         }
+    }
+
+    /// Draws the cloths into `pass`, whose bind group 0 is this renderer's.
+    fn paint_cloths(&self, pass: &mut wgpu::RenderPass<'_>) {
         if let (Some(buffer), true) = (&self.cloths.buffer, self.cloths.count > 0) {
             pass.set_pipeline(match self.display {
                 DisplayMode::Shaded => &self.cloth_shaded_pipeline,
@@ -741,6 +802,11 @@ impl View3dRenderer {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..self.cloths.count, 0..1);
         }
+    }
+
+    /// Draws the wireframe edges, the lines, then the ground grid into `pass`, whose bind group
+    /// 0 is this renderer's.
+    fn paint_lines(&self, pass: &mut wgpu::RenderPass<'_>) {
         if let (Some(buffer), true) = (&self.wires.buffer, self.wires.count > 0) {
             pass.set_pipeline(&self.wire_pipeline);
             pass.set_vertex_buffer(0, buffer.slice(..));
@@ -754,6 +820,10 @@ impl View3dRenderer {
         pass.set_pipeline(&self.grid_pipeline);
         pass.set_vertex_buffer(0, self.grid.slice(..));
         pass.draw(0..self.grid_count, 0..1);
+    }
+
+    /// Draws the gizmo into `pass`, whose bind group 0 is this renderer's.
+    fn paint_gizmo(&self, pass: &mut wgpu::RenderPass<'_>) {
         if let (Some(buffer), true) = (&self.gizmo_triangles.buffer, self.gizmo_triangles.count > 0)
         {
             pass.set_pipeline(&self.gizmo_triangle_pipeline);

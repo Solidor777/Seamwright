@@ -1149,7 +1149,7 @@ impl PanelView for View3dView {
             Self::menu_entries(on, ui, cx);
         });
 
-        seamwright_prof::scope!(UI, "view3d.paint");
+        seamwright_prof::scope!(UI, "view3d.submit");
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, ui.visuals().extreme_bg_color);
         if cx.gpu_available() {

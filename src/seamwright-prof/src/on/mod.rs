@@ -13,14 +13,14 @@ mod write;
 
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 use std::time::Instant;
 
 use self::aggregate::Aggregator;
 use self::fold::{Piece, Split, remove};
 use self::write::Header;
-use crate::SessionConfig;
+use crate::{GpuTiming, SessionConfig};
 
 /// The environment variable that lists the groups to record, comma-separated. Unset, empty or
 /// `all` records every group.
@@ -47,6 +47,10 @@ static GENERATION: AtomicU32 = AtomicU32::new(0);
 
 /// The last generation handed out.
 static LAST_GENERATION: AtomicU32 = AtomicU32::new(0);
+
+/// What the header of a profile states about GPU timing: 0 for no, 1 for yes, 2 for unavailable.
+/// It is a fact of the process's GPU device, so it outlives a session.
+static GPU_TIMING: AtomicU8 = AtomicU8::new(0);
 
 /// The instant every time of the recorder is measured from.
 static EPOCH: OnceLock<Instant> = OnceLock::new();
@@ -137,6 +141,20 @@ impl Group {
             name,
             cached: AtomicU32::new(0),
         }
+    }
+
+    /// Whether the running session records this group. False when no session runs.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// static SIM: seamwright_prof::Group = seamwright_prof::Group::new("sim");
+    /// let recorded = SIM.recorded();
+    /// # let _ = recorded;
+    /// ```
+    pub fn recorded(&self) -> bool {
+        let generation = GENERATION.load(Ordering::Relaxed);
+        generation != 0 && self.is_on(generation)
     }
 
     /// Whether the session of `generation` records this group. The first call in a session asks
@@ -438,7 +456,11 @@ impl State {
             release: !cfg!(debug_assertions),
             groups: self.config.groups.clone(),
             scope_cost_ns: self.scope_cost_ns,
-            gpu_timing: "no",
+            gpu_timing: match GPU_TIMING.load(Ordering::Relaxed) {
+                1 => "yes",
+                2 => "unavailable",
+                _ => "no",
+            },
             frames_without_spans: self.dropped.iter().filter(|dropped| **dropped).count(),
             groups_not_seen: self
                 .config
@@ -836,6 +858,23 @@ pub fn mark_frame() {
 #[inline]
 pub fn now_ns() -> u64 {
     EPOCH.get_or_init(Instant::now).elapsed().as_nanos() as u64
+}
+
+/// Sets what the header of a profile states about GPU timing. The value is kept for every later
+/// session of the process.
+///
+/// # Examples
+///
+/// ```
+/// seamwright_prof::set_gpu_timing(seamwright_prof::GpuTiming::Yes);
+/// ```
+pub fn set_gpu_timing(state: GpuTiming) {
+    let code = match state {
+        GpuTiming::No => 0,
+        GpuTiming::Yes => 1,
+        GpuTiming::Unavailable => 2,
+    };
+    GPU_TIMING.store(code, Ordering::Relaxed);
 }
 
 /// Records a span measured elsewhere (on the GPU, for one) on the track named `track`:

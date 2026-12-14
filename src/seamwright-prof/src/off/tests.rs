@@ -4,7 +4,7 @@
 use std::mem::{needs_drop, size_of};
 
 use super::{Group, ScopeGuard, Session, Site};
-use crate::SessionConfig;
+use crate::{GpuTiming, SessionConfig};
 
 #[test]
 fn off_state_types_have_no_size() {
@@ -27,6 +27,8 @@ fn off_state_session_returns_nothing() {
             crate::scope!(QUIET, "inner");
         }
     }
+    crate::set_gpu_timing(GpuTiming::Yes);
+    assert!(!QUIET.recorded());
     assert_eq!(session.finish(), None);
     assert_eq!(crate::now_ns(), 0);
     assert_eq!(crate::last_write_error(), None);

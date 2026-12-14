@@ -11,6 +11,8 @@ use crate::view3d::PANEL_VIEW3D;
 
 seamwright_prof::group!(pub(crate) UI, "ui");
 
+pub(crate) use seamwright_render::RENDER;
+
 /// The scope site of each built-in panel, by panel id. A scope's name is fixed text, so the
 /// panels a build knows are listed here.
 static PANELS: [(&str, Site); 6] = [

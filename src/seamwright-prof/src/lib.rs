@@ -20,12 +20,12 @@ mod on;
 #[cfg(not(feature = "profile"))]
 pub use off::{
     Group, ScopeGuard, Session, Site, last_write_error, mark_frame, now_ns, record_track_span,
-    start, start_from_env, write_now,
+    set_gpu_timing, start, start_from_env, write_now,
 };
 #[cfg(feature = "profile")]
 pub use on::{
     Group, ScopeGuard, Session, Site, last_write_error, mark_frame, now_ns, record_track_span,
-    start, start_from_env, write_now,
+    set_gpu_timing, start, start_from_env, write_now,
 };
 
 /// Whether this build records: true with the `profile` feature, false without it.
@@ -57,6 +57,25 @@ pub const FORMAT_VERSION: u32 = 1;
 /// assert_eq!(config.span_budget, seamwright_prof::DEFAULT_SPAN_BUDGET);
 /// ```
 pub const DEFAULT_SPAN_BUDGET: usize = 4_000_000;
+
+/// Whether GPU time is measured, as the second line of a profile states it.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_prof::GpuTiming;
+///
+/// seamwright_prof::set_gpu_timing(GpuTiming::Unavailable);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GpuTiming {
+    /// Nothing measures GPU time: no window with a GPU device is open.
+    No,
+    /// GPU scopes are measured.
+    Yes,
+    /// The GPU device cannot write a timestamp inside a render pass.
+    Unavailable,
+}
 
 /// What a recording session records and where it writes.
 ///
