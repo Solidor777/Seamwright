@@ -163,30 +163,58 @@ tier = "push"
 
 [[gate]]
 workflow = "ci.yml"
-job = "rust"
+job = "rust-release"
+command = "pnpm install --frozen-lockfile"
+tier = "setup"
+reason = "Installs the workspace's node dependencies every later step imports."
+
+[[gate]]
+workflow = "ci.yml"
+job = "rust-release"
+command = "sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers"
+tier = "setup"
+reason = "Installs the Mesa software Vulkan driver so the renderer tests find a GPU adapter on Linux runners."
+
+[[gate]]
+workflow = "ci.yml"
+job = "rust-release"
 command = "cargo build --release"
 tier = "push"
 
 [[gate]]
 workflow = "ci.yml"
-job = "rust"
+job = "rust-release"
 command = "pnpm lint:binary-size"
 tier = "push"
 
 [[gate]]
 workflow = "ci.yml"
-job = "rust"
+job = "rust-release"
 command = "pnpm lint:profile-compiled-out"
 tier = "push"
 
 [[gate]]
 workflow = "ci.yml"
-job = "rust"
+job = "rust-profile"
+command = "pnpm install --frozen-lockfile"
+tier = "setup"
+reason = "Installs the workspace's node dependencies every later step imports."
+
+[[gate]]
+workflow = "ci.yml"
+job = "rust-profile"
+command = "sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers"
+tier = "setup"
+reason = "Installs the Mesa software Vulkan driver so the renderer tests find a GPU adapter on Linux runners."
+
+[[gate]]
+workflow = "ci.yml"
+job = "rust-profile"
 command = "cargo clippy --all-targets --features seamwright/profile -- -D warnings -D missing-docs -D clippy::missing-docs-in-private-items"
 tier = "push"
 
 [[gate]]
 workflow = "ci.yml"
-job = "rust"
+job = "rust-profile"
 command = "cargo test --all --features seamwright/profile"
 tier = "push"
