@@ -2,6 +2,10 @@
 
 Seamwright is open-source desktop software for drafting sewing patterns, sewing them virtually and draping them on a body with cloth simulation. It is built in Rust with wgpu and egui.
 
+## Requirements
+
+- On Linux the program needs the system library `libxkbcommon-x11` when it starts (the Debian and Ubuntu package is `libxkbcommon-x11-0`). Without it the start stops with the message "Library libxkbcommon-x11.so could not be loaded".
+
 ## Licence
 
 Seamwright is licensed `GPL-3.0-only`. The full text is in `LICENSE`.

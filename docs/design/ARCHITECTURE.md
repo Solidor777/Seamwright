@@ -47,13 +47,15 @@ All crates live under the source directory.
 | `seamwright-io` | Exchange formats: pattern DXF, SVG, PDF, other drafting programs' files, mesh formats, the commercial project format | geom, doc, cmd |
 | `seamwright-sim` | Piece meshing, sewing, the cloth solvers, collision, fit measures | geom, doc, cmd |
 | `seamwright-render` | wgpu renderers for the 2D canvas and the 3D view, with no window code | geom, doc |
-| `seamwright-ui` | The egui front end: shell, docking, panels, canvas hosts | all of the above |
-| `seamwright` | The executable | ui |
+| `seamwright-mcp` | The MCP server that serves the control layer to other programs over local HTTP, with no window code | cmd |
+| `seamwright-ui` | The egui front end: shell, docking, panels, canvas hosts, and the part of the control layer that acts on the window | geom, doc, cmd, io, sim, render |
+| `seamwright` | The executable | ui, mcp |
 
 Rules:
 
 - Only `seamwright-ui` and `seamwright` depend on egui, eframe or a windowing crate. A CI check enforces this.
 - Dependencies point one way, as in the table. A crate never depends on one listed below it.
+- `seamwright-mcp` depends on `seamwright-cmd` only. The executable gives it to the shell; `seamwright-ui` does not depend on it. (Approved)
 - The placeholder server crate that the repository started with is replaced by this layout. (Approved)
 
 ## 5. The document model
@@ -82,6 +84,19 @@ Mods add their own data in namespaced sections of the document. A document that 
 - **Undo.** Each command produces a labelled, reversible change. A continuous drag is one undo step. The history is bounded and survives save.
 - **Autosave and recovery.** The program writes recovery data on a timer and offers it after a crash.
 
+### Control layer
+
+One set of requests lets an outside caller do what a person does in the window and see the result. A remote program (through `seamwright-mcp`), a mod compiled into the program (through the handle `UiRegistrar::control` gives it at registration) and the window tests all use it. The requests and answers are defined in `seamwright-cmd` (module `control`, free of the interface toolkit) and carried out in `seamwright-ui`. The functions are: list commands, run a command, list tools, set a tool, read the project, select, list controls, mouse, keys, find a point, take a picture and wait. A command that a mod registers is available with no extra work.
+
+- **Commands stay the only way to change a project.** Running a command goes through the same registry and undo step as a menu entry. The mouse and key functions act on the window as a person's input does.
+- **Simulated input enters where real input does.** A control that is hidden, covered, switched off or outside the window is not reached, and a call that names such a control is refused with the reason. While a simulated button is held the real mouse is ignored, and a real Escape releases it.
+- **Order.** Calls that change something run one at a time in the order sent; a read, list, wait or picture sent after a change waits for it.
+- **Off until the user turns it on.** The Remote Control page of Preferences turns it on and off, and "Keep on after a restart" decides whether it is on again at the next start (both must have been set for it to be). The page shows the address and an access key with Copy and Renew buttons. The status bar shows that remote control is on, and that a caller connected within the last 30 seconds.
+- **Key and origin.** Every request needs the key as a bearer token. A request that carries an `Origin` header is refused, so no web page can call. The server listens on 127.0.0.1 only, on the first free port from 47630 to 47639, and holds at most 64 connections. The key is saved in the preferences file, which is written readable by its owner only on macOS and Linux.
+- **Nothing stays held.** A caller's held button or key is released when its connection closes during a call, when remote control is turned off or the key is renewed, and 30 seconds of input time after the last call ended.
+- **What a key allows.** A program with the key can change open projects and open and save files as the user can. Project changes are undoable as usual; saving over a file is not.
+- **Rules for features and tests.** A feature with a new kind of place to click adds it to Find point, and an end-to-end test does its tested steps with simulated input; the project rules state both.
+
 ## 7. User interface (egui: Approved; details: Proposed)
 
 - egui with eframe, a docking layer for rearrangeable panels, and named workspace layouts with a reset command.
@@ -90,6 +105,7 @@ Mods add their own data in namespaced sections of the document. A document that 
 - Density and layout follow the desktop and creative-editor UX skills: content is the focus, chrome recedes, every action is reachable by keyboard, and the command palette lists every registered action.
 - Accessibility support is turned on from the first milestone.
 - All user-visible text goes through a string catalogue so the interface can be translated.
+- One design language for panels: every panel of rows draws inside `panel_context::scrolled_rows`, which scrolls both ways when the rows do not fit, and each focusable control calls `follow_focus` so keyboard focus scrolls into view. Panels stay condensed: the unit is stated once, in the property's heading; a property whose one row is a checkbox has no heading; a value nobody can edit has no row.
 
 ## 8. Simulation (order: Approved; methods: Proposed)
 
@@ -140,6 +156,10 @@ Seamwright has its own renderer: a line and fill renderer for the 2D canvas, and
 | Native file dialogs | rfd | current |
 | Log output | tracing-subscriber | current minor |
 | Recycle bin, for files the program retires | trash | current major |
+| Simulated input and pictures for the control layer (its plugin only, without its own network server) | egui_inspection | 0.37 |
+| MCP server for the control layer (server and local web transport only; default features off) | rmcp | 3 |
+| Async runtime and HTTP for the MCP server | tokio, hyper, hyper-util, http-body-util | 1, 1, 0.1, 0.1 |
+| Picture data in MCP answers, and the random access key | base64, getrandom | 0.23, 0.3 |
 
 Each crate is added at the task that first needs it. No other dependency is added without the project owner's consent.
 
@@ -158,7 +178,7 @@ Each crate is added at the task that first needs it. No other dependency is adde
 - Every command has a test that runs it, undoes it and compares the document with the original.
 - File formats have round-trip tests and malformed-input tests.
 - The solver has analytic checks (energy derivatives against finite differences) and standard scenes (hanging sheet, cantilever bend, drape over a sphere) compared with reference results.
-- Interface tests drive the real application state through the interface test harness.
+- Interface tests drive the real application state through the interface test harness. An end-to-end test sends its clicks, drags and keys through the control layer.
 - Tests use synthetic data only.
 
 ## 16. Open choices

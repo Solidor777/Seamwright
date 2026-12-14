@@ -146,3 +146,22 @@
 - The sphere drape check is that no vertex sits deeper than 0.5 mm inside the sphere; it does not bound the distance above the surface.
 - The cantilever's 7.45 mm tip deflection is at a bending stiffness of 1e-2 N·m.
 - The GPU solver is the next work after part 3.4, ahead of the remaining parts of Milestone 3.
+
+## 2026-12-13 — The control layer
+
+- Added the control layer: the module `control` of the command crate defines the requests and answers (list commands, run a command, list tools, set a tool, read the project, select, list controls, mouse, keys, find a point, take a picture, wait), the call channel (`ControlHandle`, `ControlQueue`), their JSON forms and the `RemoteServer` trait, and the interface crate carries them out in the frame loop. Lengths are millimetres, angles radians and window positions egui points.
+- Added simulated input through the toolkit's input plugin: mouse (move, press, release, click, double click, drag, wheel, any button, with modifiers), keys and typed text, naming a control or a position; a hidden, covered or disabled control is refused with the reason. A real pointer is ignored while a simulated button is held, a real Escape releases it, and what a caller holds is released when its connection closes, when remote control is turned off or renewed, and 30 seconds after the last call.
+- Added Find point for a place in the pattern, in the 3D world or on a piece's cloth, the picture of the window or of one panel, and waits for the drawn input, for the cloth to settle or for a time.
+- Added `CommandDef::as_tool_mode` for the commands that turn a tool mode on or off (`view3d.transform_tool`, `view3d.pin_tool`), and the handle `UiRegistrar::control` that gives a mod the same requests.
+- Added the crate `seamwright-mcp`: an MCP server on 127.0.0.1 (first free port from 47630 to 47639, path `/mcp`) with one tool per function, a bearer access key, a refusal of any request that carries an `Origin` header and a limit of 64 connections. The dependencies `egui_inspection`, `rmcp`, `tokio`, `hyper`, `hyper-util`, `http-body-util`, `base64` and `getrandom` are new.
+- Added the Remote Control page of Preferences (off until turned on, keep on after a restart, address, access key with Copy and Renew, a note on what a key allows), the status bar text for remote control and a connected caller, and the owner-only mode of the settings files on macOS and Linux.
+- Sent the window tests' clicks, drags, keys and wheel through the control layer, so a test presses what a person would; set-up still calls commands. One test starts the real server over the window-test fixture, connects as a caller, draws a piece, pins it to a sphere and simulates.
+- Wrote the project rule that a feature with a new kind of place to click adds it to Find point and that an end-to-end test does its tested steps with simulated input, the control layer section and the new dependencies in the architecture document, the skill `seamwright-codebase-mcp`, and updated the core, command, document, interface and scene skills.
+- Named in the README the system library Linux needs at start.
+
+## 2026-12-13 — Scrolling and condensed panels
+
+- Made every panel of rows draw inside `panel_context::scrolled_rows`, which scrolls both ways only where the rows do not fit, and made focusable controls scroll into view when they take the keyboard focus (`follow_focus`).
+- Condensed the Properties and Transform panels: the unit list shows the unit in use, a property with only a checkbox has no heading, a first property named like the kind has none, rows nobody can edit are left out, point, 3D point and rotation fields show bare numbers, and in the Transform panel X and Y share a line and W and H the next.
+- Let the toolbar wrap, kept wrapped property fields from overlapping the next row, and kept the second column of a tool grid inside its pane.
+- Wrote the panel rule in the architecture document and updated the interface skill.

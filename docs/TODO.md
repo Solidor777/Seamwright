@@ -90,6 +90,8 @@
 - Add dependency-graph guards, feature guards and a per-configuration compile check when the workspace gains features or shipping targets.
 - Add link checking for the documentation site when one is built.
 
+- Keep Ctrl held between the calls of a 3D drag that a script splits into several calls: a call lets go of its modifiers when it ends, so the drag is not snapped; one call that holds the whole drag keeps Ctrl.
+
 ## Geometry
 
 - Make `Curve::intersect` fast for curves that lie on each other along part of their length, or run within 1e-6 mm of each other: both subdivide along the whole stretch (tens of milliseconds at 100 mm, about a second at 1000 mm in a release build), and snapping calls it on every pointer frame. Deferred to Milestone 5 (in `docs/PLAN.md`), which adds outline offset and seam allowance.

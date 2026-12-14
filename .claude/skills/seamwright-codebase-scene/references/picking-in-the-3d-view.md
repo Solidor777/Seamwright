@@ -10,6 +10,10 @@ The rules for what a pointer event reaches in the 3D view. All of them run on th
 - **Right-click menu.** `pick_nearest(&built.solids, ray, false)`: every primitive, cloth and pin, locked ones included, so the menu always reaches what is under the pointer.
 - **Gizmo.** Moves only unlocked selected primitives and unlocked selected pieces that have a drawn cloth.
 
+## What the control layer reads
+
+Each frame the view records where it drew: `View3dShared::set_shown` stores its rectangle, its window layer and the pass number (`egui::Context::cumulative_pass_nr`), and `shown` returns them (the 2D canvas does the same through `CanvasStatus`). Find point in the control layer (ui skill, `references/control-driver.md`) turns a world place or a cloth spot into a window position from these, and decides Covered with `ClothLayer::pick_nearest`, so a change to what picks what here changes what Find point reports.
+
 ## Snapshots
 
 `ClothLayer::build` draws a run's snapshot positions for a piece only when their count equals the piece's mesh vertex count; otherwise it draws the stored or flat cloth. A run restarted on an earlier mesh (a cancelled 2D drag) can still publish positions of that mesh for a frame, and indexing the current mesh's triangles into them would run past the end.
