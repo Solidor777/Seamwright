@@ -605,8 +605,6 @@ fn moving_the_sphere_by_typing_carries_its_pins() {
     click_world(&mut shell, front);
     let before = drawn_pins(&shell);
     assert_eq!(before.len(), 1);
-    // The tool goes off, so the panel shows the sphere the test edits.
-    shell.run_command(CMD_PIN_TOOL);
     shell.select(&[sphere]);
     shell.step();
     let x = middle.x + 600.0 + 40.0;
