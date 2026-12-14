@@ -2483,16 +2483,17 @@ impl ShellWindow {
 
 impl eframe::App for ShellWindow {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // The toolkit runs this once for every pass of a frame; the frame starts at the first.
-        let frame = ctx.cumulative_frame_nr();
-        if self.started_frame != Some(frame) {
-            self.started_frame = Some(frame);
-            self.start_frame();
-        }
         self.app.keep_control_awake(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // The toolkit runs this once for every pass of a frame it draws; the frame starts at the
+        // first. A window that is not shown runs `logic` alone, which starts no frame.
+        let frame = ui.ctx().cumulative_frame_nr();
+        if self.started_frame != Some(frame) {
+            self.started_frame = Some(frame);
+            self.start_frame();
+        }
         self.app.frame(ui);
         if self.app.should_close() {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);

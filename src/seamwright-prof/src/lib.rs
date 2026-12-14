@@ -5,8 +5,9 @@
 //! Cargo feature off, which is the default, every type of this crate has no size and every function
 //! is empty: a scope does no work and keeps no data, and its name is text nothing reads. Every
 //! group and scope name is built by the macros with [`NAME_TAG`] in front, so one search of a
-//! binary for the tag shows whether any name is in it. With the feature on, scopes that run inside a recording session are kept as spans, and the session
-//! returns them as a text profile when it ends.
+//! binary for the tag shows whether any name is in it. With the feature on, scopes that run
+//! inside a recording session are kept as spans, and the session returns them as a text profile
+//! when it ends.
 //!
 //! Times are nanoseconds from the first use of the clock in the process. This crate depends on the
 //! standard library only.
@@ -32,14 +33,16 @@ pub use on::{
 #[cfg(test)]
 mod tests;
 
-/// The text the macros put in front of every group and scope name. No other text of the program
-/// holds it, so a binary that holds the tag holds a timer name. The recorder writes names
-/// without it.
+/// The text the macros put in front of every group and scope name. The program's code spells the
+/// tag only here and in [`tagged!`], and reads it only to check a name, so a binary that holds
+/// the tag holds a timer name. The recorder writes names without it.
 ///
 /// # Examples
 ///
 /// ```
-/// assert_eq!(seamwright_prof::tagged!("solver.step"), format!("{}solver.step", seamwright_prof::NAME_TAG));
+/// use seamwright_prof::{NAME_TAG, tagged};
+///
+/// assert_eq!(tagged!("solver.step"), format!("{NAME_TAG}solver.step"));
 /// ```
 pub const NAME_TAG: &str = "seamwright-timer:";
 

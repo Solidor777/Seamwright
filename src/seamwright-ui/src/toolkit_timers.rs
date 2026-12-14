@@ -28,10 +28,10 @@ use tracing_subscriber::filter::filter_fn;
 use tracing_subscriber::layer::Context;
 use tracing_subscriber::registry::LookupSpan;
 
+use crate::prof::TOOLKIT;
+
 #[cfg(test)]
 mod tests;
-
-seamwright_prof::group!(TOOLKIT, "toolkit");
 
 /// The crates of the toolkit whose spans are recorded: a span's target is its module path, and
 /// each of these is the start of a crate name.

@@ -47,3 +47,13 @@ fn a_gap_of_an_interval_or_more_restarts_the_schedule() {
     assert_eq!(pacer.wait(start + ms(100), ms(20)), ms(0));
     assert_eq!(pacer.wait(start + ms(101), ms(20)), ms(19));
 }
+
+/// A raised cap takes effect at the next frame: the due time the slower cap left is dropped.
+#[test]
+fn a_raised_cap_does_not_wait_out_the_slower_interval() {
+    let start = Instant::now();
+    let mut pacer = FramePacer::new();
+    assert_eq!(pacer.wait(start, ms(100)), ms(0));
+    assert_eq!(pacer.wait(start + ms(1), ms(2)), ms(0));
+    assert_eq!(pacer.wait(start + ms(2), ms(2)), ms(1));
+}

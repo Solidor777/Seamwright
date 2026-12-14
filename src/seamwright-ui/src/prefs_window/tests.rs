@@ -229,6 +229,21 @@ fn the_frame_rate_cap_field_sets_the_preference() {
     assert_eq!(stored_prefs(&shell).frame_rate_cap, 10);
 }
 
+/// A drag on the frame rate cap field changes the preference once, when the button is let go.
+#[test]
+fn a_drag_on_the_frame_rate_cap_field_sets_the_preference_when_it_ends() {
+    let mut shell = Shell::start();
+    open_page(&mut shell, "Appearance");
+    let label = "Frame rate limit (frames per second)";
+    let end = shell.hold_drag(label, 40.0, 4);
+    assert_eq!(shell.app().preferences().frame_rate_cap, 60);
+    assert_ne!(shell.field_text(label).as_deref(), Some("60"));
+    shell.let_go(end);
+    let cap = shell.app().preferences().frame_rate_cap;
+    assert!(cap > 60, "{cap}");
+    assert_eq!(stored_prefs(&shell).frame_rate_cap, cap);
+}
+
 /// The Simulation page's check box turns the resume preference on and off.
 #[test]
 fn the_resume_simulation_box_sets_the_preference() {

@@ -1603,6 +1603,24 @@ impl Shell {
         self.drag_by(label, dx, 0.0, steps);
     }
 
+    /// Presses the primary button on the field with the label `label` and moves right by `dx`
+    /// logical pixels in `steps` equal moves with one frame each. The button stays down; the
+    /// position returned is where [`Shell::let_go`] lets it go.
+    pub(crate) fn hold_drag(&mut self, label: &str, dx: f32, steps: usize) -> egui::Pos2 {
+        let start = self.interactive(label).rect().center();
+        let end = start + egui::vec2(dx, 0.0);
+        self.press_at(start, egui::PointerButton::Primary, Modifiers::default());
+        for at in along(start, end, steps).into_iter().skip(1) {
+            self.move_to(at, Modifiers::default());
+        }
+        end
+    }
+
+    /// Lets go of the primary button at the screen position `at`, then runs frames until idle.
+    pub(crate) fn let_go(&mut self, at: egui::Pos2) {
+        self.release_at(at, egui::PointerButton::Primary, Modifiers::default());
+    }
+
     /// Like [`Shell::drag`], and also moves down by `dy` logical pixels. A drag field changes
     /// by `dx - dy`, so equal `dx` and `dy` start a real drag that leaves the value as it was.
     pub(crate) fn drag_by(&mut self, label: &str, dx: f32, dy: f32, steps: usize) {

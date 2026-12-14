@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The interface crate's timer group, and the scope of each built-in panel.
+//! The interface crate's timer groups, and the scope of each built-in panel.
 
 use seamwright_cmd::PanelId;
 use seamwright_cmd::builtin::PANEL_OBJECTS;
@@ -10,6 +10,9 @@ use crate::shell_mod::{PANEL_DOCUMENT, PANEL_PROPERTIES};
 use crate::view3d::PANEL_VIEW3D;
 
 seamwright_prof::group!(pub(crate) UI, "ui");
+
+#[cfg(feature = "profile")]
+seamwright_prof::group!(pub(crate) TOOLKIT, "toolkit");
 
 pub(crate) use seamwright_render::RENDER;
 

@@ -77,11 +77,7 @@ const fn untagged(name: &'static str) -> &'static str {
         crate::is_tagged(name),
         "a name is built by the timer macros"
     );
-    let (_, rest) = name.as_bytes().split_at(crate::NAME_TAG.len());
-    match std::str::from_utf8(rest) {
-        Ok(rest) => rest,
-        Err(_) => panic!("the tag ends inside a character"),
-    }
+    name.split_at(crate::NAME_TAG.len()).1
 }
 
 /// Locks `mutex`. A lock poisoned by a panic elsewhere is still taken: the recorder's data stays

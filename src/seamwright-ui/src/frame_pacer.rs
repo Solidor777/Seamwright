@@ -21,7 +21,9 @@ pub(crate) fn frame_interval(cap: u32) -> Duration {
 /// ready late, by less than one interval, starts at once and leaves the times of later frames as
 /// they are, so a wait that ran long is made up by a shorter one and the rate over many frames is
 /// the cap. A frame that is ready an interval or more late starts the schedule again from its own
-/// start, so time the program spent idle or busy is not made up with a burst of frames.
+/// start, so time the program spent idle or busy is not made up with a burst of frames. So does a
+/// frame whose due time is more than one interval away, which happens when the cap is raised: no
+/// frame waits longer than the interval in force.
 #[derive(Debug, Default)]
 pub(crate) struct FramePacer {
     /// When the next frame is due; `None` before the first frame.
@@ -38,7 +40,7 @@ impl FramePacer {
     /// apart. Notes when the frame after it is due.
     pub(crate) fn wait(&mut self, now: Instant, interval: Duration) -> Duration {
         let due = match self.due {
-            Some(due) if now < due + interval => due,
+            Some(due) if now < due + interval && due <= now + interval => due,
             _ => now,
         };
         self.due = Some(due + interval);

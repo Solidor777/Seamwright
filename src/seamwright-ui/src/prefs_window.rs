@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The preferences window: pages for the theme and the frame rate cap, the language, the display units, the keyboard
-//! shortcuts, the navigation gestures, the simulation and, when the program has a remote server,
-//! remote control.
+//! The preferences window: pages for the theme and the frame rate cap, the language, the display
+//! units, the keyboard shortcuts, the navigation gestures, the simulation and, when the program
+//! has a remote server, remote control.
 //!
 //! A frame draws the window while the session is borrowed read-only. What the user changed is
 //! returned as data, and the shell applies and saves it after the frame.
@@ -142,6 +142,8 @@ pub(crate) struct PrefsWindow {
     /// Whether the last key pressed during the capture was one that activates a focused button
     /// and cannot be a shortcut.
     reserved: bool,
+    /// The frame rate cap a drag on its field has reached, while the drag lasts.
+    cap_drag: Option<u32>,
 }
 
 impl PrefsWindow {
@@ -153,6 +155,7 @@ impl PrefsWindow {
             capture: None,
             taken: None,
             reserved: false,
+            cap_drag: None,
         }
     }
 
@@ -217,7 +220,8 @@ impl PrefsWindow {
                         ui.set_min_size(egui::vec2(PAGE_SIZE[0], PAGE_SIZE[1]));
                         match self.page {
                             Page::Appearance => {
-                                appearance(ui, env.strings, preferences, &mut answer);
+                                let drag = &mut self.cap_drag;
+                                appearance(ui, env.strings, preferences, drag, &mut answer);
                             }
                             Page::Language => language(ui, env.strings, &mut answer),
                             Page::Units => units(ui, env, &mut answer),
@@ -410,10 +414,12 @@ impl PrefsWindow {
 }
 
 /// The appearance page: one radio button for each theme, and the field of the frame rate cap.
+/// `cap_drag` holds the cap a drag on the field has reached, between the frames of the drag.
 fn appearance(
     ui: &mut egui::Ui,
     strings: &Strings,
     preferences: &Preferences,
+    cap_drag: &mut Option<u32>,
     answer: &mut PrefsAnswer,
 ) {
     let theme = preferences.theme;
@@ -433,15 +439,22 @@ fn appearance(
     ui.horizontal(|ui| {
         let name = strings.text(Text::PrefsFrameRateCap);
         ui.label(name);
-        let mut cap = preferences.frame_rate_cap;
-        // A cap typed digit by digit passes through values the user does not mean, so the field
-        // gives its value only when the edit ends.
+        let mut cap = cap_drag.unwrap_or(preferences.frame_rate_cap);
+        // A cap typed digit by digit, or dragged, passes through values the user does not mean,
+        // so the field gives its value only when the edit or the drag ends.
         let field = egui::DragValue::new(&mut cap)
             .range(FRAME_RATE_CAP_RANGE)
             .update_while_editing(false);
-        ui.add(field).accessible_name(name);
-        if cap != preferences.frame_rate_cap {
-            answer.changes.push(PrefsChange::FrameRateCap(cap));
+        let response = ui.add(field);
+        let dragged = response.dragged();
+        response.accessible_name(name);
+        if dragged {
+            *cap_drag = Some(cap);
+        } else {
+            *cap_drag = None;
+            if cap != preferences.frame_rate_cap {
+                answer.changes.push(PrefsChange::FrameRateCap(cap));
+            }
         }
     });
 }

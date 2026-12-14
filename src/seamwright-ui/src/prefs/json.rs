@@ -302,7 +302,8 @@ fn frame_rate_cap_from(body: &Map<String, Json>) -> Option<u32> {
 
 /// The preferences in the body of a settings file.
 ///
-/// A field that is absent, or has a value outside its set, is an error that names the field.
+/// A field with a value outside its set is an error that names the field. So is a field that is
+/// absent, unless its reader gives a default for a file saved before the field existed.
 pub(crate) fn from_json(body: &Map<String, Json>) -> Result<Preferences, String> {
     let refused = |field: &str| format!("the `{field}` field is absent or not a value it allows");
     let language = body.get("language").and_then(Json::as_str);

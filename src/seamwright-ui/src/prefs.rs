@@ -204,8 +204,8 @@ pub struct Preferences {
     pub simulation_mode: SimMode,
     /// The choices about remote control.
     pub remote: RemotePreferences,
-    /// The most frames the window draws in a second, from 10 to 1000. A value outside that range
-    /// counts as the nearest end of it.
+    /// The most frames the window draws in a second, from 10 to 1000. The window reads a value
+    /// outside that range as the nearest end of it; a preferences file that holds one is refused.
     pub frame_rate_cap: u32,
 }
 
