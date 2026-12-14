@@ -12,10 +12,6 @@
 use std::sync::Arc;
 
 use glam::{DMat3, DVec3};
-use rayon::prelude::*;
-
-/// The fewest rows one task of the matrix-vector product gets.
-const ROWS_PER_TASK: usize = 256;
 
 /// The off-diagonal block positions of a matrix from vertex pairs given in either order, any number
 /// of times: each distinct pair once, smaller index first, ascending. Computed once per solver so a
@@ -170,6 +166,21 @@ impl BlockMatrix {
         }
     }
 
+    /// Writes the product of the matrix and `x` into `out`, on the calling thread: each row's
+    /// diagonal block, then each stored pair's block to its row and its transpose to its column.
+    /// Pairs are sorted, so a row's sum takes its neighbours of smaller index and then those of
+    /// larger index, each by ascending column.
+    pub(crate) fn multiply(&self, x: &[DVec3], out: &mut [DVec3]) {
+        for ((o, d), v) in out.iter_mut().zip(&self.diagonal).zip(x) {
+            *o = *d * *v;
+        }
+        for (&(i, j), b) in self.pattern.pairs.iter().zip(&self.blocks) {
+            let (i, j) = (i as usize, j as usize);
+            out[i] += *b * x[j];
+            out[j] += b.transpose() * x[i];
+        }
+    }
+
     /// The bit pattern of every entry: each diagonal block in row order, then each stored
     /// off-diagonal block in pair order, a block column by column.
     #[cfg(test)]
@@ -181,40 +192,35 @@ impl BlockMatrix {
             .map(f64::to_bits)
             .collect()
     }
+}
 
-    /// Writes the product of the matrix and `x` into `out`. Each row is one sum, written by one
-    /// task: its diagonal block, then its neighbours of smaller index and then those of larger
-    /// index, each by ascending column, so the product does not depend on how rows are split.
-    pub(crate) fn multiply(&self, x: &[DVec3], out: &mut [DVec3]) {
-        let pattern = &*self.pattern;
-        out.par_iter_mut()
-            .enumerate()
-            .with_min_len(ROWS_PER_TASK)
-            .for_each(|(row, out)| {
-                let mut sum = self.diagonal[row] * x[row];
-                for &(column, index) in &pattern.lower[pattern.lower_of(row)] {
-                    sum += self.blocks[index].transpose() * x[column as usize];
-                }
-                for &(column, index) in &pattern.upper[pattern.upper_of(row)] {
-                    sum += self.blocks[index] * x[column as usize];
-                }
-                *out = sum;
-            });
-    }
+/// One off-diagonal block of a row.
+#[derive(Clone, Copy)]
+struct RowBlock {
+    /// The block column.
+    column: u32,
+    /// The block at the row and this column.
+    block: DMat3,
 }
 
 /// The block symmetric Gauss-Seidel preconditioner of a matrix with diagonal blocks D, strictly
 /// lower blocks L and strictly upper blocks U = L^T: M = (D + L) D^-1 (D + U). Applying M^-1 is a
 /// forward block sweep then a backward block sweep.
+///
+/// It holds the off-diagonal blocks in row order, each beside its column, so a sweep reads one
+/// run of memory and transposes nothing: a copy made for one solve, since the matrix stores each
+/// pair once.
 pub(crate) struct SymmetricGaussSeidel {
-    /// Where the blocks of the matrix sit, with each row's neighbour lists.
+    /// Where the blocks of the matrix sit, with each row's share of `lower` and `upper`.
     pattern: Arc<BlockPattern>,
     /// The inverse of each diagonal block.
     inverse: Vec<DMat3>,
-    /// The block of each entry of the pattern's `lower`, at the entry's row and column.
-    lower: Vec<DMat3>,
-    /// The block of each entry of the pattern's `upper`, at the entry's row and column.
-    upper: Vec<DMat3>,
+    /// Each row's blocks of smaller column by ascending column, in the order of the pattern's
+    /// `lower`.
+    lower: Vec<RowBlock>,
+    /// Each row's blocks of larger column by ascending column, in the order of the pattern's
+    /// `upper`.
+    upper: Vec<RowBlock>,
 }
 
 impl SymmetricGaussSeidel {
@@ -224,12 +230,18 @@ impl SymmetricGaussSeidel {
         let lower = pattern
             .lower
             .iter()
-            .map(|&(_, index)| matrix.blocks[index].transpose())
+            .map(|&(column, index)| RowBlock {
+                column,
+                block: matrix.blocks[index].transpose(),
+            })
             .collect();
         let upper = pattern
             .upper
             .iter()
-            .map(|&(_, index)| matrix.blocks[index])
+            .map(|&(column, index)| RowBlock {
+                column,
+                block: matrix.blocks[index],
+            })
             .collect();
         let inverse = matrix.diagonal.iter().map(|d| d.inverse()).collect();
         SymmetricGaussSeidel {
@@ -247,16 +259,16 @@ impl SymmetricGaussSeidel {
         // Forward sweep: solve (D + L) u = r, storing u in z.
         for i in 0..n {
             let mut sum = r[i];
-            for entry in pattern.lower_of(i) {
-                sum -= self.lower[entry] * z[pattern.lower[entry].0 as usize];
+            for entry in &self.lower[pattern.lower_of(i)] {
+                sum -= entry.block * z[entry.column as usize];
             }
             z[i] = self.inverse[i] * sum;
         }
         // Backward sweep: z = u - D^-1 U z, from the last row up.
         for i in (0..n).rev() {
             let mut sum = DVec3::ZERO;
-            for entry in pattern.upper_of(i) {
-                sum += self.upper[entry] * z[pattern.upper[entry].0 as usize];
+            for entry in &self.upper[pattern.upper_of(i)] {
+                sum += entry.block * z[entry.column as usize];
             }
             z[i] -= self.inverse[i] * sum;
         }

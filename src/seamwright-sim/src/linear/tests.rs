@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use super::{BlockMatrix, BlockSlot, SymmetricGaussSeidel, pcg, sorted_pairs};
-use crate::fixtures::{in_pools, vector_bits};
+use crate::fixtures::vector_bits;
 use glam::{DMat3, DVec3, dvec3};
 
 /// The number of vertices of the chain system.
@@ -257,19 +257,6 @@ fn grid_vector() -> Vec<DVec3> {
         .collect()
 }
 
-/// The product of `matrix` and `x` by the plain loop over the stored pairs, on one thread: each
-/// row's diagonal block, then each pair's block to its row and its transpose to its column.
-fn product_over_pairs(matrix: &BlockMatrix, x: &[DVec3], out: &mut [DVec3]) {
-    for ((o, d), v) in out.iter_mut().zip(&matrix.diagonal).zip(x) {
-        *o = *d * *v;
-    }
-    for (&(i, j), b) in matrix.pattern.pairs.iter().zip(&matrix.blocks) {
-        let (i, j) = (i as usize, j as usize);
-        out[i] += *b * x[j];
-        out[j] += b.transpose() * x[i];
-    }
-}
-
 /// The block symmetric Gauss-Seidel preconditioner of `matrix` applied to `r`, with each row's
 /// neighbour lists built from the stored pairs on this call: a forward sweep, then a backward one.
 fn sweeps_oracle(matrix: &BlockMatrix, r: &[DVec3]) -> Vec<DVec3> {
@@ -316,30 +303,6 @@ fn the_pattern_lists_each_rows_neighbours_by_ascending_column() {
         .collect();
     assert_eq!(lower, [0, 1, 20]);
     assert_eq!(upper, [22, 41, 42]);
-}
-
-#[test]
-fn the_row_product_matches_the_product_over_stored_pairs() {
-    // Pass: the product of the grid matrix and the grid vector equals, bit for bit, the product
-    // by the plain loop over the stored pairs.
-    let (matrix, x) = (grid_matrix(), grid_vector());
-    let (mut out, mut want) = (vec![DVec3::ZERO; x.len()], vec![DVec3::ZERO; x.len()]);
-    matrix.multiply(&x, &mut out);
-    product_over_pairs(&matrix, &x, &mut want);
-    assert_eq!(vector_bits(&out), vector_bits(&want));
-}
-
-#[test]
-fn the_row_product_gives_the_same_bits_in_pools_of_one_two_and_seven_threads() {
-    // Pass: the product is equal bit for bit whether its tasks run in a pool of one, two or seven
-    // threads.
-    let runs = in_pools(|| {
-        let (matrix, x) = (grid_matrix(), grid_vector());
-        let mut out = vec![DVec3::ZERO; x.len()];
-        matrix.multiply(&x, &mut out);
-        vector_bits(&out)
-    });
-    assert!(runs.iter().all(|run| *run == runs[0]));
 }
 
 #[test]
