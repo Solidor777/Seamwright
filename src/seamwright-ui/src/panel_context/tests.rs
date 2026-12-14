@@ -263,14 +263,7 @@ fn every_panel_of_rows_scrolls_to_its_last_control() {
             !area.contains_rect(before),
             "{panel}: {before:?} in {area:?}"
         );
-        shell.send(egui::Event::PointerMoved(area.center()));
-        shell.send(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: egui::vec2(-1000.0, -1000.0),
-            phase: egui::TouchPhase::Move,
-            modifiers: egui::Modifiers::NONE,
-            source: egui::MouseWheelSource::Wheel,
-        });
+        shell.wheel_at(area.center(), egui::vec2(-1000.0, -1000.0));
         let after = shell.rect_of(last);
         assert!(
             after.max.y <= area.max.y && after.max.x <= area.max.x,

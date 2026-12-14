@@ -1221,12 +1221,12 @@ impl Shell {
         self.mouse(action, modifiers);
     }
 
-    /// Turns the wheel by `points` points (positive zooms in) with the pointer at the screen
-    /// position `at`, then runs frames until idle.
-    fn wheel_at(&mut self, at: egui::Pos2, points: f32) {
+    /// Turns the wheel by `by` points, sideways and up or down (positive up zooms in), with the
+    /// pointer at the screen position `at`, then runs frames until idle.
+    pub(crate) fn wheel_at(&mut self, at: egui::Pos2, by: egui::Vec2) {
         let action = MouseAction::Wheel {
             at: place(at),
-            by: [0.0, f64::from(points)],
+            by: [f64::from(by.x), f64::from(by.y)],
         };
         self.mouse(action, Modifiers::default());
     }
@@ -1835,7 +1835,7 @@ impl Shell {
     /// through the control layer, then runs frames until idle.
     pub(crate) fn canvas_wheel(&mut self, at: DVec2, points: f32) {
         let pos = self.canvas_screen_of(at);
-        self.wheel_at(pos, points);
+        self.wheel_at(pos, egui::vec2(0.0, points));
     }
 
     /// Clicks the primary button at the pattern point `at` in millimetres with `modifiers` held,
@@ -2026,7 +2026,7 @@ impl Shell {
     /// Moves the pointer to the screen position `at` in the 3D view and scrolls the wheel by
     /// `points` points through the control layer, then runs frames until idle.
     pub(crate) fn wheel_view3d(&mut self, at: egui::Pos2, points: f32) {
-        self.wheel_at(at, points);
+        self.wheel_at(at, egui::vec2(0.0, points));
     }
 
     /// Clicks the primary button twice in a row at the pattern point `at` in millimetres, as one

@@ -335,9 +335,9 @@ impl UiRegistrar<'_> {
     /// remote server takes (run a command, read the project, simulate mouse and keys). A clone
     /// may be kept and used from any thread. A request is queued and never waits; the program
     /// takes it in its next frame and calls the reply function, on the interface thread inside that
-    /// frame, once the request has been handled. A reply function must only store the result: one
-    /// that waits for another reply blocks the frame that would deliver it. The handle works
-    /// whether or not the program has a remote server.
+    /// frame, once the request has been handled. A reply function must not wait for
+    /// another reply: that blocks the frame that would deliver it. The handle works whether or not
+    /// the program has a remote server.
     ///
     /// # Examples
     ///

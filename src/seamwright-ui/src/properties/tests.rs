@@ -539,14 +539,7 @@ fn no_row_of_the_property_panel_is_drawn_over_another() {
 
 /// Scrolls the property panel sideways to its right end, then runs frames until idle.
 fn scroll_panel_right(shell: &mut Shell, area: egui::Rect) {
-    shell.send(egui::Event::PointerMoved(area.center()));
-    shell.send(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(-1000.0, 0.0),
-        phase: egui::TouchPhase::Move,
-        modifiers: egui::Modifiers::NONE,
-        source: egui::MouseWheelSource::Wheel,
-    });
+    shell.wheel_at(area.center(), egui::vec2(-1000.0, 0.0));
 }
 
 /// In a panel too narrow for a pin's rows, scrolling sideways brings the end of the widest row

@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use egui::{Event, Key, Modifiers, PointerButton};
-use glam::dvec2;
+use glam::{DVec3, dvec2};
 use seamwright_cmd::CommandId;
 use seamwright_cmd::control::{
     ControlAnswer, ControlError, ControlRequest, MouseAction, MouseButton, Place,
@@ -417,9 +417,18 @@ fn waiting_for_input_ends_after_the_changes_sent_before_it() {
 /// A button a call left held is not let go while a wait for the cloth is still unanswered.
 #[test]
 fn a_button_stays_held_while_a_cloth_wait_is_unanswered() {
-    // The cloth settles in real time on its worker thread, so the hold limit passes in few frames.
+    // The cloth moves in real time on its worker thread. A large piece that hangs from one corner
+    // swings for over a minute, far longer than the few long frames below take.
     let mut shell = Shell::start_with_frames_of(5.0);
-    shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(100.0, 100.0));
+    let piece = shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(600.0, 600.0));
+    shell.run_pattern(
+        "sim.add_pin",
+        &[
+            ("piece", Value::Ref(Some(piece))),
+            ("anchor", Value::Point(dvec2(0.0, 600.0))),
+            ("at", Value::Point3(DVec3::new(0.0, 900.0, 300.0))),
+        ],
+    );
     shell.run_command(CMD_SIMULATE);
     let held = Place::At([300.0, 300.0]);
     call(
