@@ -189,25 +189,40 @@ fn the_symmetric_gauss_seidel_preconditioner_is_symmetric() {
 }
 
 #[test]
-fn adding_at_a_stored_slot_matches_adding_by_row_and_column() {
-    // Pass: a block added at the slot its row and column were given equals, bit for bit, the block
-    // added by row and column, for every row and column of a full 4 by 4 pattern.
-    let pairs: Vec<(u32, u32)> = (0..4u32)
-        .flat_map(|i| (i + 1..4).map(move |j| (i, j)))
-        .collect();
-    let mut by_row = BlockMatrix::new(4, &pairs);
-    let mut by_slot = BlockMatrix::new(4, &pairs);
+fn blocks_added_below_the_diagonal_match_the_dense_matrix() {
+    // Pass: the chain matrix built by adding, for each link, the transposed block at the row
+    // below the diagonal (by row and column, and at the slot the pattern gives that row and
+    // column) multiplies a vector to the product of the dense matrix within 1e-12, and the two
+    // ways of adding store the same bits. A block stored without its transpose fails the product:
+    // the link blocks are not symmetric.
+    let pairs: Vec<(u32, u32)> = (0..N as u32 - 1).map(|i| (i, i + 1)).collect();
+    let mut by_row = BlockMatrix::new(N, &pairs);
+    let mut by_slot = BlockMatrix::new(N, &pairs);
     let pattern = Arc::clone(&by_slot.pattern);
-    for row in 0..4u32 {
-        for column in 0..4u32 {
-            let block = link_block((3 * row + column) as usize);
-            by_row.add(row, column, block);
-            by_slot.add_at(pattern.slot(row, column), block);
-        }
+    for i in 0..N as u32 {
+        by_row.add(i, i, diagonal_block(i as usize));
+        by_slot.add_at(pattern.slot(i, i), diagonal_block(i as usize));
+    }
+    for i in 0..N as u32 - 1 {
+        let below = link_block(i as usize).transpose();
+        by_row.add(i + 1, i, below);
+        by_slot.add_at(pattern.slot(i + 1, i), below);
+    }
+    let x = rhs();
+    let mut out = vec![DVec3::ZERO; N];
+    by_slot.multiply(&x, &mut out);
+    let a = dense();
+    let flat: Vec<f64> = x.iter().flat_map(|v| [v.x, v.y, v.z]).collect();
+    for row in 0..3 * N {
+        let expected: f64 = (0..3 * N).map(|k| a[row][k] * flat[k]).sum();
+        assert!(
+            (out[row / 3][row % 3] - expected).abs() < 1e-12,
+            "row {row}"
+        );
     }
     assert_eq!(by_slot.entry_bits(), by_row.entry_bits());
     assert_eq!(pattern.slot(2, 2), BlockSlot::Diagonal(2));
-    assert!(matches!(pattern.slot(3, 1), BlockSlot::Lower(_)));
+    assert!(matches!(pattern.slot(3, 2), BlockSlot::Lower(_)));
 }
 
 /// The side of the grid system, vertices.

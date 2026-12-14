@@ -78,14 +78,6 @@ const MAX_HALVINGS: usize = 12;
 /// 13,258 triangles, and 2.77 to 3.05, 1.77 to 1.89 and 4.04 to 4.13 ms for 1,494 triangles.
 const MEMBRANES_PER_TASK: usize = 256;
 
-/// The fewest membranes or hinges one task of an energy loop gets; a loop splits only while half
-/// of it holds at least this many, and a smaller loop runs on the calling thread, where handing so
-/// little work to the pool costs more than it saves. Chosen from the mean of `energy` over three
-/// profiles at each of 256, 1024 and 4096 on 24 logical processors: 1.27 to 2.87, 0.96 to 1.28 and
-/// 1.19 to 1.32 ms for 13,258 triangles, and 0.49 to 0.55, 0.30 to 0.32 and 0.14 ms for 1,494
-/// triangles.
-const ELEMENTS_PER_TASK: usize = 4096;
-
 /// Metres per millimetre.
 const M_PER_MM: f64 = 1e-3;
 
@@ -844,24 +836,11 @@ impl Solver {
                 None => pin.spring.energy(x[pin.vertex], *place),
             };
         }
-        // Each element's energy is computed in a task; the sums run here, in element order.
-        let membrane_energies: Vec<f64> = self
-            .membranes
-            .par_iter()
-            .with_min_len(ELEMENTS_PER_TASK)
-            .map(|(triangle, membrane)| membrane.energy(triangle.map(|v| x[v as usize])))
-            .collect();
-        let hinge_energies: Vec<f64> = self
-            .hinges
-            .par_iter()
-            .with_min_len(ELEMENTS_PER_TASK)
-            .map(|hinge| hinge.energy(x))
-            .collect();
-        for membrane_energy in membrane_energies {
-            energy += membrane_energy;
+        for (triangle, membrane) in &self.membranes {
+            energy += membrane.energy(triangle.map(|v| x[v as usize]));
         }
-        for hinge_energy in hinge_energies {
-            energy += hinge_energy;
+        for hinge in &self.hinges {
+            energy += hinge.energy(x);
         }
         if let Some((vertex, target)) = self.grab {
             energy += 0.5 * GRAB_STIFFNESS_N_M * (x[vertex] - target).length_squared();

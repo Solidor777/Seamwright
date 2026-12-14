@@ -14,6 +14,8 @@ The owner approved no part of this document. The session wrote and approved it u
 
 ## What the program does today
 
+This section describes the program before any part of this design was built.
+
 Read from the code:
 
 - Threads: the window thread (events, the interface pass, every document edit, painting), one simulation thread for each document with a run on (`Worker::start`, named `seamwright-sim`), the remote-control server's thread (crate `seamwright-mcp`), and a thread for an open file picker. No thread pool.
@@ -37,7 +39,7 @@ Measured, release build with the profile feature, one run each, development mach
 | In a step: the line search, each of about two a step | 0.58 ms | 2.84 ms |
 | Turning a snapshot into vertex data (`upload`), on frames that do it | 0.10 ms | 1.14 ms |
 
-A run asks for 240 steps a second. At 163 ms a step the large scene ran about forty times slower than real time.
+A run asks for 240 steps a second. At 163 ms a step the large scene ran about forty times slower than real time; the record's 148 to 149 ms a step makes it about 36 times.
 
 Window-thread frames over 16.7 ms in the large scene, from our own work: saving the project 186 ms; stopping the run 33 ms (meshing 10 ms of it); starting the run 20 ms (meshing 10 ms of it); the first 3D frame with the piece 17 ms (meshing 10 ms of it).
 
@@ -108,7 +110,7 @@ Data crosses between threads in one direction at a time, as a whole value behind
 - Membrane: the per-triangle work (`Membrane::gradient`, `Membrane::projected_hessian`) reads only its triangle's corners. It runs in tasks, each triangle writing its own slot of a buffer the solver keeps. One thread then adds the slots into the gradient and the matrix in triangle order, which is the order of today's loop, so every sum has the same terms in the same order and the result is the same bit for bit. The adding is measured as its own scope. If it is more than a fifth of `assemble` in the large scene, it is done by destination in tasks: each row of the gradient and each block of the matrix adds its own contributions in today's order, from a list made when the `Solver` is built.
 - Bending: a hinge's blocks are constants and its gradient is four multiplications. It stays on one thread, with the stored block positions.
 - Inertia, contact, pins, grab: one thread, as today (0.74 ms of 80 in the large scene).
-- The energy of the line search: the membrane and hinge energies run in tasks into a buffer; one thread adds them in today's order.
+- The energy of the line search stays on one thread. Its membrane and hinge energies were built in tasks into a buffer that one thread added in today's order, measured without a gain in either scene, and taken out (the record has the numbers).
 - Every sum over vertices or elements stays on one thread, in today's order: the dot products and norms of the linear solve, the sums of the line search, the kinetic energy. A loop that writes one slot for each item (the vector updates of the linear solve, the prediction) may run in tasks when a profile shows it is worth it.
 
 ### The linear solve
@@ -214,7 +216,7 @@ A first table of means stood here, taken from one run of each scene while anothe
 
 ### Before the solver work
 
-The code is the solver as it stood, with the membrane assembly split into a compute loop and an add loop on one thread and the new scopes inside `linear.solve`. Its times are the "before" columns of the next section. With other programs using about one processor, three runs gave 9,820 to 9,980 ms for the 645 steps of the small scene and 22,495 to 22,583 ms for the first 150 steps of the large scene; with six to ten processors used by other programs, 10,467 to 10,645 ms and 22,224 to 22,388 ms. This code runs on one thread and its times do not move with the load.
+The code is the solver as it stood, with the membrane assembly split into a compute loop and an add loop on one thread and the new scopes inside `linear.solve`. Its times are the "before" columns of the next section. With other programs using about one processor, three runs gave 9,820 to 9,980 ms for the 645 steps of the small scene and 22,495 to 22,583 ms for the first 150 steps of the large scene; with six to ten processors used by other programs, 10,467 to 10,645 ms and 22,224 to 22,388 ms. This code runs on one thread, and between these two loads its times moved by less than a tenth.
 
 Window frames over 16.7 ms from the program's own work, one run: saving 196 ms; stopping the run 144 ms (its meshing 16 ms); starting the run 21 ms (its meshing 10 ms); the first frame of the 3D view with the piece 17 ms (its meshing 10 ms).
 
@@ -292,10 +294,12 @@ The rule was to keep it only if the large scene's step is at least a fifth faste
 
 ### After the solver work
 
-The code at the end of this part is the code of the "after" columns under "After the loops moved into tasks": the preconditioner over a colouring is reverted and nothing else changed after those runs. The release timing check on a piece of 637 vertices (`normal_mode_steps_at_least_twice_as_fast_as_fitting`, best of three, other programs using about ten processors) reads 4.9 ms for a Normal step and 12.5 ms for a Fitting step; the simulation skill recorded 8.3 ms and 17.3 ms before this part.
+The code at the end of this part is the code of the "after" columns under "After the loops moved into tasks" with two differences: the preconditioner over a colouring is reverted, and the membrane and hinge energies of the line search are plain loops on one thread again. The energies in tasks showed no gain in either scene (the `energy` row of that table), and a loop stays in tasks only when a profile shows a gain; the plain loops are the ones the "before" columns ran. The runs of that table were not repeated after the energies went back. What runs in tasks at the end of this part is the membrane terms of the assembly.
+
+The release timing check on a piece of 637 vertices (`normal_mode_steps_at_least_twice_as_fast_as_fitting`, best of three, other programs using about ten processors) reads 5.0 ms for a Normal step and 12.1 ms for a Fitting step at the final code; the simulation skill recorded 8.3 ms and 17.3 ms before this part.
 
 Open after this part:
 
 - A step of the small scene takes 8.4 to 10.4 ms and real time needs 4.17 ms; the linear solve is the larger half of a step and runs on one thread.
-- Unverified: whether tasks pay for the matrix product, the sweeps or the energies on cloth of 27,000 vertices and more.
+- Unverified: whether tasks pay for the matrix product, the sweeps or the line-search energies on cloth of 27,000 vertices and more.
 - The loops in tasks slow down with the machine's load far more than the one-thread code does: two of nine large-scene runs of builds with loops in tasks fell behind their neighbours by half or more.

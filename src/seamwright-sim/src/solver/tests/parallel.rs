@@ -15,8 +15,8 @@ use crate::place::locate;
 use crate::scene::nearest_vertex;
 use crate::settings::SolverSettings;
 use crate::solver::{
-    DAMPING_PER_S, GRAB_STIFFNESS_N_M, GRAVITY_M_S2, Grab, PinGoal, SimPiece, SimPin, SimScene,
-    Solver, StepData, block,
+    DAMPING_PER_S, GRAB_STIFFNESS_N_M, GRAVITY_M_S2, Grab, MEMBRANES_PER_TASK, PinGoal, SimPiece,
+    SimPin, SimScene, Solver, StepData, block,
 };
 
 /// A pin of the default strengths from the vertex of `held` nearest the pattern point `at` to the
@@ -41,23 +41,33 @@ fn cloth_pin(
     }
 }
 
-/// A Fitting solver whose step assembles every kind of term. Piece 0 is a 300 mm square 1 mm above
-/// the floor, so floor contact and friction act, with a point pin at its corner and a cloth pin
-/// whose held vertex is a corner of its own target triangle. Piece 1 is a 100 mm square 200 mm up
-/// with a cloth pin to piece 0, so its held vertex comes after its target's corners. A vertex of
-/// piece 0 is grabbed.
-fn oracle_scene() -> Solver {
-    let lower_mesh = rectangle(300.0, 300.0, 20.0);
+/// The side of the lower piece of the small oracle scene, millimetres.
+const SMALL_SIDE_MM: f64 = 300.0;
+
+/// The side of the lower piece of the wide oracle scene, millimetres: its membrane loop splits
+/// into eight tasks, which `wide_scene` asserts.
+const WIDE_SIDE_MM: f64 = 800.0;
+
+/// A Fitting solver whose step assembles every kind of term. Piece 0 is a square of `side_mm`
+/// 1 mm above the floor, so floor contact and friction act, with a point pin at its corner and a
+/// cloth pin whose held vertex is a corner of its own target triangle. Piece 1 is a 100 mm square
+/// 200 mm up with a cloth pin to piece 0, so its held vertex comes after its target's corners. A
+/// vertex of piece 0 is grabbed.
+fn oracle_scene_of(side_mm: f64) -> Solver {
+    let lower_mesh = rectangle(side_mm, side_mm, 20.0);
     let upper_mesh = rectangle(100.0, 100.0, 20.0);
-    let centre = dvec2(150.0, 150.0);
+    let centre = dvec2(side_mm / 2.0, side_mm / 2.0);
     let mut lower = piece(
         &lower_mesh,
         |p| dvec3(p.x, 1.0, -p.y),
         |p| p.x < 1.0 && p.y < 1.0,
     );
-    lower
-        .pins
-        .push(cloth_pin(&lower_mesh, centre, 0, &lower_mesh, centre));
+    let own = cloth_pin(&lower_mesh, centre, 0, &lower_mesh, centre);
+    assert!(
+        matches!(&own.goal, PinGoal::Cloth { corners, .. } if corners.contains(&(own.vertex as u32))),
+        "the held vertex is not a corner of its own target"
+    );
+    lower.pins.push(own);
     let mut upper = piece(
         &upper_mesh,
         |p| dvec3(p.x + 50.0, 200.0, -p.y - 50.0),
@@ -84,6 +94,24 @@ fn oracle_scene() -> Solver {
         vertex: 5,
         target: dvec3(0.0, 300.0, 0.0),
     }));
+    solver
+}
+
+/// The oracle scene with a lower piece of `SMALL_SIDE_MM`.
+fn oracle_scene() -> Solver {
+    oracle_scene_of(SMALL_SIDE_MM)
+}
+
+/// The oracle scene with a lower piece of `WIDE_SIDE_MM`. A parallel loop splits only while half
+/// of it holds the fewest items a task gets, so eight times that many membranes make the membrane
+/// loop run as eight tasks.
+fn wide_scene() -> Solver {
+    let solver = oracle_scene_of(WIDE_SIDE_MM);
+    assert!(
+        solver.membranes.len() >= 8 * MEMBRANES_PER_TASK,
+        "{} membranes do not split into eight tasks",
+        solver.membranes.len()
+    );
     solver
 }
 
@@ -115,7 +143,9 @@ fn deformed(data: &StepData) -> Vec<DVec3> {
 }
 
 /// The gradient and the Newton matrix of `solver` at `x` by the plain loop over elements: each
-/// element's terms computed and added one block at a time, in element order, on one thread.
+/// element's terms computed and added one block at a time, in element order, on one thread. The
+/// terms of the vertices, the pins and the grab repeat `Solver::assemble` line for line; only the
+/// membrane and hinge loops differ from it.
 fn assemble_oracle(solver: &Solver, x: &[DVec3], data: &StepData) -> (Vec<DVec3>, BlockMatrix) {
     let h = solver.settings.time_step_s;
     let mut gradient = vec![DVec3::ZERO; x.len()];
@@ -194,37 +224,6 @@ fn assemble_oracle(solver: &Solver, x: &[DVec3], data: &StepData) -> (Vec<DVec3>
     (gradient, matrix)
 }
 
-/// The incremental potential of `solver` at `x`, joules, by the plain loop: every term added in
-/// order on one thread, vertices, then pins, membranes, hinges and the grab.
-fn energy_oracle(solver: &Solver, x: &[DVec3], data: &StepData) -> f64 {
-    let h = solver.settings.time_step_s;
-    let mut energy = 0.0;
-    for (i, &xi) in x.iter().enumerate() {
-        let m = solver.mass[i];
-        energy += m / (2.0 * h * h) * (xi - data.predicted[i]).length_squared();
-        energy += DAMPING_PER_S * m / (2.0 * h) * (xi - data.start[i]).length_squared();
-        energy += m * GRAVITY_M_S2 * xi.y;
-        energy += penalty(&solver.solids, x[i], m, &data.targets[i]).energy;
-        energy += data.friction[i].iter().map(|f| f.energy(x[i])).sum::<f64>();
-    }
-    for (pin, place) in solver.pins.iter().zip(&data.places) {
-        energy += match &pin.pull {
-            Some(pull) => pull.energy(x, &pull.step(*place, &data.start)),
-            None => pin.spring.energy(x[pin.vertex], *place),
-        };
-    }
-    for (triangle, membrane) in &solver.membranes {
-        energy += membrane.energy(triangle.map(|v| x[v as usize]));
-    }
-    for hinge in &solver.hinges {
-        energy += hinge.energy(x);
-    }
-    if let Some((vertex, target)) = solver.grab {
-        energy += 0.5 * GRAB_STIFFNESS_N_M * (x[vertex] - target).length_squared();
-    }
-    energy
-}
-
 #[test]
 fn assembly_matches_the_element_loop() {
     // Pass: the gradient and every block of the Newton matrix of the oracle scene, at deformed
@@ -255,47 +254,29 @@ fn assembly_matches_the_element_loop_when_a_degenerate_triangle_is_dropped() {
 }
 
 #[test]
-fn assembly_gives_the_same_bits_in_pools_of_one_two_and_seven_threads() {
-    // Pass: the gradient and the Newton matrix of the oracle scene are equal bit for bit whether
-    // the assembly's tasks run in a pool of one, two or seven threads.
+fn assembly_gives_the_bits_of_the_element_loop_in_pools_of_one_two_and_seven_threads() {
+    // Pass: the gradient and the Newton matrix of the wide scene, whose membrane loop runs as
+    // eight tasks, equal bit for bit those of the plain loop over elements whether the tasks run
+    // in a pool of one, two or seven threads.
+    let want = {
+        let solver = wide_scene();
+        let data = solver.step_data();
+        let (gradient, matrix) = assemble_oracle(&solver, &deformed(&data), &data);
+        (vector_bits(&gradient), matrix.entry_bits())
+    };
     let runs = in_pools(|| {
-        let mut solver = oracle_scene();
+        let mut solver = wide_scene();
         let data = solver.step_data();
         let (gradient, matrix) = solver.assemble(&deformed(&data), &data);
         (vector_bits(&gradient), matrix.entry_bits())
     });
-    assert!(runs.iter().all(|run| *run == runs[0]));
+    assert!(runs.iter().all(|run| *run == want));
 }
 
-#[test]
-fn energy_matches_the_element_loop() {
-    // Pass: the incremental potential of the oracle scene at deformed positions equals, bit for
-    // bit, that of the plain loop over elements.
-    let solver = oracle_scene();
-    let data = solver.step_data();
-    let x = deformed(&data);
-    assert_eq!(
-        solver.energy(&x, &data).to_bits(),
-        energy_oracle(&solver, &x, &data).to_bits()
-    );
-}
-
-#[test]
-fn energy_gives_the_same_bits_in_pools_of_one_two_and_seven_threads() {
-    // Pass: the incremental potential of the oracle scene is equal bit for bit whether its tasks
-    // run in a pool of one, two or seven threads.
-    let runs = in_pools(|| {
-        let solver = oracle_scene();
-        let data = solver.step_data();
-        solver.energy(&deformed(&data), &data).to_bits()
-    });
-    assert!(runs.iter().all(|run| *run == runs[0]));
-}
-
-/// The positions of the oracle scene after 20 steps, as bits, piece by piece.
-fn positions_after_twenty_steps() -> Vec<Vec<u64>> {
-    let mut solver = oracle_scene();
-    for _ in 0..20 {
+/// The positions of the wide scene after 10 steps, as bits, piece by piece.
+fn positions_after_ten_steps() -> Vec<Vec<u64>> {
+    let mut solver = wide_scene();
+    for _ in 0..10 {
         solver.step();
     }
     solver
@@ -307,20 +288,26 @@ fn positions_after_twenty_steps() -> Vec<Vec<u64>> {
 
 #[test]
 fn a_step_gives_the_same_positions_in_pools_of_one_two_and_seven_threads() {
-    // Pass: 20 steps of the oracle scene end at positions equal bit for bit whether the step's
+    // Pass: 10 steps of the wide scene end at positions equal bit for bit whether the step's
     // tasks run in a pool of one, two or seven threads.
-    let runs = in_pools(positions_after_twenty_steps);
+    let runs = in_pools(positions_after_ten_steps);
     assert!(runs.iter().all(|run| *run == runs[0]));
 }
 
 #[test]
-fn two_solvers_stepping_at_once_match_one_stepping_alone() {
-    // Pass: two solvers of the oracle scene stepped 20 times on two threads at once, sharing the
-    // one pool, each end at the positions a solver stepped alone ends at, bit for bit.
-    let alone = positions_after_twenty_steps();
+fn two_solvers_sharing_the_pool_match_one_stepping_alone() {
+    // Pass: two solvers of the wide scene, stepped 10 times on two threads that start their steps
+    // together and share the one pool, each end at the positions a solver stepped alone ends at,
+    // bit for bit.
+    let alone = positions_after_ten_steps();
+    let start = std::sync::Barrier::new(2);
+    let stepped = || {
+        start.wait();
+        positions_after_ten_steps()
+    };
     let (first, second) = std::thread::scope(|scope| {
-        let first = scope.spawn(positions_after_twenty_steps);
-        let second = scope.spawn(positions_after_twenty_steps);
+        let first = scope.spawn(stepped);
+        let second = scope.spawn(stepped);
         (first.join().unwrap(), second.join().unwrap())
     });
     assert_eq!(first, alone);
