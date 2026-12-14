@@ -259,3 +259,22 @@ Known limit: drawing inside the interface library's own widgets (a button's hove
 - Whether this machine's graphics card reports the three timestamp features, and whether a timestamp written inside the interface library's pass resolves correctly.
 - The cost of one recorded scope and of one switched-off scope in a release build.
 - The span count and file size of a one-minute simulation run with every group on.
+
+### What was measured
+
+Machine: the development machine, a discrete graphics card on Vulkan, release builds.
+
+- **Timestamp features.** The card reports all three, with one nanosecond a tick. Two timestamps around one canvas draw inside the interface library's pass were 3,296, 1,504 and 1,472 ns apart in three frames.
+- **Cost of a scope.** A probe that opens and closes a scope in a loop, less the bare loop:
+  - recorded: 75 ns (the profile header's own figure for the same build: 77 and 78 ns);
+  - its group switched off while a session runs: 2.5 ns;
+  - no session running: 1.3 ns;
+  - a build without the feature: no difference from the bare loop (0.19 ns each).
+- **The real run.** The program was driven through the control layer: a 500 mm square piece (20 mm particles) laid flat 400 mm above a 200 mm cube, Simulate pressed, 60 seconds waited, then closed. Every group on.
+  - 190 s from start to close, 25,938 frames, 826,554 spans (701,609 on the interface thread, 15,624 on the solver thread, 109,321 on the GPU track), a 21.9 MB file. The viewer's parser reads it in 0.4 s.
+  - Spans a second in the seconds that had any: 13,000 at the busiest, 11,200 at the median. Two minutes at the busiest rate is 1,560,000 spans, so the default span budget is 2,000,000 (48 MB at 24 bytes a span).
+  - The cloth settled after 645 solver steps (2.69 s of simulated time, 9.7 s of solver time, 15.0 ms a step). Inside a step: assembling the membrane term 50 %, the linear solve 35 %, bending 8 %, the line search's energy 3 %.
+  - GPU spans are present. Our own drawing in the 3D view takes about 1 µs of GPU time a frame in this scene.
+  - 70 % of the frame thread's work time (40.6 s of 57.7 s) is not covered by a scope. 35.5 s of it lies between our prepare callback and our paint callback and 5.1 s between the end of the interface scope and the prepare callback. Both gaps are inside the interface library's painter (it tessellates, uploads, asks for the next screen image, and opens the pass there), so no scope of ours can wrap them.
+  - While a run was on, the window drew a frame every 2.8 ms at the median.
+- **One group only.** A second run with only the `io` group on wrote a file with the load and the save and no other scope.

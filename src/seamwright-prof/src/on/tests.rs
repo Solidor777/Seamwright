@@ -518,3 +518,9 @@ fn the_header_states_the_gpu_timing() {
     let build = text.lines().nth(1).unwrap();
     assert!(build.ends_with("; gpu timing unavailable"), "{build}");
 }
+
+/// A span takes 24 bytes, the size the default span budget's memory is stated from.
+#[test]
+fn a_span_takes_24_bytes() {
+    assert_eq!(std::mem::size_of::<super::Span>(), 24);
+}

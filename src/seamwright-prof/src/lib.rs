@@ -48,7 +48,11 @@ pub const ENABLED: bool = cfg!(feature = "profile");
 pub const FORMAT_VERSION: u32 = 1;
 
 /// The span budget of a session that names none: the most spans kept in memory before the spans
-/// of the fastest finished frames are folded into the totals and dropped. A span takes 24 bytes.
+/// of the fastest finished frames are folded into the totals and dropped.
+///
+/// 2,000,000 is the smallest round number that holds two minutes of a window that simulates with
+/// every group recorded: a draped 500 mm piece measures 13,000 spans a second at its busiest,
+/// which is 1,560,000 spans in two minutes. A span takes 24 bytes, so a full budget is 48 MB.
 ///
 /// # Examples
 ///
@@ -56,7 +60,7 @@ pub const FORMAT_VERSION: u32 = 1;
 /// let config = seamwright_prof::SessionConfig::default();
 /// assert_eq!(config.span_budget, seamwright_prof::DEFAULT_SPAN_BUDGET);
 /// ```
-pub const DEFAULT_SPAN_BUDGET: usize = 4_000_000;
+pub const DEFAULT_SPAN_BUDGET: usize = 2_000_000;
 
 /// Whether GPU time is measured, as the second line of a profile states it.
 ///
