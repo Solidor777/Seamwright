@@ -350,7 +350,7 @@ impl GpuTimer {
     /// use seamwright_prof::Site;
     /// use seamwright_render::gpu_timer::GpuTimer;
     ///
-    /// static CLOTH: Site = Site::new("view3d.cloth");
+    /// static CLOTH: Site = seamwright_prof::site!("view3d.cloth");
     ///
     /// fn draw(timer: &GpuTimer, pass: &mut wgpu::RenderPass<'_>) {
     ///     let scope = timer.scope(pass, &CLOTH);
@@ -410,7 +410,7 @@ impl GpuTimer {
 /// use seamwright_prof::Site;
 /// use seamwright_render::gpu_timer::GpuTimer;
 ///
-/// static GRID: Site = Site::new("view3d.lines");
+/// static GRID: Site = seamwright_prof::site!("view3d.lines");
 ///
 /// fn draw(timer: &GpuTimer, pass: &mut wgpu::RenderPass<'_>) {
 ///     let scope = timer.scope(pass, &GRID);
@@ -435,7 +435,7 @@ impl GpuScope<'_> {
     /// use seamwright_prof::Site;
     /// use seamwright_render::gpu_timer::GpuTimer;
     ///
-    /// static SOLIDS: Site = Site::new("view3d.solids");
+    /// static SOLIDS: Site = seamwright_prof::site!("view3d.solids");
     ///
     /// fn draw(timer: &GpuTimer, pass: &mut wgpu::RenderPass<'_>) {
     ///     let scope = timer.scope(pass, &SOLIDS);

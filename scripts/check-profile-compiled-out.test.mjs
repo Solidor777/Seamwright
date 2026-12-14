@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { readFileSync } from "node:fs";
 import { test, expect } from "vitest";
 import {
-  findNames,
+  tagIsInUse,
   leaked,
   runGate,
+  NAME_TAG,
   FILE_MARKER,
+  TAG_SOURCE,
   SELF_TEST_SPECIMENS,
   selfTestJudge,
   rulesetOf,
@@ -12,6 +15,8 @@ import {
 import { selfTestFailures } from "./lib/checker-harness.mjs";
 
 const bytes = (text) => Buffer.from(text, "utf8");
+
+const TAGGING = `pub const NAME_TAG: &str = "${NAME_TAG}";\nconcat!("${NAME_TAG}", $name)\n`;
 
 test("self-test specimens are judged as labelled and cover both outcomes", () => {
   expect(selfTestFailures(SELF_TEST_SPECIMENS, selfTestJudge)).toEqual([]);
@@ -23,90 +28,72 @@ test("rulesetOf is 8 hex characters", () => {
   expect(rulesetOf()).toMatch(/^[0-9a-f]{8}$/);
 });
 
-test("findNames collects the literal of every scope, group and site", () => {
-  const source = [
-    'seamwright_prof::group!(pub(crate) SIM, "sim");',
-    'seamwright_prof::scope!(SIM, "solver.step");',
-    "seamwright_prof::scope!(",
-    "    crate::prof::RENDER,",
-    '    "canvas.prepare"',
-    ");",
-    'static CLOTH: Site = Site::new("view3d.cloth");',
-    'static GPU: Group = Group::new("gpu");',
-    'let label = format!("not.a.scope");',
-  ].join("\n");
-  expect(findNames([source]).sort()).toEqual(["canvas.prepare", "gpu", "sim", "solver.step", "view3d.cloth"]);
+test("the timer crate's source builds names with the tag this gate searches for", () => {
+  expect(tagIsInUse(readFileSync(TAG_SOURCE, "utf8"))).toBe(true);
 });
 
-test("findNames reads CRLF text and lists a repeated name once", () => {
-  const a = 'scope!(SIM, "solver.step");\r\nscope!(SIM, "solver.step");\r\n';
-  expect(findNames([a, a])).toEqual(["solver.step"]);
+test("a source with another tag, or with the tag in only one of the two places, is not in use", () => {
+  expect(tagIsInUse(TAGGING)).toBe(true);
+  expect(tagIsInUse(TAGGING.replaceAll(NAME_TAG, "other:"))).toBe(false);
+  expect(tagIsInUse(`pub const NAME_TAG: &str = "${NAME_TAG}";\nconcat!("other:", $name)\n`)).toBe(false);
+  expect(tagIsInUse(`concat!("${NAME_TAG}", $name)\n`)).toBe(false);
 });
 
-test("a binary holding a dotted scope name is a finding", () => {
-  expect(leaked(bytes("\0\0solver.step\0"), ["solver.step", "linear.solve"])).toEqual(["solver.step"]);
+test("a binary holding tagged names is a finding that lists each name once", () => {
+  const binary = bytes(`\0${NAME_TAG}solver.step\0x${NAME_TAG}draw\0${NAME_TAG}draw\0`);
+  expect(leaked(binary)).toEqual([`${NAME_TAG}solver.step`, `${NAME_TAG}draw`]);
 });
 
-test("a binary without the names is clean", () => {
-  expect(leaked(bytes("\0nothing here\0"), ["solver.step"])).toEqual([]);
+test("a name without a dot is found by its tag", () => {
+  expect(leaked(bytes(`the ${NAME_TAG}draw call`))).toEqual([`${NAME_TAG}draw`]);
 });
 
-test("a name without a dot is not searched for", () => {
-  expect(leaked(bytes("the draw call and the sim"), ["draw", "sim"])).toEqual([]);
+test("a binary holding the names without the tag is clean", () => {
+  expect(leaked(bytes("\0solver.step\0the draw call and the sim\0"))).toEqual([]);
 });
 
 test("the first line of a profile file in the binary is a finding", () => {
-  expect(leaked(bytes(`xx${FILE_MARKER} 1\n`), ["solver.step"])).toEqual([FILE_MARKER]);
+  expect(leaked(bytes(`xx${FILE_MARKER} 1\n`))).toEqual([FILE_MARKER]);
 });
 
-const io = (files, read, binary, sink = {}) => ({
-  listFiles: () => ({ ok: true, stdout: files.join("\0") }),
-  readFile: read,
+const io = (source, binary, sink = {}) => ({
+  readSource: source,
   readBinary: binary,
   log: (m) => sink.logs?.push(m),
   error: (m) => sink.errors?.push(m),
 });
 
-const SCOPED = 'seamwright_prof::scope!(SIM, "solver.step");\n';
-
-test("runGate exits 0 for a clean binary and prints the name count", () => {
+test("runGate exits 0 for a clean binary and prints what it searched for", () => {
   const sink = { logs: [], errors: [] };
-  expect(runGate(io(["src/a/lib.rs"], () => SCOPED, () => bytes("clean"), sink))).toBe(0);
+  expect(runGate(io(() => TAGGING, () => bytes("clean"), sink))).toBe(0);
   expect(sink.logs.at(-1)).toMatch(
-    /^lint:profile-compiled-out: ruleset [0-9a-f]{8}; 1 file\(s\) scanned; 1 dotted name\(s\) of 1 searched for; 0 found$/,
+    /^lint:profile-compiled-out: ruleset [0-9a-f]{8}; 1 file\(s\) scanned; the name tag and the profile file marker searched for; 0 found$/,
   );
 });
 
 test("runGate exits 1 and names each leaked name", () => {
   const sink = { logs: [], errors: [] };
-  expect(runGate(io(["src/a/lib.rs"], () => SCOPED, () => bytes("a solver.step b"), sink))).toBe(1);
-  expect(sink.errors[0]).toContain("solver.step");
+  expect(runGate(io(() => TAGGING, () => bytes(`a ${NAME_TAG}solver.step b`), sink))).toBe(1);
+  expect(sink.errors[0]).toContain(`${NAME_TAG}solver.step`);
 });
 
-test("runGate exits 2 when no name is collected", () => {
+test("runGate exits 2 when the source does not build names with the tag", () => {
   const sink = { logs: [], errors: [] };
-  expect(runGate(io(["src/a/lib.rs"], () => "pub fn run() {}\n", () => bytes("clean"), sink))).toBe(2);
-  expect(sink.errors.at(-1)).toContain("no scope name");
+  expect(runGate(io(() => "pub fn run() {}\n", () => bytes("clean"), sink))).toBe(2);
+  expect(sink.errors.at(-1)).toContain("proves nothing");
 });
 
-test("runGate exits 2 for zero files, a git failure and an unreadable file", () => {
-  expect(runGate(io([], () => SCOPED, () => bytes("clean")))).toBe(2);
-  const failing = { ...io([], () => SCOPED, () => bytes("clean")), listFiles: () => ({ ok: false, message: "boom" }) };
-  expect(runGate(failing)).toBe(2);
-  const unreadable = io(["src/a/lib.rs"], () => { throw new Error("gone"); }, () => bytes("clean"));
-  expect(runGate(unreadable)).toBe(2);
-});
-
-test("runGate skips test files, whose names never ship", () => {
+test("runGate exits 2 when the source cannot be read", () => {
   const sink = { logs: [], errors: [] };
-  const read = (p) => (p.includes("tests") ? 'scope!(T, "t.only");\n' : SCOPED);
-  expect(runGate(io(["src/a/lib.rs", "src/a/tests.rs"], read, () => bytes("t.only"), sink))).toBe(0);
+  const unreadable = () => { throw new Error("gone"); };
+  expect(runGate(io(unreadable, () => bytes("clean"), sink))).toBe(2);
+  expect(sink.errors.at(-1)).toContain(TAG_SOURCE);
 });
 
 test("a missing release binary fails with the path and the fix, not a stack trace", () => {
   const sink = { logs: [], errors: [] };
   const missing = () => { throw Object.assign(new Error("ENOENT: no such file"), { code: "ENOENT" }); };
-  expect(runGate(io(["src/a/lib.rs"], () => SCOPED, missing, sink))).toBe(1);
+  expect(runGate(io(() => TAGGING, missing, sink))).toBe(1);
   expect(sink.errors.at(-1)).toMatch(/target[/\\]release/);
   expect(sink.errors.at(-1)).toContain("cargo build --release");
   expect(sink.errors.at(-1)).not.toContain("ENOENT");

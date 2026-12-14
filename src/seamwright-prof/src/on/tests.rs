@@ -257,7 +257,7 @@ fn groups_are_resolved_again_for_each_session() {
 #[test]
 fn track_spans_land_on_their_track() {
     crate::group!(TRACK, "t_track");
-    static DRAW: crate::Site = crate::Site::new("track.draw");
+    static DRAW: crate::Site = crate::site!("track.draw");
     let session = crate::start(only(&["t_track"]));
     let at = crate::now_ns();
     crate::record_track_span("gpu", &TRACK, &DRAW, 0, at, 1_500);
@@ -271,7 +271,7 @@ fn track_spans_land_on_their_track() {
 #[test]
 fn a_track_span_that_runs_past_the_end_of_the_clock_is_cut_there() {
     crate::group!(FAR, "t_far");
-    static SPAN: crate::Site = crate::Site::new("far.span");
+    static SPAN: crate::Site = crate::site!("far.span");
     let session = crate::start(only(&["t_far"]));
     crate::record_track_span("far", &FAR, &SPAN, 0, u64::MAX - 10, u64::MAX);
     let text = session.finish().unwrap();
@@ -283,7 +283,7 @@ fn a_track_span_that_runs_past_the_end_of_the_clock_is_cut_there() {
 #[test]
 fn track_spans_too_long_to_sum_do_not_overflow_the_totals() {
     crate::group!(LONG, "t_long");
-    static SPAN: crate::Site = crate::Site::new("long.span");
+    static SPAN: crate::Site = crate::site!("long.span");
     let session = crate::start(only(&["t_long"]));
     crate::record_track_span("long", &LONG, &SPAN, 0, 0, u64::MAX);
     crate::record_track_span("long", &LONG, &SPAN, 0, 1, u64::MAX);

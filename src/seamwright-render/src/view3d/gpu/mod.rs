@@ -754,15 +754,15 @@ impl View3dRenderer {
     #[cfg(feature = "profile")]
     pub fn paint_timed(&self, pass: &mut wgpu::RenderPass<'_>, timer: &GpuTimer) {
         /// The GPU scope of everything the 3D view draws.
-        static PAINT: Site = Site::new("view3d.paint");
+        static PAINT: Site = seamwright_prof::site!("view3d.paint");
         /// The GPU scope of the solids and pins.
-        static SOLIDS: Site = Site::new("view3d.solids");
+        static SOLIDS: Site = seamwright_prof::site!("view3d.solids");
         /// The GPU scope of the cloths.
-        static CLOTH: Site = Site::new("view3d.cloth");
+        static CLOTH: Site = seamwright_prof::site!("view3d.cloth");
         /// The GPU scope of the wireframe edges, the lines and the ground grid.
-        static LINES: Site = Site::new("view3d.lines");
+        static LINES: Site = seamwright_prof::site!("view3d.lines");
         /// The GPU scope of the gizmo.
-        static GIZMO: Site = Site::new("view3d.gizmo_draw");
+        static GIZMO: Site = seamwright_prof::site!("view3d.gizmo_draw");
         pass.set_bind_group(0, &self.bind_group, &[]);
         let all = timer.scope(pass, &PAINT);
         let part = timer.scope(pass, &SOLIDS);

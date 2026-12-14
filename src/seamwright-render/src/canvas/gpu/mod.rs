@@ -583,9 +583,9 @@ impl CanvasRenderer {
     #[cfg(feature = "profile")]
     pub fn paint_timed(&self, pass: &mut wgpu::RenderPass<'_>, timer: &GpuTimer) {
         /// The GPU scope of the document layer.
-        static DOCUMENT: Site = Site::new("canvas.document");
+        static DOCUMENT: Site = seamwright_prof::site!("canvas.document");
         /// The GPU scope of the overlay layer.
-        static OVERLAY: Site = Site::new("canvas.overlay");
+        static OVERLAY: Site = seamwright_prof::site!("canvas.overlay");
         let layer = timer.scope(pass, &DOCUMENT);
         self.paint_layer(pass, Layer::Document);
         layer.end(pass);

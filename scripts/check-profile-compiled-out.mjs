@@ -4,120 +4,102 @@
 // Scope timers are compiled out of every build without the `profile` Cargo feature: the timer
 // types have no size and the functions are empty, so a scope's name is an unused string the
 // compiler drops. This gate checks that outcome in the shipped artifact instead of trusting it.
-// It collects the name literal of every `scope!`, `group!`, `Site::new` and `Group::new` call in
-// the Rust sources under `src`, then searches the release binary's bytes for each name.
+// The timer macros put one fixed tag in front of every group and scope name, and a static built
+// from a name without the tag does not compile, so a binary that holds any timer name holds the
+// tag. The gate searches the release binary's bytes for the tag.
 //
-// Bound: only names that contain a dot are searched for. A name without one ("draw", "sim") is an
-// ordinary word that the binary holds for other reasons. Bound: a name is matched as the literal
-// between the call's quotes, so a name built at run time is not collected; the macros accept only
-// a literal. Bound: test files are not read, since their names never reach a release binary.
-// Bound: a call inside a comment is collected too, which can only add names to search for.
+// Bound: the gate reads the tag from the timer crate's source and stops with exit 2 when the
+// macros there do not build names with it, so the search cannot pass by looking for a tag no name
+// carries. Bound: a name is kept only as the text after the tag, so a build that held a name's
+// characters apart from the tag would pass; the macros build tag and name as one literal.
 
 import { readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
 import process from "node:process";
 import { isDirectEntry } from "./lib/is-main.mjs";
-import { RUST_TEST_PATH, isRustSource, isRustTestPath, norm } from "./lib/gate-corpus.mjs";
-import { runGit } from "./lib/run-git.mjs";
 import { resultLine, rulesetId, runSelfTest } from "./lib/checker-harness.mjs";
 import { BINARY_PATH } from "./check-binary-size.mjs";
 
 const CHECKER = "lint:profile-compiled-out";
 
+/** The text the timer macros put in front of every group and scope name. */
+export const NAME_TAG = "seamwright-timer:";
+
 /** The start of the first line of every profile file. */
 export const FILE_MARKER = "# seamwright profile";
 
-// The name literal of a `scope!` or `group!` call (its last argument), or of a `Site::new` or
-// `Group::new` call (its only argument). The arguments before the literal hold no quote.
-const NAME_CALL = /\b(?:(?:scope|group)!\s*\([^";]*?|(?:Site|Group)::new\s*\(\s*)"([^"\\]+)"\s*\)/g;
+/** The file that declares the tag and the macros that add it. */
+export const TAG_SOURCE = "src/seamwright-prof/src/lib.rs";
+
+// The characters of a name after the tag: the macros take lower-case names with no white space.
+const NAME_AFTER_TAG = /^[a-z0-9_.]*/;
 
 /**
- * The scope, group and site names declared in Rust sources.
- * @param {string[]} sources - the text of each source file; CRLF is accepted.
- * @returns {string[]} every distinct name, in first-seen order.
+ * Whether the timer crate declares `NAME_TAG` and its macros build every name with it.
+ * @param {string} source - the text of `TAG_SOURCE`.
+ * @returns {boolean} true when the constant and the literal inside the name macro both hold the tag.
  *
- * @example findNames(['scope!(SIM, "solver.step");']) // ["solver.step"]
+ * @example tagIsInUse('pub const NAME_TAG: &str = "other:";') // false
  */
-export function findNames(sources) {
-  const names = new Set();
-  for (const text of sources) {
-    for (const m of text.matchAll(NAME_CALL)) names.add(m[1]);
-  }
-  return [...names];
+export function tagIsInUse(source) {
+  return source.includes(`pub const NAME_TAG: &str = "${NAME_TAG}";`) && source.includes(`concat!("${NAME_TAG}", $name)`);
 }
 
 /**
- * The names a binary holds that a build without timers must not.
+ * What a binary holds that a build without timers must not.
  * @param {Uint8Array} binaryBytes - the release binary.
- * @param {string[]} names - the declared names.
- * @returns {string[]} the names that contain a dot and occur in the bytes, then `FILE_MARKER` when
- * it occurs.
+ * @returns {string[]} each distinct tag in the bytes with the name characters that follow it, then
+ * `FILE_MARKER` when it occurs. A binary packs its strings, so the characters after a name can be
+ * the start of the next string.
  *
- * @example leaked(Buffer.from("a solver.step b"), ["solver.step", "draw"]) // ["solver.step"]
+ * @example leaked(Buffer.from("a seamwright-timer:solver.step b")) // ["seamwright-timer:solver.step"]
  */
-export function leaked(binaryBytes, names) {
+export function leaked(binaryBytes) {
   const bytes = Buffer.from(binaryBytes.buffer, binaryBytes.byteOffset, binaryBytes.byteLength);
-  const found = names.filter((name) => name.includes(".") && bytes.includes(name, 0, "utf8"));
-  if (bytes.includes(FILE_MARKER, 0, "utf8")) found.push(FILE_MARKER);
-  return found;
+  const found = new Set();
+  for (let at = bytes.indexOf(NAME_TAG, 0, "utf8"); at !== -1; at = bytes.indexOf(NAME_TAG, at + 1, "utf8")) {
+    const after = bytes.subarray(at + NAME_TAG.length, at + NAME_TAG.length + 80).toString("latin1");
+    found.add(NAME_TAG + NAME_AFTER_TAG.exec(after)[0]);
+  }
+  if (bytes.includes(FILE_MARKER, 0, "utf8")) found.add(FILE_MARKER);
+  return [...found];
 }
 
 /** @type {import("./lib/checker-harness.mjs").Specimen[]} */
 export const SELF_TEST_SPECIMENS = [
-  { label: "binary holding a dotted scope name", input: "\0solver.step\0", finding: true },
+  { label: "binary holding a tagged scope name", input: `\0${NAME_TAG}draw\0`, finding: true },
   { label: "binary holding the first line of a profile file", input: `${FILE_MARKER} 1\n`, finding: true },
-  { label: "binary holding neither", input: "\0solver\0step\0", finding: false },
-  { label: "binary holding only a name without a dot", input: "\0draw\0", finding: false },
+  { label: "binary holding a name without the tag", input: "\0solver.step\0draw\0", finding: false },
 ];
 
 /** Whether one self-test input, the text of a fabricated binary, yields a finding. */
-export const selfTestJudge = (text) =>
-  leaked(Buffer.from(text, "utf8"), findNames(['scope!(SIM, "solver.step"); scope!(UI, "draw");'])).length > 0;
+export const selfTestJudge = (text) => leaked(Buffer.from(text, "utf8")).length > 0;
 
 /** Identity of the rules this checker applies. */
 export function rulesetOf() {
-  return rulesetId(findNames, leaked, NAME_CALL, FILE_MARKER, RUST_TEST_PATH);
-}
-
-/** Lists the tracked Rust sources through `runGit`, with a buffer sized for a repo-wide list. */
-function listTrackedFiles() {
-  const execFile = (cmd, args, opts) => execFileSync(cmd, args, { ...opts, maxBuffer: 64 * 1024 * 1024 });
-  return runGit(["ls-files", "-z", "--", "src"], "the tracked source file list", { execFile });
+  return rulesetId(tagIsInUse, leaked, NAME_TAG, FILE_MARKER, TAG_SOURCE, NAME_AFTER_TAG);
 }
 
 /**
  * Runs the gate and returns the process exit code.
- * @param {{listFiles: () => {ok: boolean, stdout?: string, message?: string}, readFile: (path: string) => string, readBinary: () => Uint8Array, log: (m: string) => void, error: (m: string) => void}} io -
- * injected effects: `listFiles` returns a `runGit`-shaped result, `readFile` reads a source path,
- * `readBinary` reads the release binary, `log`/`error` receive output lines.
- * @returns {number} 0 when the binary holds no name, 1 when it holds one or is missing, 2 when the
- * run proves nothing: the file list cannot be read, no Rust file is listed, a listed file cannot be
- * read, or no name is collected.
+ * @param {{readSource: () => string, readBinary: () => Uint8Array, log: (m: string) => void, error: (m: string) => void}} io -
+ * injected effects: `readSource` reads `TAG_SOURCE`, `readBinary` reads the release binary,
+ * `log`/`error` receive output lines.
+ * @returns {number} 0 when the binary holds no timer name, 1 when it holds one or is missing, 2
+ * when the run proves nothing: `TAG_SOURCE` cannot be read, or its macros do not build names with
+ * the tag.
  */
-export function runGate({ listFiles, readFile, readBinary, log, error }) {
-  const listed = listFiles();
-  if (!listed.ok) {
-    error(`${CHECKER}: ${listed.message}`);
+export function runGate({ readSource, readBinary, log, error }) {
+  let source;
+  try {
+    source = readSource();
+  } catch (e) {
+    error(`${CHECKER}: cannot read ${TAG_SOURCE}: ${e.message}`);
     return 2;
   }
-  const files = listed.stdout.split("\0").filter((f) => f && isRustSource(f) && !isRustTestPath(f));
-  if (files.length === 0) {
-    error(`${CHECKER}: scanned no files; a run that reads nothing proves nothing`);
-    return 2;
-  }
-  const sources = [];
-  for (const path of files) {
-    try {
-      sources.push(readFile(path));
-    } catch (e) {
-      error(`${CHECKER}: cannot read tracked file ${norm(path)}: ${e.message}`);
-      return 2;
-    }
-  }
-  const names = findNames(sources);
-  const dotted = names.filter((name) => name.includes("."));
-  if (dotted.length === 0) {
-    error(`${CHECKER}: collected no scope name with a dot; a run that searches for nothing proves nothing`);
+  if (!tagIsInUse(source)) {
+    error(
+      `${CHECKER}: ${TAG_SOURCE} does not build timer names with "${NAME_TAG}"; a search for a tag no name carries proves nothing`,
+    );
     return 2;
   }
   let bytes;
@@ -130,17 +112,17 @@ export function runGate({ listFiles, readFile, readBinary, log, error }) {
     }
     throw err;
   }
-  const found = leaked(bytes, names);
+  const found = leaked(bytes);
   for (const name of found) {
     error(
-      `TIMER IN A SHIPPING BUILD: the release binary holds "${name}". A build without the \`profile\` feature must hold no scope timer; find what keeps the name alive.`,
+      `TIMER IN A SHIPPING BUILD: the release binary holds "${name}" (after the tag, a name and then whatever text the binary stores next). A build without the \`profile\` feature must hold no scope timer; find what keeps the name alive.`,
     );
   }
   log(
     resultLine(CHECKER, {
       ruleset: rulesetOf(),
-      scanned: files.length,
-      detail: `${dotted.length} dotted name(s) of ${names.length} searched for; ${found.length} found`,
+      scanned: 1,
+      detail: `the name tag and the profile file marker searched for; ${found.length} found`,
     }),
   );
   return found.length === 0 ? 0 : 1;
@@ -150,8 +132,7 @@ if (isDirectEntry(import.meta.url)) {
   runSelfTest(CHECKER, SELF_TEST_SPECIMENS, selfTestJudge);
   process.exit(
     runGate({
-      listFiles: listTrackedFiles,
-      readFile: (p) => readFileSync(p, "utf8"),
+      readSource: () => readFileSync(TAG_SOURCE, "utf8"),
       readBinary: () => readFileSync(BINARY_PATH),
       log: console.log,
       error: console.error,

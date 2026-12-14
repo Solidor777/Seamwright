@@ -204,7 +204,7 @@ fn timer_features_needs_both_features() {
 
 #[test]
 fn a_scope_around_a_draw_reports_one_gpu_span() {
-    static DRAW: Site = Site::new("t_gpu.draw");
+    static DRAW: Site = seamwright_prof::site!("t_gpu.draw");
     seamwright_prof::group!(ISSUE, "t_gpu_issue");
     let Some((device, queue, timer)) = shared_timer() else {
         return;
@@ -235,8 +235,8 @@ fn a_scope_around_a_draw_reports_one_gpu_span() {
 
 #[test]
 fn a_scope_inside_another_is_one_level_down_and_inside_it() {
-    static OUTER: Site = Site::new("t_gpu.outer");
-    static INNER: Site = Site::new("t_gpu.inner");
+    static OUTER: Site = seamwright_prof::site!("t_gpu.outer");
+    static INNER: Site = seamwright_prof::site!("t_gpu.inner");
     let Some((device, queue, timer)) = shared_timer() else {
         return;
     };
@@ -266,7 +266,7 @@ fn a_scope_inside_another_is_one_level_down_and_inside_it() {
 
 #[test]
 fn scopes_past_the_query_set_are_left_out() {
-    static MANY: Site = Site::new("t_gpu.many");
+    static MANY: Site = seamwright_prof::site!("t_gpu.many");
     let Some((device, queue, timer)) = shared_timer() else {
         return;
     };
@@ -284,7 +284,7 @@ fn scopes_past_the_query_set_are_left_out() {
 
 #[test]
 fn a_group_that_is_not_recorded_writes_no_timestamps() {
-    static QUIET: Site = Site::new("t_gpu.quiet");
+    static QUIET: Site = seamwright_prof::site!("t_gpu.quiet");
     let Some((device, queue, timer)) = shared_timer() else {
         return;
     };
@@ -313,8 +313,8 @@ fn a_device_without_the_features_has_no_timer() {
 /// than there are buffers do not end GPU timing.
 #[test]
 fn frames_that_are_never_submitted_do_not_end_the_timing() {
-    static SKIPPED: Site = Site::new("t_gpu.skipped");
-    static AFTER: Site = Site::new("t_gpu.after");
+    static SKIPPED: Site = seamwright_prof::site!("t_gpu.skipped");
+    static AFTER: Site = seamwright_prof::site!("t_gpu.after");
     let Some((device, queue, timer)) = shared_timer() else {
         return;
     };

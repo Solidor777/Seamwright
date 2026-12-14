@@ -35,11 +35,11 @@ const DEFAULT_OUTPUT: [&str; 3] = ["debug", "dumps", "profile.txt"];
 /// How many scopes the measurement of the cost of one scope times.
 const COST_SAMPLES: u32 = 20_000;
 
-/// The group of the scopes that the cost measurement times.
-static COST_GROUP: Group = Group::new("prof");
+// The group of the scopes that the cost measurement times.
+crate::group!(COST_GROUP, "prof");
 
 /// The site of the scopes that the cost measurement times.
-static COST_SITE: Site = Site::new("scope_cost");
+static COST_SITE: Site = crate::site!("scope_cost");
 
 /// The generation of the running session; 0 while none runs. A scope reads this first, so a
 /// build that is not recording pays one atomic read per scope.
@@ -69,6 +69,20 @@ static THREADS: Mutex<Vec<Arc<ThreadShared>>> = Mutex::new(Vec::new());
 
 /// The error of the last attempt to write a profile file.
 static WRITE_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+/// `name` without `NAME_TAG` in front. Panics when `name` does not start with the tag, which for
+/// a static is a compile error.
+const fn untagged(name: &'static str) -> &'static str {
+    assert!(
+        crate::is_tagged(name),
+        "a name is built by the timer macros"
+    );
+    let (_, rest) = name.as_bytes().split_at(crate::NAME_TAG.len());
+    match std::str::from_utf8(rest) {
+        Ok(rest) => rest,
+        Err(_) => panic!("the tag ends inside a character"),
+    }
+}
 
 /// Locks `mutex`. A lock poisoned by a panic elsewhere is still taken: the recorder's data stays
 /// usable after a panic, which is when the panic hook writes the profile.
@@ -115,7 +129,7 @@ pub(crate) struct Dump {
 /// # Examples
 ///
 /// ```
-/// static SIM: seamwright_prof::Group = seamwright_prof::Group::new("sim");
+/// seamwright_prof::group!(SIM, "sim");
 /// # let _ = &SIM;
 /// ```
 #[derive(Debug)]
@@ -128,17 +142,24 @@ pub struct Group {
 }
 
 impl Group {
-    /// A group named `name`.
+    /// A group named `name` without the `NAME_TAG` it starts with: the `group!` macro builds the
+    /// tagged name. A static given any other name does not compile.
     ///
     /// # Examples
     ///
     /// ```
-    /// static SIM: seamwright_prof::Group = seamwright_prof::Group::new("sim");
+    /// seamwright_prof::group!(SIM, "sim");
     /// # let _ = &SIM;
+    /// ```
+    ///
+    /// A name without the tag does not compile:
+    ///
+    /// ```compile_fail
+    /// static SIM: seamwright_prof::Group = seamwright_prof::Group::new("sim");
     /// ```
     pub const fn new(name: &'static str) -> Group {
         Group {
-            name,
+            name: untagged(name),
             cached: AtomicU32::new(0),
         }
     }
@@ -148,7 +169,7 @@ impl Group {
     /// # Examples
     ///
     /// ```
-    /// static SIM: seamwright_prof::Group = seamwright_prof::Group::new("sim");
+    /// seamwright_prof::group!(SIM, "sim");
     /// let recorded = SIM.recorded();
     /// # let _ = recorded;
     /// ```
@@ -182,7 +203,7 @@ impl Group {
 /// # Examples
 ///
 /// ```
-/// static STEP: seamwright_prof::Site = seamwright_prof::Site::new("solver.step");
+/// static STEP: seamwright_prof::Site = seamwright_prof::site!("solver.step");
 /// # let _ = &STEP;
 /// ```
 #[derive(Debug)]
@@ -194,17 +215,24 @@ pub struct Site {
 }
 
 impl Site {
-    /// A site named `name`.
+    /// A site named `name` without the `NAME_TAG` it starts with: the `site!` and `scope!` macros
+    /// build the tagged name. A static given any other name does not compile.
     ///
     /// # Examples
     ///
     /// ```
-    /// static STEP: seamwright_prof::Site = seamwright_prof::Site::new("solver.step");
+    /// static STEP: seamwright_prof::Site = seamwright_prof::site!("solver.step");
     /// # let _ = &STEP;
+    /// ```
+    ///
+    /// A name without the tag does not compile:
+    ///
+    /// ```compile_fail
+    /// static STEP: seamwright_prof::Site = seamwright_prof::Site::new("solver.step");
     /// ```
     pub const fn new(name: &'static str) -> Site {
         Site {
-            name,
+            name: untagged(name),
             cached: AtomicU64::new(0),
         }
     }
@@ -545,10 +573,10 @@ impl ScopeGuard {
     /// # Examples
     ///
     /// ```
-    /// use seamwright_prof::{Group, ScopeGuard, Site};
+    /// use seamwright_prof::{ScopeGuard, Site};
     ///
-    /// static SIM: Group = Group::new("sim");
-    /// static STEP: Site = Site::new("solver.step");
+    /// seamwright_prof::group!(SIM, "sim");
+    /// static STEP: Site = seamwright_prof::site!("solver.step");
     /// let guard = ScopeGuard::enter(&SIM, &STEP);
     /// drop(guard);
     /// ```
@@ -887,10 +915,10 @@ pub fn set_gpu_timing(state: GpuTiming) {
 /// # Examples
 ///
 /// ```
-/// use seamwright_prof::{Group, Site};
+/// use seamwright_prof::Site;
 ///
-/// static GPU: Group = Group::new("gpu");
-/// static CLOTH: Site = Site::new("view3d.cloth");
+/// seamwright_prof::group!(GPU, "gpu");
+/// static CLOTH: Site = seamwright_prof::site!("view3d.cloth");
 /// seamwright_prof::record_track_span("gpu", &GPU, &CLOTH, 0, seamwright_prof::now_ns(), 1_000);
 /// ```
 pub fn record_track_span(

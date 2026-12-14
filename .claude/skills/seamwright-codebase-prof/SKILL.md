@@ -24,7 +24,7 @@ In a test, start a session directly: `seamwright_prof::start(SessionConfig { gro
 
 - `seamwright_prof::scope!(GROUP, "name")` times the rest of the enclosing block. Two `scope!` lines in one block nest (the second is inside the first); a sub-step gets its own `{ … }` block.
 - A group is declared once with `group!(pub(crate) NAME, "name")`, in the crate's `prof` module. The groups: `cmd` (command crate), `io` (the native file format, in the document crate), `sim` and `mesh` (simulation crate), `render` and `gpu` (render crate; `RENDER` is public and the interface crate uses it), `ui` (interface crate).
-- A scope whose name is picked at run time uses a `static Site` and `ScopeGuard::enter(&GROUP, &SITE)` (the panel scopes in the interface crate's `prof` module do this). `Group::recorded()` says whether the running session records the group; use it to skip work that only feeds a scope.
+- A scope whose name is picked at run time uses a `static Site` made with `seamwright_prof::site!("name")` and `ScopeGuard::enter(&GROUP, &SITE)` (the panel scopes in the interface crate's `prof` module do this). `Group::recorded()` says whether the running session records the group; use it to skip work that only feeds a scope.
 - `frame!()` marks the start of a frame. The window marks one in `ShellWindow::ui`; the thread that marks a session's first frame is its frame thread.
 - A span measured elsewhere (on the GPU) is added with `record_track_span(track, group, site, depth, start_ns, len_ns)`; times are on the recorder's clock (`now_ns`).
 - GPU scopes are opened through `seamwright_render::gpu_timer::GpuTimer` (render skill).
@@ -38,19 +38,19 @@ In a test, start a session directly: `seamwright_prof::start(SessionConfig { gro
 - **The file** (`on/write.rs`). Text, format number 1: four header lines, then the sections summary, slowest frames, frames (one line a frame, one column a scope path, plus `[not-covered]`), names, threads, spans. Sibling scopes are listed in the order they first ran. `on/write/sample-profile.txt` is the file the writer's test compares with, and the viewer's tests read the same file.
 - **The span budget.** `DEFAULT_SPAN_BUDGET` is 2,000,000 spans (24 bytes each). Past it, at a frame mark, the spans of the fastest finished frames are folded into the totals and dropped until half the budget is left; those frames keep their line in the frames table and the header counts them.
 - **The viewer** (`tools/profile-viewer/`). `parse.js` and `layout.js` are classic scripts (no `import` or `export`, so the page opens from disk) that add functions to the global `SeamwrightProfile`; `viewer.js` draws. It fetches nothing and uses no library. `SeamwrightProfile.open(text, name)` shows a profile from a script.
-- **The gates.** `pnpm lint:profile-compiled-out` searches the shipping binary for every dotted scope and group name in the source and for the file's first line. Clippy and the tests also run with `--features seamwright/profile` (push tier).
+- **The name tag.** The macros put `NAME_TAG` in front of every group and scope name (`tagged!`), and `Group::new` and `Site::new` take only a tagged name: a static built from any other name does not compile. The recorder strips the tag, so the file and the `SEAMWRIGHT_PROFILE` list use plain names.
+- **The gates.** `pnpm lint:profile-compiled-out` searches the shipping binary for the name tag and for the file's first line; it stops with exit 2 when the macros in `lib.rs` do not build names with the tag it searches for. Clippy and the tests also run with `--features seamwright/profile` (push tier).
 
 ## Invariants
 
-- A build without the feature is to hold no timer code, data or names: the timer types have no size and the functions are empty there. Work done only to feed a scope (a lookup, a formatted name) sits behind `Group::recorded()` or the feature. The gate checks the names that contain a dot, so it is evidence for this rule and not a proof of it.
-- A scope or group name is a literal: the macros take nothing else, and the compiled-out gate collects names from the source text. The gate searches the binary only for names that contain a dot; a dotted name is one no other string of the program starts with (first gotcha).
+- A build without the feature is to hold no timer code, data or names: the timer types have no size and the functions are empty there. Work done only to feed a scope (a lookup, a formatted name) sits behind `Group::recorded()` or the feature. The gate proves it for names: every name carries the tag the gate searches for. It does not look for timer code.
+- A scope or group name is a literal: the macros take nothing else, and they join it to the tag at compile time. Declare groups and sites with the macros only.
 - The summary's totals stay whole when spans are dropped: dropping only removes span lines.
 - The profile file is not shown in the program. The viewer is a separate page.
 - A change to the file's layout raises `FORMAT_VERSION` and the viewer's `FORMAT` together; the viewer refuses another number with a message.
 
 ## Gotchas
 
-- The compiled-out gate searches for names as bytes. Rust string literals have no end mark in the binary, so a scope name is found when it is the start of a longer string or spans two strings stored side by side. A name that is also an interface string key (`panel.` and a panel id), the start of a command id, or a word followed by the first letter of the next string fails the gate in a build that holds no timer. Pick a name no other string starts with (`panel_draw.…`, `view3d.gizmo_draw`, `sim.piece_cloths`).
 - Sessions are process-wide, so in a test run other tests' threads show up as extra `[thread]` tracks in a summary. A test reads the frame thread's lines only, and uses group and scope names of its own.
 - The header's scope cost is measured at each session start (20,000 scopes in a session that is thrown away): about 75 ns recorded on the development machine; a scope of a switched-off group costs about 2.5 ns and a scope with no session about 1.3 ns.
 - The time between the interface scope and the render scopes of a frame is spent inside the interface library's painter, which no scope of ours covers. It shows as `[not-covered]`; in the measured drape run it was 70 % of the frame thread's work time. Reading the library's source suggests the wait for the next screen image is the large part; that has not been measured.

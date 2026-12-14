@@ -3,8 +3,9 @@
 //!
 //! The macros [`group!`], [`scope!`] and [`frame!`] are always available. With the `profile`
 //! Cargo feature off, which is the default, every type of this crate has no size and every function
-//! is empty: a scope does no work and keeps no data, and its name is text nothing reads. With the
-//! feature on, scopes that run inside a recording session are kept as spans, and the session
+//! is empty: a scope does no work and keeps no data, and its name is text nothing reads. Every
+//! group and scope name is built by the macros with [`NAME_TAG`] in front, so one search of a
+//! binary for the tag shows whether any name is in it. With the feature on, scopes that run inside a recording session are kept as spans, and the session
 //! returns them as a text profile when it ends.
 //!
 //! Times are nanoseconds from the first use of the clock in the process. This crate depends on the
@@ -27,6 +28,37 @@ pub use on::{
     Group, ScopeGuard, Session, Site, last_write_error, mark_frame, now_ns, record_track_span,
     set_gpu_timing, start, start_from_env, write_now,
 };
+
+#[cfg(test)]
+mod tests;
+
+/// The text the macros put in front of every group and scope name. No other text of the program
+/// holds it, so a binary that holds the tag holds a timer name. The recorder writes names
+/// without it.
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(seamwright_prof::tagged!("solver.step"), format!("{}solver.step", seamwright_prof::NAME_TAG));
+/// ```
+pub const NAME_TAG: &str = "seamwright-timer:";
+
+/// Whether `name` starts with `NAME_TAG`.
+const fn is_tagged(name: &str) -> bool {
+    let tag = NAME_TAG.as_bytes();
+    let bytes = name.as_bytes();
+    if bytes.len() < tag.len() {
+        return false;
+    }
+    let mut at = 0;
+    while at < tag.len() {
+        if bytes[at] != tag[at] {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
 
 /// Whether this build records: true with the `profile` feature, false without it.
 ///
@@ -134,7 +166,7 @@ impl Default for SessionConfig {
 macro_rules! group {
     ($vis:vis $ident:ident, $name:literal) => {
         #[doc = concat!("The `", $name, "` timer group.")]
-        $vis static $ident: $crate::Group = $crate::Group::new($name);
+        $vis static $ident: $crate::Group = $crate::Group::new($crate::tagged!($name));
     };
 }
 
@@ -161,9 +193,41 @@ macro_rules! scope {
     ($group:expr, $name:literal) => {
         let _scope_guard = {
             #[doc = concat!("The `", $name, "` scope.")]
-            static SITE: $crate::Site = $crate::Site::new($name);
+            static SITE: $crate::Site = $crate::site!($name);
             $crate::ScopeGuard::enter(&$group, &SITE)
         };
+    };
+}
+
+/// The site of a scope named `$name`, for a static that is declared apart from its scope: a
+/// span measured elsewhere, or a scope picked at run time from a table. The name is fixed text in
+/// lower case with no white space.
+///
+/// # Examples
+///
+/// ```
+/// seamwright_prof::group!(GPU, "gpu");
+/// static CLOTH: seamwright_prof::Site = seamwright_prof::site!("view3d.cloth");
+/// seamwright_prof::record_track_span("gpu", &GPU, &CLOTH, 0, seamwright_prof::now_ns(), 1_000);
+/// ```
+#[macro_export]
+macro_rules! site {
+    ($name:literal) => {
+        $crate::Site::new($crate::tagged!($name))
+    };
+}
+
+/// The name `$name` with `NAME_TAG` in front, as `Group::new` and `Site::new` take it.
+///
+/// # Examples
+///
+/// ```
+/// assert!(seamwright_prof::tagged!("sim").ends_with("sim"));
+/// ```
+#[macro_export]
+macro_rules! tagged {
+    ($name:literal) => {
+        concat!("seamwright-timer:", $name)
     };
 }
 

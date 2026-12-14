@@ -318,4 +318,4 @@ Where the work differs from the tasks above:
 - Contact detection is the scope `contact.detect` inside `predict`. The worker's wait has no scope (Task 4: a wait is not work); it shows as the gap between `physics` spans on the worker's track.
 - One more GPU scope than listed: `view3d.gizmo_draw`.
 - The GPU timer keeps a handle to its device: a read-back buffer whose frame was never submitted (the window skips a frame when it has no image to draw to) is replaced after eight timed frames.
-- The compiled-out gate searches for the names that contain a dot (Task 6). A name without one is not searched for.
+- The compiled-out gate searches for one tag, which the macros put in front of every group and scope name (`NAME_TAG`, the `tagged!` and `site!` macros). `Group::new` and `Site::new` take only a tagged name. The gate no longer collects names from the source.

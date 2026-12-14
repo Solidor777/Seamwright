@@ -9,23 +9,34 @@ use crate::{GpuTiming, SessionConfig};
 /// # Examples
 ///
 /// ```
-/// static SIM: seamwright_prof::Group = seamwright_prof::Group::new("sim");
+/// seamwright_prof::group!(SIM, "sim");
 /// # let _ = &SIM;
 /// ```
 #[derive(Debug)]
 pub struct Group;
 
 impl Group {
-    /// A group named `name`.
+    /// A group named `name`, which starts with `NAME_TAG`: the `group!` macro builds it. A static
+    /// given any other name does not compile.
     ///
     /// # Examples
     ///
     /// ```
-    /// static SIM: seamwright_prof::Group = seamwright_prof::Group::new("sim");
+    /// seamwright_prof::group!(SIM, "sim");
     /// # let _ = &SIM;
     /// ```
+    ///
+    /// A name without the tag does not compile:
+    ///
+    /// ```compile_fail
+    /// static SIM: seamwright_prof::Group = seamwright_prof::Group::new("sim");
+    /// ```
     #[inline(always)]
-    pub const fn new(_name: &'static str) -> Group {
+    pub const fn new(name: &'static str) -> Group {
+        assert!(
+            crate::is_tagged(name),
+            "a group is declared with the group macro"
+        );
         Group
     }
 
@@ -35,7 +46,7 @@ impl Group {
     /// # Examples
     ///
     /// ```
-    /// static SIM: seamwright_prof::Group = seamwright_prof::Group::new("sim");
+    /// seamwright_prof::group!(SIM, "sim");
     /// assert!(!SIM.recorded());
     /// ```
     #[inline(always)]
@@ -49,23 +60,34 @@ impl Group {
 /// # Examples
 ///
 /// ```
-/// static STEP: seamwright_prof::Site = seamwright_prof::Site::new("solver.step");
+/// static STEP: seamwright_prof::Site = seamwright_prof::site!("solver.step");
 /// # let _ = &STEP;
 /// ```
 #[derive(Debug)]
 pub struct Site;
 
 impl Site {
-    /// A site named `name`.
+    /// A site named `name`, which starts with `NAME_TAG`: the `site!` and `scope!` macros build it.
+    /// A static given any other name does not compile.
     ///
     /// # Examples
     ///
     /// ```
-    /// static STEP: seamwright_prof::Site = seamwright_prof::Site::new("solver.step");
+    /// static STEP: seamwright_prof::Site = seamwright_prof::site!("solver.step");
     /// # let _ = &STEP;
     /// ```
+    ///
+    /// A name without the tag does not compile:
+    ///
+    /// ```compile_fail
+    /// static STEP: seamwright_prof::Site = seamwright_prof::Site::new("solver.step");
+    /// ```
     #[inline(always)]
-    pub const fn new(_name: &'static str) -> Site {
+    pub const fn new(name: &'static str) -> Site {
+        assert!(
+            crate::is_tagged(name),
+            "a site is declared with the site or scope macro"
+        );
         Site
     }
 }
@@ -88,10 +110,10 @@ impl ScopeGuard {
     /// # Examples
     ///
     /// ```
-    /// use seamwright_prof::{Group, ScopeGuard, Site};
+    /// use seamwright_prof::{ScopeGuard, Site};
     ///
-    /// static SIM: Group = Group::new("sim");
-    /// static STEP: Site = Site::new("solver.step");
+    /// seamwright_prof::group!(SIM, "sim");
+    /// static STEP: Site = seamwright_prof::site!("solver.step");
     /// let guard = ScopeGuard::enter(&SIM, &STEP);
     /// drop(guard);
     /// ```
@@ -222,10 +244,10 @@ pub fn set_gpu_timing(_state: GpuTiming) {}
 /// # Examples
 ///
 /// ```
-/// use seamwright_prof::{Group, Site};
+/// use seamwright_prof::Site;
 ///
-/// static GPU: Group = Group::new("gpu");
-/// static CLOTH: Site = Site::new("view3d.cloth");
+/// seamwright_prof::group!(GPU, "gpu");
+/// static CLOTH: Site = seamwright_prof::site!("view3d.cloth");
 /// seamwright_prof::record_track_span("gpu", &GPU, &CLOTH, 0, seamwright_prof::now_ns(), 1_000);
 /// ```
 #[inline(always)]
