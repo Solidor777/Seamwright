@@ -5,7 +5,14 @@
 //! A [`GpuTimer`] owns one query set that every frame reuses. A frame's timestamps are resolved
 //! by the first [`GpuTimer::begin_frame`] after its draws, into a read-back buffer that is mapped
 //! when that frame's commands are submitted, and read by a later `begin_frame`. A span therefore
-//! reaches the recorder two or more frames after its draws were issued.
+//! reaches the recorder two or more frames after its draws were issued. The timestamps of the last
+//! frame painted before the window stops redrawing are never resolved, so that frame has no GPU
+//! spans.
+//!
+//! A window skips a frame when it has no image to draw to, and the commands `begin_frame` added
+//! are then never submitted: the frame they resolved has no GPU spans, and its read-back buffer
+//! waits for a mapping that never comes. A buffer that has waited `STALE_FRAMES` timed frames is
+//! replaced.
 //!
 //! A span's place on the track is processor time: the first timestamp of a frame is put at the
 //! recorder's clock when its scope was opened, and every other timestamp of the frame keeps its
@@ -36,6 +43,12 @@ const STAMP_BYTES: u64 = wgpu::QUERY_SIZE as u64;
 
 /// The frames whose timestamps can wait to be read at one time.
 const SLOTS: usize = 4;
+
+/// The timed frames after which a read-back buffer that still waits for its mapping is replaced:
+/// twice `SLOTS`. A mapping that took longer than `SLOTS` frames would leave the timer without a
+/// free buffer in any case, so a buffer that waits twice as long belongs to commands that were
+/// never submitted.
+const STALE_FRAMES: u64 = 2 * SLOTS as u64;
 
 /// The state of a read-back buffer whose mapping has not finished.
 const WAITING: u8 = 0;
@@ -68,6 +81,16 @@ pub fn timer_features(adapter: wgpu::Features) -> wgpu::Features {
     } else {
         wgpu::Features::empty()
     }
+}
+
+/// A buffer one frame's resolved timestamps are copied to and mapped from.
+fn read_back_buffer(device: &wgpu::Device) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("gpu timer read-back"),
+        size: u64::from(QUERIES) * STAMP_BYTES,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    })
 }
 
 /// One scope of a frame: its site, its depth, and the query that holds its first timestamp. The
@@ -104,6 +127,8 @@ struct Pending {
     anchor_ns: u64,
     /// The bytes of the frame's timestamps in the buffer.
     bytes: u64,
+    /// The count of timed frames when the frame was handed to the buffer.
+    issued: u64,
     /// `WAITING`, `MAPPED` or `FAILED`, stored by the mapping callback.
     state: Arc<AtomicU8>,
 }
@@ -124,6 +149,8 @@ struct Inner {
     frame: Frame,
     /// The read-back buffers.
     slots: Vec<Slot>,
+    /// How many frames with at least one scope `begin_frame` has taken.
+    timed_frames: u64,
     /// Whether a scope found the query set full. The first one is logged.
     scope_lost: bool,
     /// Whether a frame found every read-back buffer in use. The first one is logged.
@@ -143,6 +170,8 @@ struct Inner {
 /// ```
 #[derive(Debug)]
 pub struct GpuTimer {
+    /// The device the buffers are made on.
+    device: wgpu::Device,
     /// The timestamps of the frame being painted.
     queries: wgpu::QuerySet,
     /// The buffer a frame's timestamps are resolved into before they are copied to a slot.
@@ -184,22 +213,19 @@ impl GpuTimer {
         });
         let slots = (0..SLOTS)
             .map(|_| Slot {
-                buffer: device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("gpu timer read-back"),
-                    size,
-                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                    mapped_at_creation: false,
-                }),
+                buffer: read_back_buffer(device),
                 pending: None,
             })
             .collect();
         Some(GpuTimer {
+            device: device.clone(),
             queries,
             resolve,
             period_ns: f64::from(queue.get_timestamp_period()),
             inner: Mutex::new(Inner {
                 frame: Frame::default(),
                 slots,
+                timed_frames: 0,
                 scope_lost: false,
                 frame_lost: false,
             }),
@@ -235,6 +261,18 @@ impl GpuTimer {
             return;
         }
         let frame = std::mem::take(&mut inner.frame);
+        inner.timed_frames += 1;
+        let now = inner.timed_frames;
+        for slot in &mut inner.slots {
+            let stale = slot
+                .pending
+                .as_ref()
+                .is_some_and(|pending| pending.issued + STALE_FRAMES <= now);
+            if stale {
+                slot.buffer = read_back_buffer(&self.device);
+                slot.pending = None;
+            }
+        }
         let Some(slot) = inner.slots.iter_mut().find(|slot| slot.pending.is_none()) else {
             if !inner.frame_lost {
                 inner.frame_lost = true;
@@ -255,6 +293,7 @@ impl GpuTimer {
             marks: frame.marks,
             anchor_ns: frame.anchor_ns,
             bytes,
+            issued: now,
             state,
         });
     }

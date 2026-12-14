@@ -307,3 +307,38 @@ fn a_device_without_the_features_has_no_timer() {
     let (device, queue) = request_device(|_| wgpu::Features::empty());
     assert!(GpuTimer::new(&device, &queue).is_none());
 }
+
+/// A frame whose commands are never submitted (a window skips a frame when it has no image to
+/// draw to) leaves its read-back buffer waiting for a mapping that never comes. More such frames
+/// than there are buffers do not end GPU timing.
+#[test]
+fn frames_that_are_never_submitted_do_not_end_the_timing() {
+    static SKIPPED: Site = Site::new("t_gpu.skipped");
+    static AFTER: Site = Site::new("t_gpu.after");
+    let Some((device, queue, timer)) = shared_timer() else {
+        return;
+    };
+    let (renderer, target) = square(&device, &queue);
+    let session = gpu_session();
+    let draw = |site: &'static Site| {
+        frame(&device, &queue, &timer, &target, |pass| {
+            let scope = timer.scope(pass, site);
+            renderer.paint(pass);
+            scope.end(pass);
+        });
+    };
+    for _ in 0..=SLOTS {
+        draw(&SKIPPED);
+        let mut unsubmitted =
+            device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        timer.begin_frame(&mut unsubmitted);
+        drop(unsubmitted);
+    }
+    for _ in 0..2 * SLOTS {
+        draw(&SKIPPED);
+    }
+    draw(&AFTER);
+    read_back(&device, &queue, &timer, &target);
+    let text = session.finish().unwrap();
+    assert_eq!(gpu_spans(&text, "t_gpu.after").len(), 1, "{text}");
+}
