@@ -84,7 +84,7 @@ fn a_cone_from_the_menu_typed_and_moved_saves_and_reopens_the_same() {
     let moved = triple(&shell, cone, "position");
     assert!((moved.x - 100.0).abs() < 0.5, "x is {}", moved.x);
 
-    shell.run_command("seamwright.undo");
+    shell.press("Mod+Z");
     assert_eq!(triple(&shell, cone, "position"), DVec3::ZERO);
     assert_eq!(length(&shell, cone, "height"), 600.0);
 

@@ -245,18 +245,16 @@ fn next_and_previous_document_cycle_the_active_document() {
 fn the_status_bar_names_the_active_document() {
     let mut shell = Shell::start();
     assert!(shell.has("Untitled"));
-    shell.run("pad.add_note", ParamValues::new());
+    shell.click_menu_entry("pad.add_note");
     assert!(shell.has("Untitled (modified)"));
-    shell.run("seamwright.new", ParamValues::new());
+    shell.click_menu_entry("seamwright.new");
     assert!(shell.has("Untitled (2 of 2)"));
     shell.click("Window");
     shell.click("Next Document");
     assert!(shell.has("Untitled (modified) (1 of 2)"));
-    for _ in 0..2 {
-        let discard = seamwright_doc::ParamName::new("discard").unwrap();
-        let params = ParamValues::from([(discard, seamwright_doc::Value::Bool(true))]);
-        shell.run("seamwright.close", params);
-    }
+    shell.click_menu_entry("seamwright.close");
+    shell.click("Close Without Saving");
+    shell.click_menu_entry("seamwright.close");
     assert!(!shell.has("Untitled"));
     assert!(shell.has("Ready"));
 }
@@ -674,11 +672,7 @@ fn the_document_list_follows_a_closed_document() {
     let third = shell.app().session().active().unwrap();
     shell.click("Window");
     shell.click("2. Untitled");
-    let discard = ParamName::new("discard").unwrap();
-    shell.run(
-        "seamwright.close",
-        ParamValues::from([(discard, Value::Bool(true))]),
-    );
+    shell.click_menu_entry("seamwright.close");
     shell.click("Window");
     assert!(shell.has("1. Untitled") && shell.has("2. Untitled") && !shell.has("3. Untitled"));
     shell.click("2. Untitled");

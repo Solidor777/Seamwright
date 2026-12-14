@@ -3,7 +3,7 @@
 //! the panel focus.
 
 use seamwright_cmd::PanelId;
-use seamwright_doc::{ParamName, ParamValues, Value};
+use seamwright_doc::ParamValues;
 
 use crate::dock::LAYOUTS_FILE;
 use crate::fixtures::Shell;
@@ -12,11 +12,6 @@ use crate::shell_mod::toggle_panel_command;
 /// The id text of the command that shows or hides the panel `panel`.
 fn toggle_of(panel: &str) -> String {
     toggle_panel_command(&PanelId::parse(panel).unwrap()).to_string()
-}
-
-/// The parameters of a layout command for the layout `name`.
-fn named(name: &str) -> ParamValues {
-    ParamValues::from([(ParamName::new("name").unwrap(), Value::Text(name.into()))])
 }
 
 /// Whether the notes panel of the shell is shown.
@@ -94,7 +89,8 @@ fn the_tab_menu_of_a_centre_panel_has_no_toggle() {
 fn a_saved_layout_is_offered_in_the_layouts_menu_and_applies() {
     let mut shell = Shell::start();
     shell.run(&toggle_of("pad.notes"), ParamValues::new());
-    shell.run("shell.save_layout", named("Cutting"));
+    shell.click_menu_entry("shell.save_layout");
+    shell.answer_prompt(&[("Name", "Cutting")]);
     assert!(shell.status().contains("Cutting"));
     shell.run("shell.reset_layout", ParamValues::new());
     assert!(notes_shown(&shell));
@@ -108,7 +104,8 @@ fn a_saved_layout_is_offered_in_the_layouts_menu_and_applies() {
 #[test]
 fn an_unknown_layout_is_reported() {
     let mut shell = Shell::start();
-    shell.run("shell.use_layout", named("Ghost"));
+    shell.run_from_palette("shell.use_layout");
+    shell.answer_prompt(&[("Name", "Ghost")]);
     assert_eq!(shell.status(), "No layout named Ghost");
     assert!(notes_shown(&shell));
 }
@@ -175,7 +172,8 @@ fn saving_a_layout_over_an_unusable_file_reports_it() {
     let found = find_file(&root, LAYOUTS_FILE).expect("quitting writes the layouts file");
     std::fs::write(&found, b"not json").unwrap();
     let mut shell = Shell::start_at(&root, |c| c);
-    shell.run("shell.save_layout", named("Cutting"));
+    shell.click_menu_entry("shell.save_layout");
+    shell.answer_prompt(&[("Name", "Cutting")]);
     assert!(shell.status().contains(LAYOUTS_FILE), "{}", shell.status());
     assert!(!shell.status().contains("Saved layout"));
     assert_eq!(std::fs::read(&found).unwrap(), b"not json");
@@ -213,7 +211,7 @@ fn panels_without_a_view_draw_their_content() {
 fn the_focus_command_outlines_the_next_panel() {
     let mut shell = Shell::start();
     assert_eq!(shell.app().focused_panel(), None);
-    shell.run("shell.focus_next_panel", ParamValues::new());
+    shell.click_menu_entry("shell.focus_next_panel");
     let objects = PanelId::parse("scene.objects").unwrap();
     assert_eq!(shell.app().focused_panel(), Some(objects));
 }
