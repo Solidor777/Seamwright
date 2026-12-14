@@ -3197,6 +3197,7 @@ name = "seamwright-render"
 version = "0.0.0"
 dependencies = [
  "glam",
+ "rayon",
  "seamwright-doc",
  "seamwright-geom",
  "seamwright-prof",

@@ -13,15 +13,20 @@
 //! of their edges as `u32`. Native endianness, no padding. A vertex normal is the normalised sum
 //! of the cross products of the triangles around it, which weights each triangle by its area
 //! (Max 1999, "Weights for computing vertex normals from facet normals").
+//!
+//! The vertex bytes are computed in tasks on the worker pool: the triangle normals, then the
+//! vertices, each task writing only its own slots, and the cloths side by side. Every sum is
+//! added in one fixed order, so the bytes do not depend on the number of workers.
 
 use std::sync::Arc;
 
 use glam::DVec3;
+use rayon::prelude::*;
 use seamwright_doc::view::DisplayMode;
 
 use super::{
     CLOTH_COLOUR, FLAT_STRIDE, SOLID_STRIDE, SceneCloth, View3dScene, colour_bytes, narrow,
-    pick_colour, push_f32s, solid_bytes, solid_meshes, wire_bytes,
+    pick_colour, solid_bytes, solid_meshes, wire_bytes,
 };
 use crate::canvas::gpu::GrowBuffer;
 
@@ -31,26 +36,91 @@ mod tests;
 /// The bytes of one index.
 const INDEX_STRIDE: u64 = 4;
 
+/// The fewest triangles or vertices one task of the cloth vertex loop gets.
+const ITEMS_PER_TASK: usize = 1024;
+
+/// The triangles around each vertex of a mesh.
+#[derive(Debug)]
+struct VertexTriangles {
+    /// For vertex `v`, `triangles[start[v]..start[v + 1]]` are its entries. One item more than
+    /// the mesh has vertices.
+    start: Vec<u32>,
+    /// One entry per triangle corner, the index of the triangle, grouped by the corner's vertex
+    /// and in triangle order within a vertex. A triangle with a repeated corner is listed once
+    /// per corner.
+    triangles: Vec<u32>,
+}
+
+/// The triangles around each of the `vertex_count` vertices of `triangles`, by a counting sort
+/// of the corners.
+fn vertex_triangles(vertex_count: usize, triangles: &[[u32; 3]]) -> VertexTriangles {
+    let mut start = vec![0_u32; vertex_count + 1];
+    for corner in triangles.iter().flatten() {
+        start[*corner as usize + 1] += 1;
+    }
+    for vertex in 0..vertex_count {
+        start[vertex + 1] += start[vertex];
+    }
+    let mut next = start.clone();
+    let mut listed = vec![0_u32; triangles.len() * 3];
+    for (triangle, corners) in triangles.iter().enumerate() {
+        for corner in corners {
+            let slot = &mut next[*corner as usize];
+            listed[*slot as usize] = triangle as u32;
+            *slot += 1;
+        }
+    }
+    VertexTriangles {
+        start,
+        triangles: listed,
+    }
+}
+
 /// The vertex bytes of a cloth, 28 per mesh vertex in vertex order: the position in `f32`
 /// millimetres, the normal and `colour`. The normal of a vertex is the sum, in triangle order, of
 /// the unnormalised normals of the triangles around it, normalised; a vertex of no triangle, or
-/// of triangles without area, has the zero normal.
-fn cloth_vertex_bytes(positions: &[DVec3], triangles: &[[u32; 3]], colour: [f32; 3]) -> Vec<u8> {
-    let mut normals = vec![DVec3::ZERO; positions.len()];
-    for triangle in triangles {
-        let [a, b, c] = triangle.map(|i| positions[i as usize]);
-        let area_normal = (b - a).cross(c - a);
-        for i in triangle {
-            normals[*i as usize] += area_normal;
-        }
-    }
+/// of triangles without area, has the zero normal. `around` lists the triangles around each
+/// vertex of `triangles`.
+///
+/// The triangle normals and then the vertices are computed in tasks of at least
+/// `ITEMS_PER_TASK` items. A task writes only the slots of its own items, and a vertex adds its
+/// triangles' normals in the order `around` lists them, so the bytes are the same for any number
+/// of workers.
+fn cloth_vertex_bytes(
+    positions: &[DVec3],
+    triangles: &[[u32; 3]],
+    around: &VertexTriangles,
+    colour: [f32; 3],
+) -> Vec<u8> {
+    let area_normals: Vec<DVec3> = triangles
+        .par_iter()
+        .with_min_len(ITEMS_PER_TASK)
+        .map(|triangle| {
+            let [a, b, c] = triangle.map(|i| positions[i as usize]);
+            (b - a).cross(c - a)
+        })
+        .collect();
     let colour = colour_bytes(colour);
-    let mut bytes = Vec::with_capacity(positions.len() * SOLID_STRIDE as usize);
-    for (position, normal) in positions.iter().zip(normals) {
-        push_f32s(&mut bytes, narrow(*position));
-        push_f32s(&mut bytes, narrow(normal.normalize_or_zero()));
-        bytes.extend_from_slice(&colour);
-    }
+    let stride = SOLID_STRIDE as usize;
+    let mut bytes = vec![0_u8; positions.len() * stride];
+    bytes
+        .par_chunks_mut(stride)
+        .enumerate()
+        .with_min_len(ITEMS_PER_TASK)
+        .for_each(|(vertex, slot)| {
+            let listed = around.start[vertex] as usize..around.start[vertex + 1] as usize;
+            let normal = around.triangles[listed]
+                .iter()
+                .fold(DVec3::ZERO, |sum, triangle| {
+                    sum + area_normals[*triangle as usize]
+                })
+                .normalize_or_zero();
+            let values = narrow(positions[vertex]).into_iter().chain(narrow(normal));
+            for (index, value) in values.enumerate() {
+                slot[index * 4..index * 4 + 4].copy_from_slice(&value.to_ne_bytes());
+            }
+            slot[24..].copy_from_slice(&colour);
+        });
     bytes
 }
 
@@ -197,8 +267,15 @@ impl SceneBuffers {
     }
 
     /// Writes the parts of `scene` whose numbers differ from the ones the set holds and records
-    /// the numbers of `scene`.
-    fn bring_to(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &View3dScene) {
+    /// the numbers of `scene`. `around` holds, per cloth of `scene`, the triangles around each
+    /// vertex of its mesh.
+    fn bring_to(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        scene: &View3dScene,
+        around: &[(u64, VertexTriangles)],
+    ) {
         if self.solids_change != Some(scene.solids_change) {
             seamwright_prof::scope!(crate::prof::RENDER, "render.solids");
             let meshes = solid_meshes(scene);
@@ -230,17 +307,19 @@ impl SceneBuffers {
             }
         }
         // Every byte vector is built before the first write, so the building is one block of
-        // work over all the cloths.
+        // work over all the cloths, which run side by side on the worker pool.
         let vertices: Vec<Option<Vec<u8>>> = {
             seamwright_prof::scope!(crate::prof::RENDER, "cloth.vertices");
             self.cloths
-                .iter()
+                .par_iter()
                 .zip(&scene.cloths)
-                .map(|(buffers, cloth)| {
+                .zip(around)
+                .map(|((buffers, cloth), (_, around))| {
                     (!buffers.holds_vertices_of(cloth)).then(|| {
                         cloth_vertex_bytes(
                             cloth.positions(),
                             cloth.triangles(),
+                            around,
                             pick_colour(cloth.selected, CLOTH_COLOUR),
                         )
                     })
@@ -287,6 +366,9 @@ pub struct ScenePreparer {
     sets: Vec<Arc<SceneBuffers>>,
     /// The index in `sets` of the set prepared last.
     newest: Option<usize>,
+    /// Per cloth of the scene prepared last, its mesh number and the triangles around each
+    /// vertex of that mesh. An entry is rebuilt when its cloth's mesh number differs.
+    around: Vec<(u64, VertexTriangles)>,
 }
 
 impl ScenePreparer {
@@ -338,6 +420,23 @@ impl ScenePreparer {
             return Arc::clone(&self.sets[newest]);
         }
         seamwright_prof::scope!(crate::prof::RENDER, "render.scene");
+        self.around.truncate(scene.cloths.len());
+        for (index, cloth) in scene.cloths.iter().enumerate() {
+            if self
+                .around
+                .get(index)
+                .is_none_or(|(mesh, _)| *mesh != cloth.mesh_change)
+            {
+                let entry = (
+                    cloth.mesh_change,
+                    vertex_triangles(cloth.positions().len(), cloth.triangles()),
+                );
+                match self.around.get_mut(index) {
+                    Some(slot) => *slot = entry,
+                    None => self.around.push(entry),
+                }
+            }
+        }
         let newest = self.newest;
         let made = self.sets.len();
         let mut free = None;
@@ -356,7 +455,7 @@ impl ScenePreparer {
         });
         let set = Arc::get_mut(&mut self.sets[index])
             .expect("the preparer alone holds the set it picked");
-        set.bring_to(device, queue, scene);
+        set.bring_to(device, queue, scene, &self.around);
         self.newest = Some(index);
         Arc::clone(&self.sets[index])
     }

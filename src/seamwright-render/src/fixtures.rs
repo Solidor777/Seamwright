@@ -20,6 +20,25 @@ use seamwright_geom::Curve;
 
 use crate::canvas::CanvasScene;
 
+/// The thread counts of the pools a parallel loop is checked in: one worker, two, and a count that
+/// divides no chunk size evenly.
+pub(crate) const POOL_THREADS: [usize; 3] = [1, 2, 7];
+
+/// The result of `run` inside a pool of each thread count of `POOL_THREADS`, in that order. A
+/// parallel loop that `run` reaches splits its work over that pool's threads.
+pub(crate) fn in_pools<R: Send>(run: impl Fn() -> R + Send + Sync) -> Vec<R> {
+    POOL_THREADS
+        .iter()
+        .map(|&threads| {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .build()
+                .unwrap()
+                .install(&run)
+        })
+        .collect()
+}
+
 thread_local! {
     /// The device that `block_on` polls between future polls on this thread.
     static POLLED_DEVICE: RefCell<Option<wgpu::Device>> = const { RefCell::new(None) };
