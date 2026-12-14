@@ -14,7 +14,8 @@ use seamwright_doc::{ChoiceOption, GestureId, ParamType, ParamValues, Unit, Valu
 use seamwright_geom::Aabb;
 
 use super::{command_id, param_name, required};
-use crate::editors::{EditorEnv, FieldValue, ParamChange, ParamEdit, param_field};
+use crate::editors::{EditorEnv, FieldValue, ParamChange, ParamEdit, show_field};
+use crate::panel_context::{follow_focus, scrolled_rows};
 use crate::property_heading::property_heading;
 use crate::{PanelContext, PanelView, SchemaOwner, Text};
 
@@ -197,6 +198,13 @@ impl TransformPanelView {
 
 impl PanelView for TransformPanelView {
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut PanelContext<'_>) {
+        scrolled_rows(ui, |ui| self.fields(ui, cx));
+    }
+}
+
+impl TransformPanelView {
+    /// Draws the heading and the rows of fields, and queues the edits the user makes.
+    fn fields(&mut self, ui: &mut egui::Ui, cx: &mut PanelContext<'_>) {
         let reading = TransformPanelView::read(cx);
         let owner_command: CommandId = command_id(CMD_MOVE);
         let enabled = reading.bounds.is_some() && cx.session().is_enabled(&owner_command);
@@ -251,7 +259,9 @@ impl PanelView for TransformPanelView {
                         .collect();
                     let def = required("anchor", label, ParamType::Choice { options });
                     let shown = FieldValue::Single(Value::Choice(anchor.id().to_owned()));
-                    if let Some(change) = param_field(ui, &def, &shown, &always)
+                    let (change, response) = show_field(ui, &def, &shown, &always);
+                    follow_focus(&response);
+                    if let Some(change) = change
                         && let ParamEdit::Set(Value::Choice(id)) = change.edit
                         && let Some(chosen) = Anchor::from_id(&id)
                     {
@@ -275,7 +285,8 @@ impl PanelView for TransformPanelView {
                         };
                         let def = required(name, label, ty);
                         let value = FieldValue::Single(Value::Number { value: shown, unit });
-                        let change = param_field(ui, &def, &value, env);
+                        let (change, response) = show_field(ui, &def, &value, env);
+                        follow_focus(&response);
                         ui.end_row();
                         change
                     };
@@ -297,7 +308,7 @@ impl PanelView for TransformPanelView {
                         turn,
                         0.0,
                     );
-                    ui.checkbox(&mut keep, strings.text(Text::TransformKeepRatio));
+                    follow_focus(&ui.checkbox(&mut keep, strings.text(Text::TransformKeepRatio)));
                     let moves = [(x, DVec2::X, anchor_at.x), (y, DVec2::Y, anchor_at.y)];
                     for (change, axis, now) in moves {
                         if let Some(change) = &change

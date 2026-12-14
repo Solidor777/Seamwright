@@ -536,3 +536,34 @@ fn no_row_of_the_property_panel_is_drawn_over_another() {
         }
     });
 }
+
+/// Scrolls the property panel sideways to its right end, then runs frames until idle.
+fn scroll_panel_right(shell: &mut Shell, area: egui::Rect) {
+    shell.send(egui::Event::PointerMoved(area.center()));
+    shell.send(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(-1000.0, 0.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+        source: egui::MouseWheelSource::Wheel,
+    });
+}
+
+/// In a panel too narrow for a pin's rows, scrolling sideways brings the end of the widest row
+/// into view. In a panel that holds every row nothing moves sideways.
+#[test]
+fn a_narrow_property_panel_scrolls_sideways_to_the_end_of_its_rows() {
+    let (mut shell, [_, _, pin]) = piece_sphere_pin();
+    let panel = PanelId::parse("shell.properties").unwrap();
+    shell.select(&[pin]);
+    for (width, narrow) in [(700.0, true), (1600.0, false)] {
+        shell.resize(width, 800.0);
+        let area = shell.app().dock().panel_rect(&panel).unwrap();
+        let before = shell.rect_of("Strength on piece");
+        assert_eq!(before.max.x > area.max.x, narrow, "{before:?} in {area:?}");
+        scroll_panel_right(&mut shell, area);
+        let after = shell.rect_of("Strength on piece");
+        assert!(after.max.x <= area.max.x, "{after:?} in {area:?}");
+        assert_eq!(after.max.x < before.max.x, narrow);
+    }
+}

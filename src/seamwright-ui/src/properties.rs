@@ -15,6 +15,7 @@ use crate::editors::{
     EditorEnv, FieldValue, ParamEdit, common_params, is_editable, names_its_axes, set_param_args,
     show_field, take_cancelled_gestures,
 };
+use crate::panel_context::{follow_focus, scrolled_rows};
 use crate::property_heading::{property_heading, rows_by_property};
 use crate::unit_overrides::holds_length;
 use crate::{LengthUnit, PanelContext, PanelView, SchemaOwner, Text};
@@ -32,9 +33,7 @@ impl PanelView for PropertiesView {
             .active_document()
             .map(|open| open.selection().ids().to_vec())
             .unwrap_or_default();
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| object_fields(ui, cx, &selected));
+        scrolled_rows(ui, |ui| object_fields(ui, cx, &selected));
     }
 }
 
@@ -163,11 +162,7 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
                                 .labelled_by(label.id)
                                 .accessible_name(&name);
                         }
-                        // The scroll area does not follow the keyboard focus by itself: a field that
-                        // Tab reaches below the visible part stays out of sight without this.
-                        if response.gained_focus() {
-                            response.scroll_to_me(None);
-                        }
+                        follow_focus(&response);
                         if focus_wanted && env.enabled && is_editable(&def.ty) {
                             response.request_focus();
                             focus_wanted = false;

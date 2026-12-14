@@ -237,3 +237,40 @@ fn start_tool_starts_the_tool_after_the_frame() {
     let (shell, _seen) = shell_with_probe(Some(tool.clone()));
     assert_eq!(shell.app().session().active_tool(), Some(&tool));
 }
+
+/// In a window too small for its rows, the transform panel and a panel drawn from its content
+/// alone scroll to their last control.
+#[test]
+fn every_panel_of_rows_scrolls_to_its_last_control() {
+    for (panel, last, height) in [
+        ("canvas.transform", "Keep ratio", 220.0),
+        ("pad.notes", "Add Pin", 180.0),
+    ] {
+        let mut shell = Shell::start();
+        shell.show_panel(panel);
+        shell.resize(420.0, height);
+        let area = shell
+            .app()
+            .dock()
+            .panel_rect(&PanelId::parse(panel).unwrap())
+            .unwrap();
+        let before = shell.rect_of(last);
+        assert!(
+            !area.contains_rect(before),
+            "{panel}: {before:?} in {area:?}"
+        );
+        shell.send(egui::Event::PointerMoved(area.center()));
+        shell.send(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(-1000.0, -1000.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+            source: egui::MouseWheelSource::Wheel,
+        });
+        let after = shell.rect_of(last);
+        assert!(
+            after.max.y <= area.max.y && after.max.x <= area.max.x,
+            "{panel}: {after:?} in {area:?}"
+        );
+    }
+}

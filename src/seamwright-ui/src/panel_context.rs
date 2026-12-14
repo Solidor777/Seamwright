@@ -84,6 +84,29 @@ pub(crate) struct PanelEnv<'a> {
     pub(crate) interface: &'a InterfaceSettings,
 }
 
+/// Draws the rows of a panel with `add` inside the scroll area that every panel of rows shares, so
+/// all of them behave the same when the pane is too small. The rows are laid out for the pane's
+/// width first; a bar shows only along a side that they still do not fit. The minimum size is zero
+/// because the toolkit otherwise lays out at least 64 points a side, and a smaller pane would cut
+/// rows off with no bar to reach them.
+pub(crate) fn scrolled_rows<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    egui::ScrollArea::both()
+        .auto_shrink([false, false])
+        .min_scrolled_width(0.0)
+        .min_scrolled_height(0.0)
+        .show(ui, add)
+        .inner
+}
+
+/// Scrolls to the widget of `response` in the frame it takes the keyboard focus. A scroll area
+/// does not follow the focus by itself, so without this a widget that Tab reaches outside the
+/// visible part stays out of sight.
+pub(crate) fn follow_focus(response: &egui::Response) {
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+}
+
 /// Draws the menu entry of `command` and returns whether it was clicked. A command no mod
 /// registered draws nothing and is never clicked.
 pub(crate) fn command_entry(ui: &mut egui::Ui, env: PanelEnv<'_>, command: &CommandId) -> bool {

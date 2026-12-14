@@ -4,9 +4,10 @@
 use seamwright_cmd::{PanelContent, PanelItem};
 
 use crate::PanelContext;
+use crate::panel_context::{follow_focus, scrolled_rows};
 use crate::properties::object_fields;
 
-/// Draws the items of `content` into `ui`, top to bottom.
+/// Draws the items of `content` into `ui`, top to bottom, with scroll bars where they do not fit.
 ///
 /// A heading and a line of text show their message in the active language. A command button
 /// shows the command's name, is greyed out while the command is disabled, and asks the shell to
@@ -15,6 +16,11 @@ use crate::properties::object_fields;
 /// not. A properties item consumes the request even when it has no editable field to focus. It
 /// shows the editable parameters of its object.
 pub(crate) fn draw_content(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, content: &PanelContent) {
+    scrolled_rows(ui, |ui| draw_items(ui, cx, content));
+}
+
+/// Draws the items of `content` one below the other, as [`draw_content`] describes.
+fn draw_items(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, content: &PanelContent) {
     for item in &content.items {
         match item {
             PanelItem::Heading(message) => {
@@ -35,6 +41,7 @@ pub(crate) fn draw_content(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, content
                 if cx.take_focus_request() {
                     button.request_focus();
                 }
+                follow_focus(&button);
                 if button.clicked() {
                     cx.invoke(command.clone());
                 }

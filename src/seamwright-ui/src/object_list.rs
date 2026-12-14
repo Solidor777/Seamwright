@@ -8,6 +8,7 @@ use seamwright_doc::pattern::PatternKinds;
 use seamwright_doc::scene::SceneKinds;
 use seamwright_doc::{Catalog, Document, KindId, ObjectId, ParamName, Value};
 
+use crate::panel_context::{follow_focus, scrolled_rows};
 use crate::{PanelContext, PanelView, Strings, Text};
 
 #[cfg(test)]
@@ -150,12 +151,14 @@ impl PanelView for ObjectListView {
         ];
         let order: Vec<ObjectId> = pieces.iter().chain(&primitives).map(|row| row.id).collect();
         let mut clicked = None;
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        scrolled_rows(ui, |ui| {
             for (heading, rows) in headings.iter().zip([&pieces, &primitives]) {
                 ui.strong(heading);
                 for row in rows {
                     let selected = selection.contains(&row.id);
-                    if ui.selectable_label(selected, &row.text).clicked() {
+                    let response = ui.selectable_label(selected, &row.text);
+                    follow_focus(&response);
+                    if response.clicked() {
                         clicked = Some(row.id);
                     }
                 }
