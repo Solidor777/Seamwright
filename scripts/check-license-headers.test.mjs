@@ -43,7 +43,7 @@ const provenanceWith = (path) =>
   `# Provenance\n\n> Third-party code and bundled assets.\n\n| File | Origin | Licence |\n|---|---|---|\n| \`${path}\` | Icon set project | OFL-1.1 |\n`;
 
 test("the header forms are exported for the two comment syntaxes that differ", () => {
-  expect(HEADER_FORMS).toEqual({ ".css": CSS_LINE, ".svelte": SVELTE_LINE });
+  expect(HEADER_FORMS).toEqual({ ".css": CSS_LINE, ".svelte": SVELTE_LINE, ".html": SVELTE_LINE });
 });
 
 test("a file whose first line is the SPDX line passes, with LF, CRLF or a byte order mark", () => {
@@ -77,6 +77,13 @@ test("a svelte file takes the HTML-comment header and the line-comment form is r
   expect(hasLicenseHeader("src/ui/a.svelte", SVELTE_LINE + "\n<p>x</p>\n")).toBe(true);
   expect(hasLicenseHeader("src/ui/a.svelte", SPDX_LINE + "\n")).toBe(false);
   expect(hasLicenseHeader("src/a.rs", CSS_LINE + "\n")).toBe(false);
+});
+
+test("an html page takes the HTML-comment header above its doctype and the line-comment form is rejected", () => {
+  expect(expectedHeader("tools/a/index.html")).toBe(SVELTE_LINE);
+  expect(hasLicenseHeader("tools/a/index.html", SVELTE_LINE + "\n<!doctype html>\n")).toBe(true);
+  expect(hasLicenseHeader("tools/a/index.html", "<!doctype html>\n" + SVELTE_LINE + "\n")).toBe(false);
+  expect(hasLicenseHeader("tools/a/index.html", SPDX_LINE + "\n")).toBe(false);
 });
 
 test("a scss file takes the line-comment header", () => {
@@ -188,4 +195,5 @@ test("runGate fails when a provenance row names a file git does not track", () =
 test("selectFiles excludes the generated root and non-covered assets and admits root-level, hook and stylesheet files", () => {
   expect(selectFiles(["vitest.config.mjs", ".claude/hooks/a.mjs", "assets/guide.md", "assets/fonts/a.woff2"]).codeFiles).toEqual(["vitest.config.mjs", ".claude/hooks/a.mjs"]);
   expect(selectFiles(["src/ui/a.css"]).codeFiles).toEqual(["src/ui/a.css"]);
+  expect(selectFiles(["tools/a/index.html", "tools/a/view.js", "docs/a/index.html"]).codeFiles).toEqual(["tools/a/index.html", "tools/a/view.js"]);
 });

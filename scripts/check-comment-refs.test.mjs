@@ -608,6 +608,8 @@ test("selectFiles keeps covered extensions under the roots and repository-root c
     "src/client/theme.css",
     "scripts/check-comment-refs.mjs",
     "examples/minimal/index.ts",
+    "tools/viewer/index.html",
+    "tools/viewer/view.js",
     "vitest.config.mjs",
     "docs/PLAN.md",
     "README.md",
@@ -622,6 +624,8 @@ test("selectFiles keeps covered extensions under the roots and repository-root c
     "src/client/theme.css",
     "scripts/check-comment-refs.mjs",
     "examples/minimal/index.ts",
+    "tools/viewer/index.html",
+    "tools/viewer/view.js",
     "vitest.config.mjs",
     "src/server/src/win.rs",
   ]);

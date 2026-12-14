@@ -3,7 +3,7 @@ import { test, expect } from "vitest";
 import { spawnSync } from "node:child_process";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { scanDebugCode, SELF_TEST_SPECIMENS, selfTestJudge, rulesetOf } from "./check-debug-code.mjs";
+import { isScanned, scanDebugCode, SELF_TEST_SPECIMENS, selfTestJudge, rulesetOf } from "./check-debug-code.mjs";
 import { selfTestFailures } from "./lib/checker-harness.mjs";
 
 const SCRIPT_PATH = fileURLToPath(new URL("./check-debug-code.mjs", import.meta.url));
@@ -51,6 +51,19 @@ test("commented-out statements and calls are flagged; prose and doc comments are
 test("a print macro outside tests is reported on every line that holds one", () => {
   const r = scanDebugCode("src/a.rs", 'println!("a");\nprintln!("b");');
   expect(r.findings.map((f) => f.line)).toEqual([1, 2]);
+});
+
+test("the scan reads Rust and script files under src and tools, and nothing else", () => {
+  expect(isScanned("src/a.rs")).toBe(true);
+  expect(isScanned("src\\ui\\c.ts")).toBe(true);
+  expect(isScanned("tools/viewer/view.js")).toBe(true);
+  expect(isScanned("tools/viewer/index.html")).toBe(false);
+  expect(isScanned("scripts/check-debug-code.mjs")).toBe(false);
+  expect(isScanned("tools-extra/a.js")).toBe(false);
+});
+
+test("console logging is flagged in a page script under tools", () => {
+  expect(kinds("tools/viewer/view.js", "console.log(profile);")).toEqual(["console logging"]);
 });
 
 test("self-test specimens are judged as labelled and cover both outcomes", () => {

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Fails when temporary instrumentation or commented-out code is tracked under src/.
+// Fails when temporary instrumentation or commented-out code is tracked under src/ or tools/.
 //
 // Debug code never reaches a release build: a raw print or an unconditional debugger statement
 // ships to every user. Diagnostics that must persist go through a leveled facility (Rust
 // `tracing`, `debug_assert!`, `#[cfg(debug_assertions)]`; client logging through the project
 // logger), all of which this scan leaves alone.
 //
-// Scope is src/ only: the scripts under scripts/ are command-line tools whose console output is
-// their product. Test files may print, since test output is not shipped; `dbg!`, `console.log`
+// Scope is src/ and tools/, the code that runs in the program and in the pages that ship beside
+// it: the scripts under scripts/ are command-line tools whose console output is their product.
+// Test files may print, since test output is not shipped; `dbg!`, `console.log`
 // and `debugger` are flagged everywhere in scope because they are never intentional output.
 //
 // Commented-out code is detected by shape (a plain `//` comment that parses as a statement or a
@@ -21,12 +22,21 @@ import { execFileSync } from "node:child_process";
 import process from "node:process";
 import { isDirectEntry } from "./lib/is-main.mjs";
 import { runGit } from "./lib/run-git.mjs";
-import { RUST_TEST_PATH, norm } from "./lib/gate-corpus.mjs";
+import { RUST_TEST_PATH, norm, under } from "./lib/gate-corpus.mjs";
 import { splitLine } from "./lib/comment-span.mjs";
 import { requireScanned, resultLine, rulesetId, runSelfTest } from "./lib/checker-harness.mjs";
 
 const CHECKER = "lint:debug-code";
 const SCRIPT_EXT = /\.(ts|js|mjs|svelte)$/;
+
+/** The directories this scan covers. */
+export const SCAN_ROOTS = ["src", "tools"];
+
+/** Whether `path` is a file this scan reads: Rust or script source under a scan root. */
+export function isScanned(path) {
+  const p = norm(path);
+  return SCAN_ROOTS.some((root) => under(p, root)) && (p.endsWith(".rs") || SCRIPT_EXT.test(p));
+}
 const CALL_SHAPE = /^[\w.:]+\(.*\);?$/;
 const STATEMENT_SHAPE = /^(?:let|const|var|fn|pub|use|if|for|while|match|return|impl|struct|enum)\b.*[;{}]$/;
 
@@ -75,14 +85,14 @@ export const selfTestJudge = ({ path, text }) => scanDebugCode(path, text).findi
 
 /** Identity of the rules this checker applies. */
 export function rulesetOf() {
-  return rulesetId(scanDebugCode, RUST_TEST_PATH, SCRIPT_EXT, CALL_SHAPE, STATEMENT_SHAPE);
+  return rulesetId(scanDebugCode, isScanned, SCAN_ROOTS, RUST_TEST_PATH, SCRIPT_EXT, CALL_SHAPE, STATEMENT_SHAPE);
 }
 
 const execFile = (cmd, args, opts) => execFileSync(cmd, args, { ...opts, maxBuffer: 64 * 1024 * 1024 });
 
 function main() {
   runSelfTest(CHECKER, SELF_TEST_SPECIMENS, selfTestJudge);
-  const listed = runGit(["ls-files", "-z", "--", "src"], "the tracked source list", { execFile });
+  const listed = runGit(["ls-files", "-z", "--", ...SCAN_ROOTS], "the tracked source list", { execFile });
   if (!listed.ok) {
     console.error(listed.message);
     process.exit(2);
@@ -90,8 +100,8 @@ function main() {
   const files = listed.stdout
     .split("\0")
     .filter(Boolean)
-    .map(norm)
-    .filter((p) => p.endsWith(".rs") || SCRIPT_EXT.test(p));
+    .filter(isScanned)
+    .map(norm);
   requireScanned(CHECKER, files.length);
   let errors = 0;
   for (const file of files) {

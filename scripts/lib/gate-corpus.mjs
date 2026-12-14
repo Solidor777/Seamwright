@@ -20,8 +20,8 @@ export const under = (p, prefix) => p === norm(prefix) || p.startsWith(norm(pref
 // The directories that hold authored source, and the extensions that count as source. One
 // definition, so every gate covers the same population; a second copy would be a second decision
 // about what the repository is.
-export const ROOTS = ["src", "scripts", "examples", ".claude/hooks"];
-export const COVERED_EXTS = new Set([".rs", ".ts", ".js", ".mjs", ".svelte", ".scss", ".css"]);
+export const ROOTS = ["src", "scripts", "examples", "tools", ".claude/hooks"];
+export const COVERED_EXTS = new Set([".rs", ".ts", ".js", ".mjs", ".svelte", ".html", ".scss", ".css"]);
 
 /**
  * Splits a list of tracked paths into the authored-source corpus and the generated output it

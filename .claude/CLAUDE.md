@@ -40,10 +40,10 @@ pnpm gate:push
 | `pnpm lint:comments` | commit | a code comment, string literal, declared identifier or file name refers to a process-assigned thing (a work-item ID, a tracking document, a date, history narration) and has no entry in `.claude/comment-scan-allowlist.toml`, or an entry is stale |
 | `pnpm lint:module-docs` | commit | a Rust `mod` item carries an outer doc comment |
 | `pnpm lint:doc-sync` | commit | a tracking document breaks its category rules, cites a missing path, or a source `TODO:` is not logged |
-| `pnpm lint:debug-code` | commit | `dbg!`, a print macro outside test files, `console.log`, `debugger`, or commented-out code is under `src/` |
+| `pnpm lint:debug-code` | commit | `dbg!`, a print macro outside test files, `console.log`, `debugger`, or commented-out code is under `src/` or `tools/` |
 | `pnpm lint:test-seams` | commit | a public Rust item is named like a test helper (`test_*`, `*_for_test`, `*_for_tests`, `*_for_testing`) outside a test-only build |
-| `pnpm lint:license-headers` | commit | an authored source file does not start with the SPDX licence line (the block-comment form for .css, the HTML-comment form for .svelte), a provenance entry names no tracked file, or a ported file has no original header |
-| `pnpm run test:scripts` | commit | a checker script's unit test fails, or a tracked script calls a permanent-delete API |
+| `pnpm lint:license-headers` | commit | an authored source file does not start with the SPDX licence line (the block-comment form for .css, the HTML-comment form for .svelte and .html), a provenance entry names no tracked file, or a ported file has no original header |
+| `pnpm run test:scripts` | commit | a unit test of a checker script or of a page under `tools/` fails, or a tracked script calls a permanent-delete API |
 | `cargo fmt --all -- --check` | commit | Rust code is not formatted |
 | `pnpm lint:crate-deps` | commit | a crate other than `seamwright-ui` and `seamwright` depends, directly or through other crates, on egui, eframe or a windowing crate; or a workspace crate depends on a workspace crate the approved direction does not allow |
 | `cargo clippy --all-targets -- -D warnings` | push | clippy reports any warning |

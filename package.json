@@ -13,7 +13,7 @@
     "lint:settings-privacy": "node scripts/check-tracked-settings-privacy.mjs",
     "lint:gate-manifest": "node scripts/check-gate-manifest.mjs",
     "lint:identity": "node scripts/check-identity.mjs --all",
-    "test:scripts": "vitest run scripts/",
+    "test:scripts": "vitest run scripts/ tools/",
     "gate:commit": "node scripts/run-gate-tier.mjs commit",
     "gate:push": "node scripts/run-gate-tier.mjs push",
     "lint:comments": "node scripts/check-comment-refs.mjs",

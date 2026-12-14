@@ -7,7 +7,7 @@ import { defineConfig } from "vitest/config";
 // green. Every package that runs vitest owns its own config for that reason.
 export default defineConfig({
   test: {
-    include: ["scripts/**/*.test.mjs"],
+    include: ["scripts/**/*.test.mjs", "tools/**/*.test.mjs"],
     globalSetup: ["scripts/lib/recycle-scratch.mjs"],
     // scripts/git-sequencer-state.test.mjs spawns real `git` subprocesses (ten-plus per
     // remaining-work test) instead of mocking the process boundary, so wall-clock cost scales with

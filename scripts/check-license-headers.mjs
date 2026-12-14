@@ -28,6 +28,7 @@ export const SPDX_LINE = "// SPDX-License-Identifier: GPL-3.0-only";
 export const HEADER_FORMS = {
   ".css": "/* SPDX-License-Identifier: GPL-3.0-only */",
   ".svelte": "<!-- SPDX-License-Identifier: GPL-3.0-only -->",
+  ".html": "<!-- SPDX-License-Identifier: GPL-3.0-only -->",
 };
 
 /** The list of third-party code and bundled assets. */
@@ -125,9 +126,11 @@ export const SELF_TEST_SPECIMENS = [
   { label: "header on the second line", input: { path: "src/a.rs", text: "const a = 1;\n// SPDX-License-Identifier: GPL-3.0-only\n" }, finding: true },
   { label: "a different licence", input: { path: "src/a.rs", text: "// SPDX-License-Identifier: GPL-3.0-or-later\n" }, finding: true },
   { label: "line-comment form in a stylesheet", input: { path: "src/ui/a.css", text: "// SPDX-License-Identifier: GPL-3.0-only\n" }, finding: true },
+  { label: "line-comment form in a page", input: { path: "tools/a/index.html", text: "// SPDX-License-Identifier: GPL-3.0-only\n" }, finding: true },
   { label: "exact line", input: { path: "src/a.rs", text: "// SPDX-License-Identifier: GPL-3.0-only\nconst a = 1;\n" }, finding: false },
   { label: "exact line with CRLF", input: { path: "src/a.rs", text: "// SPDX-License-Identifier: GPL-3.0-only\r\nconst a = 1;\r\n" }, finding: false },
   { label: "block-comment form in a stylesheet", input: { path: "src/ui/a.css", text: "/* SPDX-License-Identifier: GPL-3.0-only */\n" }, finding: false },
+  { label: "HTML-comment form in a page", input: { path: "tools/a/index.html", text: "<!-- SPDX-License-Identifier: GPL-3.0-only -->\n<!doctype html>\n" }, finding: false },
 ];
 
 /** Whether one self-test input yields a finding. */
