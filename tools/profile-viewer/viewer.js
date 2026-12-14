@@ -389,9 +389,11 @@
     }
     ctx.fillStyle = secondary;
     ctx.textAlign = "left";
+    // A view of ten seconds or more is labelled in seconds.
+    const inSeconds = to - from >= 10000;
     for (const tick of api.ticks(from, to, Math.max(2, Math.floor(plotWidth / 120)))) {
       ctx.fillRect(Math.round(x(tick)), AXIS - 5, 1, 5);
-      ctx.fillText(`${tick} ms`, x(tick) + 4, AXIS / 2);
+      ctx.fillText(inSeconds ? `${tick / 1000} s` : `${tick} ms`, x(tick) + 4, AXIS / 2);
     }
 
     for (const track of tracks) {
