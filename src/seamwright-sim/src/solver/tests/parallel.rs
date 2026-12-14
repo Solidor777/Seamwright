@@ -5,7 +5,7 @@ use glam::{DMat3, DVec2, DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
 use seamwright_doc::cloth::DEFAULT_PIN_STRENGTH_N_M;
 
-use super::{piece, rectangle};
+use super::{cotton_solver, piece, rectangle};
 use crate::contact::penalty;
 use crate::fabric::COTTON;
 use crate::fixtures::vector_bits;
@@ -15,8 +15,8 @@ use crate::place::locate;
 use crate::scene::nearest_vertex;
 use crate::settings::SolverSettings;
 use crate::solver::{
-    DAMPING_PER_S, GRAB_STIFFNESS_N_M, GRAVITY_M_S2, Grab, PinGoal, SimPin, SimScene, Solver,
-    StepData, block,
+    DAMPING_PER_S, GRAB_STIFFNESS_N_M, GRAVITY_M_S2, Grab, PinGoal, SimPiece, SimPin, SimScene,
+    Solver, StepData, block,
 };
 
 /// A pin of the default strengths from the vertex of `held` nearest the pattern point `at` to the
@@ -87,6 +87,24 @@ fn oracle_scene() -> Solver {
     solver
 }
 
+/// A Fitting solver over one piece of two triangles, 500 mm up, whose second triangle has its
+/// corners on one line: its rest area is zero, so the solver gives it no membrane.
+fn degenerate_scene() -> Solver {
+    let rest = vec![
+        dvec2(0.0, 0.0),
+        dvec2(100.0, 0.0),
+        dvec2(0.0, 100.0),
+        dvec2(50.0, 0.0),
+    ];
+    cotton_solver(SimPiece {
+        piece: ObjectId::from_raw(1).unwrap(),
+        positions: rest.iter().map(|p| dvec3(p.x, 500.0, -p.y)).collect(),
+        rest,
+        triangles: vec![[0, 1, 2], [0, 3, 1]],
+        pins: vec![],
+    })
+}
+
 /// The start positions of `data` (metres) stretched along x, compressed along z and sheared
 /// upward along x, so the membrane projection clamps eigenvalues and every term is non-zero.
 fn deformed(data: &StepData) -> Vec<DVec3> {
@@ -101,7 +119,7 @@ fn deformed(data: &StepData) -> Vec<DVec3> {
 fn assemble_oracle(solver: &Solver, x: &[DVec3], data: &StepData) -> (Vec<DVec3>, BlockMatrix) {
     let h = solver.settings.time_step_s;
     let mut gradient = vec![DVec3::ZERO; x.len()];
-    let mut matrix = BlockMatrix::new(x.len(), &solver.pairs);
+    let mut matrix = BlockMatrix::zeroed(&solver.pattern);
     for i in 0..x.len() {
         let m = solver.mass[i];
         gradient[i] += m / (h * h) * (x[i] - data.predicted[i])
@@ -185,6 +203,22 @@ fn assembly_matches_the_element_loop() {
     let x = deformed(&data);
     let (want_gradient, want_matrix) = assemble_oracle(&solver, &x, &data);
     let (gradient, matrix) = solver.assemble(&x, &data);
+    assert_eq!(vector_bits(&gradient), vector_bits(&want_gradient));
+    assert_eq!(matrix.entry_bits(), want_matrix.entry_bits());
+}
+
+#[test]
+fn assembly_matches_the_element_loop_when_a_degenerate_triangle_is_dropped() {
+    // Pass: with one of two triangles dropped for its zero rest area, the solver keeps one
+    // membrane and one list of block positions, and the assembly equals the plain loop bit for
+    // bit.
+    let mut solver = degenerate_scene();
+    let data = solver.step_data();
+    let x = deformed(&data);
+    let (want_gradient, want_matrix) = assemble_oracle(&solver, &x, &data);
+    let (gradient, matrix) = solver.assemble(&x, &data);
+    assert_eq!(solver.membranes.len(), 1);
+    assert_eq!(solver.membrane_slots.len(), 1);
     assert_eq!(vector_bits(&gradient), vector_bits(&want_gradient));
     assert_eq!(matrix.entry_bits(), want_matrix.entry_bits());
 }

@@ -17,6 +17,7 @@
 //! in a fixed order, so equal scenes give bit-equal positions.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use glam::{DMat3, DVec2, DVec3};
 use seamwright_doc::ObjectId;
@@ -25,7 +26,7 @@ use seamwright_geom::Solid;
 use crate::contact::{Friction, penalty, targets};
 use crate::energy::{ClothPull, Hinge, Membrane, PinSpring, hinges};
 use crate::fabric::Fabric;
-use crate::linear::{BlockMatrix, pcg, sorted_pairs};
+use crate::linear::{BlockMatrix, BlockPattern, BlockSlot, pcg, sorted_pairs};
 use crate::place::goal_place;
 use crate::prof::SIM;
 use crate::settings::SolverSettings;
@@ -208,8 +209,18 @@ pub struct Solver {
     membrane_terms: Vec<MembraneTerms>,
     /// The bending hinges with global vertex indices.
     hinges: Vec<Hinge>,
-    /// The sorted distinct vertex pairs that share an element, for the sparse matrix.
-    pairs: Vec<(u32, u32)>,
+    /// Where the blocks of the Newton matrix sit: the diagonal and the distinct vertex pairs that
+    /// share an element.
+    pattern: Arc<BlockPattern>,
+    /// The positions of each membrane's blocks for the corner pairs (0, 1), (0, 2) and (1, 2), one
+    /// entry per entry of `membranes`.
+    membrane_slots: Vec<[BlockSlot; 3]>,
+    /// The positions of each hinge's blocks for the vertex pairs (0, 1), (0, 2), (0, 3), (1, 2),
+    /// (1, 3) and (2, 3), one entry per entry of `hinges`.
+    hinge_slots: Vec<[BlockSlot; 6]>,
+    /// The positions of the blocks of each pin's `ClothPull::hessian`, in its order; empty for a
+    /// pin to a point.
+    pull_slots: Vec<Vec<BlockSlot>>,
     /// The grabbed global vertex and its target, metres.
     grab: Option<(usize, DVec3)>,
     /// The time elapsed in the run, seconds.
@@ -398,6 +409,37 @@ impl Solver {
             }
         }
         let count = x.len();
+        let pattern = Arc::new(BlockPattern::new(count, sorted_pairs(&pairs)));
+        let membrane_slots = membranes
+            .iter()
+            .map(|([a, b, c], _)| {
+                [
+                    pattern.slot(*a, *b),
+                    pattern.slot(*a, *c),
+                    pattern.slot(*b, *c),
+                ]
+            })
+            .collect();
+        let hinge_slots = all_hinges
+            .iter()
+            .map(|hinge| {
+                let [a, b, c, d] = hinge.vertices;
+                [(a, b), (a, c), (a, d), (b, c), (b, d), (c, d)]
+                    .map(|(row, column)| pattern.slot(row, column))
+            })
+            .collect();
+        // The rows and columns a pull's blocks go to depend only on its vertices, so they are read
+        // here from the start positions, once every piece's vertices exist.
+        let pull_slots = pins
+            .iter()
+            .map(|pin: &SolverPin| {
+                pin.pull
+                    .iter()
+                    .flat_map(|pull| pull.hessian(&x))
+                    .map(|(row, column, _)| pattern.slot(row, column))
+                    .collect()
+            })
+            .collect();
         Solver {
             settings,
             fabric: scene.fabric,
@@ -410,7 +452,10 @@ impl Solver {
             membrane_terms: vec![MembraneTerms::ZERO; membranes.len()],
             membranes,
             hinges: all_hinges,
-            pairs: sorted_pairs(&pairs),
+            pattern,
+            membrane_slots,
+            hinge_slots,
+            pull_slots,
             grab: None,
             time_s: 0.0,
             calm_steps: 0,
@@ -802,7 +847,7 @@ impl Solver {
         seamwright_prof::scope!(SIM, "assemble");
         let h = self.settings.time_step_s;
         let mut gradient = vec![DVec3::ZERO; x.len()];
-        let mut matrix = BlockMatrix::new(x.len(), &self.pairs);
+        let mut matrix = BlockMatrix::zeroed(&self.pattern);
         {
             seamwright_prof::scope!(SIM, "assemble.inertia_contact");
             for i in 0..x.len() {
@@ -827,7 +872,7 @@ impl Solver {
         }
         {
             seamwright_prof::scope!(SIM, "assemble.pins");
-            for (pin, place) in self.pins.iter().zip(&data.places) {
+            for ((pin, place), slots) in self.pins.iter().zip(&data.places).zip(&self.pull_slots) {
                 let Some(pull) = &pin.pull else {
                     gradient[pin.vertex] += pin.spring.gradient(x[pin.vertex], *place);
                     matrix.add(pin.vertex as u32, pin.vertex as u32, pin.spring.hessian());
@@ -836,8 +881,10 @@ impl Solver {
                 for (vertex, share) in pull.gradient(x, &pull.step(*place, &data.start)) {
                     gradient[vertex as usize] += share;
                 }
-                for (row, column, block) in pull.hessian(x) {
-                    matrix.add(row, column, block);
+                let blocks = pull.hessian(x);
+                debug_assert_eq!(blocks.len(), slots.len());
+                for ((_, _, block), slot) in blocks.into_iter().zip(slots) {
+                    matrix.add_at(*slot, block);
                 }
             }
         }
@@ -855,12 +902,17 @@ impl Solver {
                 // Added in triangle order, corner by corner, so every sum has its terms in one
                 // fixed order whatever computed them.
                 seamwright_prof::scope!(SIM, "membrane.add");
-                for (terms, (triangle, _)) in self.membrane_terms.iter().zip(&self.membranes) {
+                for ((terms, (triangle, _)), slots) in self
+                    .membrane_terms
+                    .iter()
+                    .zip(&self.membranes)
+                    .zip(&self.membrane_slots)
+                {
                     for k in 0..3 {
                         gradient[triangle[k] as usize] += terms.gradient[k];
                         matrix.add(triangle[k], triangle[k], terms.diagonal[k]);
                         for l in k + 1..3 {
-                            matrix.add(triangle[k], triangle[l], terms.off_diagonal[k + l - 1]);
+                            matrix.add_at(slots[k + l - 1], terms.off_diagonal[k + l - 1]);
                         }
                     }
                 }
@@ -868,9 +920,10 @@ impl Solver {
         }
         {
             seamwright_prof::scope!(SIM, "assemble.bending");
-            for hinge in &self.hinges {
+            for (hinge, slots) in self.hinges.iter().zip(&self.hinge_slots) {
                 let g = hinge.gradient(x);
                 let q = hinge.hessian();
+                let mut slot = slots.iter();
                 for i in 0..4 {
                     gradient[hinge.vertices[i] as usize] += g[i];
                     matrix.add(
@@ -878,12 +931,8 @@ impl Solver {
                         hinge.vertices[i],
                         DMat3::from_diagonal(DVec3::splat(q[i][i])),
                     );
-                    for (j, &vertex_j) in hinge.vertices.iter().enumerate().skip(i + 1) {
-                        matrix.add(
-                            hinge.vertices[i],
-                            vertex_j,
-                            DMat3::from_diagonal(DVec3::splat(q[i][j])),
-                        );
+                    for (j, slot) in (i + 1..4).zip(&mut slot) {
+                        matrix.add_at(*slot, DMat3::from_diagonal(DVec3::splat(q[i][j])));
                     }
                 }
             }

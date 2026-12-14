@@ -9,6 +9,8 @@
 //! matrix is, so conjugate gradients stay valid; it needs only the inverses of the diagonal
 //! blocks, cannot break down as an incomplete factorisation can, and is deterministic.
 
+use std::sync::Arc;
+
 use glam::{DMat3, DVec3};
 
 /// The off-diagonal block positions of a matrix from vertex pairs given in either order, any number
@@ -25,47 +27,95 @@ pub(crate) fn sorted_pairs(pairs: &[(u32, u32)]) -> Vec<(u32, u32)> {
     sorted
 }
 
+/// Where the blocks of a matrix sit: fixed for the life of a solver, so a position is looked up
+/// once and kept.
+pub(crate) struct BlockPattern {
+    /// The number of block rows.
+    vertices: usize,
+    /// The (row, column) pairs with row < column, sorted, one per stored off-diagonal block.
+    pairs: Vec<(u32, u32)>,
+}
+
+/// The position of one block of a matrix.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum BlockSlot {
+    /// The diagonal block of this row.
+    Diagonal(u32),
+    /// The stored block at this index, for a row smaller than its column: added as given.
+    Upper(usize),
+    /// The stored block at this index, for a row larger than its column: added transposed.
+    Lower(usize),
+}
+
+impl BlockPattern {
+    /// The pattern of `vertices` block rows whose off-diagonal blocks sit at `pairs`, which must
+    /// come from `sorted_pairs`: ascending, each pair once with the smaller index first. The diagonal
+    /// is always present.
+    pub(crate) fn new(vertices: usize, pairs: Vec<(u32, u32)>) -> BlockPattern {
+        BlockPattern { vertices, pairs }
+    }
+
+    /// The position of the block at block row `row` and block column `column`. Panics when the
+    /// off-diagonal pair is not in the pattern.
+    pub(crate) fn slot(&self, row: u32, column: u32) -> BlockSlot {
+        if row == column {
+            return BlockSlot::Diagonal(row);
+        }
+        let index = self
+            .pairs
+            .binary_search(&(row.min(column), row.max(column)))
+            .expect("the off-diagonal pair is declared when the matrix is built");
+        if row < column {
+            BlockSlot::Upper(index)
+        } else {
+            BlockSlot::Lower(index)
+        }
+    }
+}
+
 /// A symmetric matrix of 3 by 3 blocks with one block row per vertex. The diagonal blocks are
 /// dense; an off-diagonal block is stored once, for the pair with the smaller index first, and
 /// its transpose is implied.
 pub(crate) struct BlockMatrix {
+    /// Where the blocks sit.
+    pattern: Arc<BlockPattern>,
     /// The diagonal block of each vertex.
     diagonal: Vec<DMat3>,
-    /// The (row, column) pairs with row < column, sorted, one per stored off-diagonal block.
-    pairs: Vec<(u32, u32)>,
-    /// The block of each entry of `pairs`, at row `pairs[i].0` and column `pairs[i].1`.
+    /// The block of each pair of the pattern, at the pair's row and column.
     blocks: Vec<DMat3>,
 }
 
 impl BlockMatrix {
-    /// A zero matrix of `vertices` block rows whose off-diagonal blocks sit at `pairs`, which must
-    /// come from `sorted_pairs`: ascending, each pair once with the smaller index first. The diagonal
-    /// is always present.
-    pub(crate) fn new(vertices: usize, pairs: &[(u32, u32)]) -> BlockMatrix {
+    /// A zero matrix over `pattern`.
+    pub(crate) fn zeroed(pattern: &Arc<BlockPattern>) -> BlockMatrix {
         BlockMatrix {
-            diagonal: vec![DMat3::ZERO; vertices],
-            blocks: vec![DMat3::ZERO; pairs.len()],
-            pairs: pairs.to_vec(),
+            pattern: Arc::clone(pattern),
+            diagonal: vec![DMat3::ZERO; pattern.vertices],
+            blocks: vec![DMat3::ZERO; pattern.pairs.len()],
         }
     }
 
+    /// A zero matrix of `vertices` block rows over a pattern of its own with the off-diagonal
+    /// blocks at `pairs`, which must come from `sorted_pairs`.
+    #[cfg(test)]
+    pub(crate) fn new(vertices: usize, pairs: &[(u32, u32)]) -> BlockMatrix {
+        BlockMatrix::zeroed(&Arc::new(BlockPattern::new(vertices, pairs.to_vec())))
+    }
+
     /// Adds `block` at block row `row` and block column `column`; the mirrored block follows by
-    /// symmetry. Panics when the off-diagonal pair was not declared in `new`.
+    /// symmetry. Panics when the off-diagonal pair is not in the pattern.
     pub(crate) fn add(&mut self, row: u32, column: u32, block: DMat3) {
-        if row == column {
-            self.diagonal[row as usize] += block;
-            return;
+        self.add_at(self.pattern.slot(row, column), block);
+    }
+
+    /// Adds `block` at `slot`, a position of this matrix's pattern, as `add` does at the row and
+    /// column the slot was given for.
+    pub(crate) fn add_at(&mut self, slot: BlockSlot, block: DMat3) {
+        match slot {
+            BlockSlot::Diagonal(row) => self.diagonal[row as usize] += block,
+            BlockSlot::Upper(index) => self.blocks[index] += block,
+            BlockSlot::Lower(index) => self.blocks[index] += block.transpose(),
         }
-        let (key, block) = if row < column {
-            ((row, column), block)
-        } else {
-            ((column, row), block.transpose())
-        };
-        let slot = self
-            .pairs
-            .binary_search(&key)
-            .expect("the off-diagonal pair is declared when the matrix is built");
-        self.blocks[slot] += block;
     }
 
     /// The bit pattern of every entry: each diagonal block in row order, then each stored
@@ -85,7 +135,7 @@ impl BlockMatrix {
         for ((o, d), v) in out.iter_mut().zip(&self.diagonal).zip(x) {
             *o = *d * *v;
         }
-        for (&(i, j), b) in self.pairs.iter().zip(&self.blocks) {
+        for (&(i, j), b) in self.pattern.pairs.iter().zip(&self.blocks) {
             let (i, j) = (i as usize, j as usize);
             out[i] += *b * x[j];
             out[j] += b.transpose() * x[i];
@@ -115,7 +165,7 @@ impl SymmetricGaussSeidel {
         let n = matrix.diagonal.len();
         let mut lower_start = vec![0usize; n + 1];
         let mut upper_start = vec![0usize; n + 1];
-        for &(i, j) in &matrix.pairs {
+        for &(i, j) in &matrix.pattern.pairs {
             upper_start[i as usize + 1] += 1;
             lower_start[j as usize + 1] += 1;
         }
@@ -128,7 +178,7 @@ impl SymmetricGaussSeidel {
         let mut lower_next = lower_start.clone();
         let mut upper_next = upper_start.clone();
         // Pairs are sorted by (row, column), so each row's entries fill in ascending column order.
-        for (&(i, j), block) in matrix.pairs.iter().zip(&matrix.blocks) {
+        for (&(i, j), block) in matrix.pattern.pairs.iter().zip(&matrix.blocks) {
             upper[upper_next[i as usize]] = (j, *block);
             upper_next[i as usize] += 1;
             lower[lower_next[j as usize]] = (i, block.transpose());

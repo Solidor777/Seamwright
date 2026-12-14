@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the block matrix and the preconditioned conjugate gradient solve.
 
-use super::{BlockMatrix, SymmetricGaussSeidel, pcg};
+use std::sync::Arc;
+
+use super::{BlockMatrix, BlockSlot, SymmetricGaussSeidel, pcg};
 use glam::{DMat3, DVec3, dvec3};
 
 /// The number of vertices of the chain system.
@@ -183,4 +185,26 @@ fn the_symmetric_gauss_seidel_preconditioner_is_symmetric() {
     for (ij, ji) in entries {
         assert!((ij - ji).abs() <= 1e-12 * largest, "{ij} against {ji}");
     }
+}
+
+#[test]
+fn adding_at_a_stored_slot_matches_adding_by_row_and_column() {
+    // Pass: a block added at the slot its row and column were given equals, bit for bit, the block
+    // added by row and column, for every row and column of a full 4 by 4 pattern.
+    let pairs: Vec<(u32, u32)> = (0..4u32)
+        .flat_map(|i| (i + 1..4).map(move |j| (i, j)))
+        .collect();
+    let mut by_row = BlockMatrix::new(4, &pairs);
+    let mut by_slot = BlockMatrix::new(4, &pairs);
+    let pattern = Arc::clone(&by_slot.pattern);
+    for row in 0..4u32 {
+        for column in 0..4u32 {
+            let block = link_block((3 * row + column) as usize);
+            by_row.add(row, column, block);
+            by_slot.add_at(pattern.slot(row, column), block);
+        }
+    }
+    assert_eq!(by_slot.entry_bits(), by_row.entry_bits());
+    assert_eq!(pattern.slot(2, 2), BlockSlot::Diagonal(2));
+    assert!(matches!(pattern.slot(3, 1), BlockSlot::Lower(_)));
 }
