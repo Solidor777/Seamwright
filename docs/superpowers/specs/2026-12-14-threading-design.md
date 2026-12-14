@@ -1,0 +1,191 @@
+# Threading: design
+
+## Intent
+
+The owner's words:
+
+- "There should be a separate render thread. And rendering should be multi threaded, as should the entire program. I would imagine the program has a certain number of frames per second. That's 1 frame. Within that frame we have a certain amount of time spent rendering, solving physics, updating the interface, etc."
+- "I would imagine the way we would do multi threading is by breaking up operations into tasks where possible, and then distributing tasks amoung workers. For example, in the render part of the frame, we would send tasks to all the workers to calculate each particle's physics forces, etc."
+- "Determine whether it is worthwhile to switch to ECS. It might make multi threading easier. We are likely to have very few objects, but a piece object will have a lot of particles within it." and "I care about the best long term decision, since this program isn't released yet."
+- "If frames ever get below 60fps on an otherwise idle machine, that's a red flag to investigate."
+- "You can design and approve the multi threading design since its not my specialty."
+
+The owner approved no part of this document. The session wrote and approved it under the last sentence above. "Decisions for the owner" at the end lists what to overrule.
+
+## What the program does today
+
+Read from the code:
+
+- Threads: the window thread (events, the interface pass, every document edit, painting), one simulation thread for each document with a run on (`Worker::start`, named `seamwright-sim`), the remote-control server's thread (crate `seamwright-mcp`), and a thread for an open file picker. No thread pool.
+- The simulation thread owns its `Solver`. It gets its input once at start and publishes an `Arc<Snapshot>` after each step. No thread but the window thread touches a document.
+- A solver step runs on one thread. One `Solver` holds every piece: flat arrays of positions, velocities and masses over all vertices, one sparse matrix of 3 by 3 blocks with a fixed pattern, one linear solve for each Newton iteration.
+- The toolkit runs the interface pass, the upload of draw data, the wait for the next screen image, the draw calls and the present as one call on the window thread.
+- Each new snapshot is copied and turned into vertex data on the window thread: `ClothLayer::build` in the interface pass, then `View3dRenderer::upload` in the paint callback's `prepare`. A camera change also rebuilds and uploads the whole 3D scene.
+- Meshing a piece, starting a run, stopping a run and saving a project all run on the window thread.
+
+Measured, release build with the profile feature, one run each, development machine (24 logical processors), frame cap 60. The small scene is a 500 mm square piece (637 vertices) falling on a cube; the large scene is a 1,500 mm square piece, nine times the area (its vertex count was not read). Other programs were building during the large run, so its times are high by an unknown amount; the first step of the solver work is a profile of both scenes on an idle machine, and those numbers replace these.
+
+| Mean time | Small scene | Large scene |
+|---|---|---|
+| Window thread, work in a frame (median) | 1.52 ms | 1.46 ms |
+| Solver step | 32.1 ms | 162.9 ms |
+| In a step: building the equations (`assemble`), each of about two a step | 9.66 ms | 46.3 ms |
+| in it: membrane | 8.04 ms | 34.0 ms |
+| in it: bending | 1.37 ms | 10.7 ms |
+| in it: inertia and contact | 0.14 ms | 0.74 ms |
+| In a step: the linear solve, each of about two a step | 5.75 ms | 30.8 ms |
+| In a step: the line search, each of about two a step | 0.58 ms | 2.84 ms |
+| Turning a snapshot into vertex data (`upload`), on frames that do it | 0.10 ms | 1.14 ms |
+
+A run asks for 240 steps a second. At 163 ms a step the large scene ran about forty times slower than real time.
+
+Window-thread frames over 16.7 ms in the large scene, from our own work: saving the project 186 ms; stopping the run 33 ms (meshing 10 ms of it); starting the run 20 ms (meshing 10 ms of it); the first 3D frame with the piece 17 ms (meshing 10 ms of it).
+
+The large scene, for every threshold in this document, is the 1,500 mm square piece on the cube at the default particle distance, profiled on an idle machine; its vertex count is read in the first step of the solver work.
+
+So: the window thread is idle for nine tenths of a frame; the solver is where the time is; and what stalls the window is work that grows with the number of particles (meshing, saving, and at larger sizes the vertex data).
+
+## Goals
+
+1. A solver step uses the machine's processors.
+2. A step's result does not depend on the number of workers or on timing. Splitting work into tasks changes no number: each step that only splits work gives the results the program gives today, bit for bit.
+3. No window frame takes over 16.7 ms from our own work in the large scene (the owner's rule), and work that a profile shows costing the window thread more than 1 ms in that scene because of the cloth's size moves off it.
+4. A render thread prepares everything the 3D view draws.
+5. One way to split work into tasks, used by every part of the program and open to mods.
+6. A profile shows the result: scopes on the simulation thread and the render thread, as today.
+
+## Non-goals
+
+- The GPU solver and cloth self-collision (their own milestone).
+- Another solver method or integrator. The one change that moves numbers is the conditional preconditioner under "The linear solve".
+- Presenting from the render thread. See "The render thread".
+
+## Anti-goals
+
+- A result that changes from run to run, or with the number of processors.
+- A lock held across a solver step, a frame or a file write.
+- A document read or written by any thread but the window thread.
+
+## The entity-component question
+
+No switch. The document keeps its model.
+
+- An entity-component library runs systems side by side over many entities. Its unit of parallel work is the entity. This program has few objects (12 kinds; tens to hundreds of objects in a project) and the particles are inside one object. Read in the libraries' own documentation: nothing in them splits work inside one entity's data.
+- The particles already sit in flat arrays, one array a field, in the solver (`Solver::x`, `v`, `mass`). That is the layout such a library would give, in the one place where it pays.
+- The document model carries things a library would not: ids that survive undo, redo and saving (the library read warns against saving its ids, and its editor's undo breaks references between entities); kinds that a mod registers as data, with the property panel and the file format generated from the schema; one undo step for each command. About 50 files outside the document crate read the object API. All of that would be rebuilt for no parallel gain.
+- One thing the question did turn up: the stored cloth keeps its positions as a list of boxed values (`Value::List` of `Value::Point3`), copied out on every read. That is a storage cost, not a threading one. It is listed under "Decisions for the owner".
+
+## Threads
+
+| Thread | Owns | Does not |
+|---|---|---|
+| Window | events, the interface pass, the session and its documents, commands, the toolkit's painting and present | wait for a solver step, a mesh, a save or vertex data |
+| Simulation (one for each document with a run on; exists) | its `Solver`; drives the steps | touch a document |
+| Render (new, one) | the 3D view's vertex data and the GPU buffers that hold it | touch a document; present |
+| Task workers (new, a pool) | nothing | block on a lock, a file or another thread |
+| Jobs (new: meshing, saving) | their input, handed over whole | touch a document |
+
+Data crosses between threads in one direction at a time, as a whole value behind an `Arc` or through a channel: a scene to the render thread, a snapshot from the simulation thread, a finished mesh or a save result back to the window thread. The window thread picks results up at the start of a frame.
+
+## Tasks
+
+- Library: `rayon` (MIT or Apache-2.0), its global pool, with its default number of threads (the machine's logical processors). A loop is split with its slices' parallel iterators or `join`.
+- Weighed and dropped: a thread for each loop (`std::thread::scope` starts operating-system threads on every call; a step would pay for that hundreds of times a second); a task pool of our own on work-stealing queues (rebuilds the library); the task pool of a game engine (built on futures; its own project tracks it as slower than `rayon`).
+- No crate of our own around it. A crate that needs tasks lists `rayon`. The interface crates and the engine crates may all use it.
+- One pool for the whole program. A task is short (a chunk of a loop), so a loop asked for by the render thread waits at most for the chunks in flight of a solver loop. No second pool, and no pool passed through the solver's interface.
+- The rule every parallel loop follows:
+  1. Each task writes only slots that belong to its own items (one slot for each triangle, each row, each vertex).
+  2. Whatever is added together is added afterwards, by one thread, in the order of the items.
+  This makes a result the same for any number of workers, and the same as the loop gives on one thread. It is an invariant of the architecture, stated there, and each parallel loop has a test that runs it in pools of one, two and seven threads and compares the results bit for bit.
+- A task never takes a lock that the thread waiting for it holds, never reads a file, and never waits for another task except through the library's own `join` and scopes.
+- A parallel loop is one scope on the thread that asked for it. Code that runs in a task opens no scope: a profile then shows what a step or a frame waited for, and its size does not grow with the number of workers.
+
+## The solver step
+
+### Building the equations
+
+- When a `Solver` is built, each triangle, hinge and cloth pin gets the positions of its blocks in the matrix (the pattern is fixed for the life of a `Solver`). Adding an element's blocks then needs no search. Today every off-diagonal block is found by a binary search (`BlockMatrix::add`): three for a triangle, six for a hinge.
+- Membrane: the per-triangle work (`Membrane::gradient`, `Membrane::projected_hessian`) reads only its triangle's corners. It runs in tasks, each triangle writing its own slot of a buffer the solver keeps. One thread then adds the slots into the gradient and the matrix in triangle order, which is the order of today's loop, so every sum has the same terms in the same order and the result is the same bit for bit. The adding is measured as its own scope. If it is more than a fifth of `assemble` in the large scene, it is done by destination in tasks: each row of the gradient and each block of the matrix adds its own contributions in today's order, from a list made when the `Solver` is built.
+- Bending: a hinge's blocks are constants and its gradient is four multiplications. It stays on one thread, with the stored block positions.
+- Inertia, contact, pins, grab: one thread, as today (0.74 ms of 80 in the large scene).
+- The energy of the line search: the membrane and hinge energies run in tasks into a buffer; one thread adds them in today's order.
+- Every sum over vertices or elements stays on one thread, in today's order: the dot products and norms of the linear solve, the sums of the line search, the kinetic energy. A loop that writes one slot for each item (the vector updates of the linear solve, the prediction) may run in tasks when a profile shows it is worth it.
+
+### The linear solve
+
+- Preconditioned conjugate gradients, with a block symmetric Gauss-Seidel preconditioner (`linear::pcg`, `SymmetricGaussSeidel`).
+- The matrix-vector product is done row by row, each row adding its diagonal block, then its lower neighbours by ascending column, then its upper neighbours by ascending column. That is the order in which today's loop over the stored pairs reaches each row, so the product is the same bit for bit, and rows are independent, so they run in tasks. The row lists exist already (`SymmetricGaussSeidel` builds them on every call); they are built once for a `Solver`, and only their blocks are refreshed.
+- The preconditioner's two sweeps are a chain: a row needs the rows before it that it touches. Rows can run side by side only in levels (a row's level is one more than the highest level among the rows it needs). The same numbers come out. Whether it pays depends on how many rows a level holds, which depends on the mesher's vertex order and is not known.
+  - Measured first: the time of the product, the sweeps and the set-up inside `linear.solve`, the number of conjugate gradient iterations, and the number and width of the levels, in both scenes.
+  - Built only if the levels of the large scene hold 256 rows or more on average. Otherwise the sweeps stay on one thread and the numbers go in the record.
+- If the levels are too thin and the sweeps then take more than a quarter of a step in the large scene: a Gauss-Seidel preconditioner over a colouring of the vertices (Saad 2003, section 12.4, multicolouring). Rows of one colour do not touch each other, so a colour runs in tasks, and the result still does not depend on the number of workers. It is a different preconditioner: every solve takes another path and results move within the solver's tolerance. It is its own step and its own commit, kept only if every solver test passes unchanged and the large scene's step is at least a fifth faster with it. If it is not kept, the commit is reverted and the numbers go in the record and on the roadmap beside the GPU solver's method choice.
+
+### What stays
+
+- One simulation thread for each document with a run on. It asks for the parallel loops and waits for them.
+- Every solver test, unchanged.
+
+## The render thread
+
+One thread, named `seamwright-render`, started with the window when a GPU is there.
+
+- It owns the 3D view's vertex data: it turns a scene into vertex and index data (in tasks, by piece and by chunk of vertices) and writes it into GPU buffers of its own through clones of the toolkit's `wgpu` device and queue (both are made to be shared between threads; read in `wgpu`).
+- The window thread hands it a scene through a slot that holds one value: a newer scene replaces one not yet taken. The render thread publishes each finished set of buffers through a slot of the same kind and asks the window for a repaint.
+- The paint callback takes the newest finished set and draws from it. It does no work that grows with the scene.
+- A set of buffers is written again only when nothing else holds it.
+- The scene is handed over in parts, each with its own change counter: the cloth of each piece (changes with every snapshot), the solids (change with the document), and the small things that follow the camera and the pointer (gizmo, highlight, pin lines). The small things stay on the window thread and are uploaded there as today, so they never lag the camera. A camera change alone uploads no cloth and no solid.
+- A snapshot's positions reach the render thread behind the `Arc` the simulation thread published; the window thread copies none of them. A piece's triangles are uploaded when its mesh changes, its positions and normals with each snapshot.
+- The cloth on screen can be one frame older than the newest snapshot, or more when preparing takes longer than a frame. The interface never waits for it.
+- Without a GPU (the window tests, a machine with none) there is no render thread, as there is no GPU drawing today.
+
+Weighed:
+
+1. This design (chosen): the render thread prepares; the toolkit's window thread draws and presents.
+2. A render thread that also draws and presents, with our own window loop in place of the toolkit's. Not chosen now:
+   - Measured: the window thread works 1.5 ms of a 16.7 ms frame and waits for the rest. Presenting elsewhere would take about 0.4 ms off it.
+   - Read: the toolkit paints inside its event handler in one call, with state it shares through single-thread pointers. Presenting elsewhere means replacing its window loop: window creation, input, text input methods, the clipboard, accessibility, screenshots for the control layer, repaint timing, hidden windows, a lost surface.
+   - That code runs only in a real window. The window tests do not run the toolkit's loop and CI has no display, so macOS and Linux would ship it unverified. Read in the `wgpu` documentation: parts of its macOS backend must run on the main thread.
+   - What grows with the cloth is the preparing, and the chosen design moves that.
+   - The hand-over built here (scene parts in, finished buffers out) is the one such a thread would use. Nothing built here is thrown away if the owner asks for it.
+3. Tasks only, no render thread: each new scene starts a task. Dropped: two scenes in flight can finish out of order, and the buffers would need a lock.
+
+## Work that leaves the window thread
+
+The rule: the window thread starts a job, goes on drawing, and picks the result up at the start of a later frame.
+
+- Meshing a piece: a job on its own thread from a small set kept for jobs. The 3D view draws a piece that has no mesh yet without cloth until the mesh arrives. The view and the run control share one mesh cache (today the run control meshes again with an empty cache at every start and stop).
+- Starting a run: the simulation thread builds its own `Solver` from the scene it is given.
+- Stopping a run: today `Worker::stop` joins the thread, so the window thread waits for the step in flight, and `SimControl` holds its state lock meanwhile. Changed: the window thread asks the simulation thread to stop and takes the newest published snapshot as the run's result; the step in flight is thrown away. The thread goes on a list of ending threads and is joined once it has ended, at the start of a later frame, where a panic of it is passed on as today. An ending thread has no link to the document or to a newer run, so the document may be edited and a new run started at once.
+- Writing the run's result into the document on stop, and copying a document for a save, both walk the stored cloth, a list of boxed values. They stay on the window thread: only that thread may touch a document. The first step of this part puts scopes inside save, stop and start so a profile names their parts. If the walk alone breaks goal 3 in the large scene, that is reported to the owner with the numbers, because the cure is the storage change listed under "Decisions for the owner", not a thread.
+- Saving: the window thread takes the document as it is (a copy) and a job writes it: encode, compress, write to a temporary file, rename. The document counts as saved at that revision when the job reports back. A save asked for while one runs starts when it ends. Quit, and anything else that needs the file, waits for the job. A failed save is reported as today's is.
+
+The details of saving and of stopping a run need the save path and the pending edit read first; they are the first step of that part's plan.
+
+## Order of work
+
+Three parts, each with its own plan, each leaving the program working:
+
+1. The solver step (tasks, building the equations, the linear solve). The measured gain is here.
+2. The render thread.
+3. Work that leaves the window thread (meshing, run start and stop, saving).
+
+Each part ends with a profile of both scenes, and the numbers go into this document's record.
+
+## What is left to the builder
+
+- Buffer and type names, chunk sizes (measured, not guessed), where the stored block positions live.
+- How a set of GPU buffers is recycled.
+- The tests' scenes.
+
+## Decisions for the owner
+
+Made without the owner, under the delegation quoted above:
+
+1. No entity-component library.
+2. A new dependency, `rayon`, for every crate that splits work.
+3. The render thread prepares and uploads; the toolkit's window thread draws and presents. Option 2 under "The render thread" is the other reading of "a separate render thread".
+4. Splitting the solver's work changes no number. A preconditioner over a colouring is built only if the measurements under "The linear solve" call for it, and kept only if the solver tests pass unchanged.
+5. Worker threads open no profile scopes.
+6. A new invariant in the architecture document: a parallel loop's result does not depend on the number of workers.
+
+Raised, not decided: the stored cloth's positions are a list of boxed values. A typed array in the document would save the copies made on each read and most of the 186 ms of a save. It changes the file format and the value model.
