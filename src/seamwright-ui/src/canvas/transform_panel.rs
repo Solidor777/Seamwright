@@ -223,8 +223,10 @@ impl TransformPanelView {
                 |def| cx.strings().panel_label(def).to_string(),
             );
             let choice = cx.unit_override(PROPERTY);
-            ui.horizontal(|ui| property_heading(ui, &heading, true, choice, cx.strings()))
-                .inner
+            ui.horizontal(|ui| {
+                property_heading(ui, &heading, true, choice, cx.units().length, cx.strings())
+            })
+            .inner
         };
         {
             let strings = cx.strings();
@@ -246,7 +248,7 @@ impl TransformPanelView {
             let mut anchor = self.anchor;
             let mut keep = self.keep_ratio;
             egui::Grid::new("transform_fields")
-                .num_columns(2)
+                .num_columns(4)
                 .show(ui, |ui| {
                     let label = strings.text(Text::TransformAnchor);
                     ui.label(label);
@@ -287,7 +289,6 @@ impl TransformPanelView {
                         let value = FieldValue::Single(Value::Number { value: shown, unit });
                         let (change, response) = show_field(ui, &def, &value, env);
                         follow_focus(&response);
-                        ui.end_row();
                         change
                     };
                     let free = (f64::NEG_INFINITY, f64::INFINITY);
@@ -296,9 +297,11 @@ impl TransformPanelView {
                     let mm = Unit::Millimetre;
                     let x = number_row(ui, &env, Text::TransformX, "x", mm, free, anchor_at.x);
                     let y = number_row(ui, &env, Text::TransformY, "y", mm, free, anchor_at.y);
+                    ui.end_row();
                     let w = number_row(ui, &sized, Text::TransformWidth, "w", mm, positive, size.x);
                     let h =
                         number_row(ui, &sized, Text::TransformHeight, "h", mm, positive, size.y);
+                    ui.end_row();
                     let turned = number_row(
                         ui,
                         &env,
@@ -308,6 +311,7 @@ impl TransformPanelView {
                         turn,
                         0.0,
                     );
+                    ui.end_row();
                     follow_focus(&ui.checkbox(&mut keep, strings.text(Text::TransformKeepRatio)));
                     let moves = [(x, DVec2::X, anchor_at.x), (y, DVec2::Y, anchor_at.y)];
                     for (change, axis, now) in moves {

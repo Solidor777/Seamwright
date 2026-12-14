@@ -187,8 +187,12 @@ define_texts! {
     ObjectsNumbered => "objects.numbered",
     /// The entry that sets a property back to its default value.
     PropertiesResetToDefault => "properties.reset_to_default",
-    /// The entry of a property's unit list that follows the Units preference.
+    /// The entry of a property's unit list that follows the Units preference. Placeholder: `unit`,
+    /// the preference's length unit.
     UnitDefault => "unit.default",
+    /// The label of a rotation row: the parameter name and its angle unit. Placeholders: `name`,
+    /// `unit`.
+    FieldRowUnit => "field.row_unit",
     /// The accessible name of the unit list in a property heading. Placeholder: `property`.
     PropertyUnits => "field.property_units",
     /// The button of a parameter prompt that runs the command.

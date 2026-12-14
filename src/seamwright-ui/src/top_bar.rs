@@ -430,7 +430,7 @@ fn number_field(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, command: &CommandI
         }
     ) {
         let choice = cx.unit_override(&property);
-        if let Some(unit) = unit_list(ui, &name, choice, env.strings) {
+        if let Some(unit) = unit_list(ui, &name, choice, env.units.length, env.strings) {
             cx.set_unit_override(&property, unit);
         }
     }

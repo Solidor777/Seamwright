@@ -598,7 +598,9 @@ impl ParamPrompt {
                 let choice = env.overrides.get(&scope, &property);
                 let label = env.strings.property_label(group);
                 let picked = ui
-                    .horizontal(|ui| property_heading(ui, &label, lengths, choice, env.strings))
+                    .horizontal(|ui| {
+                        property_heading(ui, &label, lengths, choice, env.units.length, env.strings)
+                    })
                     .inner;
                 if let Some(unit) = picked {
                     effects.push(PanelEffect::SetUnitOverride {

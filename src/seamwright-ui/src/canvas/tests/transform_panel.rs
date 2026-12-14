@@ -47,3 +47,16 @@ fn the_transform_panel_reads_its_own_unit_choice() {
     let bounds = piece_bounds(&shell, piece);
     assert_point_close((bounds.min + bounds.max) / 2.0, dvec2(25.4, 25.0), 1e-9);
 }
+
+/// X shares a line with Y, and W with H; the two lines are one above the other.
+#[test]
+fn x_and_y_share_a_line_and_w_and_h_the_next() {
+    let mut shell = Shell::start();
+    shell_rect(&mut shell, DVec2::ZERO, dvec2(100.0, 50.0));
+    shell.show_panel("canvas.transform");
+    let [x, y, w, h] = ["X", "Y", "W", "H"].map(|label| shell.rect_of(label));
+    assert!((x.center().y - y.center().y).abs() < 1.0, "{x:?} {y:?}");
+    assert!((w.center().y - h.center().y).abs() < 1.0, "{w:?} {h:?}");
+    assert!(x.max.x <= y.min.x && w.max.x <= h.min.x);
+    assert!(w.min.y >= x.max.y);
+}
