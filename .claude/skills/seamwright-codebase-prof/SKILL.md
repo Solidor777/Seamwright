@@ -60,7 +60,8 @@ In a test, start a session directly: `seamwright_prof::start(SessionConfig { gro
 - `cargo build --release -p seamwright --features profile` writes the same file the size gate and the compiled-out gate read. Run them through `pnpm gate:push`, which builds the shipping binary first, or build without the feature before running one alone.
 - The recorder's scope depth and oldest-open-scope mark of a thread outlive a session: a scope held open across the end of one session makes that thread's scopes in the next session orphans (dropped) until it closes. The program runs one session, so only tests can meet this.
 - Past the span budget, a thread that keeps a top-level scope open stops frames from being dropped, and every frame mark then gathers and sorts all spans again. No scope of the program stays open that long today; do not wrap a thread's whole loop in one scope.
-- The GPU track covers our own draw calls inside the interface library's pass, not the library's drawing. A frame's GPU times are resolved by the next timed frame, so the last frame painted before the window goes idle has none, and neither has the frame before a frame the window skips.
+- The GPU track covers our own draw calls inside the interface library's pass, not the library's drawing. A frame's GPU times are resolved by the next timed frame and read by a later one: the frames painted last before the window goes idle get their spans when it redraws, the last frames before it closes get none, and neither does the frame before a frame the window skips.
+- A scope that starts in the clock tick its top-level scope ends in (both shorter than a tick, 100 ns on Windows) is left out of the file: by its times it cannot be told from the first scope under the next, still open, top-level scope.
 
 ## Tests
 

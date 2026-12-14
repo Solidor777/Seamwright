@@ -86,7 +86,7 @@
    * A top-level span belongs to the frame it starts in, and the spans inside it go with it, as
    * the recorder counts them. A top-level span of a thread other than the one that marks frames
    * is also a call of that thread's own line. The file gives a frame's start to the nanosecond,
-   * so the split matches the recorder's. 
+   * so the split matches the recorder's.
    * @param {object} profile - a parsed profile.
    * @param {Array<Array<{start: Float64Array, length: Float64Array, name: Int32Array}>>} rows - for
    * each thread, its rows from `rowsByDepth`.

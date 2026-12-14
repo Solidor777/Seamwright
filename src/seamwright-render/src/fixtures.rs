@@ -29,29 +29,30 @@ thread_local! {
 /// many are requested at once.
 static DEVICE: OnceLock<(wgpu::Device, wgpu::Queue)> = OnceLock::new();
 
-/// The features the shared device asks for, of the features `adapter` has: the timestamp
-/// features of the GPU timer in a build that has one, none otherwise.
-fn shared_features(adapter: wgpu::Features) -> wgpu::Features {
+/// Picks the features a device asks for from the features its adapter has.
+pub(crate) type FeaturePick = fn(wgpu::Features) -> wgpu::Features;
+
+/// What picks the shared device's features: the timestamp features of the GPU timer in a build
+/// that has one, nothing otherwise.
+fn shared_features() -> Option<FeaturePick> {
     #[cfg(feature = "profile")]
-    let features = crate::gpu_timer::timer_features(adapter);
+    let pick: Option<FeaturePick> = Some(crate::gpu_timer::timer_features);
     #[cfg(not(feature = "profile"))]
-    let features = adapter & wgpu::Features::empty();
-    features
+    let pick: Option<FeaturePick> = None;
+    pick
 }
 
 /// Requests a device from the first adapter wgpu offers, then from the fallback (software)
 /// adapter, once per process; remembers it for `block_on` on this thread.
 pub(crate) fn gpu_device() -> (wgpu::Device, wgpu::Queue) {
-    let (device, queue) = DEVICE.get_or_init(|| request_device(shared_features));
+    let (device, queue) = DEVICE.get_or_init(|| request_device(shared_features()));
     POLLED_DEVICE.with(|d| *d.borrow_mut() = Some(device.clone()));
     (device.clone(), queue.clone())
 }
 
 /// Requests a device from the first adapter wgpu offers, then from the fallback adapter. The
-/// device has the features `features` picks from those of its adapter.
-pub(crate) fn request_device(
-    features: fn(wgpu::Features) -> wgpu::Features,
-) -> (wgpu::Device, wgpu::Queue) {
+/// device has the features `features` picks from those of its adapter, or none without a pick.
+pub(crate) fn request_device(features: Option<FeaturePick>) -> (wgpu::Device, wgpu::Queue) {
     let instance = wgpu::Instance::default();
     for force_fallback_adapter in [false, true] {
         let options = wgpu::RequestAdapterOptions {
@@ -62,7 +63,8 @@ pub(crate) fn request_device(
             continue;
         };
         let descriptor = wgpu::DeviceDescriptor {
-            required_features: features(adapter.features()),
+            required_features: features
+                .map_or_else(wgpu::Features::empty, |pick| pick(adapter.features())),
             ..wgpu::DeviceDescriptor::default()
         };
         if let Ok(pair) = block_on(adapter.request_device(&descriptor)) {

@@ -5,9 +5,9 @@
 //! A [`GpuTimer`] owns one query set that every frame reuses. A frame's timestamps are resolved
 //! by the first [`GpuTimer::begin_frame`] after its draws, into a read-back buffer that is mapped
 //! when that frame's commands are submitted, and read by a later `begin_frame`. A span therefore
-//! reaches the recorder two or more frames after its draws were issued. The timestamps of the last
-//! frame painted before the window stops redrawing are never resolved, so that frame has no GPU
-//! spans.
+//! reaches the recorder two or more frames after its draws were issued: the frames painted last
+//! before the window stops redrawing get their spans when it redraws again, and the last frames
+//! before the window closes get none.
 //!
 //! A window skips a frame when it has no image to draw to, and the commands `begin_frame` added
 //! are then never submitted: the frame they resolved has no GPU spans, and its read-back buffer

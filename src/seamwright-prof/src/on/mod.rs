@@ -781,8 +781,9 @@ pub fn start_from_env() -> Session {
 }
 
 /// Writes the running session's profile to its file without ending the session. It does nothing
-/// when no session runs, the session names no file, or the recorder's state is locked by the
-/// calling thread's own interrupted work (a panic inside the recorder).
+/// when no session runs, the session names no file, or the recorder's state is locked at that
+/// moment: by the calling thread's own interrupted work (a panic inside the recorder), or by
+/// another thread that is marking a frame or ending the session.
 ///
 /// # Examples
 ///

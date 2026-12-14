@@ -304,7 +304,7 @@ fn a_group_that_is_not_recorded_writes_no_timestamps() {
 
 #[test]
 fn a_device_without_the_features_has_no_timer() {
-    let (device, queue) = request_device(|_| wgpu::Features::empty());
+    let (device, queue) = request_device(None);
     assert!(GpuTimer::new(&device, &queue).is_none());
 }
 

@@ -138,7 +138,7 @@ impl Stats {
             self.min_ns = len_ns;
         }
         self.calls += 1;
-        self.total_ns += len_ns;
+        self.total_ns = self.total_ns.saturating_add(len_ns);
     }
 }
 
@@ -239,15 +239,24 @@ impl Aggregator {
         made
     }
 
-    /// Adds one run to `node`, in the session statistics and in `cells`: `run` is its start and
-    /// its length, nanoseconds.
-    fn count(&mut self, node: usize, run: (u64, u64), frame: Option<usize>, cells: &mut Vec<Cell>) {
+    /// Adds one run to `node`, in the session statistics and, for a run of a frame, in that
+    /// frame's `cells`: `run` is its start and its length, nanoseconds.
+    fn count(
+        &mut self,
+        node: usize,
+        run: (u64, u64),
+        frame: Option<usize>,
+        cells: Option<&mut Vec<Cell>>,
+    ) {
         let (start_ns, len_ns) = run;
         self.nodes[node].stats.add(start_ns, len_ns, frame);
+        let Some(cells) = cells else {
+            return;
+        };
         match cells.iter_mut().find(|cell| cell.node == node) {
             Some(cell) => {
                 cell.calls += 1;
-                cell.total_ns += len_ns;
+                cell.total_ns = cell.total_ns.saturating_add(len_ns);
             }
             None => cells.push(Cell {
                 node,
@@ -259,16 +268,16 @@ impl Aggregator {
 
     /// Folds `spans` (whole top-level trees of one track, sorted by start and then depth) under
     /// `parent`. Every top-level span also counts as one run of each node in `roots`. Returns the
-    /// summed length of the top-level spans, nanoseconds.
+    /// summed length of the top-level spans, nanoseconds. `cells` gathers the runs of a frame.
     fn fold_track(
         &mut self,
         parent: usize,
         roots: &[usize],
         spans: &[Span],
         frame: Option<usize>,
-        cells: &mut Vec<Cell>,
+        mut cells: Option<&mut Vec<Cell>>,
     ) -> u64 {
-        let mut covered_ns = 0;
+        let mut covered_ns = 0_u64;
         // The node of the open span at each depth.
         let mut open: Vec<usize> = Vec::new();
         for span in spans {
@@ -276,11 +285,11 @@ impl Aggregator {
             let above = open.last().copied().unwrap_or(parent);
             let node = self.child(above, Key::Scope(span.name));
             let run = (span.start_ns, span.len_ns);
-            self.count(node, run, frame, cells);
+            self.count(node, run, frame, cells.as_deref_mut());
             if open.is_empty() {
-                covered_ns += span.len_ns;
+                covered_ns = covered_ns.saturating_add(span.len_ns);
                 for root in roots {
-                    self.count(*root, run, frame, cells);
+                    self.count(*root, run, frame, cells.as_deref_mut());
                 }
             }
             open.push(node);
@@ -298,7 +307,7 @@ impl Aggregator {
             match row.binary_search_by_key(&cell.node, |held| held.node) {
                 Ok(at) => {
                     row[at].calls += cell.calls;
-                    row[at].total_ns += cell.total_ns;
+                    row[at].total_ns = row[at].total_ns.saturating_add(cell.total_ns);
                 }
                 Err(at) => row.insert(at, cell),
             }
@@ -311,10 +320,10 @@ impl Aggregator {
         let frame = Some(window.index);
         let mut cells = Vec::new();
         let work_ns = work_ns(spans, window.start_ns);
-        let covered_ns = self.fold_track(FRAME_ROOT, &[], spans, frame, &mut cells);
+        let covered_ns = self.fold_track(FRAME_ROOT, &[], spans, frame, Some(&mut cells));
         let not_covered = self.child(FRAME_ROOT, Key::NotCovered);
         let idle = (window.start_ns, work_ns.saturating_sub(covered_ns));
-        self.count(not_covered, idle, frame, &mut cells);
+        self.count(not_covered, idle, frame, Some(&mut cells));
         self.nodes[FRAME_ROOT]
             .stats
             .add(window.start_ns, work_ns, frame);
@@ -333,17 +342,16 @@ impl Aggregator {
         let mut cells = Vec::new();
         for (name, spans) in tracks {
             let track = self.child(FRAME_ROOT, Key::Track((*name).to_owned()));
-            self.fold_track(track, &[track], spans, Some(index), &mut cells);
+            self.fold_track(track, &[track], spans, Some(index), Some(&mut cells));
         }
         self.add_cells(index, cells);
     }
 
     /// Folds spans that belong to no frame, by track name.
     pub(crate) fn ingest_unframed(&mut self, tracks: &[(&str, &[Span])]) {
-        let mut cells = Vec::new();
         for (name, spans) in tracks {
             let track = self.child(UNFRAMED_ROOT, Key::Track((*name).to_owned()));
-            self.fold_track(track, &[track, UNFRAMED_ROOT], spans, None, &mut cells);
+            self.fold_track(track, &[track, UNFRAMED_ROOT], spans, None, None);
         }
     }
 

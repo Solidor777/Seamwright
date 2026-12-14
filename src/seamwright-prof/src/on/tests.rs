@@ -222,7 +222,7 @@ fn an_open_scope_is_left_out_and_finish_does_not_block() {
         }
         crate::scope!(HELD, "held.open");
         ready.send(()).unwrap();
-        let _ = released.recv_timeout(BOUND);
+        released.recv_timeout(BOUND).unwrap();
     });
     is_ready.recv_timeout(BOUND).unwrap();
     let (done, is_done) = mpsc::channel();
@@ -278,6 +278,17 @@ fn a_track_span_that_runs_past_the_end_of_the_clock_is_cut_there() {
     let span = named(&text, "far.span");
     assert_eq!(span.len(), 1);
     assert_eq!(span[0].len, 10);
+}
+
+#[test]
+fn track_spans_too_long_to_sum_do_not_overflow_the_totals() {
+    crate::group!(LONG, "t_long");
+    static SPAN: crate::Site = crate::Site::new("long.span");
+    let session = crate::start(only(&["t_long"]));
+    crate::record_track_span("long", &LONG, &SPAN, 0, 0, u64::MAX);
+    crate::record_track_span("long", &LONG, &SPAN, 0, 1, u64::MAX);
+    let text = session.finish().unwrap();
+    assert_eq!(named(&text, "long.span").len(), 2);
 }
 
 #[test]
@@ -459,7 +470,7 @@ fn a_frame_with_an_open_scope_on_any_thread_is_not_dropped() {
     let holder = std::thread::spawn(move || {
         crate::scope!(OPEN, "open.held");
         ready.send(()).unwrap();
-        let _ = released.recv_timeout(BOUND);
+        released.recv_timeout(BOUND).unwrap();
     });
     is_ready.recv_timeout(BOUND).unwrap();
     for _ in 3..20 {
