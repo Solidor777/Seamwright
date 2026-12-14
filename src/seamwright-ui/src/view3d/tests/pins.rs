@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 
 use glam::{DVec2, DVec3, dvec3};
 use seamwright_cmd::CommandId;
-use seamwright_cmd::Selection;
 use seamwright_doc::cloth::{ClothKinds, DEFAULT_PIN_STRENGTH_N_M, PinView};
 use seamwright_doc::scene::solid_of;
 use seamwright_doc::{KindId, ObjectId, ParamValues, Value};
@@ -17,11 +16,8 @@ use seamwright_sim::{CMD_SIMULATE, COTTON};
 use super::cloth::{centre_of, drawn_cloths, in_front_of, lock_piece, shell_with_piece, the_piece};
 use super::picking::{add, selected};
 use crate::fixtures::{Shell, piece_bounds, undo_len, value_of};
-use crate::view3d::cloth::ClothLayer;
-use crate::view3d::pins::{second_click, space_point};
 use crate::view3d::{CMD_PIN_TOOL, CMD_TRANSFORM_TOOL};
 use seamwright_doc::view::ViewCamera;
-use seamwright_geom::Ray3;
 use seamwright_sim::Snapshot;
 
 /// The pins of the active document.
@@ -89,11 +85,11 @@ fn a_primitive_in_front_of_the_cloth_blocks_the_pin_click() {
 #[test]
 fn the_pin_tool_and_the_transform_tool_are_exclusive() {
     let mut shell = shell_with_piece();
-    shell.run_command(CMD_TRANSFORM_TOOL);
+    shell.click("Transform Tool");
     assert!(is_on(&shell, CMD_TRANSFORM_TOOL) && !is_on(&shell, CMD_PIN_TOOL));
-    shell.run_command(CMD_PIN_TOOL);
+    shell.click("Pin Tool");
     assert!(is_on(&shell, CMD_PIN_TOOL) && !is_on(&shell, CMD_TRANSFORM_TOOL));
-    shell.run_command(CMD_TRANSFORM_TOOL);
+    shell.click("Transform Tool");
     assert!(is_on(&shell, CMD_TRANSFORM_TOOL) && !is_on(&shell, CMD_PIN_TOOL));
 }
 
@@ -129,10 +125,12 @@ fn a_started_pin_is_dropped_when_another_document_is_active() {
     shell.run_command(CMD_PIN_TOOL);
     let at = shell.view3d_point(centre_of(&drawn_cloths(&shell)[0]));
     shell.click_view3d(at, false);
-    assert!(shell.app_mut().session_mut().set_active(second));
+    shell.press("Mod+PageDown");
+    assert_eq!(shell.app().session().active(), Some(second));
     shell.click_view3d(at, false);
     assert!(pins_of(&shell).is_empty());
-    assert!(shell.app_mut().session_mut().set_active(first));
+    shell.press("Mod+PageDown");
+    assert_eq!(shell.app().session().active(), Some(first));
     assert!(pins_of(&shell).is_empty());
 }
 
@@ -147,7 +145,7 @@ fn a_started_pin_is_dropped_when_its_piece_is_gone() {
     let at = shell.view3d_point(centre_of(&drawn_cloths(&shell)[0]));
     shell.click_view3d(at, false);
     shell.select(&[piece]);
-    shell.run_command("seamwright.delete");
+    shell.press("Delete");
     assert!(is_on(&shell, CMD_PIN_TOOL), "tool on after delete");
     let middle = centre_of(&drawn_cloths(&shell)[0]);
     shell.move_view3d(shell.view3d_point(middle));
@@ -161,39 +159,22 @@ fn a_started_pin_is_dropped_when_its_piece_is_gone() {
     assert_eq!((pin.piece, pin.to), (other, Some(other)));
 }
 
-/// The spot of a started pin is where its vertex is drawn now, and a point in space lies on the
-/// plane through that spot.
+/// A started pin follows its cloth: after the piece is moved by a typed position its line starts at
+/// the moved spot, and a click on empty space pins to the plane through that spot.
 #[test]
 fn a_started_pin_follows_the_moved_cloth() {
-    let shell = shell_with_piece();
-    let piece = the_piece(&shell);
-    let open = shell.app().session().active_document().unwrap();
-    let document = open.editor().document();
-    let nobody = Selection::from_ids(Vec::<seamwright_doc::ObjectId>::new());
-    let mut layer = ClothLayer::new();
-    layer.build(document, &nobody, None);
-    let flat_spot = layer.spot(piece, DVec2::ZERO).unwrap();
-    let lift = DVec3::new(0.0, 40.0, 0.0);
-    let (flat, ..) = layer.build(document, &nobody, None);
-    let moved: Vec<DVec3> = flat[0].positions.iter().map(|p| *p + lift).collect();
-    let snapshot = Snapshot {
-        pieces: vec![(piece, moved)],
-        settled: false,
-        time_s: 0.0,
-        steps: 1,
-    };
-    layer.build(document, &nobody, Some(&snapshot));
-    let spot = layer.spot(piece, DVec2::ZERO).unwrap();
-    assert_eq!(spot, flat_spot + lift);
-    let view_direction = DVec3::Z;
-    let ray = Ray3 {
-        origin: DVec3::new(3000.0, 700.0, 3000.0),
-        dir: DVec3::new(-0.1, -0.05, -1.0).normalize(),
-    };
-    let end = second_click(&layer, &[], spot, view_direction, &ray);
-    assert!(end.to.is_none());
-    assert!((end.world - spot).dot(view_direction).abs() < 1e-6);
-    assert_eq!(end.world, space_point(&ray, spot, view_direction));
+    let (mut shell, middle) = started_shell();
+    let start = drawn_lines(&shell)[0].from;
+    shell.enter_value("3D position Z", &(start.z + 40.0).to_string());
+    let empty = above(middle);
+    shell.move_view3d(shell.view3d_point(empty));
+    shell.step();
+    let spot = drawn_lines(&shell)[0].from;
+    assert!(spot.distance(start + DVec3::Z * 40.0) < 1e-6, "{spot}");
+    click_world(&mut shell, empty);
+    let pin = the_pin(&shell);
+    assert_eq!(pin.to, None);
+    assert!((pin.at - spot).dot(view_direction(&shell)).abs() < 1e-6);
 }
 
 /// The longest a test waits for the worker, in seconds of wall time.
@@ -478,10 +459,10 @@ fn clicking_a_pin_with_the_pin_tool_selects_it() {
     assert_eq!(selected(&shell), vec![pin]);
     shell.step();
     for label in ["Strength on piece", "Strength on target"] {
-        let text = shell.field_text(label).unwrap_or_default();
-        assert!(
-            text.contains("1000") && text.contains("N/m"),
-            "{label}: {text:?}"
+        assert_eq!(
+            shell.field_text(label).as_deref(),
+            Some("1000.000 N/m"),
+            "{label}"
         );
     }
 }
@@ -536,17 +517,16 @@ fn a_started_pin_draws_a_line_to_the_pointer() {
     assert!(drawn_lines(&shell)[0].to.distance(front) < 0.5);
 }
 
-/// The latest snapshot the view read once it holds a step; waits at most the bound.
-fn wait_for_steps(shell: &mut Shell) {
+/// Runs frames until the snapshot the view drew passes `reached`; fails with `missing` at the bound.
+fn wait_until(shell: &mut Shell, reached: fn(&Snapshot) -> bool, missing: &str) {
     let bound = Instant::now() + Duration::from_secs(WAIT_BOUND_S);
     loop {
         shell.step();
-        if let Some(snapshot) = shell.app().view3d_drawn().unwrap().1
-            && snapshot.steps > 0
-        {
+        let (_, drawn) = shell.app().view3d_drawn().unwrap();
+        if drawn.is_some_and(|snapshot| reached(&snapshot)) {
             return;
         }
-        assert!(Instant::now() < bound, "no step was drawn within the bound");
+        assert!(Instant::now() < bound, "{missing} within the bound");
         std::thread::sleep(Duration::from_millis(1));
     }
 }
@@ -588,7 +568,7 @@ fn hanging_shell() -> Shell {
 #[test]
 fn a_pin_added_while_simulating_pulls_its_spot_to_the_pin() {
     let mut shell = hanging_shell();
-    wait_for_steps(&mut shell);
+    wait_until(&mut shell, |drawn| drawn.steps > 0, "no step was drawn");
     let low = drawn_cloths(&shell)[0]
         .positions
         .iter()
@@ -601,24 +581,11 @@ fn a_pin_added_while_simulating_pulls_its_spot_to_the_pin() {
     assert_eq!(added.len(), 3);
     let pin = &added[2];
     assert_eq!(pin.to, None);
-    let bound = Instant::now() + Duration::from_secs(WAIT_BOUND_S);
-    loop {
-        shell.step();
-        let settled = shell
-            .app()
-            .view3d_drawn()
-            .unwrap()
-            .1
-            .is_some_and(|snapshot| snapshot.settled);
-        if settled {
-            break;
-        }
-        assert!(
-            Instant::now() < bound,
-            "the cloth did not settle within the bound"
-        );
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    wait_until(
+        &mut shell,
+        |drawn| drawn.settled,
+        "the cloth did not settle",
+    );
     let line = *drawn_lines(&shell).last().unwrap();
     assert!(
         line.to.distance(pin.at) < 1e-6,
@@ -638,6 +605,7 @@ fn moving_the_sphere_by_typing_carries_its_pins() {
     click_world(&mut shell, front);
     let before = drawn_pins(&shell);
     assert_eq!(before.len(), 1);
+    // The tool goes off, so the panel shows the sphere the test edits.
     shell.run_command(CMD_PIN_TOOL);
     shell.select(&[sphere]);
     shell.step();
