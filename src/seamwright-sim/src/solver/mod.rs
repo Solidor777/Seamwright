@@ -204,6 +204,8 @@ pub struct Solver {
     pins: Vec<SolverPin>,
     /// The membrane of every non-degenerate triangle with its global vertex indices.
     membranes: Vec<([u32; 3], Membrane)>,
+    /// The terms of each membrane at the positions last assembled, one per entry of `membranes`.
+    membrane_terms: Vec<MembraneTerms>,
     /// The bending hinges with global vertex indices.
     hinges: Vec<Hinge>,
     /// The sorted distinct vertex pairs that share an element, for the sparse matrix.
@@ -216,6 +218,38 @@ pub struct Solver {
     calm_steps: usize,
     /// The kinetic energy per kilogram now, joules per kilogram.
     kinetic: f64,
+}
+
+/// The membrane terms of one triangle at one set of positions: what the triangle adds to the
+/// gradient and to the Newton matrix.
+#[derive(Clone, Copy)]
+struct MembraneTerms {
+    /// The gradient at each corner, newtons.
+    gradient: [DVec3; 3],
+    /// The projected Hessian block of each corner with itself, newtons per metre.
+    diagonal: [DMat3; 3],
+    /// The projected Hessian blocks of the corner pairs (0, 1), (0, 2) and (1, 2), each at the row
+    /// of its first corner and the column of its second, newtons per metre.
+    off_diagonal: [DMat3; 3],
+}
+
+impl MembraneTerms {
+    /// The terms of a triangle that adds nothing.
+    const ZERO: MembraneTerms = MembraneTerms {
+        gradient: [DVec3::ZERO; 3],
+        diagonal: [DMat3::ZERO; 3],
+        off_diagonal: [DMat3::ZERO; 3],
+    };
+}
+
+/// The terms of `membrane` with its corners at `corners`, metres.
+fn membrane_terms(membrane: &Membrane, corners: [DVec3; 3]) -> MembraneTerms {
+    let hessian = membrane.projected_hessian(corners);
+    MembraneTerms {
+        gradient: membrane.gradient(corners),
+        diagonal: [0, 1, 2].map(|k| block(&hessian, k, k)),
+        off_diagonal: [(0, 1), (0, 2), (1, 2)].map(|(k, l)| block(&hessian, k, l)),
+    }
 }
 
 /// The 3 by 3 block (k, l) of a 9 by 9 element matrix ordered by vertex then axis.
@@ -373,6 +407,7 @@ impl Solver {
             v: vec![DVec3::ZERO; count],
             mass,
             pins,
+            membrane_terms: vec![MembraneTerms::ZERO; membranes.len()],
             membranes,
             hinges: all_hinges,
             pairs: sorted_pairs(&pairs),
@@ -588,53 +623,7 @@ impl Solver {
     pub fn step(&mut self) -> StepReport {
         seamwright_prof::scope!(SIM, "solver.step");
         let h = self.settings.time_step_s;
-        let data = {
-            seamwright_prof::scope!(SIM, "predict");
-            let start = self.x.clone();
-            let predicted: Vec<DVec3> = start
-                .iter()
-                .zip(&self.v)
-                .map(|(p, v)| *p + h * *v)
-                .collect();
-            let targets: Vec<Vec<f64>> = {
-                seamwright_prof::scope!(SIM, "contact.detect");
-                start
-                    .iter()
-                    .map(|p| targets(&self.solids, *p, self.fabric.thickness_m))
-                    .collect()
-            };
-            let friction = (0..self.x.len())
-                .map(|i| {
-                    Friction::lagged(
-                        &self.solids,
-                        start[i],
-                        self.mass[i],
-                        &self.fabric,
-                        h,
-                        &targets[i],
-                    )
-                })
-                .collect();
-            let places = self
-                .pins
-                .iter()
-                .map(|pin| {
-                    goal_place(
-                        &pin.goal,
-                        M_PER_MM,
-                        |piece, vertex| start[self.ranges[piece].start + vertex as usize],
-                        self.fabric.thickness_m,
-                    )
-                })
-                .collect();
-            StepData {
-                start,
-                predicted,
-                targets,
-                friction,
-                places,
-            }
-        };
+        let data = self.step_data();
         let mut x = data.predicted.clone();
         let mut newton_iterations = 0;
         let mut cg_iterations = 0;
@@ -712,6 +701,57 @@ impl Solver {
 }
 
 impl Solver {
+    /// The values of the step that starts at the current positions and velocities: the inertial
+    /// prediction, the contact targets, the lagged friction and the place of each pin.
+    fn step_data(&self) -> StepData {
+        seamwright_prof::scope!(SIM, "predict");
+        let h = self.settings.time_step_s;
+        let start = self.x.clone();
+        let predicted: Vec<DVec3> = start
+            .iter()
+            .zip(&self.v)
+            .map(|(p, v)| *p + h * *v)
+            .collect();
+        let targets: Vec<Vec<f64>> = {
+            seamwright_prof::scope!(SIM, "contact.detect");
+            start
+                .iter()
+                .map(|p| targets(&self.solids, *p, self.fabric.thickness_m))
+                .collect()
+        };
+        let friction = (0..self.x.len())
+            .map(|i| {
+                Friction::lagged(
+                    &self.solids,
+                    start[i],
+                    self.mass[i],
+                    &self.fabric,
+                    h,
+                    &targets[i],
+                )
+            })
+            .collect();
+        let places = self
+            .pins
+            .iter()
+            .map(|pin| {
+                goal_place(
+                    &pin.goal,
+                    M_PER_MM,
+                    |piece, vertex| start[self.ranges[piece].start + vertex as usize],
+                    self.fabric.thickness_m,
+                )
+            })
+            .collect();
+        StepData {
+            start,
+            predicted,
+            targets,
+            friction,
+            places,
+        }
+    }
+
     /// Half the sum of mass times squared speed over the total mass, joules per kilogram.
     fn kinetic_energy(&self) -> f64 {
         let total: f64 = self.mass.iter().sum();
@@ -758,7 +798,7 @@ impl Solver {
     /// The gradient (newtons) and the Newton matrix (newtons per metre) at `x`: the membrane
     /// blocks are projected positive semi-definite, the other terms are positive semi-definite
     /// as they stand.
-    fn assemble(&self, x: &[DVec3], data: &StepData) -> (Vec<DVec3>, BlockMatrix) {
+    fn assemble(&mut self, x: &[DVec3], data: &StepData) -> (Vec<DVec3>, BlockMatrix) {
         seamwright_prof::scope!(SIM, "assemble");
         let h = self.settings.time_step_s;
         let mut gradient = vec![DVec3::ZERO; x.len()];
@@ -803,15 +843,25 @@ impl Solver {
         }
         {
             seamwright_prof::scope!(SIM, "assemble.membrane");
-            for (triangle, membrane) in &self.membranes {
-                let corners = triangle.map(|v| x[v as usize]);
-                let g = membrane.gradient(corners);
-                let hessian = membrane.projected_hessian(corners);
-                for k in 0..3 {
-                    gradient[triangle[k] as usize] += g[k];
-                    matrix.add(triangle[k], triangle[k], block(&hessian, k, k));
-                    for l in k + 1..3 {
-                        matrix.add(triangle[k], triangle[l], block(&hessian, k, l));
+            {
+                seamwright_prof::scope!(SIM, "membrane.compute");
+                for (terms, (triangle, membrane)) in
+                    self.membrane_terms.iter_mut().zip(&self.membranes)
+                {
+                    *terms = membrane_terms(membrane, triangle.map(|v| x[v as usize]));
+                }
+            }
+            {
+                // Added in triangle order, corner by corner, so every sum has its terms in one
+                // fixed order whatever computed them.
+                seamwright_prof::scope!(SIM, "membrane.add");
+                for (terms, (triangle, _)) in self.membrane_terms.iter().zip(&self.membranes) {
+                    for k in 0..3 {
+                        gradient[triangle[k] as usize] += terms.gradient[k];
+                        matrix.add(triangle[k], triangle[k], terms.diagonal[k]);
+                        for l in k + 1..3 {
+                            matrix.add(triangle[k], triangle[l], terms.off_diagonal[k + l - 1]);
+                        }
                     }
                 }
             }

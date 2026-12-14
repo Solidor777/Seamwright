@@ -68,6 +68,18 @@ impl BlockMatrix {
         self.blocks[slot] += block;
     }
 
+    /// The bit pattern of every entry: each diagonal block in row order, then each stored
+    /// off-diagonal block in pair order, a block column by column.
+    #[cfg(test)]
+    pub(crate) fn entry_bits(&self) -> Vec<u64> {
+        self.diagonal
+            .iter()
+            .chain(&self.blocks)
+            .flat_map(|block| block.to_cols_array())
+            .map(f64::to_bits)
+            .collect()
+    }
+
     /// Writes the product of the matrix and `x` into `out`.
     pub(crate) fn multiply(&self, x: &[DVec3], out: &mut [DVec3]) {
         for ((o, d), v) in out.iter_mut().zip(&self.diagonal).zip(x) {
@@ -184,12 +196,22 @@ pub(crate) fn pcg(
 ) -> PcgReport {
     seamwright_prof::scope!(crate::prof::SIM, "linear.solve");
     let n = rhs.len();
-    let preconditioner = SymmetricGaussSeidel::new(matrix);
-    let precondition = |r: &[DVec3], z: &mut [DVec3]| preconditioner.apply(r, z);
+    let preconditioner = {
+        seamwright_prof::scope!(crate::prof::SIM, "linear.setup");
+        SymmetricGaussSeidel::new(matrix)
+    };
+    let precondition = |r: &[DVec3], z: &mut [DVec3]| {
+        seamwright_prof::scope!(crate::prof::SIM, "linear.precondition");
+        preconditioner.apply(r, z);
+    };
+    let multiply = |x: &[DVec3], out: &mut [DVec3]| {
+        seamwright_prof::scope!(crate::prof::SIM, "linear.multiply");
+        matrix.multiply(x, out);
+    };
     let target = tolerance * norm(rhs);
 
     let mut r = vec![DVec3::ZERO; n];
-    matrix.multiply(x, &mut r);
+    multiply(x, &mut r);
     for (r, b) in r.iter_mut().zip(rhs) {
         *r = *b - *r;
     }
@@ -205,7 +227,7 @@ pub(crate) fn pcg(
                 converged: true,
             };
         }
-        matrix.multiply(&p, &mut q);
+        multiply(&p, &mut q);
         let alpha = rz / dot(&p, &q);
         for i in 0..n {
             x[i] += alpha * p[i];

@@ -325,3 +325,12 @@ pub(crate) fn draped_piece() -> (Session, ObjectId, ObjectId, ObjectId) {
     );
     (session, piece, cloth, pin)
 }
+
+/// The bit pattern of every component of `vectors`, x then y then z of each in order: two lists
+/// are equal exactly when the vectors are equal bit for bit.
+pub(crate) fn vector_bits(vectors: &[DVec3]) -> Vec<u64> {
+    vectors
+        .iter()
+        .flat_map(|v| [v.x.to_bits(), v.y.to_bits(), v.z.to_bits()])
+        .collect()
+}

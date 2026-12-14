@@ -42,9 +42,12 @@ fn a_solver_step_records_its_parts() {
         ..seamwright_prof::SessionConfig::default()
     });
     let mut newton = 0;
+    let mut cg = 0;
     for _ in 0..5 {
         seamwright_prof::frame!();
-        newton += solver.step().newton_iterations;
+        let report = solver.step();
+        newton += report.newton_iterations;
+        cg += report.cg_iterations;
     }
     let text = session.finish();
     assert_eq!(text.is_some(), seamwright_prof::ENABLED);
@@ -70,6 +73,22 @@ fn a_solver_step_records_its_parts() {
     assert_eq!(
         starting(&lines, "      linear.solve"),
         [format!("      linear.solve sim {newton}")]
+    );
+    // A solve multiplies and preconditions once before its loop and once in each iteration.
+    assert_eq!(
+        starting(&lines, "        linear."),
+        [
+            format!("        linear.setup sim {newton}"),
+            format!("        linear.multiply sim {}", newton + cg),
+            format!("        linear.precondition sim {}", newton + cg),
+        ]
+    );
+    assert_eq!(
+        starting(&lines, "          membrane."),
+        [
+            format!("          membrane.compute sim {newton}"),
+            format!("          membrane.add sim {newton}"),
+        ]
     );
     assert_eq!(
         starting(&lines, "      line_search"),

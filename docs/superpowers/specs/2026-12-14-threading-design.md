@@ -23,7 +23,7 @@ Read from the code:
 - Each new snapshot is copied and turned into vertex data on the window thread: `ClothLayer::build` in the interface pass, then `View3dRenderer::upload` in the paint callback's `prepare`. A camera change also rebuilds and uploads the whole 3D scene.
 - Meshing a piece, starting a run, stopping a run and saving a project all run on the window thread.
 
-Measured, release build with the profile feature, one run each, development machine (24 logical processors), frame cap 60. The small scene is a 500 mm square piece (637 vertices) falling on a cube; the large scene is a 1,500 mm square piece, nine times the area (its vertex count was not read). Other programs were building during the large run, so its times are high by an unknown amount; the first step of the solver work is a profile of both scenes on an idle machine, and those numbers replace these.
+Measured, release build with the profile feature, one run each, development machine (24 logical processors), frame cap 60. The small scene is a 500 mm square piece (798 vertices) falling on a cube; the large scene is a 1,500 mm square piece (6,780 vertices). Other programs were building during the large run, so its times are high by an unknown amount; the first step of the solver work is a profile of both scenes on an idle machine, and those numbers replace these.
 
 | Mean time | Small scene | Large scene |
 |---|---|---|
@@ -41,7 +41,7 @@ A run asks for 240 steps a second. At 163 ms a step the large scene ran about fo
 
 Window-thread frames over 16.7 ms in the large scene, from our own work: saving the project 186 ms; stopping the run 33 ms (meshing 10 ms of it); starting the run 20 ms (meshing 10 ms of it); the first 3D frame with the piece 17 ms (meshing 10 ms of it).
 
-The large scene, for every threshold in this document, is the 1,500 mm square piece on the cube at the default particle distance, profiled on an idle machine; its vertex count is read in the first step of the solver work.
+The large scene, for every threshold in this document, is the 1,500 mm square piece on the cube at the default particle distance, profiled with no other build or test running.
 
 So: the window thread is idle for nine tenths of a frame; the solver is where the time is; and what stalls the window is work that grows with the number of particles (meshing, saving, and at larger sizes the vertex data).
 
@@ -189,3 +189,48 @@ Made without the owner, under the delegation quoted above:
 6. A new invariant in the architecture document: a parallel loop's result does not depend on the number of workers.
 
 Raised, not decided: the stored cloth's positions are a list of boxed values. A typed array in the document would save the copies made on each read and most of the 186 ms of a save. It changes the file format and the value model.
+
+## Record
+
+### Before the solver work
+
+2026-12-14. Development machine, 24 logical processors. Release build with the feature `profile`, frame cap 60, Normal mode (two Newton iterations a step), one run of each scene with no other build or test running: 8 s of simulation for the small scene, 15 s for the large. The code is the solver as it stood, with the membrane assembly split into a compute loop and an add loop on one thread and the new scopes inside `linear.solve`. Times are means in milliseconds; a count in brackets is the number of calls.
+
+| | Small scene | Large scene |
+|---|---|---|
+| Vertices (read from the stored cloth) | 798 | 6,780 |
+| Triangles (read from the stored cloth) | 1,494 | 13,258 |
+| Window thread, work in a frame, median | 1.51 | 1.47 |
+| `solver.step` | 27.99 (515) | 261.30 (82) |
+| `assemble` | 8.65 (986) | 73.30 (164) |
+| `assemble.membrane` | 7.30 | 51.92 |
+| `membrane.compute` | 6.57 | 42.66 |
+| `membrane.add` | 0.73 | 9.23 |
+| `assemble.bending` | 1.12 | 18.41 |
+| `assemble.inertia_contact` | 0.11 | 1.53 |
+| `assemble.pins` | 0.00 | 0.00 |
+| `linear.solve` | 5.13 (986) | 50.14 (164) |
+| `linear.setup` | 0.35 (986) | 4.82 (164) |
+| `linear.multiply` | 0.039 (44,357) | 0.717 (3,283) |
+| `linear.precondition` | 0.058 (44,357) | 1.389 (3,283) |
+| Conjugate gradient iterations a solve | 44.0 | 19.0 |
+| `line_search` | 0.53 | 4.76 |
+| `energy` | 0.25 (2,084) | 2.30 (331) |
+| `upload`, on frames that have it | 0.10 (512) | 1.21 (87) |
+
+Read from these numbers for the large scene:
+
+- In one solve the products take 14.4 ms (20.0 calls) and the sweeps 27.8 ms.
+- The sweeps are 21 percent of all step time (4,561 of 21,426 ms), the membrane computing 33 percent, the bending assembly 14 percent, the products 11 percent.
+- `membrane.add` is 13 percent of `assemble`.
+- The time of one `membrane.compute` call ranges from 9.6 to 96.3 ms over the run, with the same triangles each time. Inferred: the eigenvalue iteration of the projection takes more sweeps once the cloth is wrinkled; not measured. A later run that steps faster reaches the wrinkled state sooner, so means of two runs of different step counts are not like for like.
+- Window frames over 16.7 ms from the program's own work: saving 196 ms; stopping the run 144 ms (its meshing 16 ms); starting the run 21 ms (its meshing 10 ms); the first frame of the 3D view with the piece 17 ms (its meshing 10 ms).
+
+Sweep levels, measured by a test that is not kept, on a square meshed by the solver tests' `rectangle` fixture at 20 mm (787 and 6,812 vertices; the program's own sampling of the outline gives the 798 and 6,780 above):
+
+| | 500 mm | 1,500 mm |
+|---|---|---|
+| Levels, forward and backward | 125 | 324 |
+| Rows a level, mean | 6.3 | 21.0 |
+| Widest level, forward | 57 | 656 |
+| Widest level, backward | 53 | 495 |
