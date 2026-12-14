@@ -21,6 +21,8 @@
 //! as 3 x f32, colour as 4 x u8); the uniform is 80 bytes (16 floats of the matrix in column order, then the
 //! eye in millimetres and one float of padding).
 
+use std::sync::Arc;
+
 use glam::{DVec2, DVec3};
 use seamwright_doc::view::DisplayMode;
 use seamwright_geom::{Solid, SolidShape, TriMesh};
@@ -104,29 +106,131 @@ pub struct SceneSolid {
     pub selected: bool,
 }
 
-/// A cloth to draw: a triangle mesh in world space, shown from both sides.
+/// Vertex positions in world millimetres that a scene shares with whoever made them: a scene is
+/// described and handed between threads without copying a position.
 ///
 /// # Examples
 ///
 /// ```
+/// use std::sync::Arc;
+///
+/// use glam::DVec3;
+/// use seamwright_render::view3d::SharedPositions;
+///
+/// let positions: SharedPositions = Arc::new(vec![DVec3::ZERO, DVec3::X]);
+/// assert_eq!((*positions).as_ref().len(), 2);
+/// ```
+pub type SharedPositions = Arc<dyn AsRef<[DVec3]> + Send + Sync>;
+
+/// Triangles as vertex indices that a scene shares with whoever made them.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+///
+/// use seamwright_render::view3d::SharedTriangles;
+///
+/// let triangles: SharedTriangles = Arc::new(vec![[0, 1, 2]]);
+/// assert_eq!((*triangles).as_ref().len(), 1);
+/// ```
+pub type SharedTriangles = Arc<dyn AsRef<[[u32; 3]]> + Send + Sync>;
+
+/// A cloth to draw: a triangle mesh in world space, shown from both sides.
+///
+/// The data is shared, and each part carries a change number: a number is the same for the same
+/// data and differs once the data changes, so a reader compares numbers and never the data.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+///
 /// use glam::DVec3;
 /// use seamwright_render::view3d::SceneCloth;
 ///
 /// let cloth = SceneCloth {
-///     positions: vec![DVec3::ZERO, DVec3::X, DVec3::Y],
-///     triangles: vec![[0, 1, 2]],
+///     positions: Arc::new(vec![DVec3::ZERO, DVec3::X, DVec3::Y]),
+///     positions_change: 1,
+///     triangles: Arc::new(vec![[0, 1, 2]]),
+///     mesh_change: 1,
 ///     selected: false,
 /// };
-/// assert_eq!(cloth.triangles.len(), 1);
+/// assert_eq!(cloth.triangles().len(), 1);
 /// ```
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone)]
 pub struct SceneCloth {
     /// The vertex positions, in world millimetres.
-    pub positions: Vec<DVec3>,
+    pub positions: SharedPositions,
+    /// The change number of `positions`.
+    pub positions_change: u64,
     /// The triangles as indices into `positions`.
-    pub triangles: Vec<[u32; 3]>,
+    pub triangles: SharedTriangles,
+    /// The change number of `triangles`.
+    pub mesh_change: u64,
     /// Whether the cloth is drawn in the selection colour.
     pub selected: bool,
+}
+
+impl SceneCloth {
+    /// The vertex positions, in world millimetres.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use glam::DVec3;
+    /// use seamwright_render::view3d::SceneCloth;
+    ///
+    /// let cloth = SceneCloth {
+    ///     positions: Arc::new(vec![DVec3::ZERO, DVec3::X, DVec3::Y]),
+    ///     positions_change: 1,
+    ///     triangles: Arc::new(vec![[0, 1, 2]]),
+    ///     mesh_change: 1,
+    ///     selected: false,
+    /// };
+    /// assert_eq!(cloth.positions()[1], DVec3::X);
+    /// ```
+    pub fn positions(&self) -> &[DVec3] {
+        (*self.positions).as_ref()
+    }
+
+    /// The triangles as indices into the positions.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use glam::DVec3;
+    /// use seamwright_render::view3d::SceneCloth;
+    ///
+    /// let cloth = SceneCloth {
+    ///     positions: Arc::new(vec![DVec3::ZERO, DVec3::X, DVec3::Y]),
+    ///     positions_change: 1,
+    ///     triangles: Arc::new(vec![[0, 1, 2]]),
+    ///     mesh_change: 1,
+    ///     selected: false,
+    /// };
+    /// assert_eq!(cloth.triangles(), [[0, 1, 2]]);
+    /// ```
+    pub fn triangles(&self) -> &[[u32; 3]] {
+        (*self.triangles).as_ref()
+    }
+}
+
+impl std::fmt::Debug for SceneCloth {
+    /// The counts and the change numbers; the shared data is not printed.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SceneCloth")
+            .field("vertices", &self.positions().len())
+            .field("positions_change", &self.positions_change)
+            .field("triangles", &self.triangles().len())
+            .field("mesh_change", &self.mesh_change)
+            .field("selected", &self.selected)
+            .finish()
+    }
 }
 
 /// A pin to draw as a sphere marker of [`PIN_RADIUS_MM`].
@@ -178,10 +282,13 @@ pub struct SceneLine {
 /// assert!(View3dScene::default().solids.is_empty());
 /// assert_eq!(View3dScene::default().display, DisplayMode::Lit);
 /// ```
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct View3dScene {
     /// The solids, drawn with depth testing.
     pub solids: Vec<SceneSolid>,
+    /// The change number of `solids` and `display`: the same for the same solids drawn the same
+    /// way, another once either changes.
+    pub solids_change: u64,
     /// The cloths, drawn with depth testing and no face culling.
     pub cloths: Vec<SceneCloth>,
     /// The pins, drawn as spheres with depth testing.
@@ -199,6 +306,7 @@ impl Default for View3dScene {
     fn default() -> View3dScene {
         View3dScene {
             solids: Vec::new(),
+            solids_change: 0,
             cloths: Vec::new(),
             pins: Vec::new(),
             lines: Vec::new(),
@@ -331,10 +439,11 @@ fn cloth_meshes(scene: &View3dScene) -> Vec<DrawnMesh> {
         .cloths
         .iter()
         .map(|cloth| {
-            let mut normals = vec![DVec3::ZERO; cloth.positions.len()];
-            let mut indices = Vec::with_capacity(cloth.triangles.len() * 3);
-            for triangle in &cloth.triangles {
-                let [a, b, c] = triangle.map(|i| cloth.positions[i as usize]);
+            let (positions, triangles) = (cloth.positions(), cloth.triangles());
+            let mut normals = vec![DVec3::ZERO; positions.len()];
+            let mut indices = Vec::with_capacity(triangles.len() * 3);
+            for triangle in triangles {
+                let [a, b, c] = triangle.map(|i| positions[i as usize]);
                 let area_normal = (b - a).cross(c - a);
                 for i in triangle {
                     normals[*i as usize] += area_normal;
@@ -343,7 +452,7 @@ fn cloth_meshes(scene: &View3dScene) -> Vec<DrawnMesh> {
             }
             DrawnMesh {
                 mesh: TriMesh {
-                    positions: cloth.positions.clone(),
+                    positions: positions.to_vec(),
                     normals: normals.into_iter().map(DVec3::normalize_or_zero).collect(),
                     indices,
                 },

@@ -8,7 +8,6 @@
 //! The gizmo also moves and turns selected pieces, which count as the box of their drawn cloth.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use egui::{Event, Key, Label, MouseWheelUnit, PointerButton, Pos2, Sense, Ui, UiBuilder};
 use glam::{DMat3, DVec2, DVec3, dvec2};
@@ -31,7 +30,7 @@ use super::cloth::ClothLayer;
 use super::grab::GrabDrag;
 use super::paint::paint_gpu;
 use super::pins::{PinClick, StartedPin, first_click, second_click};
-use super::{CMD_PIN_TOOL, CMD_TRANSFORM_TOOL, View3dShared, after_click};
+use super::{CMD_PIN_TOOL, CMD_TRANSFORM_TOOL, View3dShared, after_click, next_number};
 use crate::canvas::{CLICK_SLOP_POINTS, CanvasSettings, CanvasShared, wheel_factor};
 use crate::document_area::{paste_entry, selection_entries, show_context_menu_opened};
 use crate::menu::plain_entry;
@@ -44,10 +43,6 @@ use crate::{DragGesture, PanelContext, PanelView, Text};
 /// step of 1/240 s rounded to milliseconds. It is a delayed request so that a frame does not
 /// spin; at the display's rate the view still repaints every frame while a run is on.
 const RUN_REPAINT: std::time::Duration = std::time::Duration::from_millis(4);
-
-/// The next generation number. A generation is unique across every scene the process builds,
-/// so a renderer never mistakes a new scene for the one it holds.
-static GENERATION: AtomicU64 = AtomicU64::new(1);
 
 /// What the solids were built from, so a frame rebuilds them only when one of these changed.
 #[derive(PartialEq)]
@@ -89,7 +84,8 @@ struct Drawn {
     key: DrawKey,
     /// The scene the renderer draws.
     scene: Arc<View3dScene>,
-    /// The generation of `scene`.
+    /// The generation of `scene`, from `next_number`: unique across every scene the process
+    /// builds, so a renderer never mistakes a new scene for the one it holds.
     generation: u64,
 }
 
@@ -97,6 +93,8 @@ struct Drawn {
 struct Built {
     /// What they were built from.
     key: SceneKey,
+    /// The change number of the solids and of how they are drawn, from `next_number`.
+    change: u64,
     /// Every primitive of the document with its id, in document order.
     solids: Vec<(ObjectId, Solid)>,
     /// The primitives of `solids` that are not locked: the ones a click can pick.
@@ -682,6 +680,7 @@ impl View3dView {
         let last_rotation = key.selection.iter().rev().find_map(rotation_of);
         self.built = Some(Built {
             key,
+            change: next_number(),
             solids,
             pickable,
             locked,
@@ -904,9 +903,9 @@ impl View3dView {
             return;
         }
         let (cloths, pins, mut lines) = self.cloth.build(
-            open.editor().document(),
+            (built.key.handle, open.editor().document()),
             open.selection(),
-            snapshot.map(|snapshot| &**snapshot),
+            snapshot,
         );
         lines.extend(pin_line.map(|(from, to)| SceneLine { from, to }));
         let scene = View3dScene {
@@ -918,6 +917,7 @@ impl View3dView {
                     selected: built.key.selection.contains(id),
                 })
                 .collect(),
+            solids_change: built.change,
             cloths,
             pins,
             lines,
@@ -933,7 +933,7 @@ impl View3dView {
         built.drawn = Some(Drawn {
             key,
             scene,
-            generation: GENERATION.fetch_add(1, Ordering::Relaxed),
+            generation: next_number(),
         });
     }
 }

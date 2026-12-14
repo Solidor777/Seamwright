@@ -131,8 +131,8 @@ pub(super) fn stop(shell: &mut Shell) {
 /// The vertex positions of the first cloth the 3D view drew, in millimetres.
 fn drawn(shell: &Shell) -> Vec<DVec3> {
     shell.app().view3d_drawn().unwrap().0.cloths[0]
-        .positions
-        .clone()
+        .positions()
+        .to_vec()
 }
 
 /// The lowest y of `positions`, in millimetres.

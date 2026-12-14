@@ -6,10 +6,15 @@
 //! positions of the run's latest snapshot replace the stored ones, so the view shows the running
 //! cloth without the document changing. A pin is a sphere of `PIN_RADIUS_MM` at its place, joined
 //! by a line to the cloth spot it holds.
+//!
+//! A drawn cloth shares its data: its positions are the snapshot's or the layer's piece cloths',
+//! its triangles the mesh's, each behind an `Arc`, so building the lists copies no vertex. Each
+//! part carries a change number from `next_number` that stays the same while the data does.
 
 use std::sync::Arc;
 
 use super::grab::nearest_corner;
+use super::next_number;
 use crate::prof::UI;
 use glam::{DVec2, DVec3};
 use seamwright_cmd::Selection;
@@ -20,7 +25,7 @@ use seamwright_render::view3d::{
     ClothHit, PIN_RADIUS_MM, SceneCloth, SceneLine, ScenePin, pick, pick_cloth,
 };
 use seamwright_sim::mesh::PieceMesh;
-use seamwright_sim::{FlatMeshes, Snapshot, piece_cloths, pin_places};
+use seamwright_sim::{FlatMeshes, PieceCloth, Snapshot, piece_cloths, pin_places};
 
 /// How far `ClothLayer::spot_inside` goes from a vertex towards the centre of a triangle at it, as
 /// a fraction of that distance. A tenth keeps the vertex the nearest corner of the triangle.
@@ -29,17 +34,54 @@ const INTO_TRIANGLE: f64 = 0.1;
 /// One pin as picked: its id, its place in world millimetres and its marker sphere.
 type PinBody = (ObjectId, DVec3, Solid);
 
-/// The draw lists of the last build, kept for picking, and the cache of flat piece meshes.
+/// The positions a cloth is drawn at, world millimetres, shared with what holds them.
+enum DrawnPositions {
+    /// The positions of the piece at this index of the snapshot's pieces.
+    Snapshot(Arc<Snapshot>, usize),
+    /// The positions the piece cloth at this index holds: the stored drape or the flat cloth.
+    Stored(Arc<Vec<PieceCloth>>, usize),
+}
+
+impl AsRef<[DVec3]> for DrawnPositions {
+    fn as_ref(&self) -> &[DVec3] {
+        match self {
+            DrawnPositions::Snapshot(snapshot, index) => &snapshot.pieces[*index].1,
+            DrawnPositions::Stored(pieces, index) => &pieces[*index].positions,
+        }
+    }
+}
+
+/// The triangles of a piece's mesh, shared with the mesh.
+struct MeshTriangles(Arc<PieceMesh>);
+
+impl AsRef<[[u32; 3]]> for MeshTriangles {
+    fn as_ref(&self) -> &[[u32; 3]] {
+        &self.0.triangles
+    }
+}
+
+/// The draw lists of the last build, kept for picking, the piece cloths they were built from and
+/// the cache of flat piece meshes.
 pub(crate) struct ClothLayer {
     /// The flat meshes of the pieces, reused while a piece's sampled boundary is unchanged.
     meshes: FlatMeshes,
-    /// The last built cloths with the id of their piece.
+    /// The raw document handle and the document revision `pieces` was built from, or `None`
+    /// before the first build.
+    built_from: Option<(u64, u64)>,
+    /// The cloth of every piece of that document at that revision, in the order drawn.
+    pieces: Arc<Vec<PieceCloth>>,
+    /// The change number of the mesh of each cloth of `pieces`, in the same order.
+    mesh_changes: Vec<u64>,
+    /// The snapshot the last build drew running cloth from.
+    source: Option<Arc<Snapshot>>,
+    /// The change number of the drawn positions: a new one for new `pieces` and for another
+    /// `source`.
+    positions_change: u64,
+    /// The last built cloths with the id of their piece, in the order of `pieces`.
     cloths: Vec<(ObjectId, SceneCloth)>,
-    /// The meshes of the last built cloths, which give the pattern position of each vertex.
-    meshes_built: Vec<(ObjectId, Arc<PieceMesh>)>,
     /// The last built pins.
     pins: Vec<PinBody>,
-    /// The pieces of the last built cloths that are locked.
+    /// The pieces of `pieces` that are locked.
     locked: Vec<ObjectId>,
 }
 
@@ -48,80 +90,125 @@ impl ClothLayer {
     pub(crate) fn new() -> ClothLayer {
         ClothLayer {
             meshes: FlatMeshes::new(),
+            built_from: None,
+            pieces: Arc::new(Vec::new()),
+            mesh_changes: Vec::new(),
+            source: None,
+            positions_change: 0,
             cloths: Vec::new(),
-            meshes_built: Vec::new(),
             pins: Vec::new(),
             locked: Vec::new(),
         }
     }
 
-    /// The cloth and pin draw lists of `document`: the positions of `snapshot` for a piece the
-    /// run holds when they number the piece's mesh vertices, else the piece's stored or flat
-    /// cloth. A snapshot of another mesh (a run that started before an edit changed the mesh) is
-    /// never drawn or indexed against this mesh. A cloth is drawn selected when the
-    /// selection holds its piece and a pin when it holds the pin. Each pin is drawn at its place
-    /// over the cloths drawn, with a line from the cloth spot it holds to its place. The lists are
-    /// kept for [`ClothLayer::pick`] and [`ClothLayer::hit`].
+    /// The mesh of the last built cloth of `piece`, which gives the pattern position of each
+    /// vertex.
+    fn mesh_of(&self, piece: ObjectId) -> Option<&PieceMesh> {
+        let cloth = self.pieces.iter().find(|cloth| cloth.piece == piece)?;
+        Some(&cloth.mesh)
+    }
+
+    /// The cloth and pin draw lists of `document`, the document of the raw handle `handle`: the
+    /// positions of `snapshot` for a piece the run holds when they number the piece's mesh
+    /// vertices, else the piece's stored or flat cloth. A snapshot of another mesh (a run that
+    /// started before an edit changed the mesh) is never drawn or indexed against this mesh. A
+    /// cloth is drawn selected when the selection holds its piece and a pin when it holds the
+    /// pin. Each pin is drawn at its place over the cloths drawn, with a line from the cloth spot
+    /// it holds to its place. The lists are kept for [`ClothLayer::pick`] and
+    /// [`ClothLayer::hit`].
+    ///
+    /// The piece cloths are built once per handle and document revision and no position or
+    /// triangle is copied. A mesh keeps its change number while the piece keeps its mesh; the
+    /// positions take a new one when the piece cloths are built and when `snapshot` is another
+    /// snapshot than the last build's.
     pub(crate) fn build(
         &mut self,
-        document: &Document,
+        (handle, document): (u64, &Document),
         selection: &Selection,
-        snapshot: Option<&Snapshot>,
+        snapshot: Option<&Arc<Snapshot>>,
     ) -> (Vec<SceneCloth>, Vec<ScenePin>, Vec<SceneLine>) {
         seamwright_prof::scope!(UI, "view3d.cloth_build");
-        let geometry = {
-            seamwright_prof::scope!(UI, "view3d.geometry");
-            PatternGeometry::build(document)
-        };
-        let built = piece_cloths(document, &geometry, &mut self.meshes);
-        let (drawn, cloths) = {
+        let from = (handle, document.revision());
+        let rebuilt = (self.built_from != Some(from)).then(|| {
+            let geometry = {
+                seamwright_prof::scope!(UI, "view3d.geometry");
+                PatternGeometry::build(document)
+            };
+            piece_cloths(document, &geometry, &mut self.meshes)
+        });
+        let cloths = {
             seamwright_prof::scope!(UI, "view3d.cloth_lists");
-            self.meshes_built = built
+            if let Some(pieces) = rebuilt {
+                self.mesh_changes = pieces
+                    .iter()
+                    .map(|cloth| {
+                        let kept = self.pieces.iter().position(|old| {
+                            old.piece == cloth.piece && Arc::ptr_eq(&old.mesh, &cloth.mesh)
+                        });
+                        kept.map_or_else(next_number, |index| self.mesh_changes[index])
+                    })
+                    .collect();
+                self.locked = pieces
+                    .iter()
+                    .filter(|cloth| {
+                        document
+                            .object(cloth.piece)
+                            .and_then(|object| PieceView::read(object).ok())
+                            .is_some_and(|view| view.locked)
+                    })
+                    .map(|cloth| cloth.piece)
+                    .collect();
+                self.pieces = Arc::new(pieces);
+                self.positions_change = next_number();
+                self.built_from = Some(from);
+            }
+            let same_source = match (&self.source, snapshot) {
+                (Some(held), Some(given)) => Arc::ptr_eq(held, given),
+                (None, None) => true,
+                _ => false,
+            };
+            if !same_source {
+                self.source = snapshot.cloned();
+                self.positions_change = next_number();
+            }
+            self.cloths = self
+                .pieces
                 .iter()
-                .map(|cloth| (cloth.piece, Arc::clone(&cloth.mesh)))
-                .collect();
-            self.locked = built
-                .iter()
-                .filter(|cloth| {
-                    document
-                        .object(cloth.piece)
-                        .and_then(|object| PieceView::read(object).ok())
-                        .is_some_and(|view| view.locked)
-                })
-                .map(|cloth| cloth.piece)
-                .collect();
-            let drawn: Vec<_> = built
-                .into_iter()
-                .map(|mut cloth| {
-                    let running = snapshot
-                        .and_then(|snapshot| {
-                            snapshot.pieces.iter().find(|(id, _)| *id == cloth.piece)
-                        })
-                        .filter(|(_, positions)| positions.len() == cloth.positions.len())
-                        .map(|(_, positions)| positions.clone());
-                    if let Some(positions) = running {
-                        cloth.positions = positions;
-                    }
-                    cloth
-                })
-                .collect();
-            self.cloths = drawn
-                .iter()
-                .map(|cloth| {
+                .enumerate()
+                .map(|(index, cloth)| {
+                    let running = snapshot.and_then(|snapshot| {
+                        let at = snapshot
+                            .pieces
+                            .iter()
+                            .position(|(id, _)| *id == cloth.piece)?;
+                        (snapshot.pieces[at].1.len() == cloth.positions.len())
+                            .then(|| DrawnPositions::Snapshot(Arc::clone(snapshot), at))
+                    });
+                    let positions = running
+                        .unwrap_or_else(|| DrawnPositions::Stored(Arc::clone(&self.pieces), index));
                     let scene = SceneCloth {
-                        positions: cloth.positions.clone(),
-                        triangles: cloth.mesh.triangles.clone(),
+                        positions: Arc::new(positions),
+                        positions_change: self.positions_change,
+                        triangles: Arc::new(MeshTriangles(Arc::clone(&cloth.mesh))),
+                        mesh_change: self.mesh_changes[index],
                         selected: selection.contains(cloth.piece),
                     };
                     (cloth.piece, scene)
                 })
                 .collect();
-            let cloths = self.cloths.iter().map(|(_, cloth)| cloth.clone()).collect();
-            (drawn, cloths)
+            self.cloths
+                .iter()
+                .map(|(_, cloth)| cloth.clone())
+                .collect::<Vec<_>>()
         };
         let (pins, lines) = {
             seamwright_prof::scope!(UI, "view3d.pin_places");
-            let places = pin_places(document, &drawn);
+            let drawn: Vec<&[DVec3]> = self
+                .cloths
+                .iter()
+                .map(|(_, cloth)| cloth.positions())
+                .collect();
+            let places = pin_places(document, &self.pieces, &drawn);
             self.pins = places
                 .iter()
                 .filter_map(|placed| {
@@ -198,17 +285,14 @@ impl ClothLayer {
     /// built cloth, in millimetres.
     pub(crate) fn triangle(&self, hit: &ClothHit) -> Option<([u32; 3], &[DVec3])> {
         let (_, cloth) = self.cloths.iter().find(|(id, _)| *id == hit.piece)?;
-        Some((
-            *cloth.triangles.get(hit.triangle)?,
-            cloth.positions.as_slice(),
-        ))
+        Some((*cloth.triangles().get(hit.triangle)?, cloth.positions()))
     }
 
     /// The mesh vertex of the triangle `hit` met that lies nearest the hit point: its position in
     /// the piece's pattern plane and its drawn position in the world, both in millimetres.
     pub(crate) fn nearest_vertex(&self, hit: &ClothHit) -> Option<(DVec2, DVec3)> {
         let (triangle, positions) = self.triangle(hit)?;
-        let (_, mesh) = self.meshes_built.iter().find(|(id, _)| *id == hit.piece)?;
+        let mesh = self.mesh_of(hit.piece)?;
         let vertex = nearest_corner(hit.point, triangle, positions) as usize;
         Some((*mesh.vertices.get(vertex)?, positions[vertex]))
     }
@@ -216,7 +300,7 @@ impl ClothLayer {
     /// The drawn position, in world millimetres, of the vertex of the last built mesh of `piece`
     /// whose pattern position is nearest `anchor`; `None` when the piece has no built cloth.
     pub(crate) fn spot(&self, piece: ObjectId, anchor: DVec2) -> Option<DVec3> {
-        let (_, mesh) = self.meshes_built.iter().find(|(id, _)| *id == piece)?;
+        let mesh = self.mesh_of(piece)?;
         let (_, cloth) = self.cloths.iter().find(|(id, _)| *id == piece)?;
         let vertex = (0..mesh.vertices.len()).min_by(|a, b| {
             let (da, db) = (
@@ -225,7 +309,7 @@ impl ClothLayer {
             );
             da.total_cmp(&db)
         })?;
-        cloth.positions.get(vertex).copied()
+        cloth.positions().get(vertex).copied()
     }
 
     /// The drawn place, in world millimetres, just inside the cloth at the vertex
@@ -235,10 +319,11 @@ impl ClothLayer {
     pub(crate) fn spot_inside(&self, piece: ObjectId, anchor: DVec2) -> Option<DVec3> {
         let spot = self.spot(piece, anchor)?;
         let (_, cloth) = self.cloths.iter().find(|(id, _)| *id == piece)?;
+        let positions = cloth.positions();
         let corners = cloth
-            .triangles
+            .triangles()
             .iter()
-            .map(|triangle| triangle.map(|corner| cloth.positions[corner as usize]))
+            .map(|triangle| triangle.map(|corner| positions[corner as usize]))
             .find(|corners| corners.contains(&spot))?;
         Some(spot.lerp(corners.iter().sum::<DVec3>() / 3.0, INTO_TRIANGLE))
     }
@@ -249,7 +334,7 @@ impl ClothLayer {
     /// coordinates).
     pub(crate) fn pattern_point(&self, hit: &ClothHit) -> Option<DVec2> {
         let (triangle, positions) = self.triangle(hit)?;
-        let (_, mesh) = self.meshes_built.iter().find(|(id, _)| *id == hit.piece)?;
+        let mesh = self.mesh_of(hit.piece)?;
         let [a, b, c] = triangle.map(|corner| positions[corner as usize]);
         let (ab, ac, ap) = (b - a, c - a, hit.point - a);
         let (d00, d01, d11) = (ab.dot(ab), ab.dot(ac), ac.dot(ac));
@@ -304,7 +389,7 @@ impl ClothLayer {
             .cloths
             .iter()
             .filter(|(id, _)| !(unlocked_only && self.locked.contains(id)))
-            .map(|(id, cloth)| (*id, cloth.positions.as_slice(), cloth.triangles.as_slice()))
+            .map(|(id, cloth)| (*id, cloth.positions(), cloth.triangles()))
             .collect();
         pick_cloth(&cloths, ray)
     }

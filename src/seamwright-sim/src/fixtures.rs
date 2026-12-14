@@ -18,7 +18,7 @@ use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::{Document, KindId, ObjectId, ParamName, ParamValues, Value};
 
 use crate::sim_mod::register_document;
-use crate::{FlatMeshes, SimControl, SimMod, piece_cloths};
+use crate::{FlatMeshes, PieceCloth, SimControl, SimMod, piece_cloths};
 
 /// Registers the simulation section and kinds, and one command per kind that inserts an object
 /// with the given values, standing in for the simulation mod.
@@ -324,6 +324,15 @@ pub(crate) fn draped_piece() -> (Session, ObjectId, ObjectId, ObjectId) {
         DVec3::new(7.0, 8.0, 9.0),
     );
     (session, piece, cloth, pin)
+}
+
+/// The positions each cloth of `cloths` holds itself, world millimetres, in the order of `cloths`:
+/// what `pin_places` takes to place pins over the cloths as they are stored.
+pub(crate) fn stored_positions(cloths: &[PieceCloth]) -> Vec<&[DVec3]> {
+    cloths
+        .iter()
+        .map(|cloth| cloth.positions.as_slice())
+        .collect()
 }
 
 /// The bit pattern of every component of `vectors`, x then y then z of each in order: two lists

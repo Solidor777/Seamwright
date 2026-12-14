@@ -240,7 +240,7 @@ fn a_right_click_on_a_piece_selects_it_and_offers_reset_cloth() {
 #[test]
 fn reset_cloth_from_the_menu_flattens_a_draped_piece() {
     let mut shell = shell_with_piece();
-    let flat = drawn_cloths(&shell)[0].positions.clone();
+    let flat = drawn_cloths(&shell)[0].positions().to_vec();
     shell.run_command(CMD_SIMULATE);
     let handle = shell.app().session().active().unwrap();
     let bound = Instant::now() + Duration::from_secs(WAIT_BOUND_S);
@@ -255,12 +255,12 @@ fn reset_cloth_from_the_menu_flattens_a_draped_piece() {
     }
     shell.run_command(CMD_SIMULATE);
     shell.select(&[]);
-    let draped = drawn_cloths(&shell)[0].positions.clone();
+    let draped = drawn_cloths(&shell)[0].positions().to_vec();
     assert_ne!(draped, flat);
     let at = shell.view3d_point(centre_of(&drawn_cloths(&shell)[0]));
     shell.right_click_view3d(at);
     shell.click("Reset Cloth");
-    assert_eq!(drawn_cloths(&shell)[0].positions, flat);
+    assert_eq!(drawn_cloths(&shell)[0].positions(), flat);
 }
 
 /// With no piece in the document, Reset Cloth is in the menu but off.

@@ -17,7 +17,7 @@ pub use gizmo::{
 };
 pub use gpu::{
     DEPTH_FORMAT, MESH_TOLERANCE_MM, PIN_RADIUS_MM, SceneCloth, SceneLine, ScenePin, SceneSolid,
-    View3dRenderer, View3dScene,
+    SharedPositions, SharedTriangles, View3dRenderer, View3dScene,
 };
 pub use navigate::{
     GizmoAxes, ORBIT_RADIANS_PER_POINT, PivotMode, TILT_LIMIT, bounding_sphere, frame, orbit,

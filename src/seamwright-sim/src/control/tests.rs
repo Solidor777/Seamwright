@@ -17,7 +17,8 @@ use seamwright_doc::{GestureId, KindId, ObjectId, ParamName, ParamValues, Value}
 
 use super::CMD_SIMULATE;
 use crate::fixtures::{
-    add_pin, add_rectangle, document, run, select, sim_session, snapshot, try_run, undo_len,
+    add_pin, add_rectangle, document, run, select, sim_session, snapshot, stored_positions,
+    try_run, undo_len,
 };
 use crate::sim_mod::MSG_NO_PIECE;
 use crate::{FlatMeshes, SimControl, SimMode, flat_positions, piece_cloths, pin_places};
@@ -232,7 +233,7 @@ fn simulate_off_with_every_vertex_pinned_records_one_step_with_the_cloth_at_its_
     let document_ref = document(&session);
     let geometry = PatternGeometry::build(document_ref);
     let cloths = piece_cloths(document_ref, &geometry, &mut FlatMeshes::new());
-    let placed = pin_places(document_ref, &cloths);
+    let placed = pin_places(document_ref, &cloths, &stored_positions(&cloths));
     assert_eq!(placed.len(), cloths[0].mesh.vertices.len());
     for pin in placed {
         assert!(

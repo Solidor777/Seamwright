@@ -205,10 +205,13 @@ pub(crate) fn resolve(
     ))
 }
 
-/// Where every pin of `document` pulls to and the spot it holds, for the cloth positions in
-/// `cloths`, in object order. A pin whose cloth or target has no cloth in `cloths` is left out.
-/// The place is the one the solver starts a step with: a cloth target's triangle moved off its
-/// front by the collision thickness, then raised to the thickness above the floor.
+/// Where every pin of `document` pulls to and the spot it holds, in object order, for the cloths
+/// `cloths` drawn at `positions`: `positions[i]` holds the world position of each mesh vertex of
+/// `cloths[i]`, millimetres. The positions a cloth holds itself are not read, so a caller places
+/// pins over a running cloth without copying its positions into a cloth. A pin whose cloth or
+/// target has no cloth in `cloths` is left out. The place is the one the solver starts a step
+/// with: a cloth target's triangle moved off its front by the collision thickness, then raised to
+/// the thickness above the floor.
 ///
 /// # Examples
 ///
@@ -216,9 +219,13 @@ pub(crate) fn resolve(
 /// use seamwright_doc::Document;
 /// use seamwright_sim::pin_places;
 ///
-/// assert!(pin_places(&Document::new(), &[]).is_empty());
+/// assert!(pin_places(&Document::new(), &[], &[]).is_empty());
 /// ```
-pub fn pin_places(document: &Document, cloths: &[PieceCloth]) -> Vec<PlacedPin> {
+pub fn pin_places(
+    document: &Document,
+    cloths: &[PieceCloth],
+    positions: &[&[DVec3]],
+) -> Vec<PlacedPin> {
     let thickness_mm = COTTON.thickness_m * MM_PER_M;
     document
         .objects_of_kind(&ClothKinds::new().pin)
@@ -228,13 +235,13 @@ pub fn pin_places(document: &Document, cloths: &[PieceCloth]) -> Vec<PlacedPin> 
             let place = goal_place(
                 &pin.goal,
                 1.0,
-                |piece, vertex| cloths[piece].positions[vertex as usize],
+                |piece, vertex| positions[piece][vertex as usize],
                 thickness_mm,
             );
             Some(PlacedPin {
                 pin: object.id(),
                 place,
-                spot: cloths[held].positions[pin.vertex as usize],
+                spot: positions[held][pin.vertex as usize],
             })
         })
         .collect()

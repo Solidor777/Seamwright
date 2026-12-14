@@ -124,11 +124,7 @@ fn cloth_covers_the_cube_top(shell: &Shell, piece: ObjectId) -> bool {
     let ray = camera.ray(pixel, viewport);
     let (scene, _) = shell.app().view3d_drawn().unwrap();
     let cloth = &scene.cloths[0];
-    let drawn = [(
-        piece,
-        cloth.positions.as_slice(),
-        cloth.triangles.as_slice(),
-    )];
+    let drawn = [(piece, cloth.positions(), cloth.triangles())];
     let cloth_hit = pick_cloth(&drawn, &ray).map(|hit| hit.distance);
     let solid_hit = scene
         .solids

@@ -2,6 +2,7 @@
 //! Tests of the cloth layer in the 3D view: what is drawn for a piece and a pin, what a click
 //! picks and what a running cloth shows.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use egui::Pos2;
@@ -45,8 +46,8 @@ pub(super) fn drawn_cloths(shell: &Shell) -> Vec<SceneCloth> {
 
 /// The middle of the bounds of the vertices of `cloth`, in millimetres.
 pub(super) fn centre_of(cloth: &SceneCloth) -> DVec3 {
-    let low = cloth.positions.iter().fold(DVec3::MAX, |a, b| a.min(*b));
-    let high = cloth.positions.iter().fold(DVec3::MIN, |a, b| a.max(*b));
+    let low = cloth.positions().iter().fold(DVec3::MAX, |a, b| a.min(*b));
+    let high = cloth.positions().iter().fold(DVec3::MIN, |a, b| a.max(*b));
     (low + high) / 2.0
 }
 
@@ -60,10 +61,10 @@ fn inside(point: Pos2, [a, b, c]: [Pos2; 3]) -> bool {
 /// Whether a triangle of the drawn cloth covers the screen position `at`.
 fn covered(shell: &Shell, at: Pos2) -> bool {
     drawn_cloths(shell).iter().any(|cloth| {
-        cloth.triangles.iter().any(|triangle| {
+        cloth.triangles().iter().any(|triangle| {
             inside(
                 at,
-                triangle.map(|i| shell.view3d_point(cloth.positions[i as usize])),
+                triangle.map(|i| shell.view3d_point(cloth.positions()[i as usize])),
             )
         })
     })
@@ -78,7 +79,7 @@ fn a_new_piece_shows_as_flat_cloth_facing_the_front_camera() {
     assert_eq!(cloths.len(), 1);
     assert!(
         cloths[0]
-            .positions
+            .positions()
             .iter()
             .all(|p| (p.z - 300.0).abs() < 1e-9)
     );
@@ -167,12 +168,12 @@ fn a_cube_in_front_of_a_piece_is_picked_first() {
     assert_eq!(selected(&shell), vec![piece]);
 }
 
-/// With Simulate on, the cloth is drawn at the positions of the snapshot the view read, and
-/// those positions are not the flat ones.
+/// With Simulate on, the cloth is drawn from the positions of the snapshot the view read
+/// themselves, not from a copy of them, and those positions are not the flat ones.
 #[test]
-fn a_running_piece_is_drawn_at_its_snapshot_positions() {
+fn a_running_piece_is_drawn_from_the_snapshots_positions() {
     let mut shell = shell_with_piece();
-    let flat = drawn_cloths(&shell)[0].positions.clone();
+    let flat = drawn_cloths(&shell)[0].positions().to_vec();
     shell.run(CMD_SIMULATE, ParamValues::new());
     let bound = Instant::now() + Duration::from_secs(WAIT_BOUND_S);
     let (drawn, snapshot) = loop {
@@ -181,14 +182,32 @@ fn a_running_piece_is_drawn_at_its_snapshot_positions() {
         if let Some(snapshot) = snapshot
             && snapshot.steps > 0
         {
-            break (scene.cloths[0].positions.clone(), snapshot);
+            break (scene.cloths[0].clone(), snapshot);
         }
         assert!(Instant::now() < bound, "no step was drawn within the bound");
         std::thread::sleep(Duration::from_millis(1));
     };
     shell.run(CMD_SIMULATE, ParamValues::new());
-    assert_eq!(drawn, snapshot.pieces[0].1);
-    assert_ne!(drawn, flat);
+    assert_eq!(drawn.positions().as_ptr(), snapshot.pieces[0].1.as_ptr());
+    assert_ne!(drawn.positions(), flat.as_slice());
+}
+
+/// A camera change rebuilds the scene and keeps the numbers of the solids and of the cloth.
+#[test]
+fn a_camera_change_keeps_the_numbers_of_the_solids_and_the_cloth() {
+    let mut shell = shell_with_piece();
+    add(&mut shell, "cube", dvec3(400.0, 0.0, 0.0), None);
+    let before = shell.app().view3d_drawn().unwrap().0;
+    let middle = shell.app().view3d_rect().unwrap().center();
+    shell.wheel_view3d(middle, 100.0);
+    let after = shell.app().view3d_drawn().unwrap().0;
+    assert!(!Arc::ptr_eq(&before, &after));
+    assert_eq!(after.solids_change, before.solids_change);
+    assert_eq!(
+        after.cloths[0].positions_change,
+        before.cloths[0].positions_change
+    );
+    assert_eq!(after.cloths[0].mesh_change, before.cloths[0].mesh_change);
 }
 
 /// The point `distance` millimetres from `target` toward the camera along the pointer ray
@@ -263,34 +282,80 @@ fn a_snapshot_of_another_mesh_is_not_drawn() {
         steps: 1,
     };
     let mut layer = ClothLayer::new();
-    let shorter = flat.positions[..flat.positions.len() - 1].to_vec();
-    let (cloths, ..) = layer.build(document, &nobody, Some(&snapshot(shorter)));
-    assert_eq!(cloths[0].positions, flat.positions);
-    let mut longer = flat.positions.clone();
+    let shorter = flat.positions()[..flat.positions().len() - 1].to_vec();
+    let (cloths, ..) = layer.build((1, document), &nobody, Some(&Arc::new(snapshot(shorter))));
+    assert_eq!(cloths[0].positions(), flat.positions());
+    let mut longer = flat.positions().to_vec();
     longer.push(DVec3::ZERO);
-    let (cloths, ..) = layer.build(document, &nobody, Some(&snapshot(longer)));
-    assert_eq!(cloths[0].positions, flat.positions);
-    let lifted: Vec<DVec3> = flat.positions.iter().map(|p| *p + DVec3::Y).collect();
-    let (cloths, ..) = layer.build(document, &nobody, Some(&snapshot(lifted.clone())));
-    assert_eq!(cloths[0].positions, lifted);
+    let (cloths, ..) = layer.build((1, document), &nobody, Some(&Arc::new(snapshot(longer))));
+    assert_eq!(cloths[0].positions(), flat.positions());
+    let lifted: Vec<DVec3> = flat.positions().iter().map(|p| *p + DVec3::Y).collect();
+    let (cloths, ..) = layer.build(
+        (1, document),
+        &nobody,
+        Some(&Arc::new(snapshot(lifted.clone()))),
+    );
+    assert_eq!(cloths[0].positions(), lifted);
 }
 
-/// A frame that rebuilds the scene of a piece records the parts of the cloth build one level
-/// below the cloth build, which sits one level below the scene scope. The new piece is the
-/// selection, so clearing the selection is the change that rebuilds the scene. Only the lines of
-/// the thread that marks the frame are read: tests that run beside this one draw shells of their
-/// own.
+/// A new snapshot gives the drawn cloth a new positions number and keeps its mesh number; the
+/// same snapshot again keeps both.
+#[test]
+fn a_new_snapshot_changes_only_the_positions_number() {
+    let shell = shell_with_piece();
+    let piece = the_piece(&shell);
+    let flat = drawn_cloths(&shell)[0].clone();
+    let open = shell.app().session().active_document().unwrap();
+    let document = open.editor().document();
+    let nobody = Selection::from_ids(Vec::<ObjectId>::new());
+    let snapshot = |positions: Vec<DVec3>| Snapshot {
+        pieces: vec![(piece, positions)],
+        settled: false,
+        time_s: 0.0,
+        steps: 1,
+    };
+    let lifted: Vec<DVec3> = flat.positions().iter().map(|p| *p + DVec3::Y).collect();
+    let mut layer = ClothLayer::new();
+    let first = Arc::new(snapshot(lifted.clone()));
+    let (a, ..) = layer.build((1, document), &nobody, Some(&first));
+    let (b, ..) = layer.build((1, document), &nobody, Some(&first));
+    let (c, ..) = layer.build((1, document), &nobody, Some(&Arc::new(snapshot(lifted))));
+    assert_eq!(
+        (b[0].positions_change, b[0].mesh_change),
+        (a[0].positions_change, a[0].mesh_change)
+    );
+    assert_ne!(c[0].positions_change, a[0].positions_change);
+    assert_eq!(c[0].mesh_change, a[0].mesh_change);
+}
+
+/// The layer builds afresh for another document handle at the same revision.
+#[test]
+fn another_document_at_the_same_revision_is_built_afresh() {
+    let shell = shell_with_piece();
+    let open = shell.app().session().active_document().unwrap();
+    let document = open.editor().document();
+    let nobody = Selection::from_ids(Vec::<ObjectId>::new());
+    let mut layer = ClothLayer::new();
+    let (a, ..) = layer.build((1, document), &nobody, None);
+    let (b, ..) = layer.build((2, document), &nobody, None);
+    assert_ne!(b[0].positions_change, a[0].positions_change);
+}
+
+/// A frame that rebuilds the scene of a piece after an edit records the parts of the cloth build
+/// one level below the cloth build, which sits one level below the scene scope. Adding a cube
+/// changes the document's revision, which is what makes the layer build the pattern geometry
+/// again. Only the lines of the thread that marks the frame are read: tests that run beside this
+/// one draw shells of their own.
 #[cfg(feature = "profile")]
 #[test]
 fn a_scene_build_records_the_parts_of_the_cloth_build() {
     let mut shell = shell_with_piece();
-    assert_eq!(selected(&shell), vec![the_piece(&shell)]);
     let session = seamwright_prof::start(seamwright_prof::SessionConfig {
         groups: Some(vec!["ui".to_owned()]),
         ..seamwright_prof::SessionConfig::default()
     });
     seamwright_prof::frame!();
-    shell.select(&[]);
+    add(&mut shell, "cube", dvec3(400.0, 0.0, 0.0), None);
     let text = session.finish().unwrap();
     let depth = |name: &str| {
         let head = format!("{name} ui ");

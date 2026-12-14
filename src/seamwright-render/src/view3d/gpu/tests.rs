@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests for the 3D renderer: drawing offscreen on a GPU adapter.
 
+use std::sync::Arc;
+
 use glam::{DMat3, DVec2, DVec3, dvec2, dvec3};
 use seamwright_doc::view::DisplayMode;
 use seamwright_geom::{Solid, SolidShape};
@@ -43,6 +45,7 @@ fn scene_of(solids: Vec<SceneSolid>) -> View3dScene {
 fn scene_in(display: DisplayMode, solids: Vec<SceneSolid>) -> View3dScene {
     View3dScene {
         solids,
+        solids_change: 1,
         cloths: Vec::new(),
         pins: Vec::new(),
         lines: Vec::new(),
@@ -285,6 +288,7 @@ fn the_gizmo_draws_over_the_solids() {
     let (drawing, middle) = move_gizmo(size);
     let scene = View3dScene {
         solids: vec![cube(false)],
+        solids_change: 1,
         cloths: Vec::new(),
         pins: Vec::new(),
         lines: Vec::new(),
@@ -390,6 +394,7 @@ fn the_grid_and_gizmo_draw_in_every_mode() {
         .iter()
         .map(|display| View3dScene {
             solids: vec![cube(false)],
+            solids_change: 1,
             cloths: Vec::new(),
             pins: Vec::new(),
             lines: Vec::new(),
@@ -416,13 +421,15 @@ fn square_cloth(selected: bool, flipped: bool) -> SceneCloth {
         vec![[0, 1, 2], [0, 2, 3]]
     };
     SceneCloth {
-        positions: vec![
+        positions: Arc::new(vec![
             dvec3(-200.0, 0.0, 0.0),
             dvec3(200.0, 0.0, 0.0),
             dvec3(200.0, 400.0, 0.0),
             dvec3(-200.0, 400.0, 0.0),
-        ],
-        triangles,
+        ]),
+        positions_change: 1,
+        triangles: Arc::new(triangles),
+        mesh_change: 1,
         selected,
     }
 }

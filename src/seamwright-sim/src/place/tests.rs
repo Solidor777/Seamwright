@@ -11,7 +11,7 @@ use seamwright_geom::SolidShape;
 
 use super::{above_floor, cloth_point, locate, pin_places};
 use crate::cloth::{FlatMeshes, PieceCloth, piece_cloths};
-use crate::fixtures::{add_rectangle, document, insert_sim, run, session};
+use crate::fixtures::{add_rectangle, document, insert_sim, run, session, stored_positions};
 use crate::mesh::{PieceMesh, PieceRings, mesh_rings};
 
 /// The mesh of a 100 by 60 millimetre rectangle at 20 millimetre particles.
@@ -141,7 +141,7 @@ fn a_space_pin_is_placed_at_its_point() {
         dvec3(10.0, 50.0, 20.0),
     );
     let cloths = cloths_of(&session);
-    let placed = pin_places(document(&session), &cloths);
+    let placed = pin_places(document(&session), &cloths, &stored_positions(&cloths));
     assert_eq!(placed.len(), 1);
     assert_eq!(placed[0].pin, pin);
     assert_eq!(placed[0].place, dvec3(10.0, 50.0, 20.0));
@@ -152,6 +152,35 @@ fn a_space_pin_is_placed_at_its_point() {
         .position(|v| *v == DVec2::ZERO)
         .unwrap();
     assert_eq!(placed[0].spot, cloths[0].positions[held]);
+}
+
+#[test]
+fn a_pin_is_placed_over_the_positions_it_is_given() {
+    // Pass: with the cloth's positions given 100 mm above the ones it stores, the spot of a pin is
+    // the given position of the held vertex.
+    let mut session = session();
+    let piece = add_rectangle(&mut session, 100.0, 60.0);
+    add_pin(
+        &mut session,
+        piece,
+        DVec2::ZERO,
+        None,
+        dvec3(10.0, 50.0, 20.0),
+    );
+    let cloths = cloths_of(&session);
+    let lifted: Vec<DVec3> = cloths[0]
+        .positions
+        .iter()
+        .map(|p| *p + dvec3(0.0, 100.0, 0.0))
+        .collect();
+    let placed = pin_places(document(&session), &cloths, &[lifted.as_slice()]);
+    let held = cloths[0]
+        .mesh
+        .vertices
+        .iter()
+        .position(|v| *v == DVec2::ZERO)
+        .unwrap();
+    assert_eq!(placed[0].spot, lifted[held]);
 }
 
 /// The id of the first primitive of the active document.
@@ -182,7 +211,7 @@ fn a_primitive_pin_is_placed_one_thickness_off_the_surface_and_moves_with_the_pr
     );
     let top = solid.position() + dvec3(0.0, radius * solid.scale(), 0.0);
     let cloths = cloths_of(&session);
-    let before = pin_places(document(&session), &cloths)[0].place;
+    let before = pin_places(document(&session), &cloths, &stored_positions(&cloths))[0].place;
     assert!(
         before.distance(top + dvec3(0.0, 2.0, 0.0)) < 1e-9,
         "{before} vs {top}"
@@ -199,7 +228,8 @@ fn a_primitive_pin_is_placed_one_thickness_off_the_surface_and_moves_with_the_pr
             ),
         ],
     );
-    let after = pin_places(document(&session), &cloths_of(&session))[0].place;
+    let moved = cloths_of(&session);
+    let after = pin_places(document(&session), &moved, &stored_positions(&moved))[0].place;
     assert!(after.distance(before + shift) < 1e-9, "{after} vs {before}");
 }
 
@@ -219,7 +249,7 @@ fn a_cloth_pin_is_placed_on_the_other_cloth_one_thickness_off_its_front() {
     let target_cloth = cloths.iter().find(|c| c.piece == target).unwrap();
     // A flat piece at rotation zero maps pattern (x, y) to its position plus (x, y, 0).
     let offset = target_cloth.positions[0] - target_cloth.mesh.vertices[0].extend(0.0);
-    let placed = pin_places(document(&session), &cloths);
+    let placed = pin_places(document(&session), &cloths, &stored_positions(&cloths));
     assert_eq!(placed.len(), 1);
     let expected = offset + dvec3(30.0, 20.0, 2.0);
     assert!(
@@ -240,6 +270,7 @@ fn a_pin_below_the_floor_is_placed_at_the_thickness() {
         None,
         dvec3(0.0, -50.0, 0.0),
     );
-    let placed = pin_places(document(&session), &cloths_of(&session));
+    let cloths = cloths_of(&session);
+    let placed = pin_places(document(&session), &cloths, &stored_positions(&cloths));
     assert_eq!(placed[0].place.y, 2.0);
 }

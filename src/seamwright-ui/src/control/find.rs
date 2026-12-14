@@ -114,7 +114,11 @@ fn world(ctx: &egui::Context, app: &ShellApp, spot: &Spot) -> Result<FoundPlace,
     let document = open.editor().document();
     let snapshot = app.sim().snapshot(handle);
     let mut cloth = ClothLayer::new();
-    cloth.build(document, open.selection(), snapshot.as_deref());
+    cloth.build(
+        (handle.raw(), document),
+        open.selection(),
+        snapshot.as_ref(),
+    );
     let target = match spot {
         Spot::World(at) => *at,
         Spot::Cloth(piece, anchor) => document

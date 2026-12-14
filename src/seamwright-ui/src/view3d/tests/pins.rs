@@ -478,7 +478,7 @@ fn a_pin_is_drawn_at_its_place_joined_to_its_spot() {
     add_pin_to(&mut shell, first, Some(second), aim.extend(0.0));
     shell.step();
     let cloths = drawn_cloths(&shell);
-    let [a, b, c] = cloths[1].triangles[0].map(|corner| cloths[1].positions[corner as usize]);
+    let [a, b, c] = cloths[1].triangles()[0].map(|corner| cloths[1].positions()[corner as usize]);
     let front = (b - a).cross(c - a).normalize();
     let thickness_mm = COTTON.thickness_m * 1000.0;
     let place = centre_of(&cloths[1]) + front * thickness_mm;
@@ -570,7 +570,7 @@ fn a_pin_added_while_simulating_pulls_its_spot_to_the_pin() {
     let mut shell = hanging_shell();
     wait_until(&mut shell, |drawn| drawn.steps > 0, "no step was drawn");
     let low = drawn_cloths(&shell)[0]
-        .positions
+        .positions()
         .iter()
         .fold(DVec3::MAX, |a, b| a.min(*b));
     click_world(&mut shell, low + dvec3(30.0, 100.0, 0.0));

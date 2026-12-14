@@ -10,6 +10,7 @@
 //! not need a GPU. The Transform tool is a toggle command and its mode a choice among three
 //! commands; both are kept in `View3dShared`.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use seamwright_cmd::builtin::{
@@ -57,6 +58,16 @@ pub(crate) use commands::{
     CMD_TOGGLE_MOVE_SNAP, CMD_TOGGLE_SCALE_SNAP, CMD_TOGGLE_TURN_SNAP, camera_command,
 };
 use view::View3dView;
+
+/// The next number of `next_number`.
+static NEXT_NUMBER: AtomicU64 = AtomicU64::new(1);
+
+/// A number no earlier call in this process returned, starting at 1. Scene generations and the
+/// change numbers of a scene's parts come from this one count, so two of them are equal only
+/// when they name the same thing.
+fn next_number() -> u64 {
+    NEXT_NUMBER.fetch_add(1, Ordering::Relaxed)
+}
 
 /// The id of the 3D view panel.
 pub(crate) const PANEL_VIEW3D: &str = "view3d.main";
