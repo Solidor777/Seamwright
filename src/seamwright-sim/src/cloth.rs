@@ -180,7 +180,7 @@ pub fn piece_cloths(
     geometry: &PatternGeometry,
     meshes: &mut FlatMeshes,
 ) -> Vec<PieceCloth> {
-    seamwright_prof::scope!(crate::prof::SIM, "sim.cloths");
+    seamwright_prof::scope!(crate::prof::SIM, "sim.piece_cloths");
     let mut stored: HashMap<ObjectId, (ObjectId, ClothView)> = HashMap::new();
     for object in document.objects_of_kind(&ClothKinds::new().cloth) {
         if let Ok(view) = ClothView::read(object) {

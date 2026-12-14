@@ -739,7 +739,7 @@ impl View3dRenderer {
     /// Draws what [`View3dRenderer::paint`] draws and times it on the GPU with `timer`: the
     /// scope `view3d.paint` around all of it and, inside, `view3d.solids` (the solids and
     /// pins), `view3d.cloth`, `view3d.lines` (the wireframe edges, the lines and the ground
-    /// grid) and `view3d.gizmo`.
+    /// grid) and `view3d.gizmo_draw`.
     ///
     /// # Examples
     ///
@@ -762,7 +762,7 @@ impl View3dRenderer {
         /// The GPU scope of the wireframe edges, the lines and the ground grid.
         static LINES: Site = Site::new("view3d.lines");
         /// The GPU scope of the gizmo.
-        static GIZMO: Site = Site::new("view3d.gizmo");
+        static GIZMO: Site = Site::new("view3d.gizmo_draw");
         pass.set_bind_group(0, &self.bind_group, &[]);
         let all = timer.scope(pass, &PAINT);
         let part = timer.scope(pass, &SOLIDS);

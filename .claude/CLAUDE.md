@@ -53,6 +53,9 @@ pnpm gate:push
 | `pnpm docs:check-rust-examples` | push | a documented function lacks a usage example |
 | `cargo build --release` | push | the release build fails |
 | `pnpm lint:binary-size` | push | the release binary passes its size budget |
+| `pnpm lint:profile-compiled-out` | push | the release binary holds the name of a scope timer or the first line of a profile file |
+| `cargo clippy --all-targets --features seamwright/profile -- -D warnings -D missing-docs -D clippy::missing-docs-in-private-items` | push | clippy reports a warning, or an item lacks a doc comment, in the build that records scope timers |
+| `cargo test --all --features seamwright/profile` | push | a test fails in the build that records scope timers |
 
 - Run every cargo build, test, clippy and doc command as `node scripts/limited-cargo.mjs cargo <args>`. It limits compile jobs and test threads to the idle processors, at most half of the machine; a `-j` or `--test-threads` you give wins. `pnpm gate:commit` and `pnpm gate:push` do this on a developer machine; CI runs plain cargo.
 - Gates are retroactive. Nothing is grandfathered: a violation already in the tree is a defect to fix, not a precedent.

@@ -46,7 +46,7 @@ fn a_window_frame_records_the_interface_tree() {
     assert_eq!(lines[1], "  interface ui 3");
     let draw = at("    draw ui 3");
     let dock = at("      dock ui 3");
-    let canvas = at("        panel.canvas.pattern ui 3");
+    let canvas = at("        panel_draw.canvas.pattern ui 3");
     let answers = at("    answers ui 3");
     assert!(draw < dock && dock < canvas && canvas < answers);
     at("      menu_bar ui 3");

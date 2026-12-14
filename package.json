@@ -21,6 +21,7 @@
     "docs:api:rust": "node scripts/cargo-doc-strict.mjs",
     "docs:check-rust-examples": "node scripts/cargo-doc-strict.mjs examples",
     "lint:binary-size": "node scripts/check-binary-size.mjs",
+    "lint:profile-compiled-out": "node scripts/check-profile-compiled-out.mjs",
     "lint:doc-sync": "node scripts/check-doc-sync.mjs",
     "lint:debug-code": "node scripts/check-debug-code.mjs",
     "lint:test-seams": "node scripts/check-test-seams.mjs",

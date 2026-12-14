@@ -67,3 +67,6 @@ jobs:
       - run: pnpm docs:check-rust-examples
       - run: cargo build --release
       - run: pnpm lint:binary-size
+      - run: pnpm lint:profile-compiled-out
+      - run: cargo clippy --all-targets --features seamwright/profile -- -D warnings -D missing-docs -D clippy::missing-docs-in-private-items
+      - run: cargo test --all --features seamwright/profile

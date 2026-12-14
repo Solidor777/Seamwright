@@ -172,3 +172,21 @@ workflow = "ci.yml"
 job = "rust"
 command = "pnpm lint:binary-size"
 tier = "push"
+
+[[gate]]
+workflow = "ci.yml"
+job = "rust"
+command = "pnpm lint:profile-compiled-out"
+tier = "push"
+
+[[gate]]
+workflow = "ci.yml"
+job = "rust"
+command = "cargo clippy --all-targets --features seamwright/profile -- -D warnings -D missing-docs -D clippy::missing-docs-in-private-items"
+tier = "push"
+
+[[gate]]
+workflow = "ci.yml"
+job = "rust"
+command = "cargo test --all --features seamwright/profile"
+tier = "push"
