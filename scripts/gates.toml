@@ -171,13 +171,6 @@ reason = "Installs the workspace's node dependencies every later step imports."
 [[gate]]
 workflow = "ci.yml"
 job = "rust-release"
-command = "sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers"
-tier = "setup"
-reason = "Installs the Mesa software Vulkan driver so the renderer tests find a GPU adapter on Linux runners."
-
-[[gate]]
-workflow = "ci.yml"
-job = "rust-release"
 command = "cargo build --release"
 tier = "push"
 
