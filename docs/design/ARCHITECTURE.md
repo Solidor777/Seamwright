@@ -24,6 +24,7 @@ Out of scope (Approved):
 5. **Cross-platform.** Every crate builds and passes tests on Windows, macOS and Linux in CI.
 6. **Clean provenance.** Every ported file keeps its original copyright and licence header and has an entry in the provenance list. The commercial reference program is studied only through its public manual and its file format; none of its code, text, icons or layouts enter the repository.
 7. **Units.** Lengths are stored in millimetres as 64-bit floats. Angles are stored in radians. Simulation uses SI units (metres, kilograms, seconds) and converts at its boundary. Every physical value in a file or panel states its unit.
+8. **Parallel loops do not change results.** A parallel loop's result does not depend on the number of workers: each task writes only slots that belong to its own items, and whatever is added together is added afterwards by one thread in the order of the items. Each parallel loop has a test that runs it in pools of one, two and seven threads and compares the results bit for bit.
 
 ## 3. Licence and provenance (Approved)
 
@@ -158,6 +159,7 @@ Seamwright has its own renderer: a line and fill renderer for the 2D canvas, and
 | Native file dialogs | rfd | current |
 | Log output | tracing-subscriber | current minor |
 | The interface toolkit's own timers as `tracing` spans, in the build with the feature `profile` only | profiling | 1 |
+| Splitting work into tasks on a pool of worker threads | rayon | 1 |
 | Recycle bin, for files the program retires | trash | current major |
 | Simulated input and pictures for the control layer (its plugin only, without its own network server) | egui_inspection | 0.37 |
 | MCP server for the control layer (server and local web transport only; default features off) | rmcp | 3 |
@@ -197,3 +199,14 @@ Each crate is added at the task that first needs it. No other dependency is adde
 - The window draws at most as many frames a second as the frame rate cap of the preferences allows: 60 by default, from 10 to 1000. The wait for the cap comes before the frame's mark and is not part of the frame's work. A frame whose work takes longer than a sixtieth of a second on an otherwise idle machine is a red flag to investigate with a profile.
 - A build without the feature holds no timer: the timer types have no size and the functions are empty. `pnpm lint:profile-compiled-out` searches the shipping binary for the tag the timer macros put in front of every group and scope name, and for the first line of a profile file.
 - A profile is read as text (its summary and its slowest frames come first) or opened in the page under `tools/profile-viewer/`. The page is not part of the program, uses no library and fetches nothing.
+
+## 18. Threads and tasks (Approved under the owner's delegation; the owner has not read it)
+
+- The threads the program starts:
+  - The window thread: the operating system's events, the interface pass, every document edit and the painting.
+  - `seamwright-sim`, one for each document with a run on, started by `Worker::start`. It owns its `Solver` and never touches a document.
+  - `seamwright-mcp`, started by the MCP server's `start_limited` while remote control is on. It serves the control layer to other programs.
+  - `file-picker`, started by the executable's `run_on_thread` for as long as a native file dialog is open.
+- Work is split into tasks on `rayon`'s global pool, with its default number of threads (the machine's logical processors). The program has one pool. A loop is split with `rayon`'s parallel iterators or `join`.
+- A task never takes a lock that the thread waiting for it holds, never reads a file, and waits for another task only through `rayon`'s `join` and scopes.
+- A parallel loop is one scope timer on the thread that asked for it. Code that runs in a task opens no scope timer.

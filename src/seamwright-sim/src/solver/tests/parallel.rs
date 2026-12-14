@@ -8,7 +8,7 @@ use seamwright_doc::cloth::DEFAULT_PIN_STRENGTH_N_M;
 use super::{cotton_solver, piece, rectangle};
 use crate::contact::penalty;
 use crate::fabric::COTTON;
-use crate::fixtures::vector_bits;
+use crate::fixtures::{in_pools, vector_bits};
 use crate::linear::BlockMatrix;
 use crate::mesh::PieceMesh;
 use crate::place::locate;
@@ -221,4 +221,17 @@ fn assembly_matches_the_element_loop_when_a_degenerate_triangle_is_dropped() {
     assert_eq!(solver.membrane_slots.len(), 1);
     assert_eq!(vector_bits(&gradient), vector_bits(&want_gradient));
     assert_eq!(matrix.entry_bits(), want_matrix.entry_bits());
+}
+
+#[test]
+fn assembly_gives_the_same_bits_in_pools_of_one_two_and_seven_threads() {
+    // Pass: the gradient and the Newton matrix of the oracle scene are equal bit for bit whether
+    // the assembly's tasks run in a pool of one, two or seven threads.
+    let runs = in_pools(|| {
+        let mut solver = oracle_scene();
+        let data = solver.step_data();
+        let (gradient, matrix) = solver.assemble(&deformed(&data), &data);
+        (vector_bits(&gradient), matrix.entry_bits())
+    });
+    assert!(runs.iter().all(|run| *run == runs[0]));
 }

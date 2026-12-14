@@ -12,6 +12,7 @@ seamwright-geom = { path = "../seamwright-geom" }
 seamwright-doc = { path = "../seamwright-doc" }
 seamwright-cmd = { path = "../seamwright-cmd" }
 glam = { workspace = true }
+rayon = { workspace = true }
 spade = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }

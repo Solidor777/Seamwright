@@ -13,13 +13,15 @@
 //! linear solve is the preconditioned conjugate gradient of `linear`.
 //!
 //! Units: the scene arrives in millimetres, the solver works in metres, kilograms and seconds, and
-//! positions leave in millimetres. Nothing inside a step is random or threaded and every loop runs
-//! in a fixed order, so equal scenes give bit-equal positions.
+//! positions leave in millimetres. Nothing inside a step is random. A loop that runs in tasks writes
+//! one slot per item, and one thread adds the slots in item order, so equal scenes give bit-equal
+//! positions for any number of worker threads.
 
 use std::ops::Range;
 use std::sync::Arc;
 
 use glam::{DMat3, DVec2, DVec3};
+use rayon::prelude::*;
 use seamwright_doc::ObjectId;
 use seamwright_geom::Solid;
 
@@ -69,6 +71,9 @@ const ARMIJO: f64 = 1e-4;
 
 /// The most times the line search halves its step.
 const MAX_HALVINGS: usize = 12;
+
+/// The fewest triangles one task of the membrane loop gets.
+const MEMBRANES_PER_TASK: usize = 256;
 
 /// Metres per millimetre.
 const M_PER_MM: f64 = 1e-3;
@@ -892,11 +897,13 @@ impl Solver {
             seamwright_prof::scope!(SIM, "assemble.membrane");
             {
                 seamwright_prof::scope!(SIM, "membrane.compute");
-                for (terms, (triangle, membrane)) in
-                    self.membrane_terms.iter_mut().zip(&self.membranes)
-                {
-                    *terms = membrane_terms(membrane, triangle.map(|v| x[v as usize]));
-                }
+                self.membranes
+                    .par_iter()
+                    .zip(self.membrane_terms.par_iter_mut())
+                    .with_min_len(MEMBRANES_PER_TASK)
+                    .for_each(|((triangle, membrane), terms)| {
+                        *terms = membrane_terms(membrane, triangle.map(|v| x[v as usize]));
+                    });
             }
             {
                 // Added in triangle order, corner by corner, so every sum has its terms in one

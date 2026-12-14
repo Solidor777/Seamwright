@@ -33,6 +33,7 @@ hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 log = "0.4"
 profiling = { version = "1.0", default-features = false, features = ["profile-with-tracing"] }
+rayon = "1"
 rmcp = { version = "3", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rfd = "0.18"
 serde = { version = "1", features = ["derive"] }
