@@ -271,3 +271,21 @@ Read from these numbers:
 - The build with loops in tasks moves with the load of the machine, the one-thread build does not: the "after" runs of one scene differ by up to a quarter.
 - Adding by destination: `membrane.add` is 0.125 and 0.136 of `assemble` in the large scene (0.090 and 0.094 before), below 1/5: not built.
 - Sweeps by levels: the large scene's levels hold 21.0 rows on average, forward and backward, below 256: not built.
+
+### Preconditioner over a colouring
+
+The condition held: the sweeps by levels are not built, and after the loops moved into tasks `linear.precondition` is 0.357 and 0.360 of `solver.step` in the large scene (0.181 and 0.185 before), above 1/4. The preconditioner was built in a commit of its own: a greedy colouring in row order, built once with the solver, and the two sweeps taken colour by colour with the rows of a colour in tasks (256 rows a task). Every solver test passed with it. The tests that pinned the sweeps in row order, and the one that read the row lists it replaced, were exchanged for tests of the colouring.
+
+Three builds ran in turn on the large scene, three runs each: the sweeps in row order, the colour sweeps in tasks, and the colour sweeps with the task size set so high that they run on one thread. Other programs used 9.5 to 10.3 processors, and no run reached 150 steps in its time, so the sums are over the first 70 steps. One run in row order reached 32 steps and is left out.
+
+| First 70 steps of the large scene | Row order | Colours, in tasks | Colours, one thread |
+|---|---|---|---|
+| `solver.step`, ms | 9,524 and 11,545 | 20,021 to 26,159 | 10,639 to 15,702 |
+| `linear.precondition`, ms | 2,480 and 3,230 | 13,733 to 20,009 | 3,489 to 5,170 |
+| Calls of `linear.precondition` | 2,362 | 2,279 | 2,279 |
+| Conjugate gradient iterations a solve | 16.9 | 16.3 | 16.3 |
+| Shortest single call in a run, ms | 0.33 to 0.40 | 0.76 to 0.92 | 0.51 to 0.54 |
+
+In the small scene the shortest single call is 0.026 ms in row order and 0.039 ms over the colours.
+
+The rule was to keep it only if the large scene's step is at least a fifth faster. It is slower: a solve needs about 4 percent fewer iterations, but one call costs half again as much on one thread and more than twice as much in tasks, at its shortest and on a loaded machine alike. Inferred, not measured: the rows of a colour lie spread over the whole vector, so a sweep no longer walks memory in order, and a call hands work to the pool twice for each colour for a few tens of microseconds of work. Reverted. The roadmap carries a line to weigh the method again with the GPU solver, where rows of a colour run side by side at no such cost.
