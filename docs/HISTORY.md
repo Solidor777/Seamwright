@@ -165,3 +165,14 @@
 - Condensed the Properties and Transform panels: the unit list shows the unit in use, a property with only a checkbox has no heading, a first property named like the kind has none, rows nobody can edit are left out, point, 3D point and rotation fields show bare numbers, and in the Transform panel X and Y share a line and W and H the next.
 - Let the toolbar wrap, kept wrapped property fields from overlapping the next row, and kept the second column of a tool grid inside its pane.
 - Wrote the panel rule in the architecture document and updated the interface skill.
+
+## 2026-12-13 — Scope timers and the profile viewer
+
+- Added the crate `seamwright-prof`: `group!`, `scope!` and `frame!` declare named, nested, grouped scope timers. With the Cargo feature `profile` a session records them per thread and per frame and writes a text profile (format 1: a summary, the slowest frames, a line a frame, names, threads, spans); without the feature the timer types have no size and the functions are empty.
+- Wrapped the frame loop and its stages, the panels, the preparation and painting of the canvas and the 3D view, commands and their edit rules, saving and loading, piece meshing, the cloth worker and the parts of a solver step in scopes of the groups `ui`, `render`, `cmd`, `io`, `mesh` and `sim`.
+- Added GPU timing of the program's own draw calls (`GpuTimer` in the render crate: timestamp queries read back in a later frame) as the `gpu` track of a profile; the header of a profile says when the device cannot time.
+- Made the executable start a session from `SEAMWRIGHT_PROFILE` and `SEAMWRIGHT_PROFILE_OUT`, write the file after the window closes, and write what is recorded so far from the panic hook.
+- Added the page `tools/profile-viewer/`: it reads a profile file and shows a strip of the frames, a track for each thread with its nested spans, the scope table of the run or of one frame, and one scope's time over the frames. It uses no library and fetches nothing.
+- Added the gate `pnpm lint:profile-compiled-out` and the clippy and test runs with the feature on, and brought `tools/` under the comment, licence-header, debug-code and script-test gates.
+- Measured a drape run of 190 s with every group on: 826,554 spans, a file of 21.9 MB, 75 ns for a recorded scope, 2.5 ns for a scope of a group that is off, no cost in a build without the feature. Set the default span budget to 2,000,000 spans (48 MB) from that run.
+- Wrote the timing section of the architecture document, the rule on timing questions in the project rules, the skill `seamwright-codebase-prof`, and updated the core, command, document, simulation, render and interface skills.

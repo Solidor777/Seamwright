@@ -1,5 +1,7 @@
 {
   "src/": "seamwright-codebase-core",
+  "src/seamwright-prof/": "seamwright-codebase-prof",
+  "tools/profile-viewer/": "seamwright-codebase-prof",
   "src/seamwright-geom/": "seamwright-codebase-geom",
   "src/seamwright-doc/": "seamwright-codebase-doc",
   "src/seamwright-cmd/": "seamwright-codebase-cmd",

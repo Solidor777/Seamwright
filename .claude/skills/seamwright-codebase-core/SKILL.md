@@ -31,6 +31,7 @@ This skill holds what a session would otherwise re-learn. It does not repeat the
 8. Source files never name proprietary software.
 9. A command never declares what kind of edit it made. Derived stored data (the cloth) is kept in step by an after-edit rule that reads the edit from the transaction and runs inside every command edit.
 10. Anything that runs beside the interface (the cloth worker) never edits a document. Its result is written by the document's pending edit, which the session calls before the next command's first edit, so a command always sees the run's result.
+11. Scope timers stay in the source and are compiled out of every build without the Cargo feature `profile`. A timing question is answered with a profile (`seamwright-codebase-prof`).
 
 ## Crate map
 
@@ -38,6 +39,7 @@ The architecture document's crate table is the plan. This table records what exi
 
 | Directory | Crate | State | Owning skill |
 |---|---|---|---|
+| `src/seamwright-prof/`, `tools/profile-viewer/` | `seamwright-prof`, and the page that shows a profile | scope timers (`group!`, `scope!`, `frame!`) recorded per thread and per frame in a build with the Cargo feature `profile` and compiled out of every other build, the text profile file, the viewer page | `seamwright-codebase-prof` |
 | `src/seamwright-geom/` | `seamwright-geom` | curves, paths, offsets, intersection, side starts, fitting, reduction, triangulation, the 3D solids (cone, cuboid, capsule, sphere) | `seamwright-codebase-geom` |
 | `src/seamwright-doc/` | `seamwright-doc` | document model, undo history, schema, messages, native format, fragments, the pattern model and its headless measurement, 3D point and rotation values, property groups, the scene module (the four primitive kinds, `solid_of`, the named-view kind), the view state (`view` module: the seven cameras, their poses, the display mode) and its entry in the project file, the cloth module (stored cloth and pins, the load check that drops a stale cloth) | `seamwright-codebase-doc` |
 | `src/seamwright-cmd/` | `seamwright-cmd` | registries, mod interface, session, clipboard, built-in document mod (with the shared delete and its per-kind delete rules), pattern mod (creation, internal shapes, point and curve editing, delete rule, selection and lock, transforms, guides, copy and paste, drawing tools), scene mod (primitives, `scene.transform`, named views), after-edit rules and pending edits, the `control` module (control requests and answers, the call channel `ControlHandle` and `ControlQueue`, the JSON forms, the `RemoteServer` trait; `references/control-layer.md`) | `seamwright-codebase-cmd` |

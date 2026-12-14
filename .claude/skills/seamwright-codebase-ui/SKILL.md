@@ -48,6 +48,7 @@ Files by subject in `src/seamwright-ui/src/`: `app` (`ShellApp`, `ShellConfig`, 
 - **Folders, settings and the shell bus.** `AppDirs` resolves the per-user `config` and `data` folders; `SettingsFile` reads and writes the small JSON files in them. A shell command pushes a `ShellRequest` onto `ShellBus`, which `ShellApp::frame` drains after the panel effects (`references/lifecycle.md`).
 - **The executable's log.** `logging::open_log` and `logging::init`, and the Windows release console setting, are in `references/executable.md`.
 - **What this crate calls.** Every other library crate of the workspace, the toolkit (`eframe`, `egui`, `egui_tiles`), `glam`, `serde`, `serde_json`, `thiserror` and `tracing`. `rfd` and `tracing-subscriber` belong to the executable, not to this crate.
+- **Scope timers.** `ShellWindow::ui` marks the frame (`frame!`); `ShellApp::frame` is the scope `interface` with a scope per stage, `prof::panel_scope` times each panel, and the paint callbacks are `render` scopes. The executable starts the session (`start_from_env`). Prof skill.
 
 ## Invariants
 

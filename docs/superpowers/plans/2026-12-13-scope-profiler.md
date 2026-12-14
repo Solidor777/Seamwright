@@ -125,7 +125,7 @@ frame 212 21.400
   - `seamwright_prof::frame!()` calls `mark_frame()`.
   - `pub const ENABLED: bool`
   - `pub struct Group` with `pub const fn new(name: &'static str) -> Group`; `pub struct Site` with `pub const fn new(name: &'static str) -> Site`; `pub struct ScopeGuard` with `pub fn enter(group: &'static Group, site: &'static Site) -> ScopeGuard`.
-  - `pub struct SessionConfig { pub groups: Option<Vec<String>>, pub output: Option<PathBuf>, pub span_budget: usize }` with `pub fn from_env() -> SessionConfig` and `Default` (all groups, no file, `DEFAULT_SPAN_BUDGET`).
+  - `pub struct SessionConfig { pub groups: Option<Vec<String>>, pub output: Option<PathBuf>, pub span_budget: usize }` with `Default` (all groups, no file, `DEFAULT_SPAN_BUDGET`).
   - `pub fn start(config: SessionConfig) -> Session`; `impl Session { pub fn finish(self) -> Option<String> }` returns the file text with the feature on (and writes it to `output` when set), `None` with it off. Dropping a session finishes it.
   - `pub fn write_now()`: writes the running session's file without ending it (for the panic hook).
   - `pub fn mark_frame()`, `pub fn now_ns() -> u64` (nanoseconds since the process's first use; 0 with the feature off), `pub fn record_track_span(track: &'static str, group: &'static Group, site: &'static Site, depth: u16, start_ns: u64, len_ns: u64)`.
@@ -161,7 +161,7 @@ frame 212 21.400
 
 **Interfaces:**
 - Consumes: the thread buffers, frame marks, seen groups and track spans of Task 1.
-- Produces: `Session::finish` and `write_now` output in the file format above; `pub const DEFAULT_SPAN_BUDGET: usize` (4,000,000 until Task 8 measures it); `pub const FORMAT_VERSION: u32 = 1`.
+- Produces: `Session::finish` and `write_now` output in the file format above; `pub const DEFAULT_SPAN_BUDGET: usize` (2,000,000, set from the measured run of Task 8); `pub const FORMAT_VERSION: u32 = 1`.
 - Internal: `aggregate::Aggregator` with `fn ingest_frame(&mut self, frame: FrameWindow, spans_by_track: &[(TrackId, &[Span])])` (additive, callable in any frame order) and `fn finish(self) -> Folded`; `write::render(folded: &Folded, header: &Header, spans: &SpanDump) -> String`.
 
 - [ ] **Step 1: Aggregator tests** (`on/aggregate/tests.rs`, built from hand-made spans in nanoseconds, no clock):
@@ -188,7 +188,7 @@ frame 212 21.400
 - Test: `src/seamwright-ui/src/app/tests/` (one new file `profile.rs`, compiled only with the feature)
 
 **Interfaces:**
-- Consumes: Task 1 macros, `start`, `SessionConfig::from_env`, `write_now`.
+- Consumes: Task 1 macros, `start`, `start_from_env`, `write_now`.
 - Produces: groups `seamwright_ui::prof::UI` ("ui") and `RENDER` ("render") in a small `prof.rs` module of the interface crate (crate-visible); group "cmd" in the command crate. The frame mark is the first statement of `ShellWindow::ui`. The whole of `ShellApp::frame` is the scope `interface`.
 
 - [ ] **Step 1: Session at launch.** In `main`, after `logging::init`: `let session = seamwright_prof::start(seamwright_prof::SessionConfig::from_env());` held until `main` returns. `logging::install_panic_hook` calls `seamwright_prof::write_now()` after logging the panic. A write failure is reported with `tracing::error!` by the recorder's caller: `Session::finish` gains no new return type; instead `start`'s config takes the path and the recorder exposes `pub fn last_write_error() -> Option<String>` that `main` logs after finishing. Test (Review Focus 3, in `seamwright-prof` `on/tests.rs`): `an_unwritable_output_path_is_reported_not_panicked`: output under a path whose parent is a file; `finish` returns the text and `last_write_error()` is `Some`.
@@ -259,7 +259,7 @@ frame 212 21.400
 ### Task 7: The viewer
 
 **Files:**
-- Create: `tools/profile-viewer/index.html`, `viewer.css`, `parse.js`, `layout.js`, `viewer.js`, `parse.test.mjs`, `layout.test.mjs`, `tools/profile-viewer/sample-profile.txt` (a small hand-made file in the format above, used by the tests)
+- Create: `tools/profile-viewer/index.html`, `viewer.css`, `parse.js`, `layout.js`, `viewer.js`, `parse.test.mjs`, `layout.test.mjs`, no sample file of its own (the tests read `src/seamwright-prof/src/on/write/sample-profile.txt`, the file the writer's test compares with)
 - Modify: `scripts/lib/gate-corpus.mjs` (`ROOTS` gains `tools`; `COVERED_EXTS` gains `.html`), `scripts/check-license-headers.mjs` (`.html` takes the HTML-comment form) and the tests that list these, `scripts/check-debug-code.mjs` (its script scan also covers `tools/`), `vitest.config.mjs` (`include` gains `tools/**/*.test.mjs`), `package.json` (`test:scripts`: `vitest run scripts/ tools/`), `.claude/CLAUDE.md` (the wording of the gates whose reach grew)
 
 **Interfaces:**
@@ -300,3 +300,18 @@ frame 212 21.400
 - [ ] `pnpm gate:push` passes on the final commit.
 - [ ] Review: `seamwright-spec-reviewer` and `seamwright-code-reviewer` as a pair on the branch diff against `control-layer` (the spec reviewer also confirms the skill diffs), then `sdd-final-reviewer` once. Fix what they find; at most three fix rounds before a drift check.
 - [ ] Update the project memory (the profiler exists and how to use it; the hand-off note).
+
+## As built
+
+Where the work differs from the tasks above:
+
+- The session is started from the environment by `seamwright_prof::start_from_env()`; `SessionConfig` has no `from_env`.
+- The aggregator takes a frame in three calls (`ingest_frame`, `ingest_others`, `ingest_unframed`), and the folding of frames lives in `on/fold.rs`.
+- The frames table has a column for each scope path and a `[not-covered]` column. Sibling scopes are listed in the order they first ran.
+- The scope cost in the header is measured in a session of its own that is thrown away at each start.
+- Each crate declares its groups in a `prof` module; the document crate declares `io` beside the native format. `RENDER` lives in the render crate and the interface crate uses it. The render and interface crates forward the `profile` feature.
+- Scopes beyond the listed ones: `panel.top_bar`, `panel.tool_grid`, `view3d.pick_cloth`, `canvas.overlay`, `canvas.submit`, `view3d.submit`, `sim.piece_cloths`. Panel scopes are named `panel_draw.<panel id>`.
+- GPU timer: `begin_frame` takes no device; buffers are mapped with `map_buffer_on_submit`; a frame or scope that cannot be timed is logged once; `Group::recorded` and `GpuTiming` (with `set_gpu_timing`) joined the recorder's interface. The GPU time of the interface library's own drawing is not measured.
+- The compiled-out gate also collects `Site::new` and `Group::new` names and does not read test files. Eight scope names that other strings of the program started with got new names.
+- The viewer has helpers beyond the listed ones (`rowsByDepth`, `spanPath`, `ticks`, `formatMs`, `colourIndex`, `stripColumns`, `columnOfFrame`), a dark theme only, and no smallest or largest call in the table of one frame (the file holds them for the whole run only).
+- Task 8, Step 3: the cost of a scope in a group that is off was measured with a probe of ten million scopes in each build, not by comparing the solver step mean of two runs. A step of 15 ms holds 24 scopes, so the difference to find is about 2 µs a step, which is below the spread between runs. No scope was added for the uncovered time: it lies inside the interface library's painter.

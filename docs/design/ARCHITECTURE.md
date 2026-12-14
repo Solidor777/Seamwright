@@ -41,21 +41,23 @@ All crates live under the source directory.
 
 | Crate | Holds | May depend on |
 |---|---|---|
-| `seamwright-geom` | 2D and 3D geometry: points, lines, arcs, Bezier and spline curves, offsetting, intersection, flattening to polylines, triangulation | nothing in the workspace |
-| `seamwright-doc` | The document model, its schema, the undo log, the native file format | geom |
-| `seamwright-cmd` | The registries: commands, tools, parameter schemas, keymaps, panels, file formats; the mod registration interface | geom, doc |
-| `seamwright-io` | Exchange formats: pattern DXF, SVG, PDF, other drafting programs' files, mesh formats, the commercial project format | geom, doc, cmd |
-| `seamwright-sim` | Piece meshing, sewing, the cloth solvers, collision, fit measures | geom, doc, cmd |
-| `seamwright-render` | wgpu renderers for the 2D canvas and the 3D view, with no window code | geom, doc |
-| `seamwright-mcp` | The MCP server that serves the control layer to other programs over local HTTP, with no window code | cmd |
-| `seamwright-ui` | The egui front end: shell, docking, panels, canvas hosts, and the part of the control layer that acts on the window | geom, doc, cmd, io, sim, render |
-| `seamwright` | The executable | ui, mcp |
+| `seamwright-prof` | Scope timers: named, nested, grouped scopes that a build with the Cargo feature `profile` records per frame and every other build compiles out | nothing in the workspace, and no outside crate |
+| `seamwright-geom` | 2D and 3D geometry: points, lines, arcs, Bezier and spline curves, offsetting, intersection, flattening to polylines, triangulation | prof |
+| `seamwright-doc` | The document model, its schema, the undo log, the native file format | prof, geom |
+| `seamwright-cmd` | The registries: commands, tools, parameter schemas, keymaps, panels, file formats; the mod registration interface | prof, geom, doc |
+| `seamwright-io` | Exchange formats: pattern DXF, SVG, PDF, other drafting programs' files, mesh formats, the commercial project format | prof, geom, doc, cmd |
+| `seamwright-sim` | Piece meshing, sewing, the cloth solvers, collision, fit measures | prof, geom, doc, cmd |
+| `seamwright-render` | wgpu renderers for the 2D canvas and the 3D view, with no window code | prof, geom, doc |
+| `seamwright-mcp` | The MCP server that serves the control layer to other programs over local HTTP, with no window code | prof, cmd |
+| `seamwright-ui` | The egui front end: shell, docking, panels, canvas hosts, and the part of the control layer that acts on the window | prof, geom, doc, cmd, io, sim, render |
+| `seamwright` | The executable | prof, ui, mcp |
 
 Rules:
 
 - Only `seamwright-ui` and `seamwright` depend on egui, eframe or a windowing crate. A CI check enforces this.
 - Dependencies point one way, as in the table. A crate never depends on one listed below it.
-- `seamwright-mcp` depends on `seamwright-cmd` only. The executable gives it to the shell; `seamwright-ui` does not depend on it. (Approved)
+- Every other workspace crate may depend on `seamwright-prof`, which depends on no crate. (Approved)
+- `seamwright-mcp` depends on `seamwright-cmd` only, and may use `seamwright-prof`. The executable gives it to the shell; `seamwright-ui` does not depend on it. (Approved)
 - The placeholder server crate that the repository started with is replaced by this layout. (Approved)
 
 ## 5. The document model
@@ -185,3 +187,11 @@ Each crate is added at the task that first needs it. No other dependency is adde
 
 - The GPU solver method.
 - The mod runtime technology.
+
+## 17. Timing (Approved)
+
+- A question about how long part of the program takes is answered with a profile: a run of the build with the Cargo feature `profile`, which records the scope timers of the groups the run names and writes a text file when the window closes.
+- A scope timer is a line in the source (`seamwright_prof::scope!(GROUP, "name")`) that times the rest of its block. Scopes nest, each belongs to a named group, and they stay in the source. The environment variable `SEAMWRIGHT_PROFILE` names the groups a run records; unset, it records every group.
+- A frame is one redraw of the window. For every frame a profile holds the time of each scope on the frame thread, the time of scopes on other threads (the cloth worker), and the GPU time of the program's own draw calls where the device can time them.
+- A build without the feature holds no timer: the timer types have no size and the functions are empty. `pnpm lint:profile-compiled-out` searches the shipping binary for the scope names that contain a dot and for the first line of a profile file.
+- A profile is read as text (its summary and its slowest frames come first) or opened in the page under `tools/profile-viewer/`. The page is not part of the program, uses no library and fetches nothing.

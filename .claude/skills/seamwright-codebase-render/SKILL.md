@@ -28,6 +28,7 @@ Under `seamwright_render::view3d`: `camera` (`Camera`, `Camera::from_pose`, `Cam
 - **Rulers are not drawn here.** The interface crate computes ticks in display units and paints the strips (`canvas/rulers.rs`); this crate supplies only `guide_lines`, `grid_step` and `snap`.
 - **`grid_lines`**: grid lines as `LineInstance` values, built each time the overlay scene is rebuilt; they are not part of the document scene.
 - **`guide_lines`**: one `LineInstance` per guide, each reaching past the corners of `Viewport::visible` (colour `palette.guide`, `palette.locked` when `is_locked`), none when `DisplayOptions::show_guides` is off. It depends on the visible box, so the interface crate builds it with the overlay scene; `build_scene` draws no guide.
+- **Scope timers.** `RENDER` (public, the group of processor-side render work) and, only with the Cargo feature `profile`, the group `gpu` and `gpu_timer::GpuTimer`: `timer_features` names the device features it needs, `GpuTimer::new` is `None` without them, `begin_frame(encoder)` runs once a frame, and `scope(pass, site)` … `GpuScope::end(pass)` times the draws between them as one span on the profile's `gpu` track. `CanvasRenderer::paint_timed` and `View3dRenderer::paint_timed` open the GPU scopes. Prof skill.
 
 ## Invariants
 

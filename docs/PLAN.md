@@ -198,6 +198,12 @@
 - Exit: an example mod adds a tool, a panel and a file format without changes to the program.
 - Inventory areas: scripting.
 
+## Threading design
+
+- Write the design for a render thread, so drawing leaves the thread that runs the interface.
+- Write the design for a task pool that splits work among worker threads, the solver's assembly and the render preparation first.
+- Answer the entity-component question in that design with numbers from the profiling build.
+
 ## Standing tasks
 
 - Create or update the owning codebase skill whenever a crate appears or its seams, invariants or gotchas change.

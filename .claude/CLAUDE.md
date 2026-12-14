@@ -216,6 +216,12 @@ pnpm gate:push
 - **Good:** `tracing::debug!(?piece_id, "meshing piece")`
 - **Bad:** `println!("DEBUG mesh {piece_id:?}")`
 
+### Timing Questions
+- Answer a question about how long something takes with a profile, not with a timing loop written for the occasion: build with the Cargo feature `profile`, run, and read the file. `seamwright-codebase-prof` holds the steps.
+- Code worth timing gets a scope timer that stays in the source (`seamwright_prof::scope!`). A build without the feature compiles it out.
+- **Good:** wrapping the pin assembly in a scope, running the profiling build, and reading the per-frame numbers.
+- **Bad:** a test that calls the solver a thousand times and prints the elapsed time.
+
 ### Commits & Pushes
 - Commit each logical work-unit as soon as the local gates pass, without asking. Do not batch unrelated concerns into one commit.
 - Push only when a full milestone completes. Run `pnpm gate:push` first; a commit made after the last green run invalidates its receipt. Then watch CI (`gh run watch`).
