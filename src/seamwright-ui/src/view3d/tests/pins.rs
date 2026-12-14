@@ -203,9 +203,8 @@ const WAIT_BOUND_S: u64 = 60;
 /// mesh vertices lie about one particle distance (20 mm) apart.
 const VERTEX_REACH_MM: f64 = 30.0;
 
-/// How far from its place a pinned vertex may rest, in millimetres, when the pin pulls it 150 mm
-/// across hanging cloth at the default strength: measured at 4.5 mm.
-const PULL_REACH_MM: f64 = 10.0;
+/// The distance a settled spot may keep from its pin's place, in millimetres.
+const PULL_REACH_MM: f64 = 1.0;
 
 /// Clicks the pixel where the active camera shows the world point `world`.
 fn click_world(shell: &mut Shell, world: DVec3) {
@@ -557,6 +556,15 @@ fn wait_for_steps(shell: &mut Shell) {
 fn hanging_shell() -> Shell {
     let mut shell = pin_shell();
     let piece = the_piece(&shell);
+    // The coarsest mesh settles in a small part of the wait bound, also on a busy machine.
+    shell.run_pattern(
+        "seamwright.set_param",
+        &[
+            ("objects", Value::RefList(vec![piece])),
+            ("param", Value::Text("particle_distance".to_owned())),
+            ("value", Value::mm(50.0)),
+        ],
+    );
     for (anchor, at) in [
         (DVec2::new(0.0, 600.0), dvec3(0.0, 600.0, 300.0)),
         (DVec2::new(600.0, 600.0), dvec3(600.0, 600.0, 300.0)),
@@ -574,8 +582,9 @@ fn hanging_shell() -> Shell {
 }
 
 /// A pin added in the middle of a run pulls the held vertex to its place: within the bound the
-/// run settles with the vertex within `PULL_REACH_MM` of the place, from 150 mm away. The cloth
-/// resists the pull, so the vertex stops short of the place by a few millimetres.
+/// run settles with the vertex within `PULL_REACH_MM` of the place, from 190 mm away. The place
+/// lies beside the cloth and no farther from the two top pins than the cloth reaches flat, so
+/// nothing has to stretch.
 #[test]
 fn a_pin_added_while_simulating_pulls_its_spot_to_the_pin() {
     let mut shell = hanging_shell();
@@ -587,7 +596,7 @@ fn a_pin_added_while_simulating_pulls_its_spot_to_the_pin() {
     click_world(&mut shell, low + dvec3(30.0, 100.0, 0.0));
     shell.step();
     let spot = drawn_lines(&shell).last().unwrap().from;
-    click_world(&mut shell, spot - DVec3::X * 150.0);
+    click_world(&mut shell, spot + dvec3(-90.0, 170.0, 0.0));
     let added = pins_of(&shell);
     assert_eq!(added.len(), 3);
     let pin = &added[2];
