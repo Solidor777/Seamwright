@@ -114,7 +114,7 @@ Data crosses between threads in one direction at a time, as a whole value behind
 ### The linear solve
 
 - Preconditioned conjugate gradients, with a block symmetric Gauss-Seidel preconditioner (`linear::pcg`, `SymmetricGaussSeidel`).
-- The matrix-vector product is done row by row, each row adding its diagonal block, then its lower neighbours by ascending column, then its upper neighbours by ascending column. That is the order in which today's loop over the stored pairs reaches each row, so the product is the same bit for bit, and rows are independent, so they run in tasks. The row lists exist already (`SymmetricGaussSeidel` builds them on every call); they are built once for a `Solver`, and only their blocks are refreshed.
+- The matrix-vector product stays the loop over the stored pairs on one thread. A product row by row (each row adding its diagonal block, then its lower neighbours by ascending column, then its upper neighbours by ascending column) gives the same bits and its rows can run in tasks; it was built and measured, and it is slower on the small scene and no faster on the large one (the record has the numbers), so it is not kept. The row lists are built once for a `Solver`; the preconditioner copies the blocks into their order on each solve.
 - The preconditioner's two sweeps are a chain: a row needs the rows before it that it touches. Rows can run side by side only in levels (a row's level is one more than the highest level among the rows it needs). The same numbers come out. Whether it pays depends on how many rows a level holds, which depends on the mesher's vertex order and is not known.
   - Measured first: the time of the product, the sweeps and the set-up inside `linear.solve`, the number of conjugate gradient iterations, and the number and width of the levels, in both scenes.
   - Built only if the levels of the large scene hold 256 rows or more on average. Otherwise the sweeps stay on one thread and the numbers go in the record.
@@ -192,39 +192,31 @@ Raised, not decided: the stored cloth's positions are a list of boxed values. A 
 
 ## Record
 
-### Before the solver work
+### The scenes and the machine
 
-2026-12-14. Development machine, 24 logical processors. Release build with the feature `profile`, frame cap 60, Normal mode (two Newton iterations a step), one run of each scene with no other build or test running: 8 s of simulation for the small scene, 15 s for the large. The code is the solver as it stood, with the membrane assembly split into a compute loop and an add loop on one thread and the new scopes inside `linear.solve`. Times are means in milliseconds; a count in brackets is the number of calls.
+Development machine, 24 logical processors. Release build with the feature `profile`, frame cap 60, Normal mode (two Newton iterations a step). Each scene is one square piece 400 mm above the default cube, particle distance 20 mm, with Simulate on.
 
 | | Small scene | Large scene |
 |---|---|---|
+| Side of the square | 500 mm | 1,500 mm |
 | Vertices (read from the stored cloth) | 798 | 6,780 |
 | Triangles (read from the stored cloth) | 1,494 | 13,258 |
-| Window thread, work in a frame, median | 1.51 | 1.47 |
-| `solver.step` | 27.99 (515) | 261.30 (82) |
-| `assemble` | 8.65 (986) | 73.30 (164) |
-| `assemble.membrane` | 7.30 | 51.92 |
-| `membrane.compute` | 6.57 | 42.66 |
-| `membrane.add` | 0.73 | 9.23 |
-| `assemble.bending` | 1.12 | 18.41 |
-| `assemble.inertia_contact` | 0.11 | 1.53 |
-| `assemble.pins` | 0.00 | 0.00 |
-| `linear.solve` | 5.13 (986) | 50.14 (164) |
-| `linear.setup` | 0.35 (986) | 4.82 (164) |
-| `linear.multiply` | 0.039 (44,357) | 0.717 (3,283) |
-| `linear.precondition` | 0.058 (44,357) | 1.389 (3,283) |
-| Conjugate gradient iterations a solve | 44.0 | 19.0 |
-| `line_search` | 0.53 | 4.76 |
-| `energy` | 0.25 (2,084) | 2.30 (331) |
-| `upload`, on frames that have it | 0.10 (512) | 1.21 (87) |
 
-Read from these numbers for the large scene:
+### How two builds are compared
 
-- In one solve the products take 14.4 ms (20.0 calls) and the sweeps 27.8 ms.
-- The sweeps are 21 percent of all step time (4,561 of 21,426 ms), the membrane computing 33 percent, the bending assembly 14 percent, the products 11 percent.
-- `membrane.add` is 13 percent of `assemble`.
-- The time of one `membrane.compute` call ranges from 9.6 to 96.3 ms over the run, with the same triangles each time. Inferred: the eigenvalue iteration of the projection takes more sweeps once the cloth is wrinkled; not measured. A later run that steps faster reaches the wrinkled state sooner, so means of two runs of different step counts are not like for like.
-- Window frames over 16.7 ms from the program's own work: saving 196 ms; stopping the run 144 ms (its meshing 16 ms); starting the run 21 ms (its meshing 10 ms); the first frame of the 3D view with the piece 17 ms (its meshing 10 ms).
+A first table of means stood here, taken from one run of each scene while another program used several processors. Its times were up to three times too high (`linear.multiply` 0.717 ms a call in the large scene against 0.24 ms on the same code later) and it is withdrawn. Times in this record are taken this way:
+
+- The two builds run in turn (before, after, before, after), three runs of each scene for each build.
+- Beside each run stands the processor time other programs used during it: the system's busy time less the program's own, divided by the length of the run.
+- Times are sums over the same steps from the start of the run, read from the spans of the profile: all 645 steps of the small scene, which settles after 645 steps in every run, and the first 150 steps of the large scene. A step costs more once the cloth has wrinkled, so means over runs of different step counts are not like for like.
+- Equal counts of inner calls in both builds (Newton iterations, conjugate gradient iterations, energy evaluations) show the builds followed the same path. They are equal in every pair of runs below.
+- A run that does not reach the step count in its time is left out and named.
+
+### Before the solver work
+
+The code is the solver as it stood, with the membrane assembly split into a compute loop and an add loop on one thread and the new scopes inside `linear.solve`. Its times are the "before" columns of the next section. With other programs using about one processor, three runs gave 9,820 to 9,980 ms for the 645 steps of the small scene and 22,495 to 22,583 ms for the first 150 steps of the large scene; with six to ten processors used by other programs, 10,467 to 10,645 ms and 22,224 to 22,388 ms. This code runs on one thread and its times do not move with the load.
+
+Window frames over 16.7 ms from the program's own work, one run: saving 196 ms; stopping the run 144 ms (its meshing 16 ms); starting the run 21 ms (its meshing 10 ms); the first frame of the 3D view with the piece 17 ms (its meshing 10 ms).
 
 Sweep levels, measured by a test that is not kept, on a square meshed by the solver tests' `rectangle` fixture at 20 mm (787 and 6,812 vertices; the program's own sampling of the outline gives the 798 and 6,780 above):
 
@@ -234,3 +226,48 @@ Sweep levels, measured by a test that is not kept, on a square meshed by the sol
 | Rows a level, mean | 6.3 | 21.0 |
 | Widest level, forward | 57 | 656 |
 | Widest level, backward | 53 | 495 |
+
+### After the loops moved into tasks
+
+What runs in tasks: the membrane terms of the assembly, and the membrane and hinge energies of the line search. The block positions of every element are found once when the solver is built.
+
+Task sizes. Three runs for each size, other programs using two to four and a half processors. Means in milliseconds over whole runs of unequal step counts, so they rank the sizes and are not compared with other tables.
+
+| Constant and its scope | Size | Small scene | Large scene |
+|---|---|---|---|
+| `MEMBRANES_PER_TASK`, mean of `membrane.compute` | 64 | 2.77 to 3.05 | 6.2 to 9.7 |
+| | 256 | 1.77 to 1.89 | 5.4 to 6.8 |
+| | 1,024 | 4.04 to 4.13 | 7.5 to 8.1 |
+| `ELEMENTS_PER_TASK`, mean of `energy` | 256 | 0.49 to 0.55 | 1.27 to 2.87 |
+| | 1,024 | 0.30 to 0.32 | 0.96 to 1.28 |
+| | 4,096 | 0.14 | 1.19 to 1.32 |
+
+Chosen: `MEMBRANES_PER_TASK` 256 and `ELEMENTS_PER_TASK` 4,096. A loop splits only while half of it holds at least the task size, so at 4,096 the energy loops of the small scene run on the calling thread.
+
+The matrix product stays on one thread. The product row by row in tasks (1,024 rows a task) against the loop over stored pairs, sums in milliseconds over the same steps, other programs using about one processor: 1,604 to 1,870 against 1,272 in the small scene (slower), 2,346 to 3,015 against 2,499 to 2,532 in the large scene (no gain). On a square of 3,000 mm (about four times the vertices) two runs of each form, with six to nine processors used by other programs, do not settle it: the shortest single product took 0.49 to 0.54 ms in tasks against 0.70 to 1.12 ms on one thread. Unverified: whether tasks pay for the product on cloth of that size.
+
+Before and after, sums in milliseconds over the same steps; calls in brackets, small and large scene. Other programs used 5.6 to 10 processors during these runs. Left out: one "before" run of the small scene (614 steps in its time), one "before" run of the large scene (142 steps) and one "after" run of the large scene (85 steps). Two or three runs stand behind each cell; a range is given where they differ.
+
+| Scope | Small, before | Small, after | Large, before | Large, after |
+|---|---|---|---|---|
+| `solver.step` (645 and 150) | 10,467 to 10,645 | 5,387 to 6,686 | 22,224 to 22,388 | 11,752 to 14,947 |
+| `assemble` (1,117 and 300) | 6,294 to 6,331 | 1,764 to 2,576 | 13,491 to 13,547 | 2,998 to 4,020 |
+| `membrane.compute` (1,117 and 300) | 4,851 to 4,862 | 1,312 to 2,007 | 9,319 to 9,407 | 1,505 to 2,169 |
+| `membrane.add` (1,117 and 300) | 464 to 497 | 98 to 156 | 1,217 to 1,269 | 409 to 501 |
+| `assemble.bending` (1,117 and 300) | 796 to 802 | 229 to 270 | 2,466 to 2,518 | 710 to 951 |
+| `assemble.inertia_contact` (1,117 and 300) | 90 to 91 | 79 to 86 | 195 to 215 | 190 to 204 |
+| `linear.solve` (1,117 and 300) | 3,573 to 3,707 | 3,117 to 3,527 | 7,572 to 7,681 | 7,621 to 9,552 |
+| `linear.setup` (1,117 and 300) | 223 to 246 | 110 to 157 | 557 to 576 | 433 to 523 |
+| `linear.multiply` (53,307 and 10,301) | 1,303 to 1,338 | 1,196 to 1,315 | 2,427 to 2,429 | 2,421 to 3,003 |
+| `linear.precondition` (53,307 and 10,301) | 1,755 to 1,833 | 1,550 to 1,764 | 4,013 to 4,133 | 4,191 to 5,380 |
+| `line_search` (1,117 and 300) | 360 to 371 | 316 to 379 | 793 to 808 | 756 to 979 |
+| `energy` (2,346 and 669) | 350 to 363 | 312 to 373 | 778 to 791 | 743 to 964 |
+
+Read from these numbers:
+
+- A step of the small scene takes 16.2 to 16.5 ms before and 8.4 to 10.4 ms after; of the large scene 148 to 149 ms before and 78 to 100 ms after. Real time at 1/240 s needs 4.17 ms.
+- The gain is in the assembly: the membrane terms in tasks and the stored block positions. The linear solve is unchanged and is now the larger half of a step.
+- The energies in tasks show no gain at these sizes: the small scene runs them on the calling thread, and the large scene's 743 to 964 ms stands against 778 to 791 ms.
+- The build with loops in tasks moves with the load of the machine, the one-thread build does not: the "after" runs of one scene differ by up to a quarter.
+- Adding by destination: `membrane.add` is 0.125 and 0.136 of `assemble` in the large scene (0.090 and 0.094 before), below 1/5: not built.
+- Sweeps by levels: the large scene's levels hold 21.0 rows on average, forward and backward, below 256: not built.

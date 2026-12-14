@@ -72,11 +72,19 @@ const ARMIJO: f64 = 1e-4;
 /// The most times the line search halves its step.
 const MAX_HALVINGS: usize = 12;
 
-/// The fewest triangles one task of the membrane loop gets.
+/// The fewest triangles one task of the membrane loop gets; a loop splits only while half of it
+/// holds at least this many. Chosen from the mean of `membrane.compute` over three profiles at
+/// each of 64, 256 and 1024 on 24 logical processors: 6.2 to 9.7, 5.4 to 6.8 and 7.5 to 8.1 ms for
+/// 13,258 triangles, and 2.77 to 3.05, 1.77 to 1.89 and 4.04 to 4.13 ms for 1,494 triangles.
 const MEMBRANES_PER_TASK: usize = 256;
 
-/// The fewest membranes or hinges one task of an energy loop gets.
-const ELEMENTS_PER_TASK: usize = 256;
+/// The fewest membranes or hinges one task of an energy loop gets; a loop splits only while half
+/// of it holds at least this many, and a smaller loop runs on the calling thread, where handing so
+/// little work to the pool costs more than it saves. Chosen from the mean of `energy` over three
+/// profiles at each of 256, 1024 and 4096 on 24 logical processors: 1.27 to 2.87, 0.96 to 1.28 and
+/// 1.19 to 1.32 ms for 13,258 triangles, and 0.49 to 0.55, 0.30 to 0.32 and 0.14 ms for 1,494
+/// triangles.
+const ELEMENTS_PER_TASK: usize = 4096;
 
 /// Metres per millimetre.
 const M_PER_MM: f64 = 1e-3;
