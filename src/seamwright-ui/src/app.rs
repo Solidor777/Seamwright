@@ -2476,6 +2476,8 @@ impl ShellWindow {
             std::thread::sleep(wait);
         }
         seamwright_prof::frame!();
+        #[cfg(feature = "profile")]
+        crate::toolkit_timers::begin_frame();
     }
 }
 

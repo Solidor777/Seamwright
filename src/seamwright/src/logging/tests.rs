@@ -195,6 +195,21 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Buffer {
     }
 }
 
+/// In a build that records scope times, the interface toolkit's frame mark stays out of the log
+/// and the toolkit's messages stay in.
+#[cfg(feature = "profile")]
+#[test]
+fn the_log_leaves_out_the_toolkits_timers_and_keeps_its_messages() {
+    let buffer = Buffer::default();
+    tracing::subscriber::with_default(subscriber(buffer.clone()), || {
+        tracing::event!(target: "eframe::native", tracing::Level::INFO, tracy.frame_mark = true);
+        tracing::info!(target: "eframe::native", "a toolkit line");
+    });
+    let text = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
+    assert!(!text.contains("frame_mark"), "{text}");
+    assert!(text.contains("a toolkit line"), "{text}");
+}
+
 /// The MCP library's info lines stay out of the log, its warnings stay in, and other targets
 /// keep their info lines.
 #[test]

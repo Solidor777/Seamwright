@@ -8,7 +8,7 @@ description = "Seamwright egui front end: shell, docking, panels and canvas host
 
 [features]
 # Records scope and GPU times. Off in every shipping build.
-profile = ["seamwright-prof/profile", "seamwright-render/profile"]
+profile = ["seamwright-prof/profile", "seamwright-render/profile", "dep:profiling", "dep:tracing-subscriber"]
 
 [dependencies]
 seamwright-prof = { path = "../seamwright-prof" }
@@ -27,6 +27,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
+# With the profile feature the toolkit's own timers emit tracing spans, which a layer records.
+profiling = { workspace = true, optional = true }
+tracing-subscriber = { workspace = true, optional = true }
 
 [dev-dependencies]
 egui_kittest = { workspace = true }

@@ -45,6 +45,8 @@ mod status;
 mod strings;
 mod theme;
 mod tool_bar;
+#[cfg(feature = "profile")]
+mod toolkit_timers;
 mod top_bar;
 mod ui_registry;
 mod unit_overrides;
@@ -61,6 +63,8 @@ pub use navigation::{DragGesture, NavAction, NavigationMap, PointerButton, Wheel
 pub use panel_context::PanelContext;
 pub use prefs::{KeymapOverrides, Preferences, RemotePreferences, ThemeChoice};
 pub use strings::{SchemaOwner, StringTable, Strings, StringsError, Text, builtin_tables};
+#[cfg(feature = "profile")]
+pub use toolkit_timers::{is_toolkit_timer, toolkit_timers};
 pub use top_bar::{BarEntries, BarEntriesFn, BarEntry, BarGroup, BarItem};
 pub use ui_registry::{
     Menu, MenuPlace, MenuSection, PanelEdge, PanelView, PanelViewFactory, UiMod, UiRegistrar,

@@ -9,6 +9,8 @@ use tracing::Level;
 use tracing_subscriber::filter::Targets;
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
+#[cfg(feature = "profile")]
+use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
 
@@ -25,16 +27,51 @@ fn level_filter() -> Targets {
     )
 }
 
-/// The subscriber that writes to `writer` through `level_filter`, with no ANSI colours.
+/// What the log takes: what `level_filter` lets through.
+#[cfg(not(feature = "profile"))]
+fn log_filter() -> Targets {
+    level_filter()
+}
+
+/// What the log takes: what `level_filter` lets through, less the interface toolkit's timers,
+/// which a build that records scope times receives as spans and events.
+#[cfg(feature = "profile")]
+fn log_filter<S>() -> impl tracing_subscriber::layer::Filter<S>
+where
+    S: tracing::Subscriber + for<'a> LookupSpan<'a>,
+{
+    use tracing_subscriber::filter::{FilterExt, filter_fn};
+
+    level_filter().and(filter_fn(|metadata| {
+        !seamwright_ui::is_toolkit_timer(metadata)
+    }))
+}
+
+/// `subscriber` as it is: only a build that records scope times records the toolkit's timers.
+#[cfg(not(feature = "profile"))]
+fn with_toolkit_timers<S>(subscriber: S) -> S {
+    subscriber
+}
+
+/// `subscriber` with the layer that records the interface toolkit's timers as scopes.
+#[cfg(feature = "profile")]
+fn with_toolkit_timers<S>(subscriber: S) -> impl tracing::Subscriber + Send + Sync
+where
+    S: tracing::Subscriber + for<'a> LookupSpan<'a> + Send + Sync,
+{
+    subscriber.with(seamwright_ui::toolkit_timers())
+}
+
+/// The subscriber that writes to `writer` through `log_filter`, with no ANSI colours.
 fn subscriber<W>(writer: W) -> impl tracing::Subscriber + Send + Sync
 where
     W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
 {
-    let layer = fmt::layer()
+    let log = fmt::layer()
         .with_ansi(false)
         .with_writer(writer)
-        .with_filter(level_filter());
-    tracing_subscriber::registry().with(layer)
+        .with_filter(log_filter());
+    with_toolkit_timers(tracing_subscriber::registry().with(log))
 }
 
 /// Installs the global subscriber that writes to `writer`. Records of the `log` crate are
