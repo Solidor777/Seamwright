@@ -207,6 +207,8 @@ Each crate is added at the task that first needs it. No other dependency is adde
   - `seamwright-sim`, one for each document with a run on, started by `Worker::start`. It owns its `Solver` and never touches a document.
   - `seamwright-mcp`, started by the MCP server's `start_limited` while remote control is on. It serves the control layer to other programs.
   - `file-picker`, started by the executable's `run_on_thread` for as long as a native file dialog is open.
+  - `seamwright-render`, one while the window has a GPU, started by `RenderThread::start` from the shell's `run` and ended when the window exits. It turns each 3D scene the window thread hands over into GPU buffers of its own, through clones of the toolkit's device and queue, and publishes the newest set. It reads no document. A set of buffers is written again only when nothing else holds it.
 - Work is split into tasks on `rayon`'s global pool, with its default number of threads (the machine's logical processors). The program has one pool. A loop is split with `rayon`'s parallel iterators or `join`.
 - A task never takes a lock that the thread waiting for it holds, never reads a file, and waits for another task only through `rayon`'s `join` and scopes.
 - A parallel loop is one scope timer on the thread that asked for it. Code that runs in a task opens no scope timer.
+- The control layer's wait for the drawn input and its pictures wait until the render thread has published every scene handed over before them.

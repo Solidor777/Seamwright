@@ -201,7 +201,6 @@
 
 ## Threading
 
-- Build the render thread: it turns each scene into the 3D view's vertex data in tasks and writes it into GPU buffers of its own; the window thread draws the newest set it has published.
 - Move meshing a piece, starting and stopping a run, and saving a project off the window thread, as jobs whose results the window thread picks up at the start of a later frame.
 
 ## Standing tasks

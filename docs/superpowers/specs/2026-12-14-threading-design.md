@@ -394,3 +394,60 @@ One thread against tasks of 4,096, the two builds in turn:
 - The solver steps are no faster beside the loop in tasks: the mean sum is 5,100 ms against a largest one-thread sum of 4,734 ms in the small scene, and 14,089 ms against 13,422 ms in the large scene.
 - At 1,024 and 4,096 items the small scene's loops are not split (798 vertices and 1,494 triangles; a loop is split only when each half holds the fewest items), and a call still costs twice the one-thread call. Inferred, not separated by a measurement: the render thread is no pool thread, so each call hands its work to a pool thread and waits for it, and the pool's threads are busy with the solver's tasks while a run is on, which also fits the long calls of the large scene (nine tenths of its calls under 2.6 to 4.4 ms, the longest 4.9 to 8.6 ms). The build in tasks also gathers each vertex's triangles through a list where the one-thread loop adds each triangle to its three corners; the two costs were not measured apart.
 - Kept: the vertex loop on one thread, the render thread's own. The crate does not depend on `rayon`.
+
+### After the render thread
+
+"Before" is the build of "Before the render thread"; "after" is the final code: the render thread with the vertex loop on one thread. The builds ran in turn; in pairs 4 and 5 of the large scene the after build ran first. Spans are the first 645 solver steps (small scene) and the first 150 (large scene). Two pairs are left out because a run did not reach its steps in its time: the small scene's second pair (497 steps before, 611 after) and a large pair whose before run reached 131 (its after run took 7,045 ms for 150 steps). `render.scene` and the scopes under it run on the render thread; the solver's on its own; the rest on the window thread.
+
+Small scene:
+
+| Sum in ms and calls | Before 1 | After 1 | Before 2 | After 2 |
+|---|---|---|---|---|
+| Other programs, processors | 6.91 | 5.37 | 10.32 | 7.22 |
+| Length of the span, s | 5.58 | 5.60 | 3.71 | 3.39 |
+| Frames | 21 | 21 | 223 | 203 |
+| Window thread, median work in a frame, ms | 253.12 | 265.68 | 1.86 | 1.37 |
+| Frames over 16.7 ms | 21 | 21 | 0 | 0 |
+| `interface` | 22.8 / 21 | 15.6 / 21 | 211.9 / 223 | 148.9 / 203 |
+| `view3d.scene` | 1.7 / 21 | 0.2 / 21 | 15.8 / 223 | 1.8 / 203 |
+| `view3d.cloth_build` | 1.6 / 21 | 0.0 / 21 | 15.3 / 223 | 0.5 / 203 |
+| `view3d.prepare` | 3.1 / 21 | 0.3 / 22 | 22.2 / 224 | 2.6 / 204 |
+| `upload` (before only) | 2.8 / 21 | — | 19.4 / 223 | — |
+| `upload.overlay` (after only) | — | 0.0 / 21 | — | 0.1 / 203 |
+| `render.scene` | — | 1.7 / 21 | — | 12.0 / 203 |
+| `render.solids` | — | 0.1 / 2 | — | 0.0 / 1 |
+| `render.cloth` | — | 1.6 / 21 | — | 11.8 / 203 |
+| `cloth.indices` | — | 0.1 / 21 | — | 0.0 / 203 |
+| `cloth.vertices` | — | 0.6 / 21 | — | 3.6 / 203 |
+| `cloth.write` | — | 0.9 / 21 | — | 8.1 / 203 |
+| the wait for the next screen image | 5345.9 / 21 | 5753.4 / 22 | 8.5 / 224 | 7.3 / 204 |
+| `solver.step` | 5558.6 / 645 | 5575.2 / 645 | 3643.9 / 645 | 3234.2 / 645 |
+
+Large scene:
+
+| Sum in ms and calls | Before 1 | After 1 | Before 2 | After 2 | Before 3 | After 3 | Before 4 | After 4 | Before 5 | After 5 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Other programs, processors | 6.38 | 8.73 | 7.67 | 9.63 | 7.65 | 7.87 | 13.44 | 12.31 | 10.34 | 10.30 |
+| Length of the span, s | 11.49 | 23.19 | 7.06 | 20.20 | 17.73 | 14.28 | 9.52 | 20.65 | 7.51 | 7.30 |
+| Frames | 44 | 88 | 425 | 1212 | 1064 | 858 | 573 | 152 | 452 | 439 |
+| Window thread, median work in a frame, ms | 263.50 | 264.34 | 1.60 | 1.52 | 1.71 | 1.48 | 2.14 | 12.41 | 1.62 | 1.58 |
+| Frames over 16.7 ms | 44 | 88 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `interface` | 59.4 / 44 | 87.8 / 88 | 391.9 / 425 | 1020.7 / 1212 | 1126.5 / 1064 | 727.5 / 858 | 639.1 / 573 | 169.2 / 152 | 420.1 / 452 | 354.2 / 439 |
+| `view3d.scene` | 16.5 / 44 | 0.8 / 88 | 50.3 / 425 | 2.3 / 1212 | 50.6 / 1064 | 2.0 / 858 | 58.2 / 573 | 1.5 / 152 | 52.6 / 452 | 1.9 / 439 |
+| `view3d.cloth_build` | 16.1 / 44 | 0.2 / 67 | 49.5 / 150 | 0.5 / 150 | 49.8 / 149 | 0.4 / 150 | 57.4 / 150 | 0.4 / 97 | 52.0 / 150 | 0.4 / 150 |
+| `view3d.prepare` | 51.6 / 45 | 1.3 / 88 | 149.9 / 426 | 17.9 / 1213 | 150.0 / 1065 | 12.2 / 859 | 174.7 / 574 | 3.0 / 153 | 175.8 / 453 | 6.3 / 440 |
+| `upload` (before only) | 51.0 / 44 | — | 143.5 / 150 | — | 134.9 / 150 | — | 164.2 / 150 | — | 168.8 / 150 | — |
+| `upload.overlay` (after only) | — | 0.1 / 67 | — | 0.1 / 150 | — | 0.1 / 150 | — | 0.1 / 97 | — | 0.1 / 150 |
+| `render.scene` | — | 35.1 / 67 | — | 54.9 / 150 | — | 48.1 / 150 | — | 34.1 / 97 | — | 46.2 / 150 |
+| `render.solids` | — | 0.1 / 2 | — | 0.1 / 1 | — | 0.0 / 1 | — | 0.1 / 2 | — | 0.1 / 1 |
+| `render.cloth` | — | 35.0 / 67 | — | 54.7 / 150 | — | 48.0 / 150 | — | 33.9 / 97 | — | 46.1 / 150 |
+| `cloth.indices` | — | 0.5 / 67 | — | 0.0 / 150 | — | 0.0 / 150 | — | 0.3 / 97 | — | 0.0 / 150 |
+| `cloth.vertices` | — | 16.2 / 67 | — | 35.4 / 150 | — | 32.9 / 150 | — | 24.7 / 97 | — | 22.0 / 150 |
+| `cloth.write` | — | 18.2 / 67 | — | 19.1 / 150 | — | 14.9 / 150 | — | 8.8 / 97 | — | 23.9 / 150 |
+| the wait for the next screen image | 11501.7 / 45 | 22845.4 / 88 | 16.7 / 426 | 48.5 / 1213 | 40.5 / 1065 | 33.2 / 859 | 27.5 / 574 | 7.4 / 153 | 19.7 / 453 | 18.8 / 440 |
+| `solver.step` | 11484.9 / 150 | 23189.6 / 150 | 7061.5 / 150 | 20193.5 / 150 | 17723.9 / 150 | 14276.8 / 150 | 9521.6 / 150 | 20647.7 / 150 | 7505.3 / 150 | 7297.3 / 150 |
+
+- The window thread's cost of a new snapshot. Small scene: before 0.21 and 0.16 ms, after 0.015 and 0.015 ms. Large scene: before 1.52, 1.29, 1.23, 1.48 and 1.47 ms, after 0.02, 0.12, 0.08, 0.04 and 0.05 ms. Before is `(sum(view3d.cloth_build) + sum(upload)) / calls(upload)`; after is `(sum(view3d.cloth_build) + sum(view3d.prepare)) / calls(render.scene)`, which also counts the camera written in every frame.
+- No window frame of the large scene passed 16.7 ms from the 3D view's work. The frames over 16.7 ms are those of the first pair of each scene, all of them in the wait for the next screen image, about 0.26 s a frame in both builds (inferred: the display was off). In the fourth large pair's after run the window was minimised: 10.3 ms of its 12.4 ms a frame is the toolkit's sleep for a minimised window.
+- The render thread prepares a snapshot of the large scene in 0.31 to 0.52 ms.
+- The sums of `solver.step` differ up to threefold between runs of one build, so the pairs do not rank the builds. In the fifth pair, with equal load, they read 7,505 ms before and 7,297 ms after. In the slow runs the one-thread loops `linear.multiply` and `linear.precondition`, which are the same code in both builds, are slower by the same factor as the step, and the counts of conjugate gradient iterations are equal (10,301). Inferred: the processor gave the solver less speed in those runs (other programs, or a window that was not in front); the cause was not separated.
