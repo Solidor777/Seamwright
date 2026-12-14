@@ -319,9 +319,11 @@ fn run(shared: &Shared, mut solver: Solver, ids: &[ObjectId], begun: Instant) {
             base_wall = Instant::now();
             base_sim_s = sim_s;
         }
+        seamwright_prof::scope!(crate::prof::SIM, "physics");
         solver.step();
         fresh = false;
         steps += 1;
+        seamwright_prof::scope!(crate::prof::SIM, "snapshot");
         let snapshot = Arc::new(snapshot_of(&solver, ids, steps));
         *shared
             .snapshot

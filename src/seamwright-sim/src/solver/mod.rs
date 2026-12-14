@@ -27,6 +27,7 @@ use crate::energy::{ClothPull, Hinge, Membrane, PinSpring, hinges};
 use crate::fabric::Fabric;
 use crate::linear::{BlockMatrix, pcg, sorted_pairs};
 use crate::place::goal_place;
+use crate::prof::SIM;
 use crate::settings::SolverSettings;
 
 /// The time step of the Normal and Fitting settings, seconds.
@@ -585,47 +586,51 @@ impl Solver {
     /// assert!(solver.time_s() > 0.0);
     /// ```
     pub fn step(&mut self) -> StepReport {
+        seamwright_prof::scope!(SIM, "solver.step");
         let h = self.settings.time_step_s;
-        let start = self.x.clone();
-        let predicted: Vec<DVec3> = start
-            .iter()
-            .zip(&self.v)
-            .map(|(p, v)| *p + h * *v)
-            .collect();
-        let targets: Vec<Vec<f64>> = start
-            .iter()
-            .map(|p| targets(&self.solids, *p, self.fabric.thickness_m))
-            .collect();
-        let friction = (0..self.x.len())
-            .map(|i| {
-                Friction::lagged(
-                    &self.solids,
-                    start[i],
-                    self.mass[i],
-                    &self.fabric,
-                    h,
-                    &targets[i],
-                )
-            })
-            .collect();
-        let places = self
-            .pins
-            .iter()
-            .map(|pin| {
-                goal_place(
-                    &pin.goal,
-                    M_PER_MM,
-                    |piece, vertex| start[self.ranges[piece].start + vertex as usize],
-                    self.fabric.thickness_m,
-                )
-            })
-            .collect();
-        let data = StepData {
-            start,
-            predicted,
-            targets,
-            friction,
-            places,
+        let data = {
+            seamwright_prof::scope!(SIM, "predict");
+            let start = self.x.clone();
+            let predicted: Vec<DVec3> = start
+                .iter()
+                .zip(&self.v)
+                .map(|(p, v)| *p + h * *v)
+                .collect();
+            let targets: Vec<Vec<f64>> = start
+                .iter()
+                .map(|p| targets(&self.solids, *p, self.fabric.thickness_m))
+                .collect();
+            let friction = (0..self.x.len())
+                .map(|i| {
+                    Friction::lagged(
+                        &self.solids,
+                        start[i],
+                        self.mass[i],
+                        &self.fabric,
+                        h,
+                        &targets[i],
+                    )
+                })
+                .collect();
+            let places = self
+                .pins
+                .iter()
+                .map(|pin| {
+                    goal_place(
+                        &pin.goal,
+                        M_PER_MM,
+                        |piece, vertex| start[self.ranges[piece].start + vertex as usize],
+                        self.fabric.thickness_m,
+                    )
+                })
+                .collect();
+            StepData {
+                start,
+                predicted,
+                targets,
+                friction,
+                places,
+            }
         };
         let mut x = data.predicted.clone();
         let mut newton_iterations = 0;
@@ -642,6 +647,7 @@ impl Solver {
             UPDATE_TOLERANCE_M
         };
         for _ in 0..newton_limit {
+            seamwright_prof::scope!(SIM, "newton");
             newton_iterations += 1;
             let (gradient, matrix) = self.assemble(&x, &data);
             let rhs: Vec<DVec3> = gradient.iter().map(|g| -*g).collect();
@@ -663,10 +669,13 @@ impl Solver {
             let alpha = self.line_search(&x, &dx, &gradient, &data);
             let mut largest = 0.0_f64;
             let mut largest_direction = 0.0_f64;
-            for (p, d) in x.iter_mut().zip(&dx) {
-                *p += alpha * *d;
-                largest = largest.max((alpha * *d).length());
-                largest_direction = largest_direction.max(d.length());
+            {
+                seamwright_prof::scope!(SIM, "update");
+                for (p, d) in x.iter_mut().zip(&dx) {
+                    *p += alpha * *d;
+                    largest = largest.max((alpha * *d).length());
+                    largest_direction = largest_direction.max(d.length());
+                }
             }
             // A step with a cloth pin ends on the full Newton direction, which a short line search
             // step does not hide (Li et al. 2020, "Incremental Potential Contact", section 4.2).
@@ -679,6 +688,7 @@ impl Solver {
                 break;
             }
         }
+        seamwright_prof::scope!(SIM, "finish_step");
         for (i, &xi) in x.iter().enumerate() {
             self.v[i] = (xi - data.start[i]) / h;
         }
@@ -713,6 +723,7 @@ impl Solver {
 
     /// The incremental potential at `x` (metres), joules.
     fn energy(&self, x: &[DVec3], data: &StepData) -> f64 {
+        seamwright_prof::scope!(SIM, "energy");
         let h = self.settings.time_step_s;
         let mut energy = 0.0;
         for (i, &xi) in x.iter().enumerate() {
@@ -745,73 +756,87 @@ impl Solver {
     /// blocks are projected positive semi-definite, the other terms are positive semi-definite
     /// as they stand.
     fn assemble(&self, x: &[DVec3], data: &StepData) -> (Vec<DVec3>, BlockMatrix) {
+        seamwright_prof::scope!(SIM, "assemble");
         let h = self.settings.time_step_s;
         let mut gradient = vec![DVec3::ZERO; x.len()];
         let mut matrix = BlockMatrix::new(x.len(), &self.pairs);
-        for i in 0..x.len() {
-            let m = self.mass[i];
-            gradient[i] += m / (h * h) * (x[i] - data.predicted[i])
-                + DAMPING_PER_S * m / h * (x[i] - data.start[i])
-                + DVec3::new(0.0, m * GRAVITY_M_S2, 0.0);
-            let inertia = m / (h * h) + DAMPING_PER_S * m / h;
-            matrix.add(
-                i as u32,
-                i as u32,
-                DMat3::from_diagonal(DVec3::splat(inertia)),
-            );
-            let contact = penalty(&self.solids, x[i], m, &data.targets[i]);
-            gradient[i] += contact.gradient;
-            matrix.add(i as u32, i as u32, contact.hessian);
-            for friction in &data.friction[i] {
-                gradient[i] += friction.gradient(x[i]);
-                matrix.add(i as u32, i as u32, friction.hessian(x[i]));
-            }
-        }
-        for (pin, place) in self.pins.iter().zip(&data.places) {
-            let Some(pull) = &pin.pull else {
-                gradient[pin.vertex] += pin.spring.gradient(x[pin.vertex], *place);
-                matrix.add(pin.vertex as u32, pin.vertex as u32, pin.spring.hessian());
-                continue;
-            };
-            for (vertex, share) in pull.gradient(x, &pull.step(*place, &data.start)) {
-                gradient[vertex as usize] += share;
-            }
-            for (row, column, block) in pull.hessian(x) {
-                matrix.add(row, column, block);
-            }
-        }
-        for (triangle, membrane) in &self.membranes {
-            let corners = triangle.map(|v| x[v as usize]);
-            let g = membrane.gradient(corners);
-            let hessian = membrane.projected_hessian(corners);
-            for k in 0..3 {
-                gradient[triangle[k] as usize] += g[k];
-                matrix.add(triangle[k], triangle[k], block(&hessian, k, k));
-                for l in k + 1..3 {
-                    matrix.add(triangle[k], triangle[l], block(&hessian, k, l));
+        {
+            seamwright_prof::scope!(SIM, "assemble.inertia_contact");
+            for i in 0..x.len() {
+                let m = self.mass[i];
+                gradient[i] += m / (h * h) * (x[i] - data.predicted[i])
+                    + DAMPING_PER_S * m / h * (x[i] - data.start[i])
+                    + DVec3::new(0.0, m * GRAVITY_M_S2, 0.0);
+                let inertia = m / (h * h) + DAMPING_PER_S * m / h;
+                matrix.add(
+                    i as u32,
+                    i as u32,
+                    DMat3::from_diagonal(DVec3::splat(inertia)),
+                );
+                let contact = penalty(&self.solids, x[i], m, &data.targets[i]);
+                gradient[i] += contact.gradient;
+                matrix.add(i as u32, i as u32, contact.hessian);
+                for friction in &data.friction[i] {
+                    gradient[i] += friction.gradient(x[i]);
+                    matrix.add(i as u32, i as u32, friction.hessian(x[i]));
                 }
             }
         }
-        for hinge in &self.hinges {
-            let g = hinge.gradient(x);
-            let q = hinge.hessian();
-            for i in 0..4 {
-                gradient[hinge.vertices[i] as usize] += g[i];
-                matrix.add(
-                    hinge.vertices[i],
-                    hinge.vertices[i],
-                    DMat3::from_diagonal(DVec3::splat(q[i][i])),
-                );
-                for (j, &vertex_j) in hinge.vertices.iter().enumerate().skip(i + 1) {
+        {
+            seamwright_prof::scope!(SIM, "assemble.pins");
+            for (pin, place) in self.pins.iter().zip(&data.places) {
+                let Some(pull) = &pin.pull else {
+                    gradient[pin.vertex] += pin.spring.gradient(x[pin.vertex], *place);
+                    matrix.add(pin.vertex as u32, pin.vertex as u32, pin.spring.hessian());
+                    continue;
+                };
+                for (vertex, share) in pull.gradient(x, &pull.step(*place, &data.start)) {
+                    gradient[vertex as usize] += share;
+                }
+                for (row, column, block) in pull.hessian(x) {
+                    matrix.add(row, column, block);
+                }
+            }
+        }
+        {
+            seamwright_prof::scope!(SIM, "assemble.membrane");
+            for (triangle, membrane) in &self.membranes {
+                let corners = triangle.map(|v| x[v as usize]);
+                let g = membrane.gradient(corners);
+                let hessian = membrane.projected_hessian(corners);
+                for k in 0..3 {
+                    gradient[triangle[k] as usize] += g[k];
+                    matrix.add(triangle[k], triangle[k], block(&hessian, k, k));
+                    for l in k + 1..3 {
+                        matrix.add(triangle[k], triangle[l], block(&hessian, k, l));
+                    }
+                }
+            }
+        }
+        {
+            seamwright_prof::scope!(SIM, "assemble.bending");
+            for hinge in &self.hinges {
+                let g = hinge.gradient(x);
+                let q = hinge.hessian();
+                for i in 0..4 {
+                    gradient[hinge.vertices[i] as usize] += g[i];
                     matrix.add(
                         hinge.vertices[i],
-                        vertex_j,
-                        DMat3::from_diagonal(DVec3::splat(q[i][j])),
+                        hinge.vertices[i],
+                        DMat3::from_diagonal(DVec3::splat(q[i][i])),
                     );
+                    for (j, &vertex_j) in hinge.vertices.iter().enumerate().skip(i + 1) {
+                        matrix.add(
+                            hinge.vertices[i],
+                            vertex_j,
+                            DMat3::from_diagonal(DVec3::splat(q[i][j])),
+                        );
+                    }
                 }
             }
         }
         if let Some((vertex, target)) = self.grab {
+            seamwright_prof::scope!(SIM, "assemble.grab");
             gradient[vertex] += GRAB_STIFFNESS_N_M * (x[vertex] - target);
             matrix.add(
                 vertex as u32,
@@ -825,6 +850,7 @@ impl Solver {
     /// The step length along `dx` by backtracking on the incremental potential: the first of
     /// 1, 1/2, ... (at most 12 halvings) that meets the Armijo condition, or 0 when none does.
     fn line_search(&self, x: &[DVec3], dx: &[DVec3], gradient: &[DVec3], data: &StepData) -> f64 {
+        seamwright_prof::scope!(SIM, "line_search");
         let e0 = self.energy(x, data);
         let slope: f64 = gradient.iter().zip(dx).map(|(g, d)| g.dot(*d)).sum();
         let mut alpha = 1.0;

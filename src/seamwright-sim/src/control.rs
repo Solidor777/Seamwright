@@ -92,6 +92,7 @@ pub struct SimControl {
 
 /// The cloth of `document` as a worker scene, or `None` when no piece has a cloth.
 fn worker_for(document: &Document, geometry: &PatternGeometry, mode: SimMode) -> Option<Worker> {
+    seamwright_prof::scope!(crate::prof::SIM, "sim.start");
     let cloths = piece_cloths(document, geometry, &mut FlatMeshes::new());
     (!cloths.is_empty()).then(|| Worker::start(sim_scene(document, &cloths), mode.settings()))
 }
@@ -262,6 +263,7 @@ impl SimControl {
     /// assert!(SimControl::new().snapshot(handle).is_none());
     /// ```
     pub fn snapshot(&self, document: DocumentHandle) -> Option<Arc<Snapshot>> {
+        seamwright_prof::scope!(crate::prof::SIM, "sim.read_snapshot");
         self.lock()
             .runs
             .get(&document)

@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Seamwright document model, schema, undo log and native file format"
 
 [dependencies]
+seamwright-prof = { path = "../seamwright-prof" }
 seamwright-geom = { path = "../seamwright-geom" }
 glam = { workspace = true }
 serde_json = { workspace = true }

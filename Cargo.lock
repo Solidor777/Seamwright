@@ -3095,6 +3095,7 @@ version = "0.0.0"
 dependencies = [
  "glam",
  "seamwright-geom",
+ "seamwright-prof",
  "serde_json",
  "thiserror 2.0.21",
  "tracing",
@@ -3158,6 +3159,7 @@ dependencies = [
  "seamwright-cmd",
  "seamwright-doc",
  "seamwright-geom",
+ "seamwright-prof",
  "spade",
  "thiserror 2.0.21",
  "tracing",

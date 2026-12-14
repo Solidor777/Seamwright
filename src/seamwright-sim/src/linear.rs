@@ -182,6 +182,7 @@ pub(crate) fn pcg(
     tolerance: f64,
     max_iterations: usize,
 ) -> PcgReport {
+    seamwright_prof::scope!(crate::prof::SIM, "linear.solve");
     let n = rhs.len();
     let preconditioner = SymmetricGaussSeidel::new(matrix);
     let precondition = |r: &[DVec3], z: &mut [DVec3]| preconditioner.apply(r, z);

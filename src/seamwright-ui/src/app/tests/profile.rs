@@ -3,13 +3,15 @@
 
 use crate::fixtures::Shell;
 
-/// The lines of the summary of `text`, without their statistics after the call count: the
-/// indentation, the scope's name, its group and its calls.
+/// The lines of the summary of `text` for the frame and the thread that marks it, each cut after
+/// its call count: the indentation, the scope's name, its group and its calls. The lines of other
+/// threads follow these in the summary and are left out: tests that run beside this one draw
+/// shells of their own.
 fn summary(text: &str) -> Vec<String> {
     text.lines()
         .skip_while(|line| !line.starts_with("# summary"))
         .skip(1)
-        .take_while(|line| !line.is_empty())
+        .take_while(|line| !line.is_empty() && !line.starts_with("  ["))
         .map(|line| {
             let indent = line.len() - line.trim_start().len();
             let fields: Vec<&str> = line.split_whitespace().take(3).collect();

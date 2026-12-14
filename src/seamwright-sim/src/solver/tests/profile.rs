@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The scopes a solver step records in a build that profiles.
+
+use glam::dvec3;
+
+use super::{cotton_solver, piece, rectangle};
+
+/// The lines of the summary of `text` for the frame and the thread that marks it, each cut after
+/// its call count: the indentation, the scope's name, its group and its calls. The lines of other
+/// threads follow these in the summary and are left out: tests that run beside this one step
+/// solvers of their own.
+fn summary(text: &str) -> Vec<String> {
+    text.lines()
+        .skip_while(|line| !line.starts_with("# summary"))
+        .skip(1)
+        .take_while(|line| !line.is_empty() && !line.starts_with("  ["))
+        .map(|line| {
+            let indent = line.len() - line.trim_start().len();
+            let fields: Vec<&str> = line.split_whitespace().take(3).collect();
+            format!("{}{}", &line[..indent], fields.join(" "))
+        })
+        .collect()
+}
+
+/// The lines of `lines` that start with `start`.
+fn starting<'a>(lines: &'a [String], start: &str) -> Vec<&'a str> {
+    lines
+        .iter()
+        .filter(|line| line.starts_with(start))
+        .map(String::as_str)
+        .collect()
+}
+
+/// Five steps, one in each frame, give five frames and the tree of the step's parts. A build that
+/// does not profile records nothing.
+#[test]
+fn a_solver_step_records_its_parts() {
+    let mesh = rectangle(200.0, 200.0, 20.0);
+    let mut solver = cotton_solver(piece(&mesh, |p| dvec3(p.x, p.y + 100.0, 0.0), |_| false));
+    let session = seamwright_prof::start(seamwright_prof::SessionConfig {
+        groups: Some(vec!["sim".to_owned()]),
+        ..seamwright_prof::SessionConfig::default()
+    });
+    let mut newton = 0;
+    for _ in 0..5 {
+        seamwright_prof::frame!();
+        newton += solver.step().newton_iterations;
+    }
+    let text = session.finish();
+    assert_eq!(text.is_some(), seamwright_prof::ENABLED);
+    let Some(text) = text else {
+        return;
+    };
+    let lines = summary(&text);
+    assert_eq!(lines[0], "frame - 5");
+    assert_eq!(lines[1], "  solver.step sim 5");
+    assert_eq!(lines[2], "    predict sim 5");
+    assert_eq!(lines[3], format!("    newton sim {newton}"));
+    assert_eq!(lines[4], format!("      assemble sim {newton}"));
+    assert_eq!(
+        starting(&lines, "        assemble."),
+        [
+            format!("        assemble.inertia_contact sim {newton}"),
+            format!("        assemble.pins sim {newton}"),
+            format!("        assemble.membrane sim {newton}"),
+            format!("        assemble.bending sim {newton}"),
+        ]
+    );
+    assert_eq!(
+        starting(&lines, "      linear.solve"),
+        [format!("      linear.solve sim {newton}")]
+    );
+    assert_eq!(
+        starting(&lines, "      line_search"),
+        [format!("      line_search sim {newton}")]
+    );
+    assert_eq!(starting(&lines, "        energy sim").len(), 1);
+    assert_eq!(
+        starting(&lines, "      update"),
+        [format!("      update sim {newton}")]
+    );
+    assert_eq!(
+        starting(&lines, "    finish_step"),
+        ["    finish_step sim 5"]
+    );
+    let frames = text
+        .lines()
+        .skip_while(|line| !line.starts_with("# frames (ms)"))
+        .skip(2)
+        .take_while(|line| !line.is_empty())
+        .count();
+    assert_eq!(frames, 5);
+}

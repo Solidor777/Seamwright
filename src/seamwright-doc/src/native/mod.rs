@@ -43,6 +43,8 @@ mod view_json;
 #[cfg(test)]
 mod tests;
 
+seamwright_prof::group!(IO, "io");
+
 /// The tag in the manifest that names this format.
 pub const FORMAT_TAG: &str = "seamwright";
 
@@ -106,6 +108,7 @@ pub fn write(
     view: Option<&ViewState>,
     catalog: &Catalog,
 ) -> Result<Vec<u8>, WriteError> {
+    seamwright_prof::scope!(IO, "io.save");
     if let Some(known) = document
         .opaque_sections()
         .find(|section| catalog.section(section.namespace()).is_some())
@@ -340,6 +343,7 @@ pub(crate) fn read_with_limits(
     catalog: &Catalog,
     limits: &ReadLimits,
 ) -> Result<Loaded, ReadError> {
+    seamwright_prof::scope!(IO, "io.load");
     let entries = container::unpack(bytes, limits)?;
     let manifest = parse_json(manifest::ENTRY, entry(&entries, manifest::ENTRY)?)?;
     let manifest = manifest::from_json(&manifest)?;

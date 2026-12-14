@@ -338,6 +338,7 @@ fn chains(rings: &PieceRings, indices: &[Vec<usize>]) -> Vec<(Vec<usize>, bool)>
 /// assert_eq!((mesh.boundary, mesh.triangles.len()), (3, 1));
 /// ```
 pub fn mesh_rings(rings: &PieceRings, particle_mm: f64) -> Result<PieceMesh, MeshError> {
+    seamwright_prof::scope!(crate::prof::MESH, "mesh.piece");
     if rings.outline.len() < 3 {
         return Err(MeshError::TooFewPoints);
     }

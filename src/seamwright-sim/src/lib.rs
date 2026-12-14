@@ -13,6 +13,7 @@ mod fabric;
 mod linear;
 pub mod mesh;
 mod place;
+mod prof;
 mod rigid;
 mod rule;
 mod scene;

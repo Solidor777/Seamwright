@@ -61,6 +61,7 @@ pub fn nearest_vertex(mesh: &PieceMesh, anchor: DVec2) -> u32 {
 /// assert!(scene.pieces.is_empty() && scene.solids.is_empty());
 /// ```
 pub fn sim_scene(document: &Document, cloths: &[PieceCloth]) -> SimScene {
+    seamwright_prof::scope!(crate::prof::SIM, "sim.scene");
     let thickness_mm = COTTON.thickness_m * 1000.0;
     let mut pins: Vec<Vec<SimPin>> = vec![Vec::new(); cloths.len()];
     for object in document.objects_of_kind(&ClothKinds::new().pin) {

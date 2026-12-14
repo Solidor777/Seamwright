@@ -7,6 +7,7 @@ mod floor;
 mod hanging;
 mod normal;
 mod pins;
+mod profile;
 mod pull;
 mod sphere;
 mod stepping;
