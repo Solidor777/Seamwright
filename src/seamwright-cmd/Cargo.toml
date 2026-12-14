@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Seamwright registries for commands, tools, schemas, keymaps, panels and file formats"
 
 [dependencies]
+seamwright-prof = { path = "../seamwright-prof" }
 seamwright-geom = { path = "../seamwright-geom" }
 seamwright-doc = { path = "../seamwright-doc" }
 glam = { workspace = true }

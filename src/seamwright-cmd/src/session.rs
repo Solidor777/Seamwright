@@ -619,6 +619,7 @@ impl Session {
         given: &ParamValues,
         gesture: Option<GestureId>,
     ) -> Result<(), CommandError> {
+        seamwright_prof::scope!(crate::prof::CMD, "command");
         let command = self
             .registry
             .command(id)

@@ -80,8 +80,9 @@ pub fn open_log(data: &Path) -> std::io::Result<(File, Option<std::io::Error>)> 
     Ok((File::create(current)?, rotation_error))
 }
 
-/// Chains a panic hook that writes the panic message and location through `tracing::error!`
-/// and then calls the hook that was installed before.
+/// Chains a panic hook that writes the panic message and location through `tracing::error!`,
+/// writes the profile recorded so far in a build that records one, and then calls the hook that
+/// was installed before.
 ///
 /// A release build on Windows has no console, so the default hook's standard-error output is lost;
 /// the log file is where a panic can be read.
@@ -95,6 +96,7 @@ fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         tracing::error!("{info}");
+        seamwright_prof::write_now();
         previous(info);
     }));
 }

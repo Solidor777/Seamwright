@@ -17,9 +17,24 @@ use crate::dialogs::NativeFileDialogs;
 
 /// Process entry point. Finds the per-user folders, starts the log, opens the window and runs the
 /// application until the user quits. An error is logged and ends the process with failure.
+///
+/// A build with the `profile` feature records scope times from here until the window closes and
+/// then writes the profile file; a failure to write it is logged.
 fn main() -> ExitCode {
     let dirs = AppDirs::resolve();
     logging::init(dirs.as_ref().ok().map(|dirs| dirs.data.as_path()));
+    let profile = seamwright_prof::start_from_env();
+    let code = run(dirs);
+    if profile.finish().is_some()
+        && let Some(error) = seamwright_prof::last_write_error()
+    {
+        tracing::error!("the profile could not be written: {error}");
+    }
+    code
+}
+
+/// Opens the window in the per-user folders `dirs` and runs the application until the user quits.
+fn run(dirs: Result<AppDirs, seamwright_ui::DirsError>) -> ExitCode {
     let dirs = match dirs {
         Ok(dirs) => dirs,
         Err(error) => {

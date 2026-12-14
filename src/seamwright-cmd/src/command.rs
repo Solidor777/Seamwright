@@ -841,6 +841,7 @@ impl<'a> CommandContext<'a> {
             .ok_or(CommandError::NoActiveDocument)?;
         self.pending_written = true;
         if let Some(edit) = document.pending_edit() {
+            seamwright_prof::scope!(crate::prof::CMD, "pending_edit");
             edit(document.editor_mut(), gesture)?;
         }
         Ok(())
@@ -1021,6 +1022,7 @@ impl<'a> CommandContext<'a> {
             .editor_mut()
             .edit(label, Some(gesture), |transaction| {
                 let result = f(transaction)?;
+                seamwright_prof::scope!(crate::prof::CMD, "after_edit");
                 for rule in registry.after_edit_rules() {
                     rule(transaction)?;
                 }

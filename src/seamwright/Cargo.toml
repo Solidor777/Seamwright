@@ -10,7 +10,12 @@ description = "Seamwright desktop application"
 name = "seamwright"
 path = "src/main.rs"
 
+[features]
+# Records scope and GPU times and writes them to a profile file. Off in every shipping build.
+profile = ["seamwright-prof/profile", "seamwright-ui/profile"]
+
 [dependencies]
+seamwright-prof = { path = "../seamwright-prof" }
 seamwright-mcp = { path = "../seamwright-mcp" }
 seamwright-ui = { path = "../seamwright-ui" }
 rfd = { workspace = true }

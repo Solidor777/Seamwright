@@ -6,7 +6,12 @@ license = "GPL-3.0-only"
 publish.workspace = true
 description = "Seamwright wgpu renderers for the 2D canvas and the 3D view"
 
+[features]
+# Records scope and GPU times. Off in every shipping build.
+profile = ["seamwright-prof/profile"]
+
 [dependencies]
+seamwright-prof = { path = "../seamwright-prof" }
 seamwright-geom = { path = "../seamwright-geom" }
 seamwright-doc = { path = "../seamwright-doc" }
 glam = { workspace = true }

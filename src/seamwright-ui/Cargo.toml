@@ -6,7 +6,12 @@ license = "GPL-3.0-only"
 publish.workspace = true
 description = "Seamwright egui front end: shell, docking, panels and canvas hosts"
 
+[features]
+# Records scope and GPU times. Off in every shipping build.
+profile = ["seamwright-prof/profile", "seamwright-render/profile"]
+
 [dependencies]
+seamwright-prof = { path = "../seamwright-prof" }
 seamwright-geom = { path = "../seamwright-geom" }
 seamwright-doc = { path = "../seamwright-doc" }
 seamwright-cmd = { path = "../seamwright-cmd" }

@@ -44,6 +44,7 @@ use crate::document_area::{paste_entry, selection_entries, show_context_menu_wit
 use crate::menu::plain_entry;
 use crate::navigation::{WheelAction, nav_button};
 use crate::object_list::{ListRow, list_rows, name_in};
+use crate::prof::UI;
 use crate::units::display_number;
 use crate::view_mod::CMD_FOCUS;
 use crate::{PanelContext, PanelView, Text};
@@ -1014,6 +1015,7 @@ impl CanvasView {
         let document = match self.document.take() {
             Some(cache) if cache.key == wanted && cache.dark == dark => cache,
             _ => {
+                seamwright_prof::scope!(UI, "canvas.scene");
                 let geometry = self.geometry();
                 let pieces = geometry
                     .as_ref()
@@ -1045,6 +1047,7 @@ impl CanvasView {
         let overlay = match self.overlay.take() {
             Some(cache) if cache.key == key => cache,
             _ => {
+                seamwright_prof::scope!(UI, "canvas.overlay");
                 let mut scene = match self.geometry() {
                     Some(geometry) => build_overlay(&geometry, &self.view, &key.input, &palette),
                     None => CanvasScene {
@@ -1143,7 +1146,10 @@ impl PanelView for CanvasView {
         }
         self.ruler_gestures(ui, cx, rect, &settings);
         self.navigate(ui, cx, rect, &response, &settings);
-        self.select(ui, cx, rect, &response);
+        {
+            seamwright_prof::scope!(UI, "canvas.pick");
+            self.select(ui, cx, rect, &response);
+        }
         self.run_point_edits(cx);
         self.tool_gesture(ui, cx, rect, &response);
         self.measure_walk(ui, cx, rect, &response);
@@ -1170,12 +1176,15 @@ impl PanelView for CanvasView {
                 background[3],
             ),
         );
-        let backend = if cx.gpu_available() {
-            paint_gpu(&painter, rect, self.id, &self.view, &layers);
-            Backend::Gpu
-        } else {
-            paint_cpu(&painter, rect, &self.view, &layers);
-            Backend::Cpu
+        let backend = {
+            seamwright_prof::scope!(UI, "canvas.paint");
+            if cx.gpu_available() {
+                paint_gpu(&painter, rect, self.id, &self.view, &layers);
+                Backend::Gpu
+            } else {
+                paint_cpu(&painter, rect, &self.view, &layers);
+                Backend::Cpu
+            }
         };
         if !self.logged {
             tracing::info!(?backend, "the pattern canvas is drawing");

@@ -14,6 +14,8 @@ mod menu_size;
 mod menu_tree;
 mod menus;
 mod primitives;
+#[cfg(feature = "profile")]
+mod profile;
 mod remote;
 mod startup;
 mod suggest;

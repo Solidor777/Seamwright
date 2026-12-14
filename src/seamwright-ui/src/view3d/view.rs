@@ -35,6 +35,7 @@ use super::{CMD_PIN_TOOL, CMD_TRANSFORM_TOOL, View3dShared, after_click};
 use crate::canvas::{CLICK_SLOP_POINTS, CanvasSettings, CanvasShared, wheel_factor};
 use crate::document_area::{paste_entry, selection_entries, show_context_menu_opened};
 use crate::menu::plain_entry;
+use crate::prof::UI;
 use crate::shortcuts::claim_escape;
 use crate::view_mod::CMD_FOCUS;
 use crate::{DragGesture, PanelContext, PanelView, Text};
@@ -887,6 +888,7 @@ impl View3dView {
         (session, snapshot): (&Session, Option<&Arc<Snapshot>>),
         pin_line: Option<(DVec3, DVec3)>,
     ) {
+        seamwright_prof::scope!(UI, "view3d.scene");
         let (Some(built), Some(open)) = (&mut self.built, session.active_document()) else {
             return;
         };
@@ -1147,6 +1149,7 @@ impl PanelView for View3dView {
             Self::menu_entries(on, ui, cx);
         });
 
+        seamwright_prof::scope!(UI, "view3d.paint");
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, ui.visuals().extreme_bg_color);
         if cx.gpu_available() {

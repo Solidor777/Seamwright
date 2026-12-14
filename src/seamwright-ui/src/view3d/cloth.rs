@@ -10,6 +10,7 @@
 use std::sync::Arc;
 
 use super::grab::nearest_corner;
+use crate::prof::UI;
 use glam::{DVec2, DVec3};
 use seamwright_cmd::Selection;
 use seamwright_doc::pattern::{PatternGeometry, PieceView};
@@ -255,6 +256,7 @@ impl ClothLayer {
         ray: &Ray3,
         unlocked_only: bool,
     ) -> Option<(ObjectId, f64)> {
+        seamwright_prof::scope!(UI, "view3d.pick");
         let primitive = pick(solids, ray).and_then(|id| {
             let (_, solid) = solids.iter().find(|(other, _)| *other == id)?;
             Some((id, solid.ray_hit(ray)?))
@@ -283,6 +285,7 @@ impl ClothLayer {
     /// Algorithm: Moller and Trumbore 1997, "Fast, minimum storage ray-triangle intersection",
     /// through `pick_cloth`.
     pub(crate) fn hit(&self, ray: &Ray3, unlocked_only: bool) -> Option<ClothHit> {
+        seamwright_prof::scope!(UI, "view3d.pick_cloth");
         let cloths: Vec<_> = self
             .cloths
             .iter()

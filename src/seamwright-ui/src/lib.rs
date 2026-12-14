@@ -30,6 +30,7 @@ mod palette;
 mod panel_context;
 mod prefs;
 mod prefs_window;
+mod prof;
 mod properties;
 mod property_heading;
 mod recovery_ui;

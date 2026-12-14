@@ -16,6 +16,7 @@ mod ids;
 mod keymap;
 mod keys;
 mod panel;
+mod prof;
 pub mod recovery;
 mod registry;
 mod retire;

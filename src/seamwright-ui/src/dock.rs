@@ -674,6 +674,7 @@ impl DockBehavior<'_> {
     /// Draws the registered view of `panel` into `ui`, made once from its factory, or else the
     /// panel's content.
     fn draw_view(&mut self, ui: &mut egui::Ui, panel: &PanelId, focus: PaneFocus) {
+        let _panel_scope = crate::prof::panel_scope(panel);
         let factories = self.factories;
         let made = || factories.panel_view(panel).map(|make| make());
         let view = self.views.entry(panel.to_string()).or_insert_with(made);
@@ -739,6 +740,7 @@ impl Behavior<Pane> for DockBehavior<'_> {
         );
         let has_bar = !start.is_empty() || !end.is_empty();
         let rest = if has_bar {
+            seamwright_prof::scope!(crate::prof::UI, "panel.top_bar");
             let mut bar = ui.new_child(egui::UiBuilder::new().id_salt("top_bar").max_rect(area));
             let mut context = PanelContext::new(self.env, &panel, focus, self.effects);
             top_bar::show(&mut bar, &mut context, start, end);
@@ -766,13 +768,16 @@ impl Behavior<Pane> for DockBehavior<'_> {
                     .max_rect(button_row::grid_inset(grid_rect)),
             );
             let (env, factories) = (self.env, self.factories);
-            let clicked = egui::ScrollArea::vertical()
-                .id_salt("tool_grid_scroll")
-                .auto_shrink([false, false])
-                .show(&mut grid, |ui| {
-                    button_row::show_grid(ui, env, items, factories)
-                })
-                .inner;
+            let clicked = {
+                seamwright_prof::scope!(crate::prof::UI, "panel.tool_grid");
+                egui::ScrollArea::vertical()
+                    .id_salt("tool_grid_scroll")
+                    .auto_shrink([false, false])
+                    .show(&mut grid, |ui| {
+                        button_row::show_grid(ui, env, items, factories)
+                    })
+                    .inner
+            };
             for action in clicked {
                 self.effects.push(match action {
                     Action::Command(command) => PanelEffect::Invoke(command),

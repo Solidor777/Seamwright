@@ -43,6 +43,7 @@ use crate::palette::{self, Palette, PaletteAction, PaletteAnswer, PaletteEntry};
 use crate::panel_context::{PanelEffect, PanelEnv};
 use crate::prefs::{PREFERENCES_FILE, PREFERENCES_TAG};
 use crate::prefs_window::{PrefsAnswer, PrefsChange, PrefsWindow, RemoteView};
+use crate::prof::UI;
 use crate::recovery_ui::{
     AfterSave, DialogAnswer, PendingSave, RECENT_FILE, RECENT_TAG, RECOVERY_FOLDER, RecentFiles,
     RecoveryDialog, SESSION_FILE, SESSION_TAG, SessionList, recent_from_json, recent_to_json,
@@ -669,6 +670,7 @@ impl ShellApp {
     /// assert!(!app.should_close());
     /// ```
     pub fn frame(&mut self, ui: &mut egui::Ui) {
+        seamwright_prof::scope!(UI, "interface");
         let dialog_was_open = self.dialog_open();
         self.read_close_request(ui.ctx());
         let ctx = ui.ctx();
@@ -679,48 +681,75 @@ impl ShellApp {
         self.sync_theme(ui.ctx());
         // Runs before any command of this frame so that a command sees the run as the last
         // frame's edits left it; a command's own pending edit stops the worker first.
-        self.sim
-            .sync(&mut self.session, self.preferences.resume_simulation);
-        self.serve_control(ui.ctx());
-        self.dispatch_shortcuts(ui.ctx());
+        {
+            seamwright_prof::scope!(UI, "sim.sync");
+            self.sim
+                .sync(&mut self.session, self.preferences.resume_simulation);
+        }
+        {
+            seamwright_prof::scope!(UI, "control");
+            self.serve_control(ui.ctx());
+        }
+        {
+            seamwright_prof::scope!(UI, "shortcuts");
+            self.dispatch_shortcuts(ui.ctx());
+        }
         let mut effects = Vec::new();
-        let drawn = self.draw(ui, &mut effects);
-        self.answer_prompt(drawn.prompt);
-        self.answer_palette(drawn.palette);
-        self.answer_preferences(drawn.preferences, ui.ctx());
-        self.answer_recovery(drawn.recovery);
-        self.answer_quit(drawn.quit);
-        self.answer_close(drawn.close);
+        let drawn = {
+            seamwright_prof::scope!(UI, "draw");
+            self.draw(ui, &mut effects)
+        };
+        {
+            seamwright_prof::scope!(UI, "answers");
+            self.answer_prompt(drawn.prompt);
+            self.answer_palette(drawn.palette);
+            self.answer_preferences(drawn.preferences, ui.ctx());
+            self.answer_recovery(drawn.recovery);
+            self.answer_quit(drawn.quit);
+            self.answer_close(drawn.close);
+        }
         if !drawn.chosen.is_empty() {
             ui.ctx().request_repaint();
         }
-        for action in drawn.chosen {
-            self.start(&action);
+        {
+            seamwright_prof::scope!(UI, "actions");
+            for action in drawn.chosen {
+                self.start(&action);
+            }
+            for effect in effects {
+                self.apply(effect);
+            }
+            if self.session.active_tool().is_none() {
+                self.tool_bar.clear_pending();
+            }
+            for request in self.bus.drain() {
+                self.handle(&request);
+            }
+            self.keep_simulation_mode_preference();
         }
-        for effect in effects {
-            self.apply(effect);
-        }
-        if self.session.active_tool().is_none() {
-            self.tool_bar.clear_pending();
-        }
-        for request in self.bus.drain() {
-            self.handle(&request);
-        }
-        self.keep_simulation_mode_preference();
         if self.dock.frame_pending() {
             ui.ctx().request_repaint();
         }
-        self.settle_canvas(ui.ctx());
-        if self.poll_pick() {
-            ui.ctx().request_repaint_after(PICK_POLL);
+        {
+            seamwright_prof::scope!(UI, "settle");
+            self.settle_canvas(ui.ctx());
+            if self.poll_pick() {
+                ui.ctx().request_repaint_after(PICK_POLL);
+            }
+            self.settle_save();
         }
-        self.settle_save();
         if self.dialog_open() && !dialog_was_open {
             ui.ctx().request_repaint();
         }
-        self.clipboard.publish(&self.session, ui.ctx());
-        self.clipboard.request(ui.ctx());
-        self.autosave_tick(ui.ctx());
+        {
+            seamwright_prof::scope!(UI, "clipboard");
+            self.clipboard.publish(&self.session, ui.ctx());
+            self.clipboard.request(ui.ctx());
+        }
+        {
+            seamwright_prof::scope!(UI, "autosave");
+            self.autosave_tick(ui.ctx());
+        }
         self.text_was_focused = ui.ctx().text_edit_focused();
         self.escape_claimed = take_escape_claim(ui.ctx());
     }
@@ -1036,26 +1065,40 @@ impl ShellApp {
             recent: self.recent.paths(),
             visible: &visible,
         };
-        let top = egui::Panel::top("menu_bar");
-        let mut chosen = top.show(ui, |ui| bar.show(ui, effects)).inner;
-        let toolbar = egui::Panel::top("toolbar");
-        let buttons = toolbar.show(ui, |ui| show_toolbar(ui, env, &self.ui_registry));
-        chosen.extend(buttons.inner);
+        let mut chosen = {
+            seamwright_prof::scope!(UI, "menu_bar");
+            let top = egui::Panel::top("menu_bar");
+            top.show(ui, |ui| bar.show(ui, effects)).inner
+        };
+        {
+            seamwright_prof::scope!(UI, "toolbar");
+            let toolbar = egui::Panel::top("toolbar");
+            let buttons = toolbar.show(ui, |ui| show_toolbar(ui, env, &self.ui_registry));
+            chosen.extend(buttons.inner);
+        }
         if self.session.active_tool().is_some() {
+            seamwright_prof::scope!(UI, "tool_options");
             let tools = egui::Panel::top("tool_bar");
             tools.show(ui, |ui| self.tool_bar.show_options(ui, env, effects));
         }
         let message = self.status.as_deref();
         let canvas_text = status_text(env.strings, env.units, &self.canvas);
         let remote_text = Self::remote_status(self.remote.as_ref(), env.strings, ui.ctx());
-        egui::Panel::bottom("status_bar").show(ui, |ui| {
-            let prompt = |ui: &mut egui::Ui| self.tool_bar.show_prompt(ui, env, effects);
-            let texts = (canvas_text.as_deref(), remote_text.as_deref());
-            status::show(ui, env.strings, env.session, message, texts, prompt);
-        });
-        egui::CentralPanel::default().show(ui, |ui| {
-            self.dock.ui(ui, env, &self.ui_registry, effects);
-        });
+        {
+            seamwright_prof::scope!(UI, "status_bar");
+            egui::Panel::bottom("status_bar").show(ui, |ui| {
+                let prompt = |ui: &mut egui::Ui| self.tool_bar.show_prompt(ui, env, effects);
+                let texts = (canvas_text.as_deref(), remote_text.as_deref());
+                status::show(ui, env.strings, env.session, message, texts, prompt);
+            });
+        }
+        {
+            seamwright_prof::scope!(UI, "dock");
+            egui::CentralPanel::default().show(ui, |ui| {
+                self.dock.ui(ui, env, &self.ui_registry, effects);
+            });
+        }
+        seamwright_prof::scope!(UI, "dialogs");
         let prompt = match self.prompt.as_mut() {
             Some(prompt) => {
                 let prompt_env = PromptEnv {
@@ -2425,6 +2468,7 @@ impl eframe::App for ShellWindow {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        seamwright_prof::frame!();
         self.app.frame(ui);
         if self.app.should_close() {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
