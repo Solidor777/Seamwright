@@ -2,7 +2,7 @@
 //! Tests of the profile text.
 
 use super::{Header, render};
-use crate::on::aggregate::tests::{fold, span};
+use crate::on::aggregate::tests::{fold, fold_in, span};
 use crate::on::{Dump, Span, Track};
 
 /// The sample profile the layout test compares with. The viewer's tests read the same file, so
@@ -208,4 +208,31 @@ fn groups_and_frames_without_spans_are_stated_in_the_header() {
         lines[2],
         "# frames 3; frames without spans 2; groups not seen seam_work"
     );
+}
+
+#[test]
+fn sibling_scopes_are_listed_in_the_order_they_first_ran() {
+    // The name ids run against the order in time, as they do when another thread names a scope
+    // first; and the later frame is folded first, as the span budget does.
+    let names = [("ui", "late"), ("ui", "early"), ("ui", "outer")];
+    let main = vec![
+        span(2, 0, 0, 10),
+        span(1, 1, 1, 2),
+        span(0, 1, 3, 4),
+        span(2, 0, 100, 110),
+        span(0, 1, 101, 102),
+    ];
+    let tracks = [("main", main)];
+    let marks = [0, 100];
+    let folded = fold_in(&marks, 200, &tracks, &[1, 0]);
+    let text = render(&dump(&names, &tracks), &folded, &header());
+    let summary: Vec<&str> = text
+        .lines()
+        .skip_while(|line| !line.starts_with("# summary"))
+        .skip(1)
+        .take(4)
+        .map(|line| line.split(" ui ").next().unwrap())
+        .collect();
+    assert_eq!(summary[1..], ["  outer", "    early", "    late"]);
+    assert!(text.contains("\n# columns: outer outer/early outer/late [not-covered]\n"));
 }

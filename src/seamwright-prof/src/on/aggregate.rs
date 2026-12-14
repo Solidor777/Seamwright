@@ -117,11 +117,16 @@ pub(crate) struct Stats {
     pub(crate) max_ns: u64,
     /// The frame that holds its longest run, when that run is in a frame.
     pub(crate) worst: Option<usize>,
+    /// When its first run started, nanoseconds. Siblings are listed in this order.
+    pub(crate) first_ns: u64,
 }
 
 impl Stats {
-    /// Adds one run of `len_ns` nanoseconds in `frame`.
-    fn add(&mut self, len_ns: u64, frame: Option<usize>) {
+    /// Adds one run of `len_ns` nanoseconds that started at `start_ns`, in `frame`.
+    fn add(&mut self, start_ns: u64, len_ns: u64, frame: Option<usize>) {
+        if self.calls == 0 || start_ns < self.first_ns {
+            self.first_ns = start_ns;
+        }
         // Of two equally long runs the one in the earlier frame is the worst, so the result does
         // not depend on the order frames are folded in.
         let earlier = len_ns == self.max_ns && frame.is_some() && frame < self.worst;
@@ -234,9 +239,11 @@ impl Aggregator {
         made
     }
 
-    /// Adds one run of `len_ns` to `node`, in the session statistics and in `cells`.
-    fn count(&mut self, node: usize, len_ns: u64, frame: Option<usize>, cells: &mut Vec<Cell>) {
-        self.nodes[node].stats.add(len_ns, frame);
+    /// Adds one run to `node`, in the session statistics and in `cells`: `run` is its start and
+    /// its length, nanoseconds.
+    fn count(&mut self, node: usize, run: (u64, u64), frame: Option<usize>, cells: &mut Vec<Cell>) {
+        let (start_ns, len_ns) = run;
+        self.nodes[node].stats.add(start_ns, len_ns, frame);
         match cells.iter_mut().find(|cell| cell.node == node) {
             Some(cell) => {
                 cell.calls += 1;
@@ -268,11 +275,12 @@ impl Aggregator {
             open.truncate(usize::from(span.depth));
             let above = open.last().copied().unwrap_or(parent);
             let node = self.child(above, Key::Scope(span.name));
-            self.count(node, span.len_ns, frame, cells);
+            let run = (span.start_ns, span.len_ns);
+            self.count(node, run, frame, cells);
             if open.is_empty() {
                 covered_ns += span.len_ns;
                 for root in roots {
-                    self.count(*root, span.len_ns, frame, cells);
+                    self.count(*root, run, frame, cells);
                 }
             }
             open.push(node);
@@ -305,13 +313,11 @@ impl Aggregator {
         let work_ns = work_ns(spans, window.start_ns);
         let covered_ns = self.fold_track(FRAME_ROOT, &[], spans, frame, &mut cells);
         let not_covered = self.child(FRAME_ROOT, Key::NotCovered);
-        self.count(
-            not_covered,
-            work_ns.saturating_sub(covered_ns),
-            frame,
-            &mut cells,
-        );
-        self.nodes[FRAME_ROOT].stats.add(work_ns, frame);
+        let idle = (window.start_ns, work_ns.saturating_sub(covered_ns));
+        self.count(not_covered, idle, frame, &mut cells);
+        self.nodes[FRAME_ROOT]
+            .stats
+            .add(window.start_ns, work_ns, frame);
         self.add_cells(window.index, cells);
         let row = &mut self.rows[window.index];
         row.start_ns = window.start_ns;

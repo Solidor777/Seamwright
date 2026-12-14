@@ -71,19 +71,23 @@ struct Printer<'a> {
 }
 
 impl Printer<'_> {
-    /// The children of `node` in printing order: scopes by name id, which is the order they
-    /// first ran in; then tracks in the order of the thread table; then the not-covered line.
+    /// The children of `node` in printing order: scopes in the order they first ran in; then
+    /// tracks in the order of the thread table; then the not-covered line. The order does not
+    /// depend on which thread named a scope first or on the order frames were folded in.
     fn children(&self, node: usize) -> Vec<usize> {
         let mut children = self.folded.nodes[node].children.clone();
         children.sort_by_key(|child| match &self.folded.nodes[*child].key {
-            Key::Scope(name) => (0, *name as usize, String::new()),
+            Key::Scope(name) => {
+                let first_ns = self.folded.nodes[*child].stats.first_ns;
+                (0, first_ns, format!("{name:010}"))
+            }
             Key::Track(name) => {
                 let at = self
                     .dump
                     .tracks
                     .iter()
                     .position(|track| track.name == *name);
-                (1, at.unwrap_or(usize::MAX), name.clone())
+                (1, at.map_or(u64::MAX, |at| at as u64), name.clone())
             }
             Key::NotCovered => (2, 0, String::new()),
             Key::Frame | Key::Unframed => (3, 0, String::new()),
