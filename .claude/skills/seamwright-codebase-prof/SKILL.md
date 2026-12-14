@@ -16,6 +16,8 @@ A timing question is answered with a profile, not with a loop written for the oc
 3. Read the file's summary and slowest-frames sections (they are the first lines; the `# sections:` line gives each section's line number), or open `tools/profile-viewer/index.html` in a browser and open the file there.
 4. To time code that has no scope yet, wrap it (below), rebuild and run again.
 
+The window draws at most 60 frames a second unless the `frame_rate_cap` preference says otherwise, so a frame has 16.7 ms. A frame whose work passes that on an otherwise idle machine is a red flag: find the scope that grew.
+
 To drive the program without a person, use the control layer (MCP server; mcp skill). Give the run its own settings folders (on Windows the `APPDATA` and `LOCALAPPDATA` variables, with a `preferences.json` that has remote control on): the program opens the project of the last run again, so a second run in the same folders starts with the first run's objects. Quit is refused while a run is on or a project is unsaved: stop the run, save, then run `shell.quit`.
 
 In a test, start a session directly: `seamwright_prof::start(SessionConfig { groups, output, span_budget })`, then `Session::finish` returns the profile text (`None` in a build without the feature). `cargo test --features seamwright/profile` turns the recorder on for the whole workspace.
@@ -23,9 +25,9 @@ In a test, start a session directly: `seamwright_prof::start(SessionConfig { gro
 ## Wrapping code
 
 - `seamwright_prof::scope!(GROUP, "name")` times the rest of the enclosing block. Two `scope!` lines in one block nest (the second is inside the first); a sub-step gets its own `{ … }` block.
-- A group is declared once with `group!(pub(crate) NAME, "name")`, in the crate's `prof` module. The groups: `cmd` (command crate), `io` (the native file format, in the document crate), `sim` and `mesh` (simulation crate), `render` and `gpu` (render crate; `RENDER` is public and the interface crate uses it), `ui` (interface crate).
+- A group is declared once with `group!(pub(crate) NAME, "name")`, in the crate's `prof` module. The groups: `cmd` (command crate), `io` (the native file format, in the document crate), `sim` and `mesh` (simulation crate), `render` and `gpu` (render crate; `RENDER` is public and the interface crate uses it), `ui` (interface crate), `toolkit` (the interface toolkit's own timers; see Seams).
 - A scope whose name is picked at run time uses a `static Site` made with `seamwright_prof::site!("name")` and `ScopeGuard::enter(&GROUP, &SITE)` (the panel scopes in the interface crate's `prof` module do this). `Group::recorded()` says whether the running session records the group; use it to skip work that only feeds a scope.
-- `frame!()` marks the start of a frame. The window marks one in `ShellWindow::ui`; the thread that marks a session's first frame is its frame thread.
+- `frame!()` marks the start of a frame. The window marks one in `ShellWindow::start_frame`, at the first pass of the toolkit's frame and after the wait for the frame rate cap; the thread that marks a session's first frame is its frame thread.
 - A span measured elsewhere (on the GPU) is added with `record_track_span(track, group, site, depth, start_ns, len_ns)`; times are on the recorder's clock (`now_ns`).
 - GPU scopes are opened through `seamwright_render::gpu_timer::GpuTimer` (render skill).
 
@@ -38,6 +40,7 @@ In a test, start a session directly: `seamwright_prof::start(SessionConfig { gro
 - **The file** (`on/write.rs`). Text, format number 1: four header lines, then the sections summary, slowest frames, frames (one line a frame, one column a scope path, plus `[not-covered]`), names, threads, spans. Sibling scopes are listed in the order they first ran. `on/write/sample-profile.txt` is the file the writer's test compares with, and the viewer's tests read the same file.
 - **The span budget.** `DEFAULT_SPAN_BUDGET` is 2,000,000 spans (24 bytes each). Past it, at a frame mark, the spans of the fastest finished frames are folded into the totals and dropped until half the budget is left; those frames keep their line in the frames table and the header counts them.
 - **The viewer** (`tools/profile-viewer/`). `parse.js` and `layout.js` are classic scripts (no `import` or `export`, so the page opens from disk) that add functions to the global `SeamwrightProfile`; `viewer.js` draws. It fetches nothing and uses no library. `SeamwrightProfile.open(text, name)` shows a profile from a script.
+- **Toolkit timers** (`toolkit_timers.rs` in the interface crate, feature only). The interface toolkit marks its steps through the `profiling` crate; the interface crate's `profile` feature turns on that crate's `profile-with-tracing`, which makes each mark a `tracing` span. The layer `toolkit_timers()`, which the executable adds to its subscriber, opens a scope of the group `toolkit` for each span whose target starts with `eframe` or `egui`. A scope's name is the last two parts of the toolkit's label in lower case (`queue.submit`, `painter.paint_and_update_textures`). Recording runs from `begin_frame`, called right after the frame mark, until the outermost entered span ends. `is_toolkit_timer` keeps the spans and the toolkit's own frame-mark event out of the log.
 - **The name tag.** The macros put `NAME_TAG` in front of every group and scope name (`tagged!`), and `Group::new` and `Site::new` take only a tagged name: a static built from any other name does not compile. The recorder strips the tag, so the file and the `SEAMWRIGHT_PROFILE` list use plain names.
 - **The gates.** `pnpm lint:profile-compiled-out` searches the shipping binary for the name tag and for the file's first line; it stops with exit 2 when the macros in `lib.rs` do not build names with the tag it searches for. Clippy and the tests also run with `--features seamwright/profile` (push tier).
 
@@ -53,7 +56,10 @@ In a test, start a session directly: `seamwright_prof::start(SessionConfig { gro
 
 - Sessions are process-wide, so in a test run other tests' threads show up as extra `[thread]` tracks in a summary. A test reads the frame thread's lines only, and uses group and scope names of its own.
 - The header's scope cost is measured at each session start (20,000 scopes in a session that is thrown away): about 75 ns recorded on the development machine; a scope of a switched-off group costs about 2.5 ns and a scope with no session about 1.3 ns.
-- The time between the interface scope and the render scopes of a frame is spent inside the interface library's painter, which no scope of ours covers. It shows as `[not-covered]`; in the measured drape run it was 70 % of the frame thread's work time. Reading the library's source suggests the wait for the next screen image is the large part; that has not been measured.
+- With the toolkit timers the frame thread's unnamed time (`[not-covered]`) was 1 ms of 1,783 ms in a measured run of 958 frames. Without a frame cap the toolkit scope `get_current_texture`, the wait for the next screen image, is most of a frame: 11,760 ms of the painter's 12,136 ms in a run of 828 frames.
+- A toolkit span outside a frame opens no scope: what the toolkit does for a window event that draws nothing is not in a profile. A resize reconfigured the surface in 7 and 9 ms in one measured run.
+- A frame's toolkit scopes hang under the event that led to the redraw (`userevent.window_event`, `userevent.user_event`, `event.resumed`), so the frames table holds the toolkit's tree three times: 265 columns and about 2.6 kB a frame in the measured run.
+- The window tests run `ShellApp::frame` without the window's wrapper: they mark no frame and record no toolkit scope.
 - A long scope on another thread (a solver step) is counted whole in the frame it starts in, so a frame's `[thread]` column can be larger than the frame.
 - The viewer's table of one frame reads totals from the frames table and counts calls, smallest and largest call from the frame's spans (`frameCalls` in `layout.js`). A frame whose spans were dropped at the span budget shows totals only. A frame's start is written to the nanosecond (six decimals) for this: a top-level span belongs to the frame it starts in.
 - Two sibling scopes with the same name in different groups share one column of the frames table; give siblings different names.
@@ -66,7 +72,7 @@ In a test, start a session directly: `seamwright_prof::start(SessionConfig { gro
 ## Tests
 
 - `src/seamwright-prof/src/on/tests.rs` (recorder), `on/aggregate/tests.rs`, `on/write/tests.rs` (the writer, against the sample file), `off/tests.rs` (the empty build).
-- `src/seamwright-sim/src/solver/tests/profile.rs` checks the scope tree of a solver step and runs in both builds (without the feature it checks that nothing is recorded). `src/seamwright-ui/src/app/tests/profile.rs` checks the scope tree of a window frame and is compiled only with the feature.
+- `src/seamwright-sim/src/solver/tests/profile.rs` checks the scope tree of a solver step and runs in both builds (without the feature it checks that nothing is recorded). `src/seamwright-ui/src/app/tests/profile.rs` checks the scope tree of a window frame and `src/seamwright-ui/src/toolkit_timers/tests.rs` the toolkit timers; both are compiled only with the feature.
 - `src/seamwright-render/src/gpu_timer/tests.rs` is compiled only with the feature. On a machine whose adapter lacks the timestamp features its timer tests pass without checking anything, so a green run there says nothing about the timer.
 - The recorder's file tests write under `temp/prof-tests/` at the workspace root; recycle that folder with `trash` when a body of work ends.
 - `tools/profile-viewer/parse.test.mjs` and `layout.test.mjs` run with `pnpm run test:scripts`.

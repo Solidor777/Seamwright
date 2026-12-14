@@ -319,3 +319,5 @@ Where the work differs from the tasks above:
 - One more GPU scope than listed: `view3d.gizmo_draw`.
 - The GPU timer keeps a handle to its device: a read-back buffer whose frame was never submitted (the window skips a frame when it has no image to draw to) is replaced after eight timed frames.
 - The compiled-out gate searches for one tag, which the macros put in front of every group and scope name (`NAME_TAG`, the `tagged!` and `site!` macros). `Group::new` and `Site::new` take only a tagged name. The gate no longer collects names from the source.
+- The interface toolkit's own timers are recorded as scopes of the group `toolkit`, and the window caps its frame rate; `docs/superpowers/specs/2026-12-14-toolkit-timers-and-frame-cap-design.md` holds that design. The window marks a frame in `ShellWindow::start_frame`, at the first pass of the toolkit's frame.
+- CI runs the Rust gates as three jobs (`rust`, `rust-release`, `rust-profile`): as one job they passed the 45-minute job limit on the Windows runner.

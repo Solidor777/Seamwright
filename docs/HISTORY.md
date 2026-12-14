@@ -176,3 +176,13 @@
 - Added the gate `pnpm lint:profile-compiled-out` and the clippy and test runs with the feature on, and brought `tools/` under the comment, licence-header, debug-code and script-test gates.
 - Measured a drape run of 190 s with every group on: 826,554 spans, a file of 21.9 MB, 75 ns for a recorded scope, 2.5 ns for a scope of a group that is off, no cost in a build without the feature. Set the default span budget to 2,000,000 spans (48 MB) from that run.
 - Wrote the timing section of the architecture document, the rule on timing questions in the project rules, the skill `seamwright-codebase-prof`, and updated the core, command, document, simulation, render and interface skills.
+
+## 2026-12-14 — Toolkit timers, the frame rate cap and the timer name tag
+
+- Put one tag in front of every group and scope name (`NAME_TAG`, the `tagged!` and `site!` macros). `pnpm lint:profile-compiled-out` searches the shipping binary for that tag, where it searched for each name it had collected from the source.
+- Recorded the interface toolkit's own timers as scopes of the group `toolkit`: the interface crate's `profile` feature turns on the `profiling` crate's `tracing` output, and a `tracing` layer (`toolkit_timers`) opens a scope for each toolkit span from the frame mark until the outermost span of the frame ends. The dependency `profiling` is new and optional.
+- Added the frame rate cap: the preference `frame_rate_cap` (10 to 1000 frames a second, 60 by default) with a number field on the Appearance page of Preferences. The window sleeps before a frame that would start early.
+- Moved the frame mark to the first pass of the toolkit's frame, once a frame.
+- Measured a drape run of 958 frames with the cap at 60: the median time between frames was 16.54 ms and the mean 16.67 ms while the window drew without a pause, and the frame thread's unnamed time was 1.0 ms of 1,782.5 ms. A run without the cap showed that the time the earlier profiles left unnamed was the wait for the next screen image (11,760 ms of the painter's 12,136 ms over 828 frames).
+- Split the Rust gates in CI into three jobs (`rust`, `rust-release`, `rust-profile`): as one job they passed the 45-minute limit on the Windows runner, where the tests took 24 minutes and the release build 11.
+- Wrote the frame rate lines of the architecture document and the project rules, the design note for the toolkit timers and the cap, and updated the scope-timer, interface and render skills.

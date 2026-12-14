@@ -157,6 +157,7 @@ Seamwright has its own renderer: a line and fill renderer for the 2D canvas, and
 | Interface tests | egui_kittest | 0.37 |
 | Native file dialogs | rfd | current |
 | Log output | tracing-subscriber | current minor |
+| The interface toolkit's own timers as `tracing` spans, in the build with the feature `profile` only | profiling | 1 |
 | Recycle bin, for files the program retires | trash | current major |
 | Simulated input and pictures for the control layer (its plugin only, without its own network server) | egui_inspection | 0.37 |
 | MCP server for the control layer (server and local web transport only; default features off) | rmcp | 3 |
@@ -192,6 +193,7 @@ Each crate is added at the task that first needs it. No other dependency is adde
 
 - A question about how long part of the program takes is answered with a profile: a run of the build with the Cargo feature `profile`, which records the scope timers of the groups the run names and writes a text file when the window closes.
 - A scope timer is a line in the source (`seamwright_prof::scope!(GROUP, "name")`) that times the rest of its block. Scopes nest, each belongs to a named group, and they stay in the source. The environment variable `SEAMWRIGHT_PROFILE` names the groups a run records; unset, it records every group.
-- A frame is one redraw of the window. For every frame a profile holds the time of each scope on the frame thread, the time of scopes on other threads (the cloth worker), and the GPU time of the program's own draw calls where the device can time them.
+- A frame is one redraw of the window. For every frame a profile holds the time of each scope on the frame thread, the time of scopes on other threads (the cloth worker), and the GPU time of the program's own draw calls where the device can time them. The steps the interface toolkit marks in its own code are scopes of the group `toolkit`, nested with the program's.
+- The window draws at most as many frames a second as the frame rate cap of the preferences allows: 60 by default, from 10 to 1000. The wait for the cap comes before the frame's mark and is not part of the frame's work. A frame whose work takes longer than a sixtieth of a second on an otherwise idle machine is a red flag to investigate with a profile.
 - A build without the feature holds no timer: the timer types have no size and the functions are empty. `pnpm lint:profile-compiled-out` searches the shipping binary for the tag the timer macros put in front of every group and scope name, and for the first line of a profile file.
 - A profile is read as text (its summary and its slowest frames come first) or opened in the page under `tools/profile-viewer/`. The page is not part of the program, uses no library and fetches nothing.
