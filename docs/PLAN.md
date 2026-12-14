@@ -14,7 +14,7 @@
 - Weigh the multicolour Gauss-Seidel preconditioner for the CPU solver with the GPU solver method; the threading design's record holds its numbers.
 - Add cloth self-collision with continuous detection and a response that prevents pass-through.
 - Build the wgpu compute solver with GPU collision.
-- Reach a Normal-mode step of 4.2 ms on a piece of 637 vertices; the CPU solver measures about 8.3 ms.
+- Reach a Normal-mode step of 4.2 ms on a piece of 637 vertices; the CPU solver measures about 4.9 ms.
 - Add solver selection and a fallback to the CPU solver when no suitable GPU exists.
 - Add accuracy tests that compare GPU results with the reference solver on the standard scenes.
 - Add high-resolution drape for final output.
@@ -199,11 +199,10 @@
 - Exit: an example mod adds a tool, a panel and a file format without changes to the program.
 - Inventory areas: scripting.
 
-## Threading design
+## Threading
 
-- Write the design for a render thread, so drawing leaves the thread that runs the interface.
-- Write the design for a task pool that splits work among worker threads, the solver's assembly and the render preparation first.
-- Answer the entity-component question in that design with numbers from the profiling build.
+- Build the render thread: it turns each scene into the 3D view's vertex data in tasks and writes it into GPU buffers of its own; the window thread draws the newest set it has published.
+- Move meshing a piece, starting and stopping a run, and saving a project off the window thread, as jobs whose results the window thread picks up at the start of a later frame.
 
 ## Standing tasks
 

@@ -23,7 +23,7 @@ Read from the code:
 - Each new snapshot is copied and turned into vertex data on the window thread: `ClothLayer::build` in the interface pass, then `View3dRenderer::upload` in the paint callback's `prepare`. A camera change also rebuilds and uploads the whole 3D scene.
 - Meshing a piece, starting a run, stopping a run and saving a project all run on the window thread.
 
-Measured, release build with the profile feature, one run each, development machine (24 logical processors), frame cap 60. The small scene is a 500 mm square piece (798 vertices) falling on a cube; the large scene is a 1,500 mm square piece (6,780 vertices). Other programs were building during the large run, so its times are high by an unknown amount; the first step of the solver work is a profile of both scenes on an idle machine, and those numbers replace these.
+Measured, release build with the profile feature, one run each, development machine (24 logical processors), frame cap 60. The small scene is a 500 mm square piece (798 vertices) falling on a cube; the large scene is a 1,500 mm square piece (6,780 vertices). Other programs used the machine during these runs, so the times are high (up to threefold inside the linear solve); the record at the end of this document holds the times taken with the two builds run in turn, and those replace these.
 
 | Mean time | Small scene | Large scene |
 |---|---|---|
@@ -289,3 +289,13 @@ Three builds ran in turn on the large scene, three runs each: the sweeps in row 
 In the small scene the shortest single call is 0.026 ms in row order and 0.039 ms over the colours.
 
 The rule was to keep it only if the large scene's step is at least a fifth faster. It is slower: a solve needs about 4 percent fewer iterations, but one call costs half again as much on one thread and more than twice as much in tasks, at its shortest and on a loaded machine alike. Inferred, not measured: the rows of a colour lie spread over the whole vector, so a sweep no longer walks memory in order, and a call hands work to the pool twice for each colour for a few tens of microseconds of work. Reverted. The roadmap carries a line to weigh the method again with the GPU solver, where rows of a colour run side by side at no such cost.
+
+### After the solver work
+
+The code at the end of this part is the code of the "after" columns under "After the loops moved into tasks": the preconditioner over a colouring is reverted and nothing else changed after those runs. The release timing check on a piece of 637 vertices (`normal_mode_steps_at_least_twice_as_fast_as_fitting`, best of three, other programs using about ten processors) reads 4.9 ms for a Normal step and 12.5 ms for a Fitting step; the simulation skill recorded 8.3 ms and 17.3 ms before this part.
+
+Open after this part:
+
+- A step of the small scene takes 8.4 to 10.4 ms and real time needs 4.17 ms; the linear solve is the larger half of a step and runs on one thread.
+- Unverified: whether tasks pay for the matrix product, the sweeps or the energies on cloth of 27,000 vertices and more.
+- The loops in tasks slow down with the machine's load far more than the one-thread code does: two of nine large-scene runs of builds with loops in tasks fell behind their neighbours by half or more.

@@ -22,6 +22,8 @@ To drive the program without a person, use the control layer (MCP server; mcp sk
 
 In a test, start a session directly: `seamwright_prof::start(SessionConfig { groups, output, span_budget })`, then `Session::finish` returns the profile text (`None` in a build without the feature). `cargo test --features seamwright/profile` turns the recorder on for the whole workspace.
 
+To compare two builds, run them in turn (first, second, first, second; three runs each) and note beside each run the processor time other programs used. Compare sums over the same work, read from the spans section (the first N `solver.step` spans and the scopes inside them), not means over runs of different lengths: a step costs more once the cloth has wrinkled. Equal counts of inner calls show both builds took the same path. One run on a busy machine has overstated a one-thread loop threefold, and a loop in tasks moves with the machine's load far more than a one-thread loop does.
+
 ## Wrapping code
 
 - `seamwright_prof::scope!(GROUP, "name")` times the rest of the enclosing block. Two `scope!` lines in one block nest (the second is inside the first); a sub-step gets its own `{ … }` block.
@@ -30,6 +32,7 @@ In a test, start a session directly: `seamwright_prof::start(SessionConfig { gro
 - `frame!()` marks the start of a frame. The window marks one in `ShellWindow::start_frame`, at the first pass of each frame it draws and after the wait for the frame rate cap (a window that is not shown marks none); the thread that marks a session's first frame is its frame thread.
 - A span measured elsewhere (on the GPU) is added with `record_track_span(track, group, site, depth, start_ns, len_ns)`; times are on the recorder's clock (`now_ns`).
 - GPU scopes are opened through `seamwright_render::gpu_timer::GpuTimer` (render skill).
+- Code that runs inside a task of a parallel loop opens no scope. A parallel loop is one scope on the thread that asked for it.
 
 ## Seams
 
