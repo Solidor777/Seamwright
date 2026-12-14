@@ -334,8 +334,10 @@ impl UiRegistrar<'_> {
     /// The handle through which the mod sends control requests to the program: the calls the
     /// remote server takes (run a command, read the project, simulate mouse and keys). A clone
     /// may be kept and used from any thread. A request is queued and never waits; the program
-    /// takes it in its next frame and calls the reply function, on the interface thread, once the
-    /// request has been handled. It works whether or not the program has a remote server.
+    /// takes it in its next frame and calls the reply function, on the interface thread inside that
+    /// frame, once the request has been handled. A reply function must only store the result: one
+    /// that waits for another reply blocks the frame that would deliver it. The handle works
+    /// whether or not the program has a remote server.
     ///
     /// # Examples
     ///
@@ -1246,6 +1248,9 @@ impl UiRegistry {
     /// mod by namespace ascending, each mod's in its registration order. The order in which
     /// `mods` are given does not change the result.
     ///
+    /// A mod's `UiRegistrar::control` handle here is one that no program takes calls from, so a
+    /// request the mod sends through it is never answered.
+    ///
     /// Each mod's namespace must be a valid one (`InvalidNamespace`) that no earlier mod of
     /// `mods` has (`DuplicateMod`).
     ///
@@ -1266,22 +1271,8 @@ impl UiRegistry {
     }
 
     /// Builds the registry as `build` does, giving every mod `control` as its
-    /// `UiRegistrar::control`. `build` itself gives a handle that no program takes calls from, so
-    /// a request a mod sends through it is never answered.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use seamwright_cmd::CommandId;
-    /// use seamwright_cmd::builtin::{CMD_NEW, builtin_registry};
-    /// use seamwright_cmd::control::control_channel;
-    /// use seamwright_ui::UiRegistry;
-    ///
-    /// let (handle, _queue) = control_channel();
-    /// let ui = UiRegistry::build_with_control(&builtin_registry().unwrap(), &[], handle).unwrap();
-    /// assert!(!ui.is_placed(&CommandId::parse(CMD_NEW).unwrap()));
-    /// ```
-    pub fn build_with_control(
+    /// `UiRegistrar::control`.
+    pub(crate) fn build_with_control(
         registry: &Registry,
         mods: &[&dyn UiMod],
         control: ControlHandle,

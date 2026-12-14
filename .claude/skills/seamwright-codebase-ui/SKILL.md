@@ -97,5 +97,5 @@ The shell's whole-window tests are in `app/tests/` (`accessibility`, `drape`, `d
 Fixture rules:
 
 - `Shell::interactive` prefers the node inside a menu when several interactive nodes share a label (a toolbar twin of a menu entry); with the menus closed the toolbar button is the only match.
-- End-to-end tests use positional pointer events and real key events only. `Shell::focus` is an accessibility action, for unit tests only; it must not stand in for Tab in a reach test.
+- End-to-end tests send positional pointer and key input through the control layer. `Shell::focus` is an accessibility action, for unit tests only; it must not stand in for Tab in a reach test.
 - `Shell::press` sends `Mod` as Cmd on macOS and as Control elsewhere, with egui's `command` flag set on both.

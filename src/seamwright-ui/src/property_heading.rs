@@ -4,6 +4,7 @@
 
 use seamwright_doc::{ParamDef, ParamGroup, ParamSchema};
 
+use crate::panel_context::follow_focus;
 use crate::{LengthUnit, Strings, Text};
 
 /// Draws the heading row of one property: a strong label named `label` and, when the property
@@ -52,10 +53,7 @@ pub(crate) fn unit_list(
                 }
             }
         });
-    // A scroll area does not follow the keyboard focus by itself.
-    if combo.response.gained_focus() {
-        combo.response.scroll_to_me(None);
-    }
+    follow_focus(&combo.response);
     combo.response.accessible_name(name);
     picked.filter(|new| *new != choice)
 }

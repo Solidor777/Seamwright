@@ -238,15 +238,19 @@ fn start_tool_starts_the_tool_after_the_frame() {
     assert_eq!(shell.app().session().active_tool(), Some(&tool));
 }
 
-/// In a window too small for its rows, the transform panel and a panel drawn from its content
-/// alone scroll to their last control.
+/// In a window too small for its rows, the transform panel, the object list and a panel drawn from
+/// its content alone scroll to their last control.
 #[test]
 fn every_panel_of_rows_scrolls_to_its_last_control() {
-    for (panel, last, height) in [
-        ("canvas.transform", "Keep ratio", 220.0),
-        ("pad.notes", "Add Pin", 180.0),
+    for (panel, last, height, cones) in [
+        ("canvas.transform", "Keep ratio", 220.0, 0),
+        ("pad.notes", "Add Pin", 180.0, 0),
+        ("scene.objects", "Cone 20", 220.0, 20),
     ] {
         let mut shell = Shell::start();
+        for _ in 0..cones {
+            shell.run_command("scene.add_cone");
+        }
         shell.show_panel(panel);
         shell.resize(420.0, height);
         let area = shell

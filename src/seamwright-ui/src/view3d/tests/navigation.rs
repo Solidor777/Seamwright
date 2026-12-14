@@ -86,7 +86,7 @@ fn middle_drag_pans() {
     );
 }
 
-/// One wheel notch inward over a point of the cube keeps that point under the pointer and moves
+/// One wheel turn of 100 points inward over a point of the cube keeps that point under the pointer and moves
 /// the eye nearer to it.
 #[test]
 fn wheel_zooms_toward_the_pointer() {
@@ -94,7 +94,7 @@ fn wheel_zooms_toward_the_pointer() {
     let hit = dvec3(50.0, 200.0, 50.0);
     let at = shell.view3d_point(hit);
     let before = pose(&shell);
-    shell.wheel_view3d(at, 1.0);
+    shell.wheel_view3d(at, 100.0);
     let after = pose(&shell);
     assert!(after.eye.distance(hit) < before.eye.distance(hit));
     let under = shell.view3d_point(hit);
@@ -234,7 +234,7 @@ fn pan_and_zoom_work_in_a_side_camera() {
     shell.middle_drag_view3d(from, from + vec2(40.0, 0.0), 4);
     let panned = pose(&shell);
     assert_ne!(panned.target, before.target);
-    shell.wheel_view3d(from, 1.0);
+    shell.wheel_view3d(from, 100.0);
     let zoomed = pose(&shell);
     let (Projection::Orthographic { height: wide }, Projection::Orthographic { height: near }) =
         (panned.projection, zoomed.projection)
@@ -262,7 +262,7 @@ fn mouse_navigation_leaves_the_document_unmodified() {
     let from = middle(&shell);
     shell.right_drag_view3d(from, from + vec2(60.0, 10.0), 6);
     shell.middle_drag_view3d(from, from + vec2(30.0, 30.0), 3);
-    shell.wheel_view3d(from, 2.0);
+    shell.wheel_view3d(from, 200.0);
     assert_eq!(undo_len(&shell), steps);
     assert_eq!(modified(&shell), was);
 }

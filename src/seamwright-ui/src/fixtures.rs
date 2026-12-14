@@ -1221,6 +1221,16 @@ impl Shell {
         self.mouse(action, modifiers);
     }
 
+    /// Turns the wheel by `points` points (positive zooms in) with the pointer at the screen
+    /// position `at`, then runs frames until idle.
+    fn wheel_at(&mut self, at: egui::Pos2, points: f32) {
+        let action = MouseAction::Wheel {
+            at: place(at),
+            by: [0.0, f64::from(points)],
+        };
+        self.mouse(action, Modifiers::default());
+    }
+
     /// Resizes the window to `width` by `height` logical pixels, then runs frames until idle.
     pub(crate) fn resize(&mut self, width: f32, height: f32) {
         self.harness.set_size(egui::vec2(width, height));
@@ -1821,19 +1831,11 @@ impl Shell {
         origin + egui::vec2(local.x as f32, local.y as f32)
     }
 
-    /// Moves the pointer over the pattern point `at` and scrolls the wheel by `lines` lines,
-    /// then runs frames until idle.
-    pub(crate) fn canvas_wheel(&mut self, at: DVec2, lines: f32) {
+    /// Moves the pointer over the pattern point `at` and scrolls the wheel by `points` points
+    /// through the control layer, then runs frames until idle.
+    pub(crate) fn canvas_wheel(&mut self, at: DVec2, points: f32) {
         let pos = self.canvas_screen_of(at);
-        self.harness.hover_at(pos);
-        self.harness.step();
-        self.send(Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Line,
-            delta: egui::vec2(0.0, lines),
-            phase: egui::TouchPhase::Move,
-            modifiers: Modifiers::default(),
-            source: egui::MouseWheelSource::Wheel,
-        });
+        self.wheel_at(pos, points);
     }
 
     /// Clicks the primary button at the pattern point `at` in millimetres with `modifiers` held,
@@ -2022,17 +2024,9 @@ impl Shell {
     }
 
     /// Moves the pointer to the screen position `at` in the 3D view and scrolls the wheel by
-    /// `lines` lines, then runs frames until idle.
-    pub(crate) fn wheel_view3d(&mut self, at: egui::Pos2, lines: f32) {
-        self.harness.hover_at(at);
-        self.harness.step();
-        self.send(Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Line,
-            delta: egui::vec2(0.0, lines),
-            phase: egui::TouchPhase::Move,
-            modifiers: Modifiers::default(),
-            source: egui::MouseWheelSource::Wheel,
-        });
+    /// `points` points through the control layer, then runs frames until idle.
+    pub(crate) fn wheel_view3d(&mut self, at: egui::Pos2, points: f32) {
+        self.wheel_at(at, points);
     }
 
     /// Clicks the primary button twice in a row at the pattern point `at` in millimetres, as one

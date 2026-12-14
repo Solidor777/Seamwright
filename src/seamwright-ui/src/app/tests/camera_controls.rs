@@ -89,7 +89,7 @@ fn orbit_pan_and_zoom_with_the_mouse() {
 
     let at = shell.view3d_point(centre);
     let panned = pose(&shell);
-    shell.wheel_view3d(at, 1.0);
+    shell.wheel_view3d(at, 100.0);
     assert!(pose(&shell).eye.distance(centre) < panned.eye.distance(centre));
     assert!(!modified(&shell));
     assert_eq!(undo_len(&shell), steps);

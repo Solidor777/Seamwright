@@ -23,7 +23,7 @@ fn selection(shell: &Shell) -> Vec<ObjectId> {
 #[test]
 fn a_bodice_block_drawn_on_the_canvas_saves_and_reloads_identically() {
     let (mut shell, dialogs) = Shell::start_with_dialogs();
-    shell.canvas_wheel(dvec2(120.0, 210.0), -3.0);
+    shell.canvas_wheel(dvec2(120.0, 210.0), -200.0);
     shell.canvas_pan_drag(egui::vec2(0.0, 120.0));
     shell.press("P");
     let alt = Modifiers {
