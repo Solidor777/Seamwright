@@ -13,13 +13,15 @@ use crate::{LengthUnit, Strings, Text};
 /// The list follows the label in the layout of `ui`, so in a grid it sits in the next cell.
 /// A caller whose layout runs top to bottom wraps the call in `Ui::horizontal`.
 ///
-/// `choice` is the unit the user picked, or `None` for the Units preference. Returns the new
-/// choice when the user picks a different entry: `Some(None)` for the default entry.
+/// `choice` is the unit the user picked, or `None` for the Units preference, whose length unit is
+/// `preference`. Returns the new choice when the user picks a different entry: `Some(None)` for the
+/// default entry.
 pub(crate) fn property_heading(
     ui: &mut egui::Ui,
     label: &str,
     lengths: bool,
     choice: Option<LengthUnit>,
+    preference: LengthUnit,
     strings: &Strings,
 ) -> Option<Option<LengthUnit>> {
     if !lengths {
@@ -27,23 +29,27 @@ pub(crate) fn property_heading(
         return None;
     }
     ui.strong(label);
-    unit_list(ui, label, choice, strings)
+    unit_list(ui, label, choice, preference, strings)
 }
 
 /// The list of the default entry and the length units, named after the property `label`.
+///
+/// The list shows the unit in use: `choice`, or `preference` when there is none. The default entry
+/// names `preference`.
 pub(crate) fn unit_list(
     ui: &mut egui::Ui,
     label: &str,
     choice: Option<LengthUnit>,
+    preference: LengthUnit,
     strings: &Strings,
 ) -> Option<Option<LengthUnit>> {
-    let default = strings.text(Text::UnitDefault);
+    let default = strings.format(Text::UnitDefault, &[("unit", preference.id())]);
     let name = strings.format(Text::PropertyUnits, &[("property", label)]);
     let mut picked = None;
     let combo = egui::ComboBox::from_id_salt(("property_units", label))
-        .selected_text(choice.map_or(default, |unit| unit.id()).to_owned())
+        .selected_text(choice.unwrap_or(preference).id())
         .show_ui(ui, |ui| {
-            if ui.selectable_label(choice.is_none(), default).clicked() {
+            if ui.selectable_label(choice.is_none(), &default).clicked() {
                 picked = Some(None);
             }
             for unit in LengthUnit::ALL {

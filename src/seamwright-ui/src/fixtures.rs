@@ -1817,6 +1817,22 @@ impl Shell {
             .count()
     }
 
+    /// The rectangles of the texts of the last frame that read `label`, in points, the ones painted
+    /// on a canvas included.
+    pub(crate) fn text_rects_of(&self, label: &str) -> Vec<egui::Rect> {
+        self.harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::epaint::Shape::Text(text) if text.galley.text() == label => {
+                    Some(text.visual_bounding_rect())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The right edge on screen of the node labelled `label`, in points.
     pub(crate) fn right_edge_of(&self, label: &str) -> f32 {
         self.harness.get_by_label(label).rect().max.x

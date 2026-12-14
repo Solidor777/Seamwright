@@ -269,6 +269,16 @@ pub(crate) fn is_editable(ty: &ParamType) -> bool {
     )
 }
 
+/// Whether the fields of a point, 3D point or rotation parameter show the unit after their
+/// numbers. A caller that states the unit once for the whole row hides it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Suffix {
+    /// Each number reads like `12.50 mm`.
+    Shown,
+    /// Each number reads like `12.50`. A typed unit suffix is still read.
+    Hidden,
+}
+
 /// Draws the editor as [`param_field`] does and also returns its response, so that a caller can
 /// attach a context menu or move the keyboard focus. A point parameter's response covers both
 /// coordinate fields and has the id of the x field.
@@ -278,15 +288,27 @@ pub(crate) fn show_field(
     value: &FieldValue,
     env: &EditorEnv<'_>,
 ) -> (Option<ParamChange>, Response) {
+    show_field_with(ui, def, value, env, Suffix::Shown)
+}
+
+/// Draws the editor as [`show_field`] does, with the unit of a point, 3D point or rotation shown
+/// or hidden by `suffix`. A parameter of any other type ignores `suffix`.
+pub(crate) fn show_field_with(
+    ui: &mut Ui,
+    def: &ParamDef,
+    value: &FieldValue,
+    env: &EditorEnv<'_>,
+    suffix: Suffix,
+) -> (Option<ParamChange>, Response) {
     let name = env.strings.param_label(env.owner, def);
     let inner = ui.add_enabled_ui(env.enabled, |ui| match &def.ty {
         ParamType::Number { unit, min, max } => {
             number_editor(ui, &name, *unit, *min..=*max, value, env)
         }
         ParamType::Int { min, max } => int_editor(ui, &name, *min..=*max, value, env),
-        ParamType::Point => point_editor(ui, &name, value, env),
-        ParamType::Point3 => point3_editor(ui, &name, value, env),
-        ParamType::Rotation => rotation_editor(ui, &name, value, env),
+        ParamType::Point => point_editor(ui, &name, value, env, suffix),
+        ParamType::Point3 => point3_editor(ui, &name, value, env, suffix),
+        ParamType::Rotation => rotation_editor(ui, &name, value, env, suffix),
         ParamType::Bool => bool_editor(ui, &name, value),
         ParamType::Text {
             multiline,
@@ -684,10 +706,19 @@ fn refused_field(
     (None, response)
 }
 
+/// How a drag field drags and reads.
+#[derive(Clone, Copy)]
+struct Look {
+    /// The drag speed in the stored unit per pixel.
+    speed: f64,
+    /// Whether the text shows the unit.
+    suffix: Suffix,
+}
+
 /// A drag field over a number of the stored unit `unit`.
 ///
 /// `shown` is the stored value the field starts a drag or a typed edit from. A `mixed` field shows
-/// the mixed-value dash instead and reports every change. `bounds` and `speed` are in the stored
+/// the mixed-value dash instead and reports every change. `bounds` and `look.speed` are in the stored
 /// unit; the field converts them to the display unit. The field never rewrites a value outside
 /// its bounds, and commits typed text only on Enter or when it loses focus. The text is
 /// arithmetic in the display unit; text that does not evaluate writes nothing and stays in the
@@ -698,7 +729,7 @@ fn drag_number(
     shown: f64,
     mixed: bool,
     bounds: RangeInclusive<f64>,
-    speed: f64,
+    look: Look,
     env: &EditorEnv<'_>,
 ) -> (Option<NumberChange>, Response) {
     let units = env.units;
@@ -711,8 +742,8 @@ fn drag_number(
     };
     let old = units.to_display(unit, start);
     let mut display = old;
-    let suffix = units.suffix(unit);
-    let parse = |text: &str| parse_display(text, suffix);
+    let typed_suffix = units.suffix(unit);
+    let parse = |text: &str| parse_display(text, typed_suffix);
     let id = ui.next_auto_id();
     if let Some(text) = refused_text(ui, id) {
         let (typed, response) = refused_field(ui, id, text, &parse);
@@ -731,12 +762,15 @@ fn drag_number(
     let mixed_text = mixed.then(|| env.strings.text(Text::FieldMixed));
     let field = DragValue::new(&mut display)
         .range(range)
-        .speed(units.to_display(unit, speed))
+        .speed(units.to_display(unit, look.speed))
         .clamp_existing_to_range(false)
         .update_while_editing(false)
-        .custom_formatter(|number, _| {
-            let stored = (!mixed).then(|| units.from_display(unit, number));
-            number_text(stored, unit, units, env.strings)
+        .custom_formatter(|number, _| match (mixed, look.suffix) {
+            (false, Suffix::Hidden) => format!("{number:.*}", units.decimals(unit)),
+            _ => {
+                let stored = (!mixed).then(|| units.from_display(unit, number));
+                number_text(stored, unit, units, env.strings)
+            }
         })
         .custom_parser(|text| parse_recording(text, &parse, &refused, mixed_text));
     let response = ui.add(field);
@@ -779,7 +813,11 @@ fn number_editor(
         FieldValue::Mixed(Value::Number { value, .. }) => (*value, true),
         _ => (0.0, true),
     };
-    let (change, response) = drag_number(ui, unit, shown, mixed, bounds, number_speed(unit), env);
+    let look = Look {
+        speed: number_speed(unit),
+        suffix: Suffix::Shown,
+    };
+    let (change, response) = drag_number(ui, unit, shown, mixed, bounds, look, env);
     let change = change.map(|change| ParamChange {
         edit: ParamEdit::Set(Value::Number {
             value: change.value,
@@ -861,6 +899,26 @@ fn wrapped_row<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
         .inner
 }
 
+/// The space inside each side of an axis field that shows a bare number, in points.
+const AXIS_FIELD_PADDING: f32 = 3.0;
+
+/// The gap between two axis fields that show bare numbers, in points.
+const AXIS_FIELD_GAP: f32 = 4.0;
+
+/// A wrapped row of the fields of a point or a rotation. Fields that show bare numbers sit closer
+/// together and hold less space than other fields, so that three of them with three digits before
+/// the decimal point fit beside the widest label of the property panel at its default width.
+fn axis_row<R>(ui: &mut Ui, suffix: Suffix, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
+    wrapped_row(ui, |ui| {
+        if suffix == Suffix::Hidden {
+            let spacing = ui.spacing_mut();
+            spacing.button_padding.x = AXIS_FIELD_PADDING;
+            spacing.item_spacing.x = AXIS_FIELD_GAP;
+        }
+        add_contents(ui)
+    })
+}
+
 /// The editor of a point parameter: one drag field for x and one for y, in display length
 /// units. The returned response covers both fields.
 fn point_editor(
@@ -868,6 +926,7 @@ fn point_editor(
     name: &str,
     value: &FieldValue,
     env: &EditorEnv<'_>,
+    suffix: Suffix,
 ) -> (Option<ParamChange>, Response) {
     let (x, y) = match value {
         FieldValue::Single(Value::Point(point)) => ((point.x, false), (point.y, false)),
@@ -878,21 +937,17 @@ fn point_editor(
         _ => ((0.0, true), (0.0, true)),
     };
     let unbounded = f64::NEG_INFINITY..=f64::INFINITY;
-    let speed = number_speed(Unit::Millimetre);
+    let look = Look {
+        speed: number_speed(Unit::Millimetre),
+        suffix,
+    };
     let axis_name = |text: Text| env.strings.format(text, &[("param", name)]);
-    wrapped_row(ui, |ui| {
-        let (x_change, x_response) = drag_number(
-            ui,
-            Unit::Millimetre,
-            x.0,
-            x.1,
-            unbounded.clone(),
-            speed,
-            env,
-        );
+    axis_row(ui, suffix, |ui| {
+        let (x_change, x_response) =
+            drag_number(ui, Unit::Millimetre, x.0, x.1, unbounded.clone(), look, env);
         let x_response = x_response.accessible_name(axis_name(Text::FieldPointX));
         let (y_change, y_response) =
-            drag_number(ui, Unit::Millimetre, y.0, y.1, unbounded, speed, env);
+            drag_number(ui, Unit::Millimetre, y.0, y.1, unbounded, look, env);
         let y_response = y_response.accessible_name(axis_name(Text::FieldPointY));
         let change = x_change
             .map(|change| ParamChange {
@@ -931,6 +986,7 @@ fn triple_editor(
     value: &FieldValue,
     axes: [Axis; 3],
     env: &EditorEnv<'_>,
+    suffix: Suffix,
 ) -> (Option<ParamChange>, Response) {
     let parts: [(f64, bool); 3] = match value {
         FieldValue::Single(Value::Point3(vector) | Value::Rotation(vector)) => {
@@ -942,13 +998,16 @@ fn triple_editor(
         _ => [(0.0, true); 3],
     };
     let unbounded = f64::NEG_INFINITY..=f64::INFINITY;
-    let speed = number_speed(unit);
-    wrapped_row(ui, |ui| {
+    let look = Look {
+        speed: number_speed(unit),
+        suffix,
+    };
+    axis_row(ui, suffix, |ui| {
         let mut change = None;
         let mut responses = Vec::with_capacity(3);
         for ((shown, mixed), (text, edit)) in parts.into_iter().zip(axes) {
             let (axis_change, response) =
-                drag_number(ui, unit, shown, mixed, unbounded.clone(), speed, env);
+                drag_number(ui, unit, shown, mixed, unbounded.clone(), look, env);
             let axis_name = env.strings.format(text, &[("param", name)]);
             responses.push(response.accessible_name(axis_name));
             change = change.or_else(|| {
@@ -972,13 +1031,14 @@ fn point3_editor(
     name: &str,
     value: &FieldValue,
     env: &EditorEnv<'_>,
+    suffix: Suffix,
 ) -> (Option<ParamChange>, Response) {
     let axes: [Axis; 3] = [
         (Text::FieldPointX, ParamEdit::PointX),
         (Text::FieldPointY, ParamEdit::PointY),
         (Text::FieldPointZ, ParamEdit::PointZ),
     ];
-    triple_editor(ui, name, Unit::Millimetre, value, axes, env)
+    triple_editor(ui, name, Unit::Millimetre, value, axes, env, suffix)
 }
 
 /// The editor of a rotation parameter: x, y and z drag fields in display angle units, with the
@@ -988,13 +1048,14 @@ fn rotation_editor(
     name: &str,
     value: &FieldValue,
     env: &EditorEnv<'_>,
+    suffix: Suffix,
 ) -> (Option<ParamChange>, Response) {
     let axes: [Axis; 3] = [
         (Text::FieldAngleX, ParamEdit::AngleX),
         (Text::FieldAngleY, ParamEdit::AngleY),
         (Text::FieldAngleZ, ParamEdit::AngleZ),
     ];
-    triple_editor(ui, name, Unit::Radian, value, axes, env)
+    triple_editor(ui, name, Unit::Radian, value, axes, env, suffix)
 }
 
 /// The editor of a boolean parameter: a checkbox with no text of its own, indeterminate when

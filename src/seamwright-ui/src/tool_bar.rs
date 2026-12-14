@@ -102,7 +102,8 @@ impl ToolBar {
                 let lengths = params.iter().any(|param| holds_length(param));
                 let choice = env.overrides.get(&scope, &property);
                 let heading = env.strings.property_label(group);
-                let picked = property_heading(ui, &heading, lengths, choice, env.strings);
+                let picked =
+                    property_heading(ui, &heading, lengths, choice, env.units.length, env.strings);
                 if let Some(unit) = picked {
                     effects.push(PanelEffect::SetUnitOverride {
                         scope: scope.clone(),
@@ -226,7 +227,9 @@ impl ToolBar {
             let choice = env.overrides.get(&scope, property);
             let heading = env.strings.property_label(group);
             let lengths = holds_length(param);
-            if let Some(unit) = property_heading(ui, &heading, lengths, choice, env.strings) {
+            if let Some(unit) =
+                property_heading(ui, &heading, lengths, choice, env.units.length, env.strings)
+            {
                 effects.push(PanelEffect::SetUnitOverride {
                     scope: scope.clone(),
                     property: property.clone(),

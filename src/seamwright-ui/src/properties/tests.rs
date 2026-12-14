@@ -263,7 +263,7 @@ fn an_override_changes_only_its_own_property() {
         overrides.get("shell.properties", "scene.shape"),
         Some(LengthUnit::Centimetre)
     );
-    shell.choose("Shape units", "Default");
+    shell.choose("Shape units", "Default (mm)");
     shell.step();
     assert_eq!(shell.field_number("Height"), Some(400.0));
     assert_eq!(
@@ -558,5 +558,126 @@ fn a_narrow_property_panel_scrolls_sideways_to_the_end_of_its_rows() {
         let after = shell.rect_of("Strength on piece");
         assert!(after.max.x <= area.max.x, "{after:?} in {area:?}");
         assert_eq!(after.max.x < before.max.x, narrow);
+    }
+}
+
+/// Sets the parameter `param` of `ids` to `value`.
+fn set_param(shell: &mut Shell, ids: &[ObjectId], param: &str, value: Value) {
+    let name = ParamName::new(param).unwrap();
+    let args = set_param_args(ids, &name, &ParamEdit::Set(value));
+    shell.run("seamwright.set_param", args);
+}
+
+#[test]
+fn point_and_axis_fields_show_bare_numbers_and_still_read_a_typed_suffix() {
+    let (mut shell, ids) = primitives_shell(&["sphere"]);
+    set_param(
+        &mut shell,
+        &ids,
+        "position",
+        Value::Point3(DVec3::new(12.5, 0.0, 0.0)),
+    );
+    shell.step();
+    assert_eq!(shell.control_value("Position X").as_deref(), Some("12.50"));
+    shell.enter_value("Position Y", "30 mm");
+    assert_eq!(
+        value_of(&shell, ids[0], "position"),
+        Value::Point3(DVec3::new(12.5, 30.0, 0.0))
+    );
+    assert!(shell.has("Rotation (°)"));
+}
+
+#[test]
+fn a_notes_point_fields_show_bare_numbers() {
+    let (shell, _) = notes_shell(1);
+    assert_eq!(shell.control_value("Anchor X").as_deref(), Some("0.00"));
+}
+
+#[test]
+fn the_unit_list_shows_the_unit_in_use_and_names_the_default_unit() {
+    let (mut shell, _) = primitives_shell(&["cone"]);
+    assert_eq!(shell.control_value("Shape units").as_deref(), Some("mm"));
+    shell.choose("Shape units", "cm");
+    shell.step();
+    assert_eq!(shell.control_value("Shape units").as_deref(), Some("cm"));
+    shell.choose("Shape units", "Default (mm)");
+    shell.step();
+    assert_eq!(shell.control_value("Shape units").as_deref(), Some("mm"));
+    shell.app_mut().preferences_mut().units.length = LengthUnit::Inch;
+    shell.step();
+    assert_eq!(shell.control_value("Shape units").as_deref(), Some("in"));
+    shell.click("Shape units");
+    assert!(shell.has("Default (in)"));
+}
+
+#[test]
+fn a_property_with_only_a_checkbox_has_no_heading() {
+    let (shell, _) = primitives_shell(&["cone"]);
+    assert!(!shell.has("Lock"));
+    assert!(shell.has("Locked"));
+    assert!(shell.has("Shape"));
+}
+
+#[test]
+fn the_kinds_name_is_drawn_once_with_the_unit_list_on_its_line() {
+    let (mut shell, [_, _, pin]) = piece_sphere_pin();
+    shell.select(&[pin]);
+    shell.step();
+    let titles = shell.text_rects_of("Pin");
+    assert_eq!(titles.len(), 1);
+    let title = titles[0];
+    let list = shell.rect_of("Pin units");
+    assert!(
+        (list.center().y - title.center().y).abs() < 2.0,
+        "{title:?} {list:?}"
+    );
+    assert!(list.min.x >= title.max.x);
+}
+
+#[test]
+fn rows_the_user_can_never_edit_are_not_shown() {
+    let (mut shell, [_, _, pin]) = piece_sphere_pin();
+    shell.select(&[pin]);
+    shell.step();
+    assert!(!shell.has("Pinned to"));
+    assert!(shell.has("Strength on piece"));
+    let (shell, _) = piece_shell();
+    assert!(!shell.has("Internal shapes"));
+    assert!(!shell.has("Outline"));
+    assert!(shell.has("Particle distance"));
+}
+
+/// At the default window size the three fields of a position and of a rotation share a line, with
+/// three digits before the decimal point in each.
+#[test]
+fn the_three_axis_fields_share_a_line_at_the_default_width() {
+    let turn = 359.99_f64.to_radians();
+    let (mut sphere, spheres) = primitives_shell(&["sphere"]);
+    let (mut piece, piece_id) = piece_shell();
+    for (shell, id, position, rotation) in [
+        (&mut sphere, spheres[0], "Position", "Rotation"),
+        (&mut piece, piece_id, "3D position", "3D rotation"),
+    ] {
+        set_param(
+            shell,
+            &[id],
+            "position",
+            Value::Point3(DVec3::splat(999.99)),
+        );
+        set_param(
+            shell,
+            &[id],
+            "rotation",
+            Value::Rotation(DVec3::splat(turn)),
+        );
+        shell.step();
+        for row in [position, rotation] {
+            let [x, y, z] = ["X", "Y", "Z"].map(|axis| shell.rect_of(&format!("{row} {axis}")));
+            assert!(
+                x.max.x < y.min.x && y.max.x < z.min.x,
+                "{row}: {x:?} {y:?} {z:?}"
+            );
+            assert_eq!((x.min.y, y.min.y), (y.min.y, z.min.y), "{row}");
+        }
     }
 }

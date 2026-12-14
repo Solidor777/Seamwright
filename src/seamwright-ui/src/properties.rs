@@ -8,15 +8,15 @@
 use seamwright_cmd::CommandId;
 use seamwright_cmd::builtin::CMD_SET_PARAM;
 use seamwright_doc::{
-    Document, GestureId, Object, ObjectId, ParamDef, ParamName, ParamSchema, Value,
+    Document, GestureId, Object, ObjectId, ParamDef, ParamName, ParamSchema, ParamType, Unit, Value,
 };
 
 use crate::editors::{
-    EditorEnv, FieldValue, ParamEdit, common_params, is_editable, names_its_axes, set_param_args,
-    show_field, take_cancelled_gestures,
+    EditorEnv, FieldValue, ParamEdit, Suffix, common_params, is_editable, names_its_axes,
+    set_param_args, show_field_with, take_cancelled_gestures,
 };
 use crate::panel_context::{follow_focus, scrolled_rows};
-use crate::property_heading::{property_heading, rows_by_property};
+use crate::property_heading::{property_heading, rows_by_property, unit_list};
 use crate::unit_overrides::holds_length;
 use crate::{LengthUnit, PanelContext, PanelView, SchemaOwner, Text};
 
@@ -73,8 +73,13 @@ fn applies_to_all(
 /// queues the edits the user makes.
 ///
 /// Ids that name no object are skipped. With no object left it says so. The rows are the
-/// parameters that every object's kind has under the same name and type, each property of the
-/// first object's kind under a heading of its own.
+/// parameters that every object's kind has under the same name and type and that the user can
+/// edit, each property of the first object's kind under a heading of its own. A property whose
+/// one row is a checkbox has no heading, and a first property named like the kind has none
+/// either: its unit list sits on the kind's title.
+///
+/// The fields of points and rotations show bare numbers; the unit is in the property's unit list
+/// and in a rotation's row label.
 pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &[ObjectId]) {
     let mut focus_wanted = cx.take_focus_request();
     let set_param = CommandId::parse(CMD_SET_PARAM).expect("the built-in command id is valid");
@@ -97,16 +102,15 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
             return;
         };
         let catalog = session.registry().catalog();
-        if objects.len() == 1 {
-            let kind = match catalog.kind(first.kind()) {
+        let title = if objects.len() == 1 {
+            match catalog.kind(first.kind()) {
                 Some(schema) => strings.kind_label(schema),
                 None => first.kind().to_string(),
-            };
-            ui.heading(kind);
+            }
         } else {
             let count = objects.len().to_string();
-            ui.heading(strings.format(Text::PropertiesObjects, &[("count", &count)]));
-        }
+            strings.format(Text::PropertiesObjects, &[("count", &count)])
+        };
         let owner = SchemaOwner::Kind(first.kind());
         let env = EditorEnv {
             strings,
@@ -114,27 +118,50 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
             owner,
             enabled,
         };
-        let shown = common_params(&objects, catalog);
+        let shown: Vec<&ParamDef> = common_params(&objects, catalog)
+            .into_iter()
+            .filter(|def| is_editable(&def.ty))
+            .collect();
         let params = catalog.kind(first.kind()).map(|schema| &schema.params);
         let properties = params
             .map(|params| rows_by_property(params, &shown))
             .unwrap_or_default();
+        let preference = cx.units().length;
+        let merged = objects.len() == 1
+            && properties
+                .first()
+                .is_some_and(|(group, _)| strings.property_label(group) == title);
+        ui.horizontal(|ui| {
+            ui.heading(&title);
+            if let (true, Some((group, defs))) = (merged, properties.first())
+                && defs.iter().any(|def| holds_length(def))
+            {
+                let property = group.id.to_string();
+                let choice = cx.unit_override(&property);
+                let pick = unit_list(ui, &title, choice, preference, strings);
+                picks.extend(pick.map(|unit| (property, unit)));
+            }
+        });
         egui::Grid::new(("object_fields", first.id()))
             .num_columns(2)
             .show(ui, |ui| {
-                for (group, defs) in properties {
+                for (index, (group, defs)) in properties.into_iter().enumerate() {
                     let property = group.id.to_string();
                     let lengths = defs.iter().any(|def| holds_length(def));
-                    let choice = cx.unit_override(&property);
-                    let heading = property_heading(
-                        ui,
-                        &strings.property_label(group),
-                        lengths,
-                        choice,
-                        strings,
-                    );
-                    picks.extend(heading.map(|unit| (property.clone(), unit)));
-                    ui.end_row();
+                    let lone_checkbox = matches!(defs[..], [def] if def.ty == ParamType::Bool);
+                    if !(merged && index == 0) && !lone_checkbox {
+                        let choice = cx.unit_override(&property);
+                        let heading = property_heading(
+                            ui,
+                            &strings.property_label(group),
+                            lengths,
+                            choice,
+                            preference,
+                            strings,
+                        );
+                        picks.extend(heading.map(|unit| (property.clone(), unit)));
+                        ui.end_row();
+                    }
                     let units = cx.property_units(&property);
                     let env = EditorEnv {
                         units: &units,
@@ -152,8 +179,16 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
                             .collect();
                         let value = FieldValue::from_values(&values);
                         let name = strings.param_label(owner, def);
-                        let label = ui.label(&name);
-                        let (change, response) = show_field(ui, def, &value, &env);
+                        let shown_name = match def.ty {
+                            ParamType::Rotation => strings.format(
+                                Text::FieldRowUnit,
+                                &[("name", &name), ("unit", env.units.suffix(Unit::Radian))],
+                            ),
+                            _ => name.clone(),
+                        };
+                        let label = ui.label(&shown_name);
+                        let (change, response) =
+                            show_field_with(ui, def, &value, &env, Suffix::Hidden);
                         // A point's, 3D point's or rotation's fields are named by their axis, which
                         // the row label cannot replace.
                         if !names_its_axes(&def.ty) {
@@ -163,7 +198,7 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
                                 .accessible_name(&name);
                         }
                         follow_focus(&response);
-                        if focus_wanted && env.enabled && is_editable(&def.ty) {
+                        if focus_wanted && env.enabled {
                             response.request_focus();
                             focus_wanted = false;
                         }
