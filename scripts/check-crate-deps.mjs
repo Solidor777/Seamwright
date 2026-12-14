@@ -29,15 +29,16 @@ export const TOOLKIT_CRATES = ["eframe", "winit", "glutin", "glutin-winit", "glf
 
 /** For each workspace crate, the workspace crates it may depend on directly. */
 export const ALLOWED_WORKSPACE_DEPS = Object.freeze({
-  "seamwright-geom": [],
-  "seamwright-doc": ["seamwright-geom"],
-  "seamwright-cmd": ["seamwright-geom", "seamwright-doc"],
-  "seamwright-io": ["seamwright-geom", "seamwright-doc", "seamwright-cmd"],
-  "seamwright-sim": ["seamwright-geom", "seamwright-doc", "seamwright-cmd"],
-  "seamwright-mcp": ["seamwright-cmd"],
-  "seamwright-render": ["seamwright-geom", "seamwright-doc"],
-  "seamwright-ui": ["seamwright-geom", "seamwright-doc", "seamwright-cmd", "seamwright-io", "seamwright-sim", "seamwright-render"],
-  seamwright: ["seamwright-ui", "seamwright-mcp"],
+  "seamwright-prof": [],
+  "seamwright-geom": ["seamwright-prof"],
+  "seamwright-doc": ["seamwright-prof", "seamwright-geom"],
+  "seamwright-cmd": ["seamwright-prof", "seamwright-geom", "seamwright-doc"],
+  "seamwright-io": ["seamwright-prof", "seamwright-geom", "seamwright-doc", "seamwright-cmd"],
+  "seamwright-sim": ["seamwright-prof", "seamwright-geom", "seamwright-doc", "seamwright-cmd"],
+  "seamwright-mcp": ["seamwright-prof", "seamwright-cmd"],
+  "seamwright-render": ["seamwright-prof", "seamwright-geom", "seamwright-doc"],
+  "seamwright-ui": ["seamwright-prof", "seamwright-geom", "seamwright-doc", "seamwright-cmd", "seamwright-io", "seamwright-sim", "seamwright-render"],
+  seamwright: ["seamwright-prof", "seamwright-ui", "seamwright-mcp"],
 });
 
 /**

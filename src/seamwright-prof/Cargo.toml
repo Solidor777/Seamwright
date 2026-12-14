@@ -1,0 +1,11 @@
+[package]
+name = "seamwright-prof"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-only"
+publish.workspace = true
+description = "Seamwright scope timers: named, nested, grouped scopes recorded per frame in a profiling build"
+
+[features]
+# Turns the recorder on. Without it every macro and function of this crate is empty.
+profile = []

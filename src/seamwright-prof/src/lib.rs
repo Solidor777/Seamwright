@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Scope timers: named, nested scopes in declared groups, recorded per thread and per frame.
+//!
+//! The macros [`group!`], [`scope!`] and [`frame!`] are always available. With the `profile`
+//! Cargo feature off, which is the default, every type of this crate has no size and every function
+//! is empty, so a build without the feature holds no timer code, data or names. With the feature
+//! on, scopes that run inside a recording session are kept as spans, and the session returns them
+//! as a text profile when it ends.
+//!
+//! Times are nanoseconds from the first use of the clock in the process. This crate depends on the
+//! standard library only.
+
+use std::path::PathBuf;
+
+#[cfg(not(feature = "profile"))]
+mod off;
+#[cfg(feature = "profile")]
+mod on;
+
+#[cfg(not(feature = "profile"))]
+pub use off::{
+    Group, ScopeGuard, Session, Site, last_write_error, mark_frame, now_ns, record_track_span,
+    start, start_from_env, write_now,
+};
+#[cfg(feature = "profile")]
+pub use on::{
+    Group, ScopeGuard, Session, Site, last_write_error, mark_frame, now_ns, record_track_span,
+    start, start_from_env, write_now,
+};
+
+/// Whether this build records: true with the `profile` feature, false without it.
+///
+/// # Examples
+///
+/// ```
+/// let session = seamwright_prof::start(seamwright_prof::SessionConfig::default());
+/// assert_eq!(session.finish().is_some(), seamwright_prof::ENABLED);
+/// ```
+pub const ENABLED: bool = cfg!(feature = "profile");
+
+/// The span budget of a session that names none: the most spans kept in memory before the spans
+/// of the fastest finished frames are folded into the totals and dropped. A span takes 24 bytes.
+///
+/// # Examples
+///
+/// ```
+/// let config = seamwright_prof::SessionConfig::default();
+/// assert_eq!(config.span_budget, seamwright_prof::DEFAULT_SPAN_BUDGET);
+/// ```
+pub const DEFAULT_SPAN_BUDGET: usize = 4_000_000;
+
+/// What a recording session records and where it writes.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_prof::SessionConfig;
+///
+/// let config = SessionConfig {
+///     groups: Some(vec!["sim".to_owned()]),
+///     ..SessionConfig::default()
+/// };
+/// assert!(config.output.is_none());
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionConfig {
+    /// The names of the groups to record; `None` records every group.
+    pub groups: Option<Vec<String>>,
+    /// The file the profile is written to when the session ends; `None` writes no file.
+    pub output: Option<PathBuf>,
+    /// The most spans kept in memory.
+    pub span_budget: usize,
+}
+
+impl Default for SessionConfig {
+    /// Every group, no file, and `DEFAULT_SPAN_BUDGET`.
+    fn default() -> SessionConfig {
+        SessionConfig {
+            groups: None,
+            output: None,
+            span_budget: DEFAULT_SPAN_BUDGET,
+        }
+    }
+}
+
+/// Declares a timer group: `group!(pub SIM, "sim")` makes a static `SIM` that scopes name.
+///
+/// A group's name is fixed text in lower case with no white space. A session records a group when
+/// its configuration lists the name, or lists no names at all.
+///
+/// # Examples
+///
+/// ```
+/// seamwright_prof::group!(pub SIM, "sim");
+///
+/// fn step() {
+///     seamwright_prof::scope!(SIM, "solver.step");
+/// }
+/// step();
+/// ```
+#[macro_export]
+macro_rules! group {
+    ($vis:vis $ident:ident, $name:literal) => {
+        #[doc = concat!("The `", $name, "` timer group.")]
+        $vis static $ident: $crate::Group = $crate::Group::new($name);
+    };
+}
+
+/// Times the rest of the enclosing block as one span named `$name` in the group `$group`.
+///
+/// Scopes nest: a scope opened while another is open on the same thread is recorded one level
+/// below it. The name is fixed text in lower case with no white space.
+///
+/// # Examples
+///
+/// ```
+/// seamwright_prof::group!(SIM, "sim");
+///
+/// fn assemble() {
+///     seamwright_prof::scope!(SIM, "assemble");
+///     {
+///         seamwright_prof::scope!(SIM, "assemble.membrane");
+///     }
+/// }
+/// assemble();
+/// ```
+#[macro_export]
+macro_rules! scope {
+    ($group:expr, $name:literal) => {
+        let _scope_guard = {
+            #[doc = concat!("The `", $name, "` scope.")]
+            static SITE: $crate::Site = $crate::Site::new($name);
+            $crate::ScopeGuard::enter(&$group, &SITE)
+        };
+    };
+}
+
+/// Marks the start of a frame on the calling thread. A frame runs to the next mark.
+///
+/// # Examples
+///
+/// ```
+/// seamwright_prof::frame!();
+/// ```
+#[macro_export]
+macro_rules! frame {
+    () => {
+        $crate::mark_frame()
+    };
+}

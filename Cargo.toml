@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "src/seamwright-prof",
     "src/seamwright-geom",
     "src/seamwright-doc",
     "src/seamwright-cmd",
