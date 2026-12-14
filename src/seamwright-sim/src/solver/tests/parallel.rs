@@ -291,3 +291,38 @@ fn energy_gives_the_same_bits_in_pools_of_one_two_and_seven_threads() {
     });
     assert!(runs.iter().all(|run| *run == runs[0]));
 }
+
+/// The positions of the oracle scene after 20 steps, as bits, piece by piece.
+fn positions_after_twenty_steps() -> Vec<Vec<u64>> {
+    let mut solver = oracle_scene();
+    for _ in 0..20 {
+        solver.step();
+    }
+    solver
+        .positions_mm()
+        .iter()
+        .map(|piece| vector_bits(piece))
+        .collect()
+}
+
+#[test]
+fn a_step_gives_the_same_positions_in_pools_of_one_two_and_seven_threads() {
+    // Pass: 20 steps of the oracle scene end at positions equal bit for bit whether the step's
+    // tasks run in a pool of one, two or seven threads.
+    let runs = in_pools(positions_after_twenty_steps);
+    assert!(runs.iter().all(|run| *run == runs[0]));
+}
+
+#[test]
+fn two_solvers_stepping_at_once_match_one_stepping_alone() {
+    // Pass: two solvers of the oracle scene stepped 20 times on two threads at once, sharing the
+    // one pool, each end at the positions a solver stepped alone ends at, bit for bit.
+    let alone = positions_after_twenty_steps();
+    let (first, second) = std::thread::scope(|scope| {
+        let first = scope.spawn(positions_after_twenty_steps);
+        let second = scope.spawn(positions_after_twenty_steps);
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    assert_eq!(first, alone);
+    assert_eq!(second, alone);
+}

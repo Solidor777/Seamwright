@@ -12,6 +12,10 @@
 use std::sync::Arc;
 
 use glam::{DMat3, DVec3};
+use rayon::prelude::*;
+
+/// The fewest rows one task of the matrix-vector product gets.
+const ROWS_PER_TASK: usize = 256;
 
 /// The off-diagonal block positions of a matrix from vertex pairs given in either order, any number
 /// of times: each distinct pair once, smaller index first, ascending. Computed once per solver so a
@@ -34,6 +38,16 @@ pub(crate) struct BlockPattern {
     vertices: usize,
     /// The (row, column) pairs with row < column, sorted, one per stored off-diagonal block.
     pairs: Vec<(u32, u32)>,
+    /// Row `i` owns `lower[lower_start[i]..lower_start[i + 1]]`.
+    lower_start: Vec<usize>,
+    /// For each row, its neighbours of smaller index by ascending column: the column and the index
+    /// of the stored block, whose transpose is the block at that row and column.
+    lower: Vec<(u32, usize)>,
+    /// Row `i` owns `upper[upper_start[i]..upper_start[i + 1]]`.
+    upper_start: Vec<usize>,
+    /// For each row, its neighbours of larger index by ascending column: the column and the index
+    /// of the stored block at that row and column.
+    upper: Vec<(u32, usize)>,
 }
 
 /// The position of one block of a matrix.
@@ -52,7 +66,45 @@ impl BlockPattern {
     /// come from `sorted_pairs`: ascending, each pair once with the smaller index first. The diagonal
     /// is always present.
     pub(crate) fn new(vertices: usize, pairs: Vec<(u32, u32)>) -> BlockPattern {
-        BlockPattern { vertices, pairs }
+        let mut lower_start = vec![0usize; vertices + 1];
+        let mut upper_start = vec![0usize; vertices + 1];
+        for &(i, j) in &pairs {
+            upper_start[i as usize + 1] += 1;
+            lower_start[j as usize + 1] += 1;
+        }
+        for i in 0..vertices {
+            lower_start[i + 1] += lower_start[i];
+            upper_start[i + 1] += upper_start[i];
+        }
+        let mut lower = vec![(0, 0); pairs.len()];
+        let mut upper = vec![(0, 0); pairs.len()];
+        let mut lower_next = lower_start.clone();
+        let mut upper_next = upper_start.clone();
+        // Pairs are sorted by (row, column), so each row's entries fill in ascending column order.
+        for (index, &(i, j)) in pairs.iter().enumerate() {
+            upper[upper_next[i as usize]] = (j, index);
+            upper_next[i as usize] += 1;
+            lower[lower_next[j as usize]] = (i, index);
+            lower_next[j as usize] += 1;
+        }
+        BlockPattern {
+            vertices,
+            pairs,
+            lower_start,
+            lower,
+            upper_start,
+            upper,
+        }
+    }
+
+    /// The entries of `lower` that row `row` owns.
+    fn lower_of(&self, row: usize) -> std::ops::Range<usize> {
+        self.lower_start[row]..self.lower_start[row + 1]
+    }
+
+    /// The entries of `upper` that row `row` owns.
+    fn upper_of(&self, row: usize) -> std::ops::Range<usize> {
+        self.upper_start[row]..self.upper_start[row + 1]
     }
 
     /// The position of the block at block row `row` and block column `column`. Panics when the
@@ -130,16 +182,24 @@ impl BlockMatrix {
             .collect()
     }
 
-    /// Writes the product of the matrix and `x` into `out`.
+    /// Writes the product of the matrix and `x` into `out`. Each row is one sum, written by one
+    /// task: its diagonal block, then its neighbours of smaller index and then those of larger
+    /// index, each by ascending column, so the product does not depend on how rows are split.
     pub(crate) fn multiply(&self, x: &[DVec3], out: &mut [DVec3]) {
-        for ((o, d), v) in out.iter_mut().zip(&self.diagonal).zip(x) {
-            *o = *d * *v;
-        }
-        for (&(i, j), b) in self.pattern.pairs.iter().zip(&self.blocks) {
-            let (i, j) = (i as usize, j as usize);
-            out[i] += *b * x[j];
-            out[j] += b.transpose() * x[i];
-        }
+        let pattern = &*self.pattern;
+        out.par_iter_mut()
+            .enumerate()
+            .with_min_len(ROWS_PER_TASK)
+            .for_each(|(row, out)| {
+                let mut sum = self.diagonal[row] * x[row];
+                for &(column, index) in &pattern.lower[pattern.lower_of(row)] {
+                    sum += self.blocks[index].transpose() * x[column as usize];
+                }
+                for &(column, index) in &pattern.upper[pattern.upper_of(row)] {
+                    sum += self.blocks[index] * x[column as usize];
+                }
+                *out = sum;
+            });
     }
 }
 
@@ -147,49 +207,35 @@ impl BlockMatrix {
 /// lower blocks L and strictly upper blocks U = L^T: M = (D + L) D^-1 (D + U). Applying M^-1 is a
 /// forward block sweep then a backward block sweep.
 pub(crate) struct SymmetricGaussSeidel {
+    /// Where the blocks of the matrix sit, with each row's neighbour lists.
+    pattern: Arc<BlockPattern>,
     /// The inverse of each diagonal block.
     inverse: Vec<DMat3>,
-    /// Row `i` owns `lower[lower_start[i]..lower_start[i + 1]]`.
-    lower_start: Vec<usize>,
-    /// The (column, block) pairs with column < row, by row, then by ascending column.
-    lower: Vec<(u32, DMat3)>,
-    /// Row `i` owns `upper[upper_start[i]..upper_start[i + 1]]`.
-    upper_start: Vec<usize>,
-    /// The (column, block) pairs with column > row, by row, then by ascending column.
-    upper: Vec<(u32, DMat3)>,
+    /// The block of each entry of the pattern's `lower`, at the entry's row and column.
+    lower: Vec<DMat3>,
+    /// The block of each entry of the pattern's `upper`, at the entry's row and column.
+    upper: Vec<DMat3>,
 }
 
 impl SymmetricGaussSeidel {
     /// The preconditioner of `matrix`.
     pub(crate) fn new(matrix: &BlockMatrix) -> SymmetricGaussSeidel {
-        let n = matrix.diagonal.len();
-        let mut lower_start = vec![0usize; n + 1];
-        let mut upper_start = vec![0usize; n + 1];
-        for &(i, j) in &matrix.pattern.pairs {
-            upper_start[i as usize + 1] += 1;
-            lower_start[j as usize + 1] += 1;
-        }
-        for i in 0..n {
-            lower_start[i + 1] += lower_start[i];
-            upper_start[i + 1] += upper_start[i];
-        }
-        let mut lower = vec![(0, DMat3::ZERO); lower_start[n]];
-        let mut upper = vec![(0, DMat3::ZERO); upper_start[n]];
-        let mut lower_next = lower_start.clone();
-        let mut upper_next = upper_start.clone();
-        // Pairs are sorted by (row, column), so each row's entries fill in ascending column order.
-        for (&(i, j), block) in matrix.pattern.pairs.iter().zip(&matrix.blocks) {
-            upper[upper_next[i as usize]] = (j, *block);
-            upper_next[i as usize] += 1;
-            lower[lower_next[j as usize]] = (i, block.transpose());
-            lower_next[j as usize] += 1;
-        }
+        let pattern = Arc::clone(&matrix.pattern);
+        let lower = pattern
+            .lower
+            .iter()
+            .map(|&(_, index)| matrix.blocks[index].transpose())
+            .collect();
+        let upper = pattern
+            .upper
+            .iter()
+            .map(|&(_, index)| matrix.blocks[index])
+            .collect();
         let inverse = matrix.diagonal.iter().map(|d| d.inverse()).collect();
         SymmetricGaussSeidel {
+            pattern,
             inverse,
-            lower_start,
             lower,
-            upper_start,
             upper,
         }
     }
@@ -197,19 +243,20 @@ impl SymmetricGaussSeidel {
     /// Writes `M^-1 r` into `z`.
     pub(crate) fn apply(&self, r: &[DVec3], z: &mut [DVec3]) {
         let n = r.len();
+        let pattern = &*self.pattern;
         // Forward sweep: solve (D + L) u = r, storing u in z.
         for i in 0..n {
             let mut sum = r[i];
-            for &(j, block) in &self.lower[self.lower_start[i]..self.lower_start[i + 1]] {
-                sum -= block * z[j as usize];
+            for entry in pattern.lower_of(i) {
+                sum -= self.lower[entry] * z[pattern.lower[entry].0 as usize];
             }
             z[i] = self.inverse[i] * sum;
         }
         // Backward sweep: z = u - D^-1 U z, from the last row up.
         for i in (0..n).rev() {
             let mut sum = DVec3::ZERO;
-            for &(j, block) in &self.upper[self.upper_start[i]..self.upper_start[i + 1]] {
-                sum += block * z[j as usize];
+            for entry in pattern.upper_of(i) {
+                sum += self.upper[entry] * z[pattern.upper[entry].0 as usize];
             }
             z[i] -= self.inverse[i] * sum;
         }
