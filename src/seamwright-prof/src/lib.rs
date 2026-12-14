@@ -34,8 +34,8 @@ pub use on::{
 mod tests;
 
 /// The text the macros put in front of every group and scope name. The program's code spells the
-/// tag only here and in [`tagged!`], and reads it only to check a name, so a binary that holds
-/// the tag holds a timer name. The recorder writes names without it.
+/// tag only here and in [`tagged!`], and reads it to check, build or strip a name, so a binary
+/// that holds the tag holds a timer name. The recorder writes names without it.
 ///
 /// # Examples
 ///

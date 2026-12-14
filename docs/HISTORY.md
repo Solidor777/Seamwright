@@ -194,3 +194,4 @@
 - Started a frame at the first interface pass, where it had started at the toolkit's logic step: a window that is not shown runs that step alone, which marked a frame that never drew.
 - Made the frame rate field give its value when a drag is let go, and made a raised cap take effect at the next frame.
 - Gave each of the three Rust jobs in CI only the setup its steps use.
+- Notes on the numbers above. The mean frame work of 19.62 ms at a cap of 1000 includes the run's last frame of 4,068 ms; the median was 16.45 ms, against 1.52 ms at a cap of 60. The 59 Hz is what Windows reported for the display adapter, read once after the runs; that the display held the rate at a cap of 1000 is inferred from the 14.3 ms a frame spent waiting for the next screen image. In CI the release and profiling jobs lost the nightly toolchain and the release job the Mesa driver; other setup stayed.

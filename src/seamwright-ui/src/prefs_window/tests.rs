@@ -229,7 +229,8 @@ fn the_frame_rate_cap_field_sets_the_preference() {
     assert_eq!(stored_prefs(&shell).frame_rate_cap, 10);
 }
 
-/// A drag on the frame rate cap field changes the preference once, when the button is let go.
+/// A drag on the frame rate cap field shows the dragged value and changes the preference when
+/// the button is let go, not while it is held.
 #[test]
 fn a_drag_on_the_frame_rate_cap_field_sets_the_preference_when_it_ends() {
     let mut shell = Shell::start();
@@ -237,7 +238,11 @@ fn a_drag_on_the_frame_rate_cap_field_sets_the_preference_when_it_ends() {
     let label = "Frame rate limit (frames per second)";
     let end = shell.hold_drag(label, 40.0, 4);
     assert_eq!(shell.app().preferences().frame_rate_cap, 60);
-    assert_ne!(shell.field_text(label).as_deref(), Some("60"));
+    let shown = shell.control_value(label);
+    assert!(
+        shown.as_deref().is_some_and(|text| text != "60"),
+        "{shown:?}"
+    );
     shell.let_go(end);
     let cap = shell.app().preferences().frame_rate_cap;
     assert!(cap > 60, "{cap}");

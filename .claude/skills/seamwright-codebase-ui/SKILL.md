@@ -47,8 +47,8 @@ Files by subject in `src/seamwright-ui/src/`: `app` (`ShellApp`, `ShellConfig`, 
 - **Control driver.** `ShellApp::serve_control` runs mouse and key calls as one-frame steps: `references/control-driver.md`.
 - **Folders, settings and the shell bus.** `AppDirs` resolves the per-user `config` and `data` folders; `SettingsFile` reads and writes the small JSON files in them. A shell command pushes a `ShellRequest` onto `ShellBus`, which `ShellApp::frame` drains after the panel effects (`references/lifecycle.md`).
 - **The executable's log.** `logging::open_log` and `logging::init`, and the Windows release console setting, are in `references/executable.md`.
-- **What this crate calls.** Every other library crate of the workspace, the toolkit (`eframe`, `egui`, `egui_tiles`), `glam`, `serde`, `serde_json`, `thiserror` and `tracing`. `rfd` belongs to the executable; so does `tracing-subscriber`, which this crate lists only for its `profile` feature.
-- **Scope timers and the frame cap.** `ShellWindow::start_frame` runs at the first pass of a toolkit frame: it waits for the frame rate cap (`frame_pacer.rs`, preference `frame_rate_cap`), marks the frame and starts the toolkit timers (`toolkit_timers.rs`). `ShellApp::frame` is the scope `interface` with a scope per stage, `prof::panel_scope` times each panel, the paint callbacks are `render` scopes. Prof skill.
+- **What this crate calls.** Every other library crate of the workspace, the toolkit (`eframe`, `egui`, `egui_tiles`), `glam`, `serde`, `serde_json`, `thiserror` and `tracing`. `rfd` belongs to the executable. The `profile` feature adds `profiling` and `tracing-subscriber` here.
+- **Scope timers and the frame cap.** `ShellWindow::start_frame` runs at the first pass of a frame it draws: it waits for the frame rate cap (`frame_pacer.rs`, preference `frame_rate_cap`), marks the frame and starts the toolkit timers (`toolkit_timers.rs`). `ShellApp::frame` is the scope `interface` with a scope per stage, `prof::panel_scope` times each panel, the paint callbacks are `render` scopes. Prof skill.
 
 ## Invariants
 
