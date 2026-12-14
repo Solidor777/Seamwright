@@ -10,10 +10,8 @@ use seamwright_geom::{Solid, SolidShape, TriMesh};
 use super::super::{
     CLOTH_COLOUR, DrawnMesh, SceneCloth, SceneLine, ScenePin, SceneSolid, View3dScene, solid_bytes,
 };
-use super::{
-    ScenePreparer, cloth_vertex_bytes, edge_index_bytes, triangle_index_bytes, vertex_triangles,
-};
-use crate::fixtures::{gpu_device, in_pools};
+use super::{ScenePreparer, cloth_vertex_bytes, edge_index_bytes, triangle_index_bytes};
+use crate::fixtures::gpu_device;
 
 /// A grid of `n` by `n` vertices 10 mm apart in x and z whose heights differ from vertex to
 /// vertex, so no two vertex normals are alike, with two triangles per cell.
@@ -102,8 +100,7 @@ fn scene(solids_change: u64, cloths: Vec<SceneCloth>) -> View3dScene {
 #[test]
 fn cloth_vertex_bytes_match_the_corner_bytes_of_the_triangle_list() {
     let (positions, triangles) = bumpy_grid(30);
-    let around = vertex_triangles(positions.len(), &triangles);
-    let vertices = cloth_vertex_bytes(&positions, &triangles, &around, CLOTH_COLOUR);
+    let vertices = cloth_vertex_bytes(&positions, &triangles, CLOTH_COLOUR);
     let corners = corner_bytes_oracle(&positions, &triangles, CLOTH_COLOUR);
     assert_eq!(vertices.len(), positions.len() * 28);
     for (corner, index) in triangles.iter().flatten().enumerate() {
@@ -114,16 +111,6 @@ fn cloth_vertex_bytes_match_the_corner_bytes_of_the_triangle_list() {
             "corner {corner}"
         );
     }
-}
-
-/// A mesh of 40,000 vertices, which the loop splits into more chunks than seven threads, gives
-/// the same bytes whatever the number of worker threads.
-#[test]
-fn cloth_vertex_bytes_are_the_same_in_pools_of_one_two_and_seven_threads() {
-    let (positions, triangles) = bumpy_grid(200);
-    let around = vertex_triangles(positions.len(), &triangles);
-    let runs = in_pools(|| cloth_vertex_bytes(&positions, &triangles, &around, CLOTH_COLOUR));
-    assert!(runs.iter().all(|run| *run == runs[0]));
 }
 
 /// The triangle indices are the corners in order; the edge indices are, per triangle, the pairs

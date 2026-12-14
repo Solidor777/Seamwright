@@ -15,6 +15,5 @@ seamwright-prof = { path = "../seamwright-prof" }
 seamwright-geom = { path = "../seamwright-geom" }
 seamwright-doc = { path = "../seamwright-doc" }
 glam = { workspace = true }
-rayon = { workspace = true }
 tracing = { workspace = true }
 wgpu = { workspace = true }
