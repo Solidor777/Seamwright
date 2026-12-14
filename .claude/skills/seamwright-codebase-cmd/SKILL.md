@@ -32,7 +32,7 @@ description: Use before reading, planning, implementing or reviewing code under 
 
 Files by subject: `ids`, `keys`, `command`, `registry`, `session`, `selection`, `tool`, `keymap`, `panel`, `format`, `recovery`, `retire`, `builtin/document`, `builtin/pattern` (the pattern skill), `builtin/scene` (the scene skill).
 
-References: `references/tools.md` (the `ToolDef` fields the interface reads, `places_at_pointer`), `references/recovery.md` (recovery slots, the manifest, `write_modified`), `references/view-state.md` (the view state, the applied view, the named-view commands) and `references/retire-delete-recovery.md` (retiring files, delete rules, the recovery store) `references/internal-commands.md` (`seamwright.set_param` and `seamwright.open_recovered`) and `references/control-layer.md` (module `control`: requests, the channel, JSON, `CommandDef::as_tool_mode`).
+References: `references/tools.md` (the `ToolDef` fields the interface reads, `places_at_pointer`), `references/recovery.md` (recovery slots, the manifest, `write_modified`), `references/view-state.md` (the view state, the applied view, the named-view commands), `references/retire-delete-recovery.md` (retiring files, delete rules, the recovery store), `references/internal-commands.md` (`seamwright.set_param` and `seamwright.open_recovered`) and `references/control-layer.md` (module `control`: requests, the channel, JSON, `CommandDef::as_tool_mode`).
 
 ## Invariants
 

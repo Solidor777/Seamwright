@@ -4,7 +4,7 @@ Seamwright is open-source desktop software for drafting sewing patterns, sewing 
 
 ## Requirements
 
-- On Linux the program needs the system library `libxkbcommon-x11` when it starts (the Debian and Ubuntu package is `libxkbcommon-x11-0`). Without it the start stops with the message "Library libxkbcommon-x11.so could not be loaded".
+- On Linux in an X11 session, install the system library `libxkbcommon-x11` (the Debian and Ubuntu package is `libxkbcommon-x11-0`). The window toolkit loads it at start: on a Linux test machine without it, a small program built with the same toolkit stopped with the message "Library libxkbcommon-x11.so could not be loaded".
 
 ## Licence
 

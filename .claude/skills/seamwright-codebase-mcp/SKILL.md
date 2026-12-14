@@ -28,7 +28,7 @@ description: Use before reading, planning, implementing or reviewing code under 
 ## Gotchas
 
 - rmcp does not stop a running call when the caller's connection closes: the handler runs in a task of its own to its answer, whatever `RequestContext::ct` says. Release follows the end of the hyper connection, not the token.
-- `ControlHandle::release_held` lets go of the held buttons and keys of every caller, because the program does not tell callers apart; a second caller's held button is released when the first caller's connection ends.
+- `ControlHandle::release_held` lets go of the held buttons and keys of every caller, because the program does not tell callers apart. `serve_connection` calls it when a connection ends with a call unanswered, so a second caller's held button is released then too; a caller that leaves between calls releases nothing at that moment.
 - `last_call` counts authenticated requests at the HTTP level, not tool calls. `start_in` clears it, so the status bar's caller note shows only a caller that came in since the server last started (turned on or key renewed).
 - The executable's log filter (`logging::level_filter`) lets only warnings and errors through from the `rmcp` target, because the library logs every connection and request at info level.
 - A new direct dependency or a new allowed workspace edge needs the owner's consent; the crate-deps checker (`scripts/check-crate-deps.mjs`) lists the crate's one workspace edge, to `seamwright-cmd`.

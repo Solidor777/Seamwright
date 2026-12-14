@@ -105,7 +105,7 @@ One set of requests lets an outside caller do what a person does in the window a
 - Density and layout follow the desktop and creative-editor UX skills: content is the focus, chrome recedes, every action is reachable by keyboard, and the command palette lists every registered action.
 - Accessibility support is turned on from the first milestone.
 - All user-visible text goes through a string catalogue so the interface can be translated.
-- One design language for panels: every panel of rows draws inside `panel_context::scrolled_rows`, which scrolls both ways when the rows do not fit, and each focusable control calls `follow_focus` so keyboard focus scrolls into view. Panels stay condensed: the unit is stated once, in the property's heading; a property whose one row is a checkbox has no heading; a value nobody can edit has no row.
+- One design language for panels: a panel of rows draws inside `panel_context::scrolled_rows`, which scrolls both ways when the rows do not fit, and a focusable control in it calls `follow_focus` so keyboard focus scrolls into view. Panels stay condensed: the unit is stated once, in the property's heading; a property whose one row is a checkbox has no heading; a value nobody can edit has no row.
 
 ## 8. Simulation (order: Approved; methods: Proposed)
 
