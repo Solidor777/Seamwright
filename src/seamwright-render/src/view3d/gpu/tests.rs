@@ -81,7 +81,9 @@ fn render_on(
     size: u32,
 ) -> Vec<u8> {
     let format = wgpu::TextureFormat::Rgba8Unorm;
-    renderer.upload(device, queue, scene);
+    // A preparer per scene: scenes with equal change numbers are still written.
+    let set = ScenePreparer::new().prepare(device, queue, scene);
+    renderer.upload_overlay(device, queue, scene);
     renderer.set_camera(
         queue,
         &Camera::fixed(),
@@ -146,7 +148,7 @@ fn render_on(
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        renderer.paint(&mut pass);
+        renderer.paint(&mut pass, Some(&set));
     }
     encoder.copy_texture_to_buffer(
         texture.as_image_copy(),

@@ -224,7 +224,7 @@ fn push_f32s(bytes: &mut Vec<u8>, values: &[f32]) {
     }
 }
 
-/// A vertex or instance buffer that grows and never shrinks.
+/// A vertex, instance or index buffer that grows and never shrinks.
 pub(crate) struct GrowBuffer {
     /// The GPU buffer, absent until the first non-empty upload.
     pub(crate) buffer: Option<wgpu::Buffer>,
@@ -234,18 +234,31 @@ pub(crate) struct GrowBuffer {
     pub(crate) count: u32,
     /// The bytes per element.
     stride: u64,
+    /// What the GPU buffer is used as; it always holds `COPY_DST`, which a write needs.
+    usage: wgpu::BufferUsages,
     /// The buffer's debug label.
     label: &'static str,
 }
 
 impl GrowBuffer {
-    /// An empty buffer of elements of `stride` bytes.
+    /// An empty vertex buffer of elements of `stride` bytes.
     pub(crate) fn new(label: &'static str, stride: u64) -> GrowBuffer {
+        GrowBuffer::with_usage(label, stride, wgpu::BufferUsages::VERTEX)
+    }
+
+    /// An empty buffer of elements of `stride` bytes that the GPU uses as `usage` (an index
+    /// buffer, say). `COPY_DST` is added to `usage`.
+    pub(crate) fn with_usage(
+        label: &'static str,
+        stride: u64,
+        usage: wgpu::BufferUsages,
+    ) -> GrowBuffer {
         GrowBuffer {
             buffer: None,
             capacity: 0,
             count: 0,
             stride,
+            usage: usage | wgpu::BufferUsages::COPY_DST,
             label,
         }
     }
@@ -265,7 +278,7 @@ impl GrowBuffer {
                 let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(self.label),
                     size: capacity,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    usage: self.usage,
                     mapped_at_creation: false,
                 });
                 queue.write_buffer(&buffer, 0, bytes);

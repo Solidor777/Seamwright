@@ -1,23 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The wgpu renderer for the 3D view.
 //!
-//! A [`View3dRenderer`] draws a [`View3dScene`] into a render pass its caller supplies, so it runs
-//! inside an egui paint callback or into an offscreen texture. The pass has a depth attachment of
-//! [`DEPTH_FORMAT`] and one sample. Order: the solids and pin markers, then the cloths (lit,
-//! shaded or as wireframe edges, by [`View3dScene::display`]), the scene lines in the pin colour with
-//! depth testing in every display mode, the ground grid, then the gizmo over
-//! all. A cloth has no face culling and its lit normal is turned toward the eye, so both faces are
-//! lit; a vertex normal is the normalised sum of the cross products of the triangles around it,
-//! which weights each triangle by its area (Max 1999, "Weights for computing vertex normals from
-//! facet normals").
+//! A [`View3dScene`] is drawn in two parts. A [`ScenePreparer`] turns its solids and cloths
+//! into a [`SceneBuffers`] set, which holds the large buffers and is rewritten only where the
+//! scene's change numbers differ. A [`View3dRenderer`] holds the pipelines and the small things
+//! of the scene (the pin markers, the scene lines and the gizmo, written by
+//! [`View3dRenderer::upload_overlay`]) and draws a set with them into a render pass its caller
+//! supplies, so it runs inside an egui paint callback or into an offscreen texture. The pass has
+//! a depth attachment of [`DEPTH_FORMAT`] and one sample. Order: the solids and pin markers, then
+//! the cloths (lit, shaded or as wireframe edges, by [`View3dScene::display`]), the scene lines
+//! in the pin colour with depth testing in every display mode, the ground grid, then the gizmo
+//! over all. A cloth has no face culling and its lit normal is turned toward the eye, so both
+//! faces are lit.
 //!
 //! Vertex positions are `f32` world millimetres. The view-projection matrix is
 //! `camera.projection(aspect) * camera.view()` as `f32`. Solid shading is Lambert's cosine law
 //! with the light at the camera: `colour * (0.25 + 0.75 * max(0, dot(n, normalize(eye - p))))`.
 //! Shaded display returns the solid colour with no light term. Wireframe display draws the three
 //! edges of every mesh triangle as lines in the solid colour, with depth testing and no faces.
-//! Byte layouts, native endianness, no padding: a solid vertex is 28 bytes (position and normal
-//! as 3 x f32, colour as 4 x u8); a flat vertex of the grid and the gizmo is 16 bytes (position
+//! Byte layouts, native endianness, no padding: a solid or cloth vertex is 28 bytes (position and
+//! normal as 3 x f32, colour as 4 x u8); a flat vertex of the grid and the gizmo is 16 bytes (position
 //! as 3 x f32, colour as 4 x u8); the uniform is 80 bytes (16 floats of the matrix in column order, then the
 //! eye in millimetres and one float of padding).
 
@@ -36,8 +38,12 @@ use crate::gpu_timer::GpuTimer;
 #[cfg(feature = "profile")]
 use seamwright_prof::Site;
 
+mod buffers;
 #[cfg(test)]
 mod tests;
+
+use buffers::ClothBuffers;
+pub use buffers::{SceneBuffers, ScenePreparer};
 
 /// The tolerance every primitive is meshed at, in millimetres.
 pub const MESH_TOLERANCE_MM: f64 = 0.5;
@@ -338,6 +344,9 @@ pub struct View3dRenderer {
     cloth_shaded_pipeline: wgpu::RenderPipeline,
     /// The pipeline for the triangle edges of wireframe display.
     wire_pipeline: wgpu::RenderPipeline,
+    /// The pipeline for the triangle edges of cloth in wireframe display: a line list over the
+    /// cloth's 28-byte vertices, drawn in the vertex colour with no light.
+    cloth_wire_pipeline: wgpu::RenderPipeline,
     /// The pipeline for the ground grid lines.
     grid_pipeline: wgpu::RenderPipeline,
     /// The pipeline for gizmo lines.
@@ -348,15 +357,13 @@ pub struct View3dRenderer {
     uniform: wgpu::Buffer,
     /// The bind group exposing `uniform` to the shaders.
     bind_group: wgpu::BindGroup,
-    /// The triangle list of every solid.
-    solids: GrowBuffer,
-    /// The triangle list of every cloth, filled only for lit and shaded display.
-    cloths: GrowBuffer,
-    /// The edge line list of every solid, cloth and pin, filled only for wireframe display.
-    wires: GrowBuffer,
+    /// The triangle list of the pin markers, empty for wireframe display.
+    pins: GrowBuffer,
+    /// The edge line list of the pin markers, filled only for wireframe display.
+    pin_wires: GrowBuffer,
     /// The line list of the scene's lines, drawn in every display mode.
     lines: GrowBuffer,
-    /// How the uploaded scene draws its solids.
+    /// How the scene of the last overlay upload draws its pin markers.
     display: DisplayMode,
     /// The grid line list, written once.
     grid: wgpu::Buffer,
@@ -406,57 +413,32 @@ fn pick_colour(selected: bool, normal: [f32; 3]) -> [f32; 3] {
     if selected { SELECTED_COLOUR } else { normal }
 }
 
-/// The meshes of the solids at [`MESH_TOLERANCE_MM`] and of the pins as spheres of
-/// [`PIN_RADIUS_MM`] at the same tolerance.
+/// The meshes of the solids at [`MESH_TOLERANCE_MM`].
 fn solid_meshes(scene: &View3dScene) -> Vec<DrawnMesh> {
-    let mut meshes: Vec<DrawnMesh> = scene
+    scene
         .solids
         .iter()
         .map(|s| DrawnMesh {
             mesh: s.solid.mesh(MESH_TOLERANCE_MM),
             colour: pick_colour(s.selected, BODY_COLOUR),
         })
-        .collect();
-    for pin in &scene.pins {
-        let shape = SolidShape::Sphere {
-            radius: PIN_RADIUS_MM,
-        };
-        let solid = Solid::new(shape, pin.at, DVec3::ZERO, 1.0)
-            .expect("a pin marker radius is a valid sphere");
-        meshes.push(DrawnMesh {
-            mesh: solid.mesh(MESH_TOLERANCE_MM),
-            colour: pick_colour(pin.selected, PIN_COLOUR),
-        });
-    }
-    meshes
+        .collect()
 }
 
-/// The meshes of the cloths, each vertex normal the normalised sum of the unnormalised triangle
-/// normals around it (area weighted; Max 1999, "Weights for computing vertex normals from facet
-/// normals").
-fn cloth_meshes(scene: &View3dScene) -> Vec<DrawnMesh> {
+/// The meshes of the pin markers: spheres of [`PIN_RADIUS_MM`] at [`MESH_TOLERANCE_MM`].
+fn pin_meshes(scene: &View3dScene) -> Vec<DrawnMesh> {
     scene
-        .cloths
+        .pins
         .iter()
-        .map(|cloth| {
-            let (positions, triangles) = (cloth.positions(), cloth.triangles());
-            let mut normals = vec![DVec3::ZERO; positions.len()];
-            let mut indices = Vec::with_capacity(triangles.len() * 3);
-            for triangle in triangles {
-                let [a, b, c] = triangle.map(|i| positions[i as usize]);
-                let area_normal = (b - a).cross(c - a);
-                for i in triangle {
-                    normals[*i as usize] += area_normal;
-                }
-                indices.extend_from_slice(triangle);
-            }
+        .map(|pin| {
+            let shape = SolidShape::Sphere {
+                radius: PIN_RADIUS_MM,
+            };
+            let solid = Solid::new(shape, pin.at, DVec3::ZERO, 1.0)
+                .expect("a pin marker radius is a valid sphere");
             DrawnMesh {
-                mesh: TriMesh {
-                    positions: positions.to_vec(),
-                    normals: normals.into_iter().map(DVec3::normalize_or_zero).collect(),
-                    indices,
-                },
-                colour: pick_colour(cloth.selected, CLOTH_COLOUR),
+                mesh: solid.mesh(MESH_TOLERANCE_MM),
+                colour: pick_colour(pin.selected, PIN_COLOUR),
             }
         })
         .collect()
@@ -669,6 +651,17 @@ impl View3dRenderer {
             tested.clone(),
             None,
         );
+        let cloth_wire_pipeline = make(
+            "view3d cloth wireframe",
+            "solid_vs",
+            "shaded_fs",
+            SOLID_STRIDE,
+            &SOLID_ATTRIBUTES,
+            wgpu::PrimitiveTopology::LineList,
+            None,
+            tested.clone(),
+            None,
+        );
         let grid_pipeline = make(
             "view3d grid",
             "flat_vs",
@@ -727,14 +720,14 @@ impl View3dRenderer {
             cloth_pipeline,
             cloth_shaded_pipeline,
             wire_pipeline,
+            cloth_wire_pipeline,
             grid_pipeline,
             gizmo_line_pipeline,
             gizmo_triangle_pipeline,
             uniform,
             bind_group,
-            solids: GrowBuffer::new("view3d solids", SOLID_STRIDE),
-            cloths: GrowBuffer::new("view3d cloths", SOLID_STRIDE),
-            wires: GrowBuffer::new("view3d wires", FLAT_STRIDE),
+            pins: GrowBuffer::new("view3d pins", SOLID_STRIDE),
+            pin_wires: GrowBuffer::new("view3d pin wires", FLAT_STRIDE),
             lines: GrowBuffer::new("view3d lines", FLAT_STRIDE),
             display: DisplayMode::Lit,
             grid,
@@ -744,9 +737,11 @@ impl View3dRenderer {
         }
     }
 
-    /// Replaces the buffers with the meshes (the triangle edges for wireframe display) of the
-    /// solids, cloths, pins and the gizmo of `scene`; a buffer grows when the scene needs more room and never
-    /// shrinks.
+    /// Replaces the small buffers with the pin markers (their faces, or their triangle edges
+    /// for wireframe display), the lines and the gizmo of `scene`, and records how `scene` draws
+    /// its markers. The solids and the cloths of a scene are not part of this: a
+    /// [`ScenePreparer`] puts them in a [`SceneBuffers`] set. A buffer grows when the scene
+    /// needs more room and never shrinks.
     ///
     /// # Examples
     ///
@@ -754,57 +749,42 @@ impl View3dRenderer {
     /// use seamwright_render::view3d::{View3dRenderer, View3dScene};
     ///
     /// fn send(r: &mut View3dRenderer, device: &wgpu::Device, queue: &wgpu::Queue) {
-    ///     r.upload(device, queue, &View3dScene::default());
+    ///     r.upload_overlay(device, queue, &View3dScene::default());
     /// }
     /// ```
-    pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &View3dScene) {
-        seamwright_prof::scope!(crate::prof::RENDER, "upload");
+    pub fn upload_overlay(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        scene: &View3dScene,
+    ) {
+        seamwright_prof::scope!(crate::prof::RENDER, "upload.overlay");
         self.display = scene.display;
-        let wireframe = scene.display == DisplayMode::Wireframe;
-        let mut meshes = {
-            seamwright_prof::scope!(crate::prof::RENDER, "upload.meshes");
-            solid_meshes(scene)
+        let markers = pin_meshes(scene);
+        let (faces, edges) = if scene.display == DisplayMode::Wireframe {
+            (Vec::new(), wire_bytes(&markers))
+        } else {
+            (solid_bytes(&markers), Vec::new())
         };
-        let cloths = {
-            seamwright_prof::scope!(crate::prof::RENDER, "upload.normals");
-            cloth_meshes(scene)
-        };
-        let (faces, cloth_faces, edges, scene_lines, lines, triangles) = {
-            seamwright_prof::scope!(crate::prof::RENDER, "upload.bytes");
-            let (faces, cloth_faces) = if wireframe {
-                (Vec::new(), Vec::new())
-            } else {
-                (solid_bytes(&meshes), solid_bytes(&cloths))
-            };
-            let edges = if wireframe {
-                meshes.extend(cloths);
-                wire_bytes(&meshes)
-            } else {
-                Vec::new()
-            };
-            let mut scene_lines = Vec::new();
-            let line_colour = Rgba(colour_bytes(PIN_COLOUR));
-            for line in &scene.lines {
-                push_flat(&mut scene_lines, line.from, line_colour);
-                push_flat(&mut scene_lines, line.to, line_colour);
+        let mut scene_lines = Vec::new();
+        let line_colour = Rgba(colour_bytes(PIN_COLOUR));
+        for line in &scene.lines {
+            push_flat(&mut scene_lines, line.from, line_colour);
+            push_flat(&mut scene_lines, line.to, line_colour);
+        }
+        let mut lines = Vec::new();
+        for line in &scene.gizmo.lines {
+            push_flat(&mut lines, line.from, line.colour);
+            push_flat(&mut lines, line.to, line.colour);
+        }
+        let mut triangles = Vec::new();
+        for triangle in &scene.gizmo.triangles {
+            for corner in triangle.corners {
+                push_flat(&mut triangles, corner, triangle.colour);
             }
-            let mut lines = Vec::new();
-            for line in &scene.gizmo.lines {
-                push_flat(&mut lines, line.from, line.colour);
-                push_flat(&mut lines, line.to, line.colour);
-            }
-            let mut triangles = Vec::new();
-            for triangle in &scene.gizmo.triangles {
-                for corner in triangle.corners {
-                    push_flat(&mut triangles, corner, triangle.colour);
-                }
-            }
-            (faces, cloth_faces, edges, scene_lines, lines, triangles)
-        };
-        seamwright_prof::scope!(crate::prof::RENDER, "upload.write");
-        self.solids.write(device, queue, &faces);
-        self.cloths.write(device, queue, &cloth_faces);
-        self.wires.write(device, queue, &edges);
+        }
+        self.pins.write(device, queue, &faces);
+        self.pin_wires.write(device, queue, &edges);
         self.lines.write(device, queue, &scene_lines);
         self.gizmo_lines.write(device, queue, &lines);
         self.gizmo_triangles.write(device, queue, &triangles);
@@ -836,23 +816,26 @@ impl View3dRenderer {
         queue.write_buffer(&self.uniform, 0, &bytes);
     }
 
-    /// Draws the solids and pins, the cloths, the wireframe edges, the lines, the ground grid, then the gizmo into `pass`, which must have a depth
-    /// attachment of the depth format given to [`View3dRenderer::new`].
+    /// Draws the solids and cloths of the prepared set `scene` with the pin markers, the lines
+    /// and the gizmo of the last [`View3dRenderer::upload_overlay`] into `pass`, which must have
+    /// a depth attachment of the depth format given to [`View3dRenderer::new`]. Order: the
+    /// solids and pin markers, the cloths, the wireframe edges, the lines, the ground grid, then
+    /// the gizmo. With no set it draws the markers, the lines, the grid and the gizmo.
     ///
     /// # Examples
     ///
     /// ```no_run
-    /// use seamwright_render::view3d::View3dRenderer;
+    /// use seamwright_render::view3d::{SceneBuffers, View3dRenderer};
     ///
-    /// fn draw(r: &View3dRenderer, pass: &mut wgpu::RenderPass<'_>) {
-    ///     r.paint(pass);
+    /// fn draw(r: &View3dRenderer, pass: &mut wgpu::RenderPass<'_>, set: &SceneBuffers) {
+    ///     r.paint(pass, Some(set));
     /// }
     /// ```
-    pub fn paint(&self, pass: &mut wgpu::RenderPass<'_>) {
+    pub fn paint(&self, pass: &mut wgpu::RenderPass<'_>, scene: Option<&SceneBuffers>) {
         pass.set_bind_group(0, &self.bind_group, &[]);
-        self.paint_solids(pass);
-        self.paint_cloths(pass);
-        self.paint_lines(pass);
+        self.paint_solids(pass, scene);
+        self.paint_cloths(pass, scene);
+        self.paint_lines(pass, scene);
         self.paint_gizmo(pass);
     }
 
@@ -865,14 +848,24 @@ impl View3dRenderer {
     ///
     /// ```no_run
     /// use seamwright_render::gpu_timer::GpuTimer;
-    /// use seamwright_render::view3d::View3dRenderer;
+    /// use seamwright_render::view3d::{SceneBuffers, View3dRenderer};
     ///
-    /// fn draw(r: &View3dRenderer, pass: &mut wgpu::RenderPass<'_>, timer: &GpuTimer) {
-    ///     r.paint_timed(pass, timer);
+    /// fn draw(
+    ///     r: &View3dRenderer,
+    ///     pass: &mut wgpu::RenderPass<'_>,
+    ///     set: &SceneBuffers,
+    ///     timer: &GpuTimer,
+    /// ) {
+    ///     r.paint_timed(pass, Some(set), timer);
     /// }
     /// ```
     #[cfg(feature = "profile")]
-    pub fn paint_timed(&self, pass: &mut wgpu::RenderPass<'_>, timer: &GpuTimer) {
+    pub fn paint_timed(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        scene: Option<&SceneBuffers>,
+        timer: &GpuTimer,
+    ) {
         /// The GPU scope of everything the 3D view draws.
         static PAINT: Site = seamwright_prof::site!("view3d.paint");
         /// The GPU scope of the solids and pins.
@@ -886,13 +879,13 @@ impl View3dRenderer {
         pass.set_bind_group(0, &self.bind_group, &[]);
         let all = timer.scope(pass, &PAINT);
         let part = timer.scope(pass, &SOLIDS);
-        self.paint_solids(pass);
+        self.paint_solids(pass, scene);
         part.end(pass);
         let part = timer.scope(pass, &CLOTH);
-        self.paint_cloths(pass);
+        self.paint_cloths(pass, scene);
         part.end(pass);
         let part = timer.scope(pass, &LINES);
-        self.paint_lines(pass);
+        self.paint_lines(pass, scene);
         part.end(pass);
         let part = timer.scope(pass, &GIZMO);
         self.paint_gizmo(pass);
@@ -900,43 +893,90 @@ impl View3dRenderer {
         all.end(pass);
     }
 
-    /// Draws the solids and pins into `pass`, whose bind group 0 is this renderer's.
-    fn paint_solids(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if let (Some(buffer), true) = (&self.solids.buffer, self.solids.count > 0) {
-            pass.set_pipeline(match self.display {
+    /// Draws the triangle list `faces` of 28-byte vertices in `display` into `pass`: shaded
+    /// display with the colour alone, any other with light.
+    fn paint_faces(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        faces: &GrowBuffer,
+        display: DisplayMode,
+    ) {
+        if let (Some(buffer), true) = (&faces.buffer, faces.count > 0) {
+            pass.set_pipeline(match display {
                 DisplayMode::Shaded => &self.shaded_pipeline,
                 _ => &self.solid_pipeline,
             });
             pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.draw(0..self.solids.count, 0..1);
+            pass.draw(0..faces.count, 0..1);
         }
     }
 
-    /// Draws the cloths into `pass`, whose bind group 0 is this renderer's.
-    fn paint_cloths(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if let (Some(buffer), true) = (&self.cloths.buffer, self.cloths.count > 0) {
-            pass.set_pipeline(match self.display {
-                DisplayMode::Shaded => &self.cloth_shaded_pipeline,
-                _ => &self.cloth_pipeline,
-            });
+    /// Draws the line list `edges` of 16-byte vertices into `pass` with depth testing.
+    fn paint_edges(&self, pass: &mut wgpu::RenderPass<'_>, edges: &GrowBuffer) {
+        if let (Some(buffer), true) = (&edges.buffer, edges.count > 0) {
+            pass.set_pipeline(&self.wire_pipeline);
             pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.draw(0..self.cloths.count, 0..1);
+            pass.draw(0..edges.count, 0..1);
         }
     }
 
-    /// Draws the wireframe edges, the lines, then the ground grid into `pass`, whose bind group
-    /// 0 is this renderer's.
-    fn paint_lines(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if let (Some(buffer), true) = (&self.wires.buffer, self.wires.count > 0) {
-            pass.set_pipeline(&self.wire_pipeline);
-            pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.draw(0..self.wires.count, 0..1);
+    /// Draws the vertices of `cloth` through `indices`, one of its two index buffers, with the
+    /// pipeline already set on `pass`.
+    fn paint_indexed(pass: &mut wgpu::RenderPass<'_>, cloth: &ClothBuffers, indices: &GrowBuffer) {
+        if let (Some(vertices), Some(index), true) =
+            (&cloth.vertices.buffer, &indices.buffer, indices.count > 0)
+        {
+            pass.set_vertex_buffer(0, vertices.slice(..));
+            pass.set_index_buffer(index.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..indices.count, 0, 0..1);
         }
-        if let (Some(buffer), true) = (&self.lines.buffer, self.lines.count > 0) {
-            pass.set_pipeline(&self.wire_pipeline);
-            pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.draw(0..self.lines.count, 0..1);
+    }
+
+    /// Draws the faces of the solids of `scene` and of the pin markers into `pass`, whose bind
+    /// group 0 is this renderer's.
+    fn paint_solids(&self, pass: &mut wgpu::RenderPass<'_>, scene: Option<&SceneBuffers>) {
+        if let Some(set) = scene {
+            self.paint_faces(pass, &set.solids, set.display);
         }
+        self.paint_faces(pass, &self.pins, self.display);
+    }
+
+    /// Draws the faces of the cloths of `scene` into `pass`, whose bind group 0 is this
+    /// renderer's; nothing for wireframe display.
+    fn paint_cloths(&self, pass: &mut wgpu::RenderPass<'_>, scene: Option<&SceneBuffers>) {
+        let Some(set) = scene else {
+            return;
+        };
+        if set.display == DisplayMode::Wireframe || set.cloths.is_empty() {
+            return;
+        }
+        pass.set_pipeline(match set.display {
+            DisplayMode::Shaded => &self.cloth_shaded_pipeline,
+            _ => &self.cloth_pipeline,
+        });
+        for cloth in &set.cloths {
+            Self::paint_indexed(pass, cloth, &cloth.triangles);
+        }
+    }
+
+    /// Draws the wireframe edges of the solids of `scene`, of the pin markers and of the cloths
+    /// of `scene`, the lines, then the ground grid into `pass`, whose bind group 0 is this
+    /// renderer's.
+    fn paint_lines(&self, pass: &mut wgpu::RenderPass<'_>, scene: Option<&SceneBuffers>) {
+        if let Some(set) = scene {
+            self.paint_edges(pass, &set.solid_wires);
+        }
+        self.paint_edges(pass, &self.pin_wires);
+        if let Some(set) = scene
+            && set.display == DisplayMode::Wireframe
+            && !set.cloths.is_empty()
+        {
+            pass.set_pipeline(&self.cloth_wire_pipeline);
+            for cloth in &set.cloths {
+                Self::paint_indexed(pass, cloth, &cloth.edges);
+            }
+        }
+        self.paint_edges(pass, &self.lines);
         pass.set_pipeline(&self.grid_pipeline);
         pass.set_vertex_buffer(0, self.grid.slice(..));
         pass.draw(0..self.grid_count, 0..1);

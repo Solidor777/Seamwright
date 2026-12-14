@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The paint callback of the 3D view: it keeps one `View3dRenderer` in the render state's
-//! callback resources and draws the scene of a frame into the window's render pass.
+//! The paint callback of the 3D view: it keeps one `View3dRenderer` and one `ScenePreparer` in
+//! the render state's callback resources, prepares the scene of a frame into a set of buffers
+//! and draws the set into the window's render pass.
 
 use std::sync::Arc;
 
@@ -8,16 +9,23 @@ use eframe::egui_wgpu::{self, CallbackResources, CallbackTrait, ScreenDescriptor
 use eframe::wgpu;
 use egui::{Painter, Rect};
 use glam::DVec2;
-use seamwright_render::view3d::{Camera, DEPTH_FORMAT, View3dRenderer, View3dScene};
+use seamwright_render::view3d::{
+    Camera, DEPTH_FORMAT, SceneBuffers, ScenePreparer, View3dRenderer, View3dScene,
+};
 
 use crate::gpu::{GpuTarget, begin_timing};
 use crate::prof::RENDER;
 
-/// The renderer of the 3D view and the generation of the scene it last uploaded.
+/// The renderer of the 3D view, the buffers of the scene it draws and the generation of that
+/// scene.
 struct Slot {
-    /// The renderer.
+    /// The renderer, which holds the pin markers, the lines and the gizmo of the scene.
     renderer: View3dRenderer,
-    /// The generation of the scene it holds, or `None` before the first upload.
+    /// What turns a scene's solids and cloths into a set of buffers.
+    preparer: ScenePreparer,
+    /// The set of the scene last prepared, or `None` before the first.
+    buffers: Option<Arc<SceneBuffers>>,
+    /// The generation of the scene prepared last, or `None` before the first.
     uploaded: Option<u64>,
 }
 
@@ -51,10 +59,13 @@ impl CallbackTrait for View3dCallback {
         };
         let slot = resources.entry::<Slot>().or_insert_with(|| Slot {
             renderer: View3dRenderer::new(device, format, DEPTH_FORMAT),
+            preparer: ScenePreparer::new(),
+            buffers: None,
             uploaded: None,
         });
         if slot.uploaded != Some(self.generation) {
-            slot.renderer.upload(device, queue, &self.scene);
+            slot.buffers = Some(slot.preparer.prepare(device, queue, &self.scene));
+            slot.renderer.upload_overlay(device, queue, &self.scene);
             slot.uploaded = Some(self.generation);
         }
         slot.renderer.set_camera(queue, &self.camera, self.viewport);
@@ -74,10 +85,11 @@ impl CallbackTrait for View3dCallback {
         };
         #[cfg(feature = "profile")]
         if let Some(timer) = resources.get::<seamwright_render::gpu_timer::GpuTimer>() {
-            slot.renderer.paint_timed(pass, timer);
+            slot.renderer
+                .paint_timed(pass, slot.buffers.as_deref(), timer);
             return;
         }
-        slot.renderer.paint(pass);
+        slot.renderer.paint(pass, slot.buffers.as_deref());
     }
 }
 
