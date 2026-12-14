@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use super::{BlockMatrix, BlockSlot, SymmetricGaussSeidel, pcg, sorted_pairs};
-use crate::fixtures::{in_pools, vector_bits};
+use crate::fixtures::vector_bits;
 use glam::{DMat3, DVec3, dvec3};
 
 /// The number of vertices of the chain system.
@@ -211,9 +211,9 @@ fn adding_at_a_stored_slot_matches_adding_by_row_and_column() {
 }
 
 /// The side of the grid system, vertices.
-const GRID: u32 = 64;
+const GRID: u32 = 20;
 
-/// A matrix over a 64 by 64 grid of vertices, vertex `64 * r + c`, each joined to the vertex on
+/// A matrix over a 20 by 20 grid of vertices, vertex `20 * r + c`, each joined to the vertex on
 /// its right, the one below it and the one diagonally below right: dominant diagonal blocks and
 /// link blocks that are not symmetric.
 fn grid_matrix() -> BlockMatrix {
@@ -257,79 +257,60 @@ fn grid_vector() -> Vec<DVec3> {
         .collect()
 }
 
-#[test]
-fn no_two_rows_of_one_colour_share_a_block() {
-    // Pass: every row of the grid has a colour, and no stored pair joins two rows of one colour.
-    let p = &grid_matrix().pattern;
-    let mut colour = vec![usize::MAX; p.vertices];
-    for (c, rows) in p.colours.iter().enumerate() {
-        for &row in rows {
-            colour[row as usize] = c;
-        }
+/// The block symmetric Gauss-Seidel preconditioner of `matrix` applied to `r`, with each row's
+/// neighbour lists built from the stored pairs on this call: a forward sweep, then a backward one.
+fn sweeps_oracle(matrix: &BlockMatrix, r: &[DVec3]) -> Vec<DVec3> {
+    let n = matrix.diagonal.len();
+    let mut lower: Vec<Vec<(usize, DMat3)>> = vec![Vec::new(); n];
+    let mut upper: Vec<Vec<(usize, DMat3)>> = vec![Vec::new(); n];
+    for (&(i, j), block) in matrix.pattern.pairs.iter().zip(&matrix.blocks) {
+        upper[i as usize].push((j as usize, *block));
+        lower[j as usize].push((i as usize, block.transpose()));
     }
-    assert!(colour.iter().all(|&c| c != usize::MAX));
-    assert!(
-        p.pairs
-            .iter()
-            .all(|&(i, j)| colour[i as usize] != colour[j as usize])
-    );
+    let inverse: Vec<DMat3> = matrix.diagonal.iter().map(|d| d.inverse()).collect();
+    let mut z = vec![DVec3::ZERO; n];
+    for i in 0..n {
+        let mut sum = r[i];
+        for &(j, block) in &lower[i] {
+            sum -= block * z[j];
+        }
+        z[i] = inverse[i] * sum;
+    }
+    for i in (0..n).rev() {
+        let mut sum = DVec3::ZERO;
+        for &(j, block) in &upper[i] {
+            sum += block * z[j];
+        }
+        z[i] -= inverse[i] * sum;
+    }
+    z
 }
 
 #[test]
-fn the_colour_sweeps_invert_the_preconditioner_matrix() {
-    // Pass: with the rows taken colour by colour, D the diagonal blocks, L the blocks at columns
-    // of an earlier colour and U those at columns of a later colour, (D + L) D^-1 (D + U) applied
-    // to the result of the sweeps gives the grid vector back, within 1e-9 of its largest
-    // component.
-    let (matrix, r) = (grid_matrix(), grid_vector());
+fn the_pattern_lists_each_rows_neighbours_by_ascending_column() {
+    // Pass: the vertex at row 1, column 1 of the grid lists the three neighbours before it and
+    // the three after it, each by ascending column.
+    let matrix = grid_matrix();
     let p = &matrix.pattern;
+    let row = 21;
+    let lower: Vec<u32> = p.lower[p.lower_start[row]..p.lower_start[row + 1]]
+        .iter()
+        .map(|e| e.0)
+        .collect();
+    let upper: Vec<u32> = p.upper[p.upper_start[row]..p.upper_start[row + 1]]
+        .iter()
+        .map(|e| e.0)
+        .collect();
+    assert_eq!(lower, [0, 1, 20]);
+    assert_eq!(upper, [22, 41, 42]);
+}
+
+#[test]
+fn the_sweeps_match_the_sweeps_over_lists_built_on_each_call() {
+    // Pass: the preconditioner applied to the grid vector equals, bit for bit, the two sweeps over
+    // neighbour lists built from the stored pairs.
+    let (matrix, r) = (grid_matrix(), grid_vector());
     let mut z = vec![DVec3::ZERO; r.len()];
     SymmetricGaussSeidel::new(&matrix).apply(&r, &mut z);
-    let mut colour = vec![0usize; p.vertices];
-    for (c, rows) in p.colours.iter().enumerate() {
-        for &row in rows {
-            colour[row as usize] = c;
-        }
-    }
-    // For each row, the sum of its blocks at columns of an earlier colour (or of a later one)
-    // times the vector's element at that column.
-    let off_diagonal = |v: &[DVec3], earlier: bool| {
-        let mut out = vec![DVec3::ZERO; v.len()];
-        for (&(i, j), block) in p.pairs.iter().zip(&matrix.blocks) {
-            let (i, j) = (i as usize, j as usize);
-            if (colour[j] < colour[i]) == earlier {
-                out[i] += *block * v[j];
-            }
-            if (colour[i] < colour[j]) == earlier {
-                out[j] += block.transpose() * v[i];
-            }
-        }
-        out
-    };
-    let later = off_diagonal(&z, false);
-    let v: Vec<DVec3> = (0..z.len())
-        .map(|i| matrix.diagonal[i].inverse() * (matrix.diagonal[i] * z[i] + later[i]))
-        .collect();
-    let earlier = off_diagonal(&v, true);
-    let largest = r.iter().map(|a| a.abs().max_element()).fold(0.0, f64::max);
-    for i in 0..r.len() {
-        let back = matrix.diagonal[i] * v[i] + earlier[i];
-        assert!(
-            (back - r[i]).abs().max_element() <= 1e-9 * largest,
-            "row {i}"
-        );
-    }
-}
-
-#[test]
-fn the_colour_sweeps_give_the_same_bits_in_pools_of_one_two_and_seven_threads() {
-    // Pass: the preconditioner applied to the grid vector is equal bit for bit whether the rows
-    // of a colour are computed in a pool of one, two or seven threads.
-    let runs = in_pools(|| {
-        let (matrix, r) = (grid_matrix(), grid_vector());
-        let mut z = vec![DVec3::ZERO; r.len()];
-        SymmetricGaussSeidel::new(&matrix).apply(&r, &mut z);
-        vector_bits(&z)
-    });
-    assert!(runs.iter().all(|run| *run == runs[0]));
+    assert_eq!(vector_bits(&z), vector_bits(&sweeps_oracle(&matrix, &r)));
 }
