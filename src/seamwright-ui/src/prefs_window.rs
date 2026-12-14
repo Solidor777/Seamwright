@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The preferences window: pages for the theme, the language, the display units, the keyboard
+//! The preferences window: pages for the theme and the frame rate cap, the language, the display units, the keyboard
 //! shortcuts, the navigation gestures, the simulation and, when the program has a remote server,
 //! remote control.
 //!
@@ -13,8 +13,11 @@ use seamwright_cmd::{Action, Key, KeyChord, Modifiers, Platform};
 
 use crate::navigation::{DragGesture, NavAction, NavigationMap, PointerButton, WheelAction};
 use crate::panel_context::PanelEnv;
+use crate::prefs::FRAME_RATE_CAP_RANGE;
 use crate::shortcuts::{plain, press_of};
-use crate::{AngleUnit, LengthUnit, RemotePreferences, Strings, Text, ThemeChoice, labels};
+use crate::{
+    AngleUnit, LengthUnit, Preferences, RemotePreferences, Strings, Text, ThemeChoice, labels,
+};
 
 #[cfg(test)]
 mod tests;
@@ -31,7 +34,7 @@ const PAGE_SIZE: [f32; 2] = [520.0, 440.0];
 /// A page of the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
-    /// The colour theme.
+    /// The colour theme and the frame rate cap.
     Appearance,
     /// The interface language.
     Language,
@@ -63,6 +66,8 @@ const PAGES: [(Page, Text); 7] = [
 pub(crate) enum PrefsChange {
     /// Use this theme.
     Theme(ThemeChoice),
+    /// Draw at most this many frames a second.
+    FrameRateCap(u32),
     /// Use the language with this code.
     Language(String),
     /// Show lengths in this unit.
@@ -166,7 +171,7 @@ impl PrefsWindow {
 
     /// Draws the window over `ctx` and returns what the user decided.
     ///
-    /// `theme` is the theme in use and `resume_simulation` the stored simulation choice. `remote` is
+    /// `preferences` are the stored preferences. `remote` is
     /// `None` when the program has no remote server, and then the window has no remote-control
     /// page. While a chord is being captured, the first key press that
     /// makes a chord is taken from the frame's input: Escape cancels the capture, Enter, Space
@@ -176,8 +181,7 @@ impl PrefsWindow {
         &mut self,
         ctx: &egui::Context,
         env: PanelEnv<'_>,
-        theme: ThemeChoice,
-        resume_simulation: bool,
+        preferences: &Preferences,
         remote: Option<RemoteView<'_>>,
         escape_closes: bool,
     ) -> PrefsAnswer {
@@ -212,13 +216,16 @@ impl PrefsWindow {
                     ui.vertical(|ui| {
                         ui.set_min_size(egui::vec2(PAGE_SIZE[0], PAGE_SIZE[1]));
                         match self.page {
-                            Page::Appearance => appearance(ui, env.strings, theme, &mut answer),
+                            Page::Appearance => {
+                                appearance(ui, env.strings, preferences, &mut answer);
+                            }
                             Page::Language => language(ui, env.strings, &mut answer),
                             Page::Units => units(ui, env, &mut answer),
                             Page::Keyboard => self.keyboard(ui, env, &mut answer),
                             Page::Navigation => navigation(ui, env, &mut answer),
                             Page::Simulation => {
-                                simulation(ui, env.strings, resume_simulation, &mut answer);
+                                let resume = preferences.resume_simulation;
+                                simulation(ui, env.strings, resume, &mut answer);
                             }
                             Page::RemoteControl => {
                                 if let Some(view) = &remote {
@@ -402,8 +409,14 @@ impl PrefsWindow {
     }
 }
 
-/// The appearance page: one radio button for each theme.
-fn appearance(ui: &mut egui::Ui, strings: &Strings, theme: ThemeChoice, answer: &mut PrefsAnswer) {
+/// The appearance page: one radio button for each theme, and the field of the frame rate cap.
+fn appearance(
+    ui: &mut egui::Ui,
+    strings: &Strings,
+    preferences: &Preferences,
+    answer: &mut PrefsAnswer,
+) {
+    let theme = preferences.theme;
     let choices = [
         (ThemeChoice::System, Text::PrefsThemeSystem),
         (ThemeChoice::Light, Text::PrefsThemeLight),
@@ -416,6 +429,21 @@ fn appearance(ui: &mut egui::Ui, strings: &Strings, theme: ThemeChoice, answer: 
             answer.changes.push(PrefsChange::Theme(current));
         }
     }
+    ui.separator();
+    ui.horizontal(|ui| {
+        let name = strings.text(Text::PrefsFrameRateCap);
+        ui.label(name);
+        let mut cap = preferences.frame_rate_cap;
+        // A cap typed digit by digit passes through values the user does not mean, so the field
+        // gives its value only when the edit ends.
+        let field = egui::DragValue::new(&mut cap)
+            .range(FRAME_RATE_CAP_RANGE)
+            .update_while_editing(false);
+        ui.add(field).accessible_name(name);
+        if cap != preferences.frame_rate_cap {
+            answer.changes.push(PrefsChange::FrameRateCap(cap));
+        }
+    });
 }
 
 /// The language page: one radio button for each language the string tables hold, named by the

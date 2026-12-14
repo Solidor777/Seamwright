@@ -54,6 +54,7 @@ fn preferences_round_trip_through_json() {
             keep_on: true,
             key: Some("k1".into()),
         },
+        frame_rate_cap: 144,
     };
     assert_eq!(from_json(&to_json(&p)), Ok(p));
 }
@@ -126,6 +127,31 @@ fn resume_simulation_defaults_to_off_and_round_trips() {
     assert!(from_json(&body).unwrap_err().contains("resume_simulation"));
 }
 
+/// A file without the frame rate cap reads it as 60, a written cap reads back, and a cap that is
+/// not a whole number from 10 to 1000 is refused by name.
+#[test]
+fn the_frame_rate_cap_defaults_to_sixty_and_round_trips() {
+    let mut body = to_json(&Preferences::default());
+    body.remove("frame_rate_cap");
+    assert_eq!(from_json(&body).unwrap().frame_rate_cap, 60);
+    let fast = Preferences {
+        frame_rate_cap: 240,
+        ..Preferences::default()
+    };
+    let written = to_json(&fast);
+    assert_eq!(written["frame_rate_cap"], 240);
+    assert_eq!(from_json(&written), Ok(fast));
+    for refused in [
+        serde_json::json!(9),
+        serde_json::json!(1001),
+        serde_json::json!(59.5),
+        serde_json::json!("60"),
+    ] {
+        body.insert("frame_rate_cap".to_owned(), refused);
+        assert!(from_json(&body).unwrap_err().contains("frame_rate_cap"));
+    }
+}
+
 /// Preferences saved to their settings file load back the same.
 #[test]
 fn preferences_save_to_their_file_and_load_back() {
@@ -173,7 +199,8 @@ fn the_default_body_has_the_documented_shape() {
         },
         "resume_simulation": false,
         "simulation_mode": "normal",
-        "remote": { "on": false, "keep_on": false, "key": null }
+        "remote": { "on": false, "keep_on": false, "key": null },
+        "frame_rate_cap": 60
     });
     assert_eq!(
         serde_json::Value::Object(to_json(&Preferences::default())),

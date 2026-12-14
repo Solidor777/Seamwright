@@ -216,6 +216,7 @@
     "prefs.units": "Units",
     "prefs.keyboard": "Keyboard",
     "prefs.navigation": "Navigation",
+    "prefs.frame_rate_cap": "Frame rate limit (frames per second)",
     "prefs.simulation": "Simulation",
     "prefs.resume_simulation": "Resume simulation after a 2D edit",
     "prefs.remote_control": "Remote control",

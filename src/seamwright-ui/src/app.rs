@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::task::Poll;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use seamwright_cmd::builtin::{
     CMD_CLOSE, CMD_NEW, CMD_OPEN, CMD_OPEN_RECOVERED, CMD_SAVE, CMD_SAVE_AS,
@@ -33,6 +33,7 @@ use crate::canvas::{
 use crate::clipboard::SystemClipboard;
 use crate::control::{Driver, Service, wake};
 use crate::dock::{Dock, LAYOUTS_FILE, LayoutProblem};
+use crate::frame_pacer::{FramePacer, frame_interval};
 use crate::gpu::{self, GpuHealth};
 use crate::icons::install_fonts;
 use crate::invoke::{
@@ -1121,16 +1122,14 @@ impl ShellApp {
         };
         let dialog_open = self.dialog_open();
         let on_top = self.prompt.is_none() && self.palette.is_none() && !dialog_open;
-        let theme = self.preferences.theme;
         let preferences = match self.preferences_window.as_mut() {
             Some(window) => {
-                let resume = self.preferences.resume_simulation;
                 let remote = self.remote.as_ref().map(|remote| RemoteView {
                     preferences: &self.preferences.remote,
                     address: remote.address,
                     error: remote.error.as_ref(),
                 });
-                window.show(ui.ctx(), env, theme, resume, remote, on_top)
+                window.show(ui.ctx(), env, &self.preferences, remote, on_top)
             }
             None => PrefsAnswer::default(),
         };
@@ -1220,6 +1219,7 @@ impl ShellApp {
     fn change_preference(&mut self, change: PrefsChange, ctx: &egui::Context) {
         match change {
             PrefsChange::Theme(theme) => self.preferences.theme = theme,
+            PrefsChange::FrameRateCap(cap) => self.preferences.frame_rate_cap = cap,
             PrefsChange::Language(code) => {
                 if self.strings.set_language(&code) {
                     self.preferences.language = code;
@@ -2460,15 +2460,37 @@ impl ShellApp {
 struct ShellWindow {
     /// The shell.
     app: ShellApp,
+    /// The toolkit's number of the last frame that was started.
+    started_frame: Option<u64>,
+    /// The frame rate cap's schedule.
+    pacer: FramePacer,
+}
+
+impl ShellWindow {
+    /// Starts a frame: waits until the frame rate cap allows it, then marks it for the scope
+    /// timers. The wait comes before the mark, so a profile counts it as time between frames.
+    fn start_frame(&mut self) {
+        let interval = frame_interval(self.app.preferences().frame_rate_cap);
+        let wait = self.pacer.wait(Instant::now(), interval);
+        if !wait.is_zero() {
+            std::thread::sleep(wait);
+        }
+        seamwright_prof::frame!();
+    }
 }
 
 impl eframe::App for ShellWindow {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // The toolkit runs this once for every pass of a frame; the frame starts at the first.
+        let frame = ctx.cumulative_frame_nr();
+        if self.started_frame != Some(frame) {
+            self.started_frame = Some(frame);
+            self.start_frame();
+        }
         self.app.keep_control_awake(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        seamwright_prof::frame!();
         self.app.frame(ui);
         if self.app.should_close() {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -2507,7 +2529,11 @@ pub fn run(config: ShellConfig) -> Result<(), ShellError> {
     };
     let create: eframe::AppCreator<'_> = Box::new(move |creation| {
         app.gpu = gpu::attach(creation.wgpu_render_state.as_ref());
-        Ok(Box::new(ShellWindow { app }))
+        Ok(Box::new(ShellWindow {
+            app,
+            started_frame: None,
+            pacer: FramePacer::new(),
+        }))
     });
     eframe::run_native(&title, options, create)
         .map_err(|error| ShellError::Window(error.to_string()))

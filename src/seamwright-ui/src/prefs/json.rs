@@ -2,7 +2,7 @@
 //! The preferences as the body of a settings file.
 //!
 //! The body holds `theme`, `language`, `units`, `keymap`, `navigation`, `resume_simulation`,
-//! `simulation_mode` and `remote`. A chord is written
+//! `simulation_mode`, `remote` and `frame_rate_cap`. A chord is written
 //! as `KeyChord`'s canonical text, and an action as `command:<id>` or `tool:<id>`.
 
 use seamwright_cmd::{Action, CommandId, Key, KeyChord, Modifiers, ToolId};
@@ -11,7 +11,10 @@ use serde_json::{Map, Value as Json};
 
 use seamwright_sim::SimMode;
 
-use super::{KeymapOverrides, Preferences, RemotePreferences, ThemeChoice};
+use super::{
+    DEFAULT_FRAME_RATE_CAP, FRAME_RATE_CAP_RANGE, KeymapOverrides, Preferences, RemotePreferences,
+    ThemeChoice,
+};
 use crate::{
     AngleUnit, DisplayUnits, DragGesture, LengthUnit, NavigationMap, PointerButton, WheelAction,
 };
@@ -144,6 +147,7 @@ pub(crate) fn to_json(preferences: &Preferences) -> Map<String, Json> {
         resume_simulation,
         simulation_mode,
         remote,
+        frame_rate_cap,
     } = preferences;
     let bound = keymap.bound.iter().map(
         |(chord, action)| json!({ "chord": chord.to_string(), "action": action_text(action) }),
@@ -185,6 +189,7 @@ pub(crate) fn to_json(preferences: &Preferences) -> Map<String, Json> {
         "remote".to_owned(),
         json!({ "on": remote.on, "keep_on": remote.keep_on, "key": remote.key }),
     );
+    body.insert("frame_rate_cap".to_owned(), Json::from(*frame_rate_cap));
     body
 }
 
@@ -284,6 +289,17 @@ fn remote_from(body: &Map<String, Json>) -> Option<RemotePreferences> {
     })
 }
 
+/// The frame rate cap in `body`, in frames per second: the default when it is absent, so a file
+/// saved before the choice existed keeps its other values, and `None` when it is not a whole
+/// number in `FRAME_RATE_CAP_RANGE`.
+fn frame_rate_cap_from(body: &Map<String, Json>) -> Option<u32> {
+    let Some(member) = body.get("frame_rate_cap") else {
+        return Some(DEFAULT_FRAME_RATE_CAP);
+    };
+    let cap = u32::try_from(member.as_u64()?).ok()?;
+    FRAME_RATE_CAP_RANGE.contains(&cap).then_some(cap)
+}
+
 /// The preferences in the body of a settings file.
 ///
 /// A field that is absent, or has a value outside its set, is an error that names the field.
@@ -300,5 +316,6 @@ pub(crate) fn from_json(body: &Map<String, Json>) -> Result<Preferences, String>
             .ok_or_else(|| refused("resume_simulation"))?,
         simulation_mode: simulation_mode_from(body).ok_or_else(|| refused("simulation_mode"))?,
         remote: remote_from(body).ok_or_else(|| refused("remote"))?,
+        frame_rate_cap: frame_rate_cap_from(body).ok_or_else(|| refused("frame_rate_cap"))?,
     })
 }

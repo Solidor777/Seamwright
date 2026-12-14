@@ -385,6 +385,8 @@ define_texts! {
     PrefsNavConflict => "prefs.nav_conflict",
     /// The checkbox that makes an orbit in a side camera hand over to the Free camera.
     PrefsOrbitSideSwitchesFree => "prefs.orbit_side_switches_free",
+    /// The field of the most frames the window draws in a second.
+    PrefsFrameRateCap => "prefs.frame_rate_cap",
     /// The preferences page of the cloth simulation.
     PrefsSimulation => "prefs.simulation",
     /// The checkbox that carries a simulation run on after a 2D edit that changes a flat shape.

@@ -17,6 +17,7 @@ mod document_area;
 mod editors;
 #[cfg(test)]
 mod fixtures;
+mod frame_pacer;
 mod generic_panel;
 mod gpu;
 mod icons;

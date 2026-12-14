@@ -214,6 +214,21 @@ fn the_navigation_page_toggles_the_orbit_side_switch() {
     assert!(!stored_prefs(&shell).navigation.orbit_side_switches_free);
 }
 
+/// A frame rate cap typed on the Appearance page is saved, and a cap past the range is held to
+/// the nearest end of it.
+#[test]
+fn the_frame_rate_cap_field_sets_the_preference() {
+    let mut shell = Shell::start();
+    open_page(&mut shell, "Appearance");
+    let label = "Frame rate limit (frames per second)";
+    assert_eq!(shell.app().preferences().frame_rate_cap, 60);
+    shell.enter_value(label, "120");
+    assert_eq!(shell.app().preferences().frame_rate_cap, 120);
+    assert_eq!(stored_prefs(&shell).frame_rate_cap, 120);
+    shell.enter_value(label, "5");
+    assert_eq!(stored_prefs(&shell).frame_rate_cap, 10);
+}
+
 /// The Simulation page's check box turns the resume preference on and off.
 #[test]
 fn the_resume_simulation_box_sets_the_preference() {

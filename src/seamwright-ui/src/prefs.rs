@@ -12,6 +12,12 @@ mod tests;
 
 pub(crate) use json::{PREFERENCES_FILE, PREFERENCES_TAG, from_json, to_json};
 
+/// The frame rate cap of new preferences, in frames per second.
+pub(crate) const DEFAULT_FRAME_RATE_CAP: u32 = 60;
+
+/// The lowest and the highest frame rate cap, in frames per second.
+pub(crate) const FRAME_RATE_CAP_RANGE: std::ops::RangeInclusive<u32> = 10..=1000;
+
 /// Which colours the interface uses.
 ///
 /// # Examples
@@ -198,12 +204,15 @@ pub struct Preferences {
     pub simulation_mode: SimMode,
     /// The choices about remote control.
     pub remote: RemotePreferences,
+    /// The most frames the window draws in a second, from 10 to 1000. A value outside that range
+    /// counts as the nearest end of it.
+    pub frame_rate_cap: u32,
 }
 
 impl Default for Preferences {
     /// The system theme, English, millimetres and degrees, the default keymap and the default
-    /// navigation, with the simulation stopping after a 2D edit and in Normal mode, and remote
-    /// control off.
+    /// navigation, with the simulation stopping after a 2D edit and in Normal mode, remote
+    /// control off, and at most 60 frames a second.
     fn default() -> Preferences {
         Preferences {
             theme: ThemeChoice::default(),
@@ -214,6 +223,7 @@ impl Default for Preferences {
             resume_simulation: false,
             simulation_mode: SimMode::Normal,
             remote: RemotePreferences::default(),
+            frame_rate_cap: DEFAULT_FRAME_RATE_CAP,
         }
     }
 }
