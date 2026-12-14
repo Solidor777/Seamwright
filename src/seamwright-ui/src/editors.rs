@@ -899,6 +899,26 @@ fn wrapped_row<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
         .inner
 }
 
+/// The space inside each side of an axis field that shows a bare number, in points.
+const AXIS_FIELD_PADDING: f32 = 3.0;
+
+/// The gap between two axis fields that show bare numbers, in points.
+const AXIS_FIELD_GAP: f32 = 4.0;
+
+/// A wrapped row of the fields of a point or a rotation. Fields that show bare numbers sit closer
+/// together and hold less space than other fields, so that three of them with three digits before
+/// the decimal point fit beside the widest label of the property panel at its default width.
+fn axis_row<R>(ui: &mut Ui, suffix: Suffix, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
+    wrapped_row(ui, |ui| {
+        if suffix == Suffix::Hidden {
+            let spacing = ui.spacing_mut();
+            spacing.button_padding.x = AXIS_FIELD_PADDING;
+            spacing.item_spacing.x = AXIS_FIELD_GAP;
+        }
+        add_contents(ui)
+    })
+}
+
 /// The editor of a point parameter: one drag field for x and one for y, in display length
 /// units. The returned response covers both fields.
 fn point_editor(
@@ -922,7 +942,7 @@ fn point_editor(
         suffix,
     };
     let axis_name = |text: Text| env.strings.format(text, &[("param", name)]);
-    wrapped_row(ui, |ui| {
+    axis_row(ui, suffix, |ui| {
         let (x_change, x_response) =
             drag_number(ui, Unit::Millimetre, x.0, x.1, unbounded.clone(), look, env);
         let x_response = x_response.accessible_name(axis_name(Text::FieldPointX));
@@ -982,7 +1002,7 @@ fn triple_editor(
         speed: number_speed(unit),
         suffix,
     };
-    wrapped_row(ui, |ui| {
+    axis_row(ui, suffix, |ui| {
         let mut change = None;
         let mut responses = Vec::with_capacity(3);
         for ((shown, mixed), (text, edit)) in parts.into_iter().zip(axes) {

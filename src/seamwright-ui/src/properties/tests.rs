@@ -653,3 +653,38 @@ fn rows_the_user_can_never_edit_are_not_shown() {
     assert!(!shell.has("Outline"));
     assert!(shell.has("Particle distance"));
 }
+
+/// At the default window size the three fields of a position and of a rotation share a line, with
+/// three digits before the decimal point in each.
+#[test]
+fn the_three_axis_fields_share_a_line_at_the_default_width() {
+    let turn = 359.99_f64.to_radians();
+    let (mut sphere, spheres) = primitives_shell(&["sphere"]);
+    let (mut piece, piece_id) = piece_shell();
+    for (shell, id, position, rotation) in [
+        (&mut sphere, spheres[0], "Position", "Rotation"),
+        (&mut piece, piece_id, "3D position", "3D rotation"),
+    ] {
+        set_param(
+            shell,
+            &[id],
+            "position",
+            Value::Point3(DVec3::splat(999.99)),
+        );
+        set_param(
+            shell,
+            &[id],
+            "rotation",
+            Value::Rotation(DVec3::splat(turn)),
+        );
+        shell.step();
+        for row in [position, rotation] {
+            let [x, y, z] = ["X", "Y", "Z"].map(|axis| shell.rect_of(&format!("{row} {axis}")));
+            assert!(
+                x.max.x < y.min.x && y.max.x < z.min.x,
+                "{row}: {x:?} {y:?} {z:?}"
+            );
+            assert_eq!((x.min.y, y.min.y), (y.min.y, z.min.y), "{row}");
+        }
+    }
+}

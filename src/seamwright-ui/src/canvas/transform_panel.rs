@@ -247,62 +247,73 @@ impl TransformPanelView {
             let keep_ratio = self.keep_ratio;
             let mut anchor = self.anchor;
             let mut keep = self.keep_ratio;
-            egui::Grid::new("transform_fields")
+            // The anchor, the angle and the ratio checkbox sit outside the grid of the position and
+            // the size: their widths would set the widths of its columns and push the second field
+            // of a row past the panel's edge.
+            ui.horizontal(|ui| {
+                let label = strings.text(Text::TransformAnchor);
+                ui.label(label);
+                let options = ANCHORS
+                    .iter()
+                    .map(|(_, id, text)| ChoiceOption {
+                        id: (*id).to_owned(),
+                        label: strings.text(*text).to_owned(),
+                    })
+                    .collect();
+                let def = required("anchor", label, ParamType::Choice { options });
+                let shown = FieldValue::Single(Value::Choice(anchor.id().to_owned()));
+                let (change, response) = show_field(ui, &def, &shown, &always);
+                follow_focus(&response);
+                if let Some(change) = change
+                    && let ParamEdit::Set(Value::Choice(id)) = change.edit
+                    && let Some(chosen) = Anchor::from_id(&id)
+                {
+                    anchor = chosen;
+                }
+            });
+            let number_row = |ui: &mut egui::Ui,
+                              env: &EditorEnv<'_>,
+                              text: Text,
+                              name: &str,
+                              unit: Unit,
+                              range: (f64, f64),
+                              shown: f64|
+             -> Option<ParamChange> {
+                let label = strings.text(text);
+                ui.label(label);
+                let ty = ParamType::Number {
+                    unit,
+                    min: range.0,
+                    max: range.1,
+                };
+                let def = required(name, label, ty);
+                let value = FieldValue::Single(Value::Number { value: shown, unit });
+                let (change, response) = show_field(ui, &def, &value, env);
+                follow_focus(&response);
+                change
+            };
+            let free = (f64::NEG_INFINITY, f64::INFINITY);
+            let positive = (MIN_SIZE_MM, f64::INFINITY);
+            let turn = (-std::f64::consts::TAU, std::f64::consts::TAU);
+            let mm = Unit::Millimetre;
+            // A row holds two labels and two numbers, which fit the panel only when a column is no
+            // wider than what it holds.
+            let [x, y, w, h] = egui::Grid::new("transform_fields")
                 .num_columns(4)
+                .min_col_width(0.0)
                 .show(ui, |ui| {
-                    let label = strings.text(Text::TransformAnchor);
-                    ui.label(label);
-                    let options = ANCHORS
-                        .iter()
-                        .map(|(_, id, text)| ChoiceOption {
-                            id: (*id).to_owned(),
-                            label: strings.text(*text).to_owned(),
-                        })
-                        .collect();
-                    let def = required("anchor", label, ParamType::Choice { options });
-                    let shown = FieldValue::Single(Value::Choice(anchor.id().to_owned()));
-                    let (change, response) = show_field(ui, &def, &shown, &always);
-                    follow_focus(&response);
-                    if let Some(change) = change
-                        && let ParamEdit::Set(Value::Choice(id)) = change.edit
-                        && let Some(chosen) = Anchor::from_id(&id)
-                    {
-                        anchor = chosen;
-                    }
-                    ui.end_row();
-                    let number_row = |ui: &mut egui::Ui,
-                                      env: &EditorEnv<'_>,
-                                      text: Text,
-                                      name: &str,
-                                      unit: Unit,
-                                      range: (f64, f64),
-                                      shown: f64|
-                     -> Option<ParamChange> {
-                        let label = strings.text(text);
-                        ui.label(label);
-                        let ty = ParamType::Number {
-                            unit,
-                            min: range.0,
-                            max: range.1,
-                        };
-                        let def = required(name, label, ty);
-                        let value = FieldValue::Single(Value::Number { value: shown, unit });
-                        let (change, response) = show_field(ui, &def, &value, env);
-                        follow_focus(&response);
-                        change
-                    };
-                    let free = (f64::NEG_INFINITY, f64::INFINITY);
-                    let positive = (MIN_SIZE_MM, f64::INFINITY);
-                    let turn = (-std::f64::consts::TAU, std::f64::consts::TAU);
-                    let mm = Unit::Millimetre;
                     let x = number_row(ui, &env, Text::TransformX, "x", mm, free, anchor_at.x);
                     let y = number_row(ui, &env, Text::TransformY, "y", mm, free, anchor_at.y);
                     ui.end_row();
                     let w = number_row(ui, &sized, Text::TransformWidth, "w", mm, positive, size.x);
                     let h =
                         number_row(ui, &sized, Text::TransformHeight, "h", mm, positive, size.y);
-                    ui.end_row();
-                    let turned = number_row(
+                    [x, y, w, h]
+                })
+                .inner;
+            let turned = ui
+                .horizontal(|ui| {
+                    number_row(
                         ui,
                         &env,
                         Text::TransformAngle,
@@ -310,58 +321,53 @@ impl TransformPanelView {
                         Unit::Radian,
                         turn,
                         0.0,
-                    );
-                    ui.end_row();
-                    follow_focus(&ui.checkbox(&mut keep, strings.text(Text::TransformKeepRatio)));
-                    let moves = [(x, DVec2::X, anchor_at.x), (y, DVec2::Y, anchor_at.y)];
-                    for (change, axis, now) in moves {
-                        if let Some(change) = &change
-                            && let Some(wanted) = new_number(change)
-                        {
-                            let params =
-                                number_params(&[("delta", Value::Point(axis * (wanted - now)))]);
-                            requests.push(Request {
-                                command: CMD_MOVE,
-                                params,
-                                gesture: change.gesture,
-                            });
-                        }
-                    }
-                    for (change, along_x) in [(w, true), (h, false)] {
-                        let old = if along_x { size.x } else { size.y };
-                        if let Some(change) = &change
-                            && let Some(wanted) = new_number(change)
-                            && old > 0.0
-                        {
-                            let factor = wanted / old;
-                            let other = if keep_ratio { factor } else { 1.0 };
-                            let both = if along_x {
-                                DVec2::new(factor, other)
-                            } else {
-                                DVec2::new(other, factor)
-                            };
-                            requests.push(TransformPanelView::scale(
-                                both,
-                                anchor_at,
-                                change.gesture,
-                            ));
-                        }
-                    }
-                    if let Some(change) = &turned
-                        && let Some(angle) = new_number(change)
-                    {
-                        let params = number_params(&[
-                            ("angle", Value::rad(angle)),
-                            ("pivot_mode", Value::Choice("point".to_owned())),
-                            ("pivot", Value::Point(anchor_at)),
-                        ]);
-                        requests.push(Request {
-                            command: CMD_ROTATE,
-                            params,
-                            gesture: change.gesture,
-                        });
-                    }
+                    )
+                })
+                .inner;
+            let moves = [(x, DVec2::X, anchor_at.x), (y, DVec2::Y, anchor_at.y)];
+            for (change, axis, now) in moves {
+                if let Some(change) = &change
+                    && let Some(wanted) = new_number(change)
+                {
+                    let params = number_params(&[("delta", Value::Point(axis * (wanted - now)))]);
+                    requests.push(Request {
+                        command: CMD_MOVE,
+                        params,
+                        gesture: change.gesture,
+                    });
+                }
+            }
+            for (change, along_x) in [(w, true), (h, false)] {
+                let old = if along_x { size.x } else { size.y };
+                if let Some(change) = &change
+                    && let Some(wanted) = new_number(change)
+                    && old > 0.0
+                {
+                    let factor = wanted / old;
+                    let other = if keep_ratio { factor } else { 1.0 };
+                    let both = if along_x {
+                        DVec2::new(factor, other)
+                    } else {
+                        DVec2::new(other, factor)
+                    };
+                    requests.push(TransformPanelView::scale(both, anchor_at, change.gesture));
+                }
+            }
+            if let Some(change) = &turned
+                && let Some(angle) = new_number(change)
+            {
+                let params = number_params(&[
+                    ("angle", Value::rad(angle)),
+                    ("pivot_mode", Value::Choice("point".to_owned())),
+                    ("pivot", Value::Point(anchor_at)),
+                ]);
+                requests.push(Request {
+                    command: CMD_ROTATE,
+                    params,
+                    gesture: change.gesture,
                 });
+            }
+            follow_focus(&ui.checkbox(&mut keep, strings.text(Text::TransformKeepRatio)));
             self.anchor = anchor;
             self.keep_ratio = keep;
         }
