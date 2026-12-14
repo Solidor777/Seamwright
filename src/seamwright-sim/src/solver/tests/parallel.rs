@@ -44,8 +44,8 @@ fn cloth_pin(
 /// The side of the lower piece of the small oracle scene, millimetres.
 const SMALL_SIDE_MM: f64 = 300.0;
 
-/// The side of the lower piece of the wide oracle scene, millimetres: its membrane loop splits
-/// into eight tasks, which `wide_scene` asserts.
+/// The side of the lower piece of the wide oracle scene, millimetres: its membrane loop is long
+/// enough for eight tasks, which `wide_scene` asserts.
 const WIDE_SIDE_MM: f64 = 800.0;
 
 /// A Fitting solver whose step assembles every kind of term. Piece 0 is a square of `side_mm`
@@ -103,13 +103,13 @@ fn oracle_scene() -> Solver {
 }
 
 /// The oracle scene with a lower piece of `WIDE_SIDE_MM`. A parallel loop splits only while half
-/// of it holds the fewest items a task gets, so eight times that many membranes make the membrane
-/// loop run as eight tasks.
+/// of it holds the fewest items a task gets, so eight times that many membranes can run as
+/// eight tasks. A small pool splits the loop into fewer.
 fn wide_scene() -> Solver {
     let solver = oracle_scene_of(WIDE_SIDE_MM);
     assert!(
         solver.membranes.len() >= 8 * MEMBRANES_PER_TASK,
-        "{} membranes do not split into eight tasks",
+        "{} membranes are too few for eight tasks",
         solver.membranes.len()
     );
     solver
@@ -255,8 +255,8 @@ fn assembly_matches_the_element_loop_when_a_degenerate_triangle_is_dropped() {
 
 #[test]
 fn assembly_gives_the_bits_of_the_element_loop_in_pools_of_one_two_and_seven_threads() {
-    // Pass: the gradient and the Newton matrix of the wide scene, whose membrane loop runs as
-    // eight tasks, equal bit for bit those of the plain loop over elements whether the tasks run
+    // Pass: the gradient and the Newton matrix of the wide scene, whose membrane loop is long
+    // enough for eight tasks, equal bit for bit those of the plain loop over elements whether the tasks run
     // in a pool of one, two or seven threads.
     let want = {
         let solver = wide_scene();

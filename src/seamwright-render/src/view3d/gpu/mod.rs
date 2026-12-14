@@ -290,6 +290,9 @@ pub struct SceneLine {
 /// ```
 #[derive(Clone, Debug)]
 pub struct View3dScene {
+    /// The number of the document the scene shows, different for every open document. A prepared
+    /// set of buffers is drawn only for the document it was made from.
+    pub document: u64,
     /// The solids, drawn with depth testing.
     pub solids: Vec<SceneSolid>,
     /// The change number of `solids` and `display`: the same for the same solids drawn the same
@@ -311,6 +314,7 @@ impl Default for View3dScene {
     /// An empty scene drawn lit.
     fn default() -> View3dScene {
         View3dScene {
+            document: 0,
             solids: Vec::new(),
             solids_change: 0,
             cloths: Vec::new(),

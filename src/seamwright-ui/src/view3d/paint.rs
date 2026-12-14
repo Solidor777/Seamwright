@@ -3,8 +3,10 @@
 //! callback resources and draws, into the window's render pass, the newest set of buffers the
 //! render thread published with the pin markers, lines and gizmo of the frame's scene.
 //!
-//! The set can be one scene older than the frame's scene: the frame that hands a scene to the
-//! render thread does not wait for it, and the thread asks for a repaint when the set is ready.
+//! The set can be older than the frame's scene: the frame that hands a scene to the render thread
+//! does not wait for it, and the thread asks for a repaint when the set is ready. A set of another
+//! document is not drawn: until the first set of the document on screen is ready, the view shows
+//! no solid and no cloth.
 
 use std::sync::Arc;
 
@@ -24,8 +26,8 @@ use crate::prof::RENDER;
 struct Slot {
     /// The renderer, which holds the pin markers, the lines and the gizmo of the scene.
     renderer: View3dRenderer,
-    /// The newest set the render thread had published at the last prepare step, or `None`
-    /// before the first. Holding it here keeps the render thread from writing it while it is
+    /// The newest set the render thread had published at the last prepare step, or `None` when
+    /// it had published none of the document on screen. Holding it here keeps the render thread from writing it while it is
     /// drawn.
     buffers: Option<Arc<SceneBuffers>>,
     /// The generation of the scene whose overlay was uploaded last, or `None` before the first.
@@ -71,7 +73,7 @@ impl CallbackTrait for View3dCallback {
             slot.renderer.upload_overlay(device, queue, &self.scene);
             slot.uploaded = Some(self.generation);
         }
-        slot.buffers = self.link.latest();
+        slot.buffers = self.link.latest(self.scene.document);
         slot.renderer.set_camera(queue, &self.camera, self.viewport);
         Vec::new()
     }

@@ -13,6 +13,9 @@ use super::{RenderLink, RenderThread, Shared};
 use crate::fixtures::gpu_device;
 use crate::view3d::{SceneBuffers, SceneCloth, SceneSolid, View3dScene};
 
+/// The document number of the scenes the tests hand over.
+const DOCUMENT: u64 = 3;
+
 /// A scene of one 200 mm cube with the change number `solids_change` and one 400 mm square
 /// cloth whose mesh and positions numbers are both `cloth_numbers`.
 fn scene_with_cloth(solids_change: u64, cloth_numbers: u64) -> View3dScene {
@@ -22,6 +25,7 @@ fn scene_with_cloth(solids_change: u64, cloth_numbers: u64) -> View3dScene {
         depth: 200.0,
     };
     View3dScene {
+        document: DOCUMENT,
         solids: vec![SceneSolid {
             solid: Solid::new(shape, DVec3::ZERO, DVec3::ZERO, 1.0).expect("a valid cube"),
             selected: false,
@@ -95,7 +99,7 @@ fn the_render_thread_publishes_the_scene_handed_over() {
     link.hand_over(Arc::new(scene_with_cloth(7, 9)));
     wait_until_caught_up(&link);
     assert_eq!(
-        link.latest().unwrap().numbers(),
+        link.latest(DOCUMENT).unwrap().numbers(),
         (Some(7), vec![(Some(9), Some(9), false)])
     );
     assert!(repaints.load(Ordering::SeqCst) >= 1);
@@ -110,5 +114,37 @@ fn dropping_the_render_thread_ends_it() {
     let link = thread.link();
     link.hand_over(Arc::new(scene_with_cloth(1, 1)));
     drop(thread);
-    assert!(link.latest().is_none() || link.caught_up());
+    assert!(link.latest(DOCUMENT).is_none() || link.caught_up());
+}
+
+/// The newest set is given only for the document its scene shows, so a view that changed to
+/// another document does not draw the shapes of the one before.
+#[test]
+fn a_set_is_given_only_for_the_document_it_was_made_from() {
+    let (device, queue) = gpu_device();
+    let thread = RenderThread::start(device, queue, Arc::new(|| {}));
+    let link = thread.link();
+    link.hand_over(Arc::new(scene_with_cloth(1, 1)));
+    wait_until_caught_up(&link);
+    assert!(link.latest(DOCUMENT).is_some());
+    assert!(link.latest(DOCUMENT + 1).is_none());
+}
+
+/// A scene the thread cannot prepare (a triangle names a vertex that does not exist) ends the
+/// thread; the link's owner can see that, and dropping the thread resumes its panic.
+#[test]
+fn a_panic_on_the_render_thread_is_seen_and_resumed() {
+    let (device, queue) = gpu_device();
+    let thread = RenderThread::start(device, queue, Arc::new(|| {}));
+    assert!(!thread.has_ended());
+    let mut scene = scene_with_cloth(1, 1);
+    scene.cloths[0].triangles = Arc::new(vec![[0, 1, 9]]);
+    thread.link().hand_over(Arc::new(scene));
+    let bound = Instant::now() + Duration::from_secs(10);
+    while !thread.has_ended() {
+        assert!(Instant::now() < bound, "the thread did not end within 10 s");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let dropped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(thread)));
+    assert!(dropped.is_err());
 }

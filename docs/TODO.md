@@ -103,3 +103,4 @@
 ## Simulation
 
 - Confirm the warp and weft order of the fabric source (Luible 2008 thesis, Annex G, cotton shirt) before a fabric panel cites its values; the solver reads the pattern x axis as warp and the y axis as weft.
+- Keep the change number of a stored cloth's mesh across document edits that leave the mesh alone, so an edit does not write the cloth's index buffers again; `piece_cloths` makes a new shared mesh for a stored cloth on every call, and the 3D view tells meshes apart by that share.

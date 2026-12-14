@@ -306,12 +306,15 @@ enum Other {
         slot: Option<TreeSlot>,
     },
     /// A wait for the changes sent before it and for the 3D view's render thread: it is reached
-    /// once those changes are answered and the thread has published every scene handed to it.
+    /// once those changes were answered in an earlier frame and the thread has published every
+    /// scene handed to it. The frame in between hands over the scene of the last change.
     Drawn {
         /// Receives the reply.
         reply: Reply,
         /// How many changes had been sent when the wait arrived.
         target: u64,
+        /// Whether an earlier frame found those changes answered.
+        answered: bool,
         /// The input time after which the wait ends unreached, in seconds.
         deadline: f64,
     },
@@ -836,6 +839,7 @@ impl Driver {
             } => self.others.push(Other::Drawn {
                 reply: on_reply,
                 target: self.sent,
+                answered: false,
                 deadline: now + limit_s,
             }),
             ControlRequest::Wait {
@@ -1178,9 +1182,10 @@ impl Driver {
                 Other::Drawn {
                     reply,
                     target,
+                    answered: earlier,
                     deadline,
                 } => {
-                    if answered >= target && scene_ready {
+                    if earlier && scene_ready {
                         reply(Ok(ControlAnswer::Waited { reached: true }));
                     } else if now >= deadline {
                         reply(Ok(ControlAnswer::Waited { reached: false }));
@@ -1189,6 +1194,7 @@ impl Driver {
                         self.others.push(Other::Drawn {
                             reply,
                             target,
+                            answered: answered >= target,
                             deadline,
                         });
                     }

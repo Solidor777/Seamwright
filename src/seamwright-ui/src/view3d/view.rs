@@ -909,6 +909,7 @@ impl View3dView {
         );
         lines.extend(pin_line.map(|(from, to)| SceneLine { from, to }));
         let scene = View3dScene {
+            document: built.key.handle,
             solids: built
                 .solids
                 .iter()

@@ -44,6 +44,7 @@ fn scene_of(solids: Vec<SceneSolid>) -> View3dScene {
 /// A scene of `solids` with no gizmo, drawn in `display`.
 fn scene_in(display: DisplayMode, solids: Vec<SceneSolid>) -> View3dScene {
     View3dScene {
+        document: 1,
         solids,
         solids_change: 1,
         cloths: Vec::new(),
@@ -68,21 +69,23 @@ fn render_scenes(scenes: &[View3dScene], size: u32) -> Vec<Vec<u8>> {
     let mut renderer = View3dRenderer::new(&device, format, DEPTH_FORMAT);
     scenes
         .iter()
-        .map(|scene| render_on(&device, &queue, &mut renderer, scene, size))
+        .map(|scene| {
+            // A preparer per scene: scenes with equal change numbers are still written.
+            let set = ScenePreparer::new().prepare(&device, &queue, scene);
+            render_on(&device, &queue, &mut renderer, (scene, &set), size)
+        })
         .collect()
 }
 
-/// Draws `scene` with `renderer` into a fresh target and returns the pixels.
+/// Draws `scene`, prepared into `set`, with `renderer` into a fresh target and returns the pixels.
 fn render_on(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     renderer: &mut View3dRenderer,
-    scene: &View3dScene,
+    (scene, set): (&View3dScene, &SceneBuffers),
     size: u32,
 ) -> Vec<u8> {
     let format = wgpu::TextureFormat::Rgba8Unorm;
-    // A preparer per scene: scenes with equal change numbers are still written.
-    let set = ScenePreparer::new().prepare(device, queue, scene);
     renderer.upload_overlay(device, queue, scene);
     renderer.set_camera(
         queue,
@@ -148,7 +151,7 @@ fn render_on(
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        renderer.paint(&mut pass, Some(&set));
+        renderer.paint(&mut pass, Some(set));
     }
     encoder.copy_texture_to_buffer(
         texture.as_image_copy(),
@@ -289,6 +292,7 @@ fn the_gizmo_draws_over_the_solids() {
     let size = 256;
     let (drawing, middle) = move_gizmo(size);
     let scene = View3dScene {
+        document: 1,
         solids: vec![cube(false)],
         solids_change: 1,
         cloths: Vec::new(),
@@ -395,6 +399,7 @@ fn the_grid_and_gizmo_draw_in_every_mode() {
     let scenes: Vec<View3dScene> = DisplayMode::ALL
         .iter()
         .map(|display| View3dScene {
+            document: 1,
             solids: vec![cube(false)],
             solids_change: 1,
             cloths: Vec::new(),
@@ -467,6 +472,48 @@ fn cloth_is_drawn_from_its_front_and_its_back() {
         "front {from_front:?}"
     );
     assert_eq!(from_front, from_back);
+}
+
+/// A set that held another scene (a selected cube behind a cloth whose mesh has both triangles)
+/// draws the scene it is written with next exactly as a new set does: nothing of the scene it held
+/// is left in the picture.
+#[test]
+fn a_set_written_again_draws_what_a_new_set_draws() {
+    let size = 128;
+    let (device, queue) = gpu_device();
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let mut renderer = View3dRenderer::new(&device, format, DEPTH_FORMAT);
+    let held = View3dScene {
+        solids: vec![cube(true)],
+        solids_change: 1,
+        ..cloth_scene(DisplayMode::Lit, square_cloth(false, false))
+    };
+    let mut half = square_cloth(true, false);
+    half.triangles = Arc::new(vec![[0, 1, 2]]);
+    half.mesh_change = 2;
+    half.positions = Arc::new(
+        half.positions()
+            .iter()
+            .map(|p| *p * 0.5)
+            .collect::<Vec<_>>(),
+    );
+    half.positions_change = 2;
+    let next = View3dScene {
+        solids: vec![sphere(dvec3(250.0, 80.0, 0.0), 80.0, false)],
+        solids_change: 2,
+        ..cloth_scene(DisplayMode::Lit, half)
+    };
+    let mut preparer = ScenePreparer::new();
+    let set = preparer.prepare(&device, &queue, &held);
+    let before = render_on(&device, &queue, &mut renderer, (&held, &set), size);
+    drop(set);
+    let again = preparer.prepare(&device, &queue, &next);
+    assert_eq!(preparer.set_count(), 1);
+    let again = render_on(&device, &queue, &mut renderer, (&next, &again), size);
+    let new = ScenePreparer::new().prepare(&device, &queue, &next);
+    let new = render_on(&device, &queue, &mut renderer, (&next, &new), size);
+    assert!(again == new, "the two pictures differ");
+    assert!(before != new, "the two scenes draw the same picture");
 }
 
 /// A selected cloth draws in the selection colour (red above blue), an unselected one in the cloth

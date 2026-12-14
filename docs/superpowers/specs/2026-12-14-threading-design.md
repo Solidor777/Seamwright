@@ -131,7 +131,7 @@ Data crosses between threads in one direction at a time, as a whole value behind
 
 One thread, named `seamwright-render`, started with the window when a GPU is there.
 
-- It owns the 3D view's vertex data: it turns a scene into vertex and index data (in tasks, by piece and by chunk of vertices) and writes it into GPU buffers of its own through clones of the toolkit's `wgpu` device and queue (both are made to be shared between threads; read in `wgpu`).
+- It owns the 3D view's vertex data: it turns a scene into vertex and index data (in tasks, by piece and by chunk of vertices; the record, "The cloth vertex loop in tasks", says why this runs on the one thread) and writes it into GPU buffers of its own through clones of the toolkit's `wgpu` device and queue (both are made to be shared between threads; read in `wgpu`).
 - The window thread hands it a scene through a slot that holds one value: a newer scene replaces one not yet taken. The render thread publishes each finished set of buffers through a slot of the same kind and asks the window for a repaint.
 - The paint callback takes the newest finished set and draws from it. It does no work that grows with the scene.
 - A set of buffers is written again only when nothing else holds it.
@@ -359,8 +359,8 @@ Large scene:
 | `solver.step` | 12618.3 / 150 | 14398.6 / 150 | 12722.8 / 150 |
 
 - The window thread's cost of a new snapshot, `(sum(view3d.cloth_build) + sum(upload)) / calls(upload)`: 0.18, 0.16, 0.17 ms in the small scene and 1.44, 1.43, 1.43 ms in the large scene.
-- In the large scene the upload is four fifths of that cost, and inside it the byte vectors and the writes into the buffers take nine tenths; the cloth build is one fifth, three fifths of it reading the piece cloths out of the document.
-- No frame of these spans passed 16.7 ms. The wait for the next screen image reads 0.03 ms a frame in these runs; the runs of "The scenes and the machine" read about 6 ms. The cause was not looked for (inferred: the screen was off during these runs, so nothing waited for it).
+- In the large scene the upload is four fifths of that cost, and inside it the byte vectors and the writes into the buffers take nearly nine tenths; the cloth build is one fifth, three fifths of it reading the piece cloths out of the document.
+- No frame of these spans passed 16.7 ms. The wait for the next screen image reads 0.03 ms a frame in these runs. What that wait depends on was not looked for.
 - The solver steps of these runs are steps of the solver part's final code: 5.7 to 7.4 s for the 645 steps of the small scene (8.8 to 11.5 ms a step) and 12.6 to 14.4 s for the first 150 steps of the large scene (84 to 96 ms a step), with other programs using 7.5 to 9.7 processors.
 
 ### The cloth vertex loop in tasks
@@ -451,3 +451,4 @@ Large scene:
 - No window frame of the large scene passed 16.7 ms from the 3D view's work. The frames over 16.7 ms are those of the first pair of each scene, all of them in the wait for the next screen image, about 0.26 s a frame in both builds (inferred: the display was off). In the fourth large pair's after run the window was minimised: 10.3 ms of its 12.4 ms a frame is the toolkit's sleep for a minimised window.
 - The render thread prepares a snapshot of the large scene in 0.31 to 0.52 ms.
 - The sums of `solver.step` differ up to threefold between runs of one build, so the pairs do not rank the builds. In the fifth pair, with equal load, they read 7,505 ms before and 7,297 ms after. In the slow runs the one-thread loops `linear.multiply` and `linear.precondition`, which are the same code in both builds, are slower by the same factor as the step, and the counts of conjugate gradient iterations are equal (10,301). Inferred: the processor gave the solver less speed in those runs (other programs, or a window that was not in front); the cause was not separated.
+- When a scene is ready, against the frame that hands it over. Every cloth scene of a profile was matched with the `render.scene` span that prepared it. In the third and fifth after runs of the large scene 70 of 314 and 14 of 356 scenes were ready only after the `view3d.prepare` of the frame that handed them over had ended; in the second after run of the small scene 1 of 210. Three such frames of the third large run, in ms after the end of `view3d.cloth_build`: `view3d.prepare` ended at 0.35, 0.40 and 0.38, `render.scene` at 1.09, 1.54 and 0.70. So a frame can draw a set older than its scene, which is what the control layer's waits are for.

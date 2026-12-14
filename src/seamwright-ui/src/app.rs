@@ -2470,8 +2470,8 @@ struct ShellWindow {
     started_frame: Option<u64>,
     /// The frame rate cap's schedule.
     pacer: FramePacer,
-    /// The render thread, or `None` in a window without a GPU. Dropping the window ends and
-    /// joins it.
+    /// The render thread, or `None` in a window without a GPU and once the window exits, which
+    /// ends and joins it.
     render: Option<RenderThread>,
 }
 
@@ -2487,6 +2487,11 @@ impl ShellWindow {
         seamwright_prof::frame!();
         #[cfg(feature = "profile")]
         crate::toolkit_timers::begin_frame();
+        // A render thread that ended while the window runs has panicked. Dropping it resumes the
+        // panic here, so the program does not go on with a 3D view that no longer changes.
+        if self.render.as_ref().is_some_and(RenderThread::has_ended) {
+            drop(self.render.take());
+        }
     }
 }
 

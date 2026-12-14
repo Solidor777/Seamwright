@@ -44,6 +44,27 @@ fn a_drawn_wait_waits_for_the_3d_scene_to_be_published() {
     );
 }
 
+/// A frame looks at the waits before its 3D view hands over the scene of the newest change. So a
+/// wait is not answered in the first frame that finds its changes answered, and then waits for
+/// that scene.
+#[test]
+fn a_drawn_wait_leaves_a_frame_for_the_scene_of_the_last_change() {
+    let mut shell = Shell::start();
+    let waiting = begin(&shell, drawn(600.0));
+    shell.frame();
+    assert!(waiting.lock().unwrap().is_none());
+    shell.app().view3d().hold_scene(true);
+    for _ in 0..10 {
+        shell.frame();
+    }
+    assert!(waiting.lock().unwrap().is_none());
+    shell.app().view3d().hold_scene(false);
+    assert_eq!(
+        finish(&mut shell, &waiting),
+        Ok(ControlAnswer::Waited { reached: true })
+    );
+}
+
 /// A wait for the drawn input whose scene is never published ends unreached at its limit.
 #[test]
 fn a_drawn_wait_for_a_scene_never_published_ends_at_its_limit() {

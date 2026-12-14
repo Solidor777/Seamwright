@@ -40,6 +40,18 @@ fn a_picture_is_asked_for_once_the_3d_scene_is_published() {
     assert!(taking.asked());
 }
 
+/// The frame a call starts in hands over the scene of the newest change later than it looks at the
+/// pictures, so the picture is not asked for in that frame.
+#[test]
+fn a_picture_leaves_a_frame_for_the_scene_of_the_last_change() {
+    let shell = Shell::start();
+    let mut taking = Taking::start(shell.app(), None, 0.0).unwrap();
+    assert!(taking.poll(&shell.context(), shell.app(), 0.1).is_none());
+    assert!(!taking.asked());
+    assert!(taking.poll(&shell.context(), shell.app(), 0.2).is_none());
+    assert!(taking.asked());
+}
+
 /// The harness has no renderer, so the window cannot be drawn into an image and the call is
 /// refused once the wait for the picture runs out.
 #[test]

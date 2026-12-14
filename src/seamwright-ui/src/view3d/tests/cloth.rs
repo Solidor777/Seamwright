@@ -374,3 +374,16 @@ fn a_scene_build_records_the_parts_of_the_cloth_build() {
         assert_eq!(depth(part), scene + 4, "{part}");
     }
 }
+
+/// The scene of the view names the document it shows: another one after a change of document, so
+/// the shapes prepared for the first are not drawn in the second.
+#[test]
+fn the_scene_names_the_document_it_shows() {
+    let mut shell = shell_with_piece();
+    let first = shell.app().view3d_drawn().unwrap().0;
+    shell.run_command("seamwright.new");
+    shell.frame();
+    let second = shell.app().view3d_drawn().unwrap().0;
+    assert!(second.cloths.is_empty());
+    assert_ne!(first.document, second.document);
+}

@@ -5,8 +5,9 @@
 //! the solids and, per cloth, one vertex buffer with a triangle index buffer and an edge index
 //! buffer. A [`ScenePreparer`] brings a set up to a scene, writing only the parts whose change
 //! numbers differ from the ones the set holds. A set is shared behind an `Arc`: whoever draws a
-//! set holds it, and the preparer writes a set only while nothing else holds it, so a set that is
-//! being drawn is never written.
+//! set holds it until its draw is submitted, and the preparer writes a set only while nothing else
+//! holds it. A write then comes after that draw on the GPU too: a queue carries out a buffer write
+//! with the next submission, so after the submissions before it.
 //!
 //! A cloth is drawn indexed. Each mesh vertex is written once, 28 bytes (position and normal as
 //! 3 x f32, colour as 4 x u8); the index buffers name the corners of the triangles and the ends
@@ -138,6 +139,8 @@ impl ClothBuffers {
 /// }
 /// ```
 pub struct SceneBuffers {
+    /// The number of the document the set shows, or `None` before the first write.
+    document: Option<u64>,
     /// How the scene the set holds draws its solids and cloths.
     pub(super) display: DisplayMode,
     /// The change number of the solids the set holds, or `None` before the first write.
@@ -165,6 +168,7 @@ impl SceneBuffers {
     /// A set that holds nothing. It creates no GPU object.
     pub(crate) fn new() -> SceneBuffers {
         SceneBuffers {
+            document: None,
             display: DisplayMode::Lit,
             solids_change: None,
             solids: GrowBuffer::new("view3d solids", SOLID_STRIDE),
@@ -184,10 +188,17 @@ impl SceneBuffers {
         (self.solids_change, cloths)
     }
 
-    /// Whether the set holds every part of `scene` it has buffers for: the solids number, the
-    /// count of cloths and each cloth's mesh number, positions number and selection.
+    /// Whether the set was made from a scene of the document of number `document`.
+    pub(in crate::view3d) fn shows(&self, document: u64) -> bool {
+        self.document == Some(document)
+    }
+
+    /// Whether the set shows the document of `scene` and holds every part of it the set has
+    /// buffers for: the solids number, the count of cloths and each cloth's mesh number,
+    /// positions number and selection.
     fn holds(&self, scene: &View3dScene) -> bool {
-        self.solids_change == Some(scene.solids_change)
+        self.shows(scene.document)
+            && self.solids_change == Some(scene.solids_change)
             && self.cloths.len() == scene.cloths.len()
             && self
                 .cloths
@@ -199,6 +210,7 @@ impl SceneBuffers {
     /// Writes the parts of `scene` whose numbers differ from the ones the set holds and records
     /// the numbers of `scene`.
     fn bring_to(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &View3dScene) {
+        self.document = Some(scene.document);
         if self.solids_change != Some(scene.solids_change) {
             seamwright_prof::scope!(crate::prof::RENDER, "render.solids");
             let meshes = solid_meshes(scene);

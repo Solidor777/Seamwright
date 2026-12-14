@@ -4,7 +4,7 @@
 //! One value goes in and one comes out. The window thread hands over a described scene
 //! ([`RenderLink::hand_over`]); the thread prepares it into a set of buffers with a
 //! [`ScenePreparer`] and publishes the set ([`RenderLink::latest`]); the window thread draws the
-//! newest set published. A scene handed over before the thread took the one before it replaces
+//! newest set published, when it was made from the document on screen. A scene handed over before the thread took the one before it replaces
 //! that one, so the thread never works through a backlog. The thread holds no lock while it
 //! prepares, so a hand-over and a read of the newest set wait only for another short exchange of
 //! one value. It reads no document: a scene shares the data it describes.
@@ -180,6 +180,22 @@ impl RenderThread {
         }
     }
 
+    /// Whether the thread has ended. A thread that was not dropped ends only by a panic, which
+    /// dropping the `RenderThread` resumes.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use seamwright_render::view3d::RenderThread;
+    ///
+    /// fn resume_panic(thread: RenderThread) -> Option<RenderThread> {
+    ///     (!thread.has_ended()).then_some(thread)
+    /// }
+    /// ```
+    pub fn has_ended(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
     /// A link to the thread: what the window thread hands scenes over through and reads the
     /// newest set from. A link outlives the thread; after the thread ended a hand-over is never
     /// prepared.
@@ -264,8 +280,10 @@ impl RenderLink {
         self.shared.hand_over(scene);
     }
 
-    /// The newest set the thread published, or `None` before the first. It can be one scene
-    /// older than the newest scene handed over; [`RenderLink::caught_up`] tells.
+    /// The newest set the thread published, when it was made from a scene of the document of
+    /// number `document` ([`View3dScene::document`]); `None` before the first set and while the
+    /// newest one shows another document. The set can be older than the newest scene handed over;
+    /// [`RenderLink::caught_up`] tells.
     ///
     /// # Examples
     ///
@@ -273,11 +291,15 @@ impl RenderLink {
     /// use seamwright_render::view3d::{RenderLink, View3dRenderer};
     ///
     /// fn draw(link: &RenderLink, renderer: &View3dRenderer, pass: &mut wgpu::RenderPass<'_>) {
-    ///     renderer.paint(pass, link.latest().as_deref());
+    ///     renderer.paint(pass, link.latest(1).as_deref());
     /// }
     /// ```
-    pub fn latest(&self) -> Option<Arc<SceneBuffers>> {
-        self.shared.newest().clone()
+    pub fn latest(&self, document: u64) -> Option<Arc<SceneBuffers>> {
+        self.shared
+            .newest()
+            .as_ref()
+            .filter(|set| set.shows(document))
+            .map(Arc::clone)
     }
 
     /// Whether the newest published set was made from the newest scene handed over. True when

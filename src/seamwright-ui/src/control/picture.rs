@@ -25,8 +25,9 @@ pub(super) fn crop(image: &ColorImage, rect: Rect, pixels_per_point: f32) -> Col
 }
 
 /// A picture of the window that is not yet delivered. The toolkit is asked for it once the 3D
-/// view's render thread has published every scene handed to it, so the picture never shows the
-/// 3D view older than the call.
+/// view's render thread has published every scene handed to it, and not in the frame the call
+/// starts in: that frame hands over the scene of the last change later than it looks at the
+/// pictures. So the picture shows the changes answered before the call.
 pub(super) struct Taking {
     /// The panel to cut out, or `None` for the whole window.
     panel: Option<PanelId>,
@@ -34,6 +35,8 @@ pub(super) struct Taking {
     deadline: f64,
     /// The window's image, once the toolkit has delivered it.
     shot: Arc<Mutex<Option<Arc<ColorImage>>>>,
+    /// Whether an earlier frame looked at this picture.
+    looked: bool,
     /// Whether the toolkit has been asked for the image.
     asked: bool,
 }
@@ -55,6 +58,7 @@ impl Taking {
             panel,
             deadline: now + WAIT_S,
             shot: Arc::default(),
+            looked: false,
             asked: false,
         })
     }
@@ -66,8 +70,8 @@ impl Taking {
     }
 
     /// The reply once the picture arrived or the time ran out, or `None` while it is awaited.
-    /// The first call that finds the 3D view's scene published asks the toolkit for a picture of
-    /// the frame drawn next.
+    /// It runs once a frame. From the second call on, the first that finds the 3D view's scene
+    /// published asks the toolkit for a picture of the frame drawn next.
     ///
     /// The picture has one pixel per point, so a position in a call is a position in the picture.
     pub(super) fn poll(
@@ -76,11 +80,12 @@ impl Taking {
         app: &ShellApp,
         now: f64,
     ) -> Option<ControlReply> {
-        if !self.asked && app.view3d().scene_ready() {
+        if self.looked && !self.asked && app.view3d().scene_ready() {
             let put = Arc::clone(&self.shot);
             ctx.request_screenshot(move |image| *put.lock() = Some(image));
             self.asked = true;
         }
+        self.looked = true;
         let Some(image) = self.shot.lock().take() else {
             return (now >= self.deadline).then(|| Err(undrawn(app)));
         };
