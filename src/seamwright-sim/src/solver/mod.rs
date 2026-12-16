@@ -17,6 +17,7 @@
 //! one slot per item, and one thread adds the slots in item order, so equal scenes give bit-equal
 //! positions for any number of worker threads.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -25,7 +26,10 @@ use rayon::prelude::*;
 use seamwright_doc::ObjectId;
 use seamwright_geom::Solid;
 
-use crate::contact::{Friction, penalty, targets};
+use crate::contact::{
+    Friction, Penalty, deepest_on_edge, deepest_on_triangle, gap, is_deepest_toward, penalty,
+    penalty_against, target_against, targets,
+};
 use crate::energy::{ClothPull, Hinge, Membrane, PinSpring, hinges};
 use crate::fabric::Fabric;
 use crate::linear::{BlockMatrix, BlockPattern, BlockSlot, pcg, sorted_pairs};
@@ -191,6 +195,52 @@ struct StepData {
     /// The place of each pin of the solver, metres, computed from the positions at the start of
     /// the step.
     places: Vec<DVec3>,
+    /// The contacts at points inside mesh edges and triangles, found again before each Newton
+    /// iteration from that iteration's positions; empty at the start of a step.
+    elements: Vec<ElementContact>,
+}
+
+/// A contact against one solid at a point fixed in an edge (two vertices) or a triangle (three):
+/// the point is the sum of the vertex positions times their weights.
+struct ElementContact {
+    /// The vertices as indices into the positions of all pieces; the third is unused for an edge.
+    vertices: [u32; 3],
+    /// The number of vertices: two for an edge, three for a triangle.
+    count: usize,
+    /// The barycentric weight of each vertex at the point; they add up to 1.
+    weights: [f64; 3],
+    /// The index of the solid in `Solver::solids`.
+    solid: usize,
+    /// The penalty target distance, metres.
+    target: f64,
+    /// The weighted sum of the vertex masses, kilograms.
+    mass: f64,
+    /// The lagged friction at the point's place at the start of the step.
+    friction: Option<Friction>,
+}
+
+impl ElementContact {
+    /// The point at positions `x` (metres), metres.
+    fn point(&self, x: &[DVec3]) -> DVec3 {
+        (0..self.count)
+            .map(|k| x[self.vertices[k] as usize] * self.weights[k])
+            .sum()
+    }
+
+    /// The energy (joules), gradient (newtons) and Hessian (newtons per metre) of the penalty and
+    /// the lagged friction with respect to the point, at positions `x` (metres). Vertex k takes
+    /// the weight k of the gradient and the pair (k, l) the product of their weights of the
+    /// Hessian.
+    fn terms(&self, solids: &[Solid], x: &[DVec3]) -> Penalty {
+        let p = self.point(x);
+        let mut out = penalty_against(solids, self.solid, p, self.mass, self.target);
+        if let Some(friction) = &self.friction {
+            out.energy += friction.energy(p);
+            out.gradient += friction.gradient(p);
+            out.hessian += friction.hessian(p);
+        }
+        out
+    }
 }
 
 /// The deterministic cloth solver of one scene.
@@ -237,6 +287,11 @@ pub struct Solver {
     calm_steps: usize,
     /// The kinetic energy per kilogram now, joules per kilogram.
     kinetic: f64,
+    /// The distinct mesh edges as sorted vertex pairs, in the order of their first triangle.
+    edges: Vec<[u32; 2]>,
+    /// The three edges, as indices into `edges`, of each entry of `membranes`: (0, 1), (1, 2),
+    /// (2, 0).
+    triangle_edges: Vec<[u32; 3]>,
 }
 
 /// The membrane terms of one triangle at one set of positions: what the triangle adds to the
@@ -417,6 +472,20 @@ impl Solver {
             }
         }
         let count = x.len();
+        let mut edge_index = BTreeMap::new();
+        let mut edges: Vec<[u32; 2]> = Vec::new();
+        let triangle_edges: Vec<[u32; 3]> = membranes
+            .iter()
+            .map(|([a, b, c], _): &([u32; 3], Membrane)| {
+                [(*a, *b), (*b, *c), (*c, *a)].map(|(p, q)| {
+                    let key = (p.min(q), p.max(q));
+                    *edge_index.entry(key).or_insert_with(|| {
+                        edges.push([key.0, key.1]);
+                        (edges.len() - 1) as u32
+                    })
+                })
+            })
+            .collect();
         let pattern = Arc::new(BlockPattern::new(count, sorted_pairs(&pairs)));
         let membrane_slots = membranes
             .iter()
@@ -468,6 +537,8 @@ impl Solver {
             time_s: 0.0,
             calm_steps: 0,
             kinetic: 0.0,
+            edges,
+            triangle_edges,
         }
     }
 
@@ -676,7 +747,7 @@ impl Solver {
     pub fn step(&mut self) -> StepReport {
         seamwright_prof::scope!(SIM, "solver.step");
         let h = self.settings.time_step_s;
-        let data = self.step_data();
+        let mut data = self.step_data();
         let mut x = data.predicted.clone();
         let mut newton_iterations = 0;
         let mut cg_iterations = 0;
@@ -694,6 +765,10 @@ impl Solver {
         for _ in 0..newton_limit {
             seamwright_prof::scope!(SIM, "newton");
             newton_iterations += 1;
+            {
+                seamwright_prof::scope!(SIM, "contact.search");
+                data.elements = self.element_contacts(&x, &data.start);
+            }
             let (gradient, matrix) = self.assemble(&x, &data);
             let rhs: Vec<DVec3> = gradient.iter().map(|g| -*g).collect();
             let mut dx = vec![DVec3::ZERO; x.len()];
@@ -802,6 +877,130 @@ impl Solver {
             targets,
             friction,
             places,
+            elements: Vec::new(),
+        }
+    }
+
+    /// The contacts at the deepest point of each mesh edge and triangle against each solid, for
+    /// the vertices at `at` (metres), with the targets and the lagged friction taken at the
+    /// points' places at the positions `start` (metres). The floor has none: the deepest point
+    /// of an element against a plane is a vertex.
+    ///
+    /// A point gets a contact when it is more than `DEEPER_M` deeper than the element's boundary
+    /// (its ends, or its edges) and closer to the solid than the collision thickness plus
+    /// `REACH_MARGIN_M`. The loops run in fixed order, edges by first triangle and then
+    /// triangles, so the contacts and their sums are deterministic.
+    fn element_contacts(&self, at: &[DVec3], start: &[DVec3]) -> Vec<ElementContact> {
+        /// A deepest point must be this much deeper than the element's boundary, metres.
+        const DEEPER_M: f64 = 1e-5;
+        /// How far beyond the collision thickness a point still gets a contact, metres.
+        const REACH_MARGIN_M: f64 = 0.01;
+        let reach = self.fabric.thickness_m + REACH_MARGIN_M;
+        let mut out = Vec::new();
+        for solid in 0..self.solids.len() {
+            let gaps: Vec<(f64, DVec3)> = at.iter().map(|p| gap(&self.solids, solid, *p)).collect();
+            // The shallowest known distance on each edge and, for an edge searched, its deepest
+            // point and the normal there.
+            let mut edge_depth = vec![f64::INFINITY; self.edges.len()];
+            let mut edge_low: Vec<Option<(DVec3, DVec3)>> = vec![None; self.edges.len()];
+            for (e, &[a, b]) in self.edges.iter().enumerate() {
+                let (pa, pb) = (at[a as usize], at[b as usize]);
+                let ends = gaps[a as usize].0.min(gaps[b as usize].0);
+                edge_depth[e] = ends;
+                // The distance changes by at most the length along an edge, so no point of the
+                // edge reaches the solid.
+                if ends - pa.distance(pb) > reach {
+                    continue;
+                }
+                if is_deepest_toward(pa, gaps[a as usize].1, &[pb])
+                    || is_deepest_toward(pb, gaps[b as usize].1, &[pa])
+                {
+                    continue;
+                }
+                let (t, depth) = deepest_on_edge(&self.solids, solid, pa, pb);
+                if depth < ends {
+                    edge_depth[e] = depth;
+                    let p = pa.lerp(pb, t);
+                    edge_low[e] = Some((p, gap(&self.solids, solid, p).1));
+                }
+                if depth < ends - DEEPER_M && depth < reach {
+                    out.push(self.element_contact([a, b, 0], 2, [1.0 - t, t, 0.0], solid, start));
+                }
+            }
+            for ((triangle, _), around) in self.membranes.iter().zip(&self.triangle_edges) {
+                let corners = triangle.map(|v| at[v as usize]);
+                let boundary = around
+                    .iter()
+                    .map(|&e| edge_depth[e as usize])
+                    .fold(f64::INFINITY, f64::min);
+                let longest = corners[0]
+                    .distance(corners[1])
+                    .max(corners[1].distance(corners[2]))
+                    .max(corners[2].distance(corners[0]));
+                // No point of the triangle is farther than its longest edge from a corner.
+                if boundary - longest > reach {
+                    continue;
+                }
+                let corner_is_deepest = (0..3).any(|i| {
+                    is_deepest_toward(
+                        corners[i],
+                        gaps[triangle[i] as usize].1,
+                        &[corners[(i + 1) % 3], corners[(i + 2) % 3]],
+                    )
+                });
+                let edge_point_is_deepest = around.iter().any(|&e| {
+                    let [a, b] = self.edges[e as usize];
+                    edge_low[e as usize].is_some_and(|(p, normal)| {
+                        let opposite = (0..3).find(|&i| triangle[i] != a && triangle[i] != b);
+                        opposite.is_some_and(|i| is_deepest_toward(p, normal, &[corners[i]]))
+                    })
+                });
+                if corner_is_deepest || edge_point_is_deepest {
+                    continue;
+                }
+                let (weights, depth) = deepest_on_triangle(&self.solids, solid, corners);
+                if depth < boundary - DEEPER_M && depth < reach {
+                    out.push(self.element_contact(*triangle, 3, weights, solid, start));
+                }
+            }
+        }
+        out
+    }
+
+    /// The contact against `solid` at the point of `weights` in the `count` leading entries of
+    /// `vertices`, with its target and friction taken at the point's place at `start` (metres).
+    fn element_contact(
+        &self,
+        vertices: [u32; 3],
+        count: usize,
+        weights: [f64; 3],
+        solid: usize,
+        start: &[DVec3],
+    ) -> ElementContact {
+        let at_start: DVec3 = (0..count)
+            .map(|k| start[vertices[k] as usize] * weights[k])
+            .sum();
+        let mass: f64 = (0..count)
+            .map(|k| self.mass[vertices[k] as usize] * weights[k])
+            .sum();
+        let target = target_against(&self.solids, solid, at_start, self.fabric.thickness_m);
+        let friction = Friction::lagged_against(
+            &self.solids,
+            solid,
+            at_start,
+            mass,
+            &self.fabric,
+            self.settings.time_step_s,
+            target,
+        );
+        ElementContact {
+            vertices,
+            count,
+            weights,
+            solid,
+            target,
+            mass,
+            friction,
         }
     }
 
@@ -829,6 +1028,9 @@ impl Solver {
             energy += m * GRAVITY_M_S2 * xi.y;
             energy += penalty(&self.solids, x[i], m, &data.targets[i]).energy;
             energy += data.friction[i].iter().map(|f| f.energy(x[i])).sum::<f64>();
+        }
+        for contact in &data.elements {
+            energy += contact.terms(&self.solids, x).energy;
         }
         for (pin, place) in self.pins.iter().zip(&data.places) {
             energy += match &pin.pull {
@@ -875,6 +1077,22 @@ impl Solver {
                 for friction in &data.friction[i] {
                     gradient[i] += friction.gradient(x[i]);
                     matrix.add(i as u32, i as u32, friction.hessian(x[i]));
+                }
+            }
+        }
+        {
+            seamwright_prof::scope!(SIM, "assemble.elements");
+            for contact in &data.elements {
+                let terms = contact.terms(&self.solids, x);
+                for k in 0..contact.count {
+                    gradient[contact.vertices[k] as usize] += contact.weights[k] * terms.gradient;
+                    for l in k..contact.count {
+                        matrix.add(
+                            contact.vertices[k],
+                            contact.vertices[l],
+                            terms.hessian * (contact.weights[k] * contact.weights[l]),
+                        );
+                    }
                 }
             }
         }

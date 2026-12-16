@@ -3,6 +3,7 @@
 
 mod cantilever;
 mod cube;
+mod elements;
 mod floor;
 mod hanging;
 mod normal;
@@ -154,6 +155,28 @@ pub(super) fn min_signed_distance(solid: &Solid, positions: &[DVec3]) -> f64 {
         .iter()
         .map(|&p| solid.signed_distance(p).distance)
         .fold(f64::INFINITY, f64::min)
+}
+
+/// The smallest signed distance from any point of any of `triangles` (indices into `positions`) to
+/// `solid`, millimetres, over a barycentric grid of `steps` divisions per side of each triangle.
+pub(super) fn min_signed_distance_in_triangles(
+    solid: &Solid,
+    positions: &[DVec3],
+    triangles: &[[u32; 3]],
+    steps: usize,
+) -> f64 {
+    let mut min = f64::INFINITY;
+    for triangle in triangles {
+        let [a, b, c] = triangle.map(|i| positions[i as usize]);
+        for i in 0..=steps {
+            for j in 0..=steps - i {
+                let (u, v) = (i as f64 / steps as f64, j as f64 / steps as f64);
+                let p = a * (1.0 - u - v) + b * u + c * v;
+                min = min.min(solid.signed_distance(p).distance);
+            }
+        }
+    }
+    min
 }
 
 /// Steps `solver` until it reports settled, at most `limit` steps; the step count when it settled.

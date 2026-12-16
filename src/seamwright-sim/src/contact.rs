@@ -14,6 +14,16 @@
 //! of Li, Ferguson, Schneider, Langlois, Zorin, Panozzo, Jiang and Kaufman 2020, "Incremental
 //! Potential Contact: intersection- and inversion-free large deformation dynamics", section 5.
 //!
+//! Contacts also act at a point inside a mesh element. The deepest point of an edge or a triangle
+//! against a solid is found by golden-section search along an edge and by Frank-Wolfe steps, each
+//! with a golden-section line search, in a triangle: Macklin, Erleben, Mueller, Chentanez, Jeschke
+//! and Corse 2020, "Local Optimization for Robust Signed Distance Field Collision". Every
+//! `SolidShape` is convex, so its signed distance is a convex function, and a point of an element
+//! from which the distance does not fall toward the element's other points is the element's
+//! deepest point (`is_deepest_toward`); a solid that is not convex needs the search everywhere.
+//! The penalty and friction functions below serve a vertex and a point in an element alike: the
+//! mass is the point's weighted mass and the position is the point.
+//!
 //! The floor is the half-space y < 0 (world millimetres, Y up) and is one more obstacle after the
 //! solids: its signed distance is the vertex's y and its normal is +Y. It takes the same target
 //! rule, stiffness and friction as a solid, and every list of per-obstacle values has
@@ -55,7 +65,7 @@ pub(crate) struct Penalty {
 
 /// The signed distance in metres and the outward unit normal at `x` (metres) of obstacle `index`:
 /// the solid at that index of `solids`, or the floor for the index after the last solid.
-fn gap(solids: &[Solid], index: usize, x: DVec3) -> (f64, DVec3) {
+pub(crate) fn gap(solids: &[Solid], index: usize, x: DVec3) -> (f64, DVec3) {
     match solids.get(index) {
         Some(solid) => {
             let s = solid.signed_distance(x * MM_PER_M);
@@ -75,8 +85,20 @@ fn outer(n: DVec3) -> DMat3 {
 /// the start's signed distance plus `MAX_PUSH_M` when that is smaller.
 pub(crate) fn targets(solids: &[Solid], start: DVec3, thickness_m: f64) -> Vec<f64> {
     (0..=solids.len())
-        .map(|index| thickness_m.min(gap(solids, index, start).0 + MAX_PUSH_M))
+        .map(|index| target_against(solids, index, start, thickness_m))
         .collect()
+}
+
+/// The target distance of the penalty against obstacle `index` for a point that starts the step
+/// at `start` (metres), metres: the collision thickness `thickness_m`, or the start's signed
+/// distance plus `MAX_PUSH_M` when that is smaller.
+pub(crate) fn target_against(
+    solids: &[Solid],
+    index: usize,
+    start: DVec3,
+    thickness_m: f64,
+) -> f64 {
+    thickness_m.min(gap(solids, index, start).0 + MAX_PUSH_M)
 }
 
 /// The penalty of a vertex of `mass_kg` at `x` (metres) against every solid and the floor: for
@@ -84,22 +106,46 @@ pub(crate) fn targets(solids: &[Solid], start: DVec3, thickness_m: f64) -> Vec<f
 /// obstacle), the energy k (t - d)^2 / 2 with k the contact stiffness per kilogram times the
 /// mass, summed over the obstacles.
 pub(crate) fn penalty(solids: &[Solid], x: DVec3, mass_kg: f64, targets: &[f64]) -> Penalty {
-    let k = CONTACT_STIFFNESS_PER_KG * mass_kg;
     let mut out = Penalty {
         energy: 0.0,
         gradient: DVec3::ZERO,
         hessian: DMat3::ZERO,
     };
     for (index, &target) in targets.iter().enumerate() {
-        let (d, n) = gap(solids, index, x);
-        if d < target {
-            let depth = target - d;
-            out.energy += 0.5 * k * depth * depth;
-            out.gradient -= k * depth * n;
-            out.hessian += outer(n) * k;
-        }
+        let one = penalty_against(solids, index, x, mass_kg, target);
+        out.energy += one.energy;
+        out.gradient += one.gradient;
+        out.hessian += one.hessian;
     }
     out
+}
+
+/// The penalty of a point of `mass_kg` at `x` (metres) against obstacle `index` alone, with
+/// target distance `target` (metres): zero at or beyond the target. The point is a vertex or a
+/// point inside an element, whose mass is the weighted mass of the element's vertices.
+pub(crate) fn penalty_against(
+    solids: &[Solid],
+    index: usize,
+    x: DVec3,
+    mass_kg: f64,
+    target: f64,
+) -> Penalty {
+    let k = CONTACT_STIFFNESS_PER_KG * mass_kg;
+    let (d, n) = gap(solids, index, x);
+    if d < target {
+        let depth = target - d;
+        Penalty {
+            energy: 0.5 * k * depth * depth,
+            gradient: -k * depth * n,
+            hessian: outer(n) * k,
+        }
+    } else {
+        Penalty {
+            energy: 0.0,
+            gradient: DVec3::ZERO,
+            hessian: DMat3::ZERO,
+        }
+    }
 }
 
 /// The friction of one vertex against one solid it touched at the start of a step. The normal
@@ -133,27 +179,43 @@ impl Friction {
         step_s: f64,
         targets: &[f64],
     ) -> Vec<Friction> {
-        let k = CONTACT_STIFFNESS_PER_KG * mass_kg;
         targets
             .iter()
             .enumerate()
             .filter_map(|(index, &target)| {
-                let (d, n) = gap(solids, index, start);
-                if d < 0.0 || d >= fabric.thickness_m {
-                    return None;
-                }
-                let axis = if n.x.abs() < 0.9 { DVec3::X } else { DVec3::Y };
-                let t1 = n.cross(axis).normalize();
-                let t2 = n.cross(t1);
-                Some(Friction {
-                    normal_force_n: k * (target - d),
-                    tangent: [t1, t2],
-                    start,
-                    coefficient: fabric.friction,
-                    smoothing_m: FRICTION_SMOOTHING_M_S * step_s,
-                })
+                Friction::lagged_against(solids, index, start, mass_kg, fabric, step_s, target)
             })
             .collect()
+    }
+
+    /// The friction term of a point of `mass_kg` against obstacle `index` alone, as `lagged`
+    /// builds it, with target distance `target` (metres): `None` unless the point at `start`
+    /// (metres) is outside the obstacle and within the fabric thickness of it. The point is a
+    /// vertex or a point inside an element.
+    pub(crate) fn lagged_against(
+        solids: &[Solid],
+        index: usize,
+        start: DVec3,
+        mass_kg: f64,
+        fabric: &Fabric,
+        step_s: f64,
+        target: f64,
+    ) -> Option<Friction> {
+        let k = CONTACT_STIFFNESS_PER_KG * mass_kg;
+        let (d, n) = gap(solids, index, start);
+        if d < 0.0 || d >= fabric.thickness_m {
+            return None;
+        }
+        let axis = if n.x.abs() < 0.9 { DVec3::X } else { DVec3::Y };
+        let t1 = n.cross(axis).normalize();
+        let t2 = n.cross(t1);
+        Some(Friction {
+            normal_force_n: k * (target - d),
+            tangent: [t1, t2],
+            start,
+            coefficient: fabric.friction,
+            smoothing_m: FRICTION_SMOOTHING_M_S * step_s,
+        })
     }
 
     /// The slip in the tangent plane at `x`, metres.
@@ -220,6 +282,93 @@ impl Friction {
         }
         h * (self.coefficient * self.normal_force_n)
     }
+}
+
+/// The inverse of the golden ratio.
+const GOLDEN: f64 = 0.618_033_988_749_894_9;
+
+/// Golden-section iterations along an edge: the bracket shrinks to 0.618^14, about 1.2e-3 of the
+/// edge.
+const EDGE_ITERATIONS: usize = 14;
+
+/// Golden-section iterations of each line search in a triangle.
+const LINE_ITERATIONS: usize = 10;
+
+/// The most Frank-Wolfe steps in a triangle.
+const TRIANGLE_STEPS: usize = 12;
+
+/// The parameter in [0, 1] and the value of the smaller of the last two probes of a golden-section
+/// search of `f`, which has one minimum on [0, 1]. The bracket shrinks by 0.618 per iteration.
+fn golden_min(mut f: impl FnMut(f64) -> f64, iterations: usize) -> (f64, f64) {
+    let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
+    let mut a = hi - GOLDEN * (hi - lo);
+    let mut b = lo + GOLDEN * (hi - lo);
+    let mut fa = f(a);
+    let mut fb = f(b);
+    for _ in 0..iterations {
+        if fa < fb {
+            hi = b;
+            b = a;
+            fb = fa;
+            a = hi - GOLDEN * (hi - lo);
+            fa = f(a);
+        } else {
+            lo = a;
+            a = b;
+            fa = fb;
+            b = lo + GOLDEN * (hi - lo);
+            fb = f(b);
+        }
+    }
+    if fa < fb { (a, fa) } else { (b, fb) }
+}
+
+/// The parameter t and the signed distance (metres) of the deepest point a + t (b - a) of the
+/// segment from `a` to `b` (metres) against obstacle `index`, by golden-section search.
+pub(crate) fn deepest_on_edge(solids: &[Solid], index: usize, a: DVec3, b: DVec3) -> (f64, f64) {
+    golden_min(|t| gap(solids, index, a.lerp(b, t)).0, EDGE_ITERATIONS)
+}
+
+/// The barycentric weights and the signed distance (metres) of the deepest point of the triangle
+/// with corners `c` (metres) against obstacle `index`: Frank-Wolfe steps from the centroid, each
+/// toward the corner that lowers the distance fastest along the normal, with a golden-section line
+/// search. The best point seen is returned, which is never shallower than the centroid.
+pub(crate) fn deepest_on_triangle(
+    solids: &[Solid],
+    index: usize,
+    c: [DVec3; 3],
+) -> ([f64; 3], f64) {
+    let point = |w: [f64; 3]| c[0] * w[0] + c[1] * w[1] + c[2] * w[2];
+    let mut w = [1.0 / 3.0; 3];
+    let mut best = (w, gap(solids, index, point(w)).0);
+    for _ in 0..TRIANGLE_STEPS {
+        let p = point(w);
+        let (_, n) = gap(solids, index, p);
+        let s = (0..3)
+            .min_by(|&i, &j| n.dot(c[i]).total_cmp(&n.dot(c[j])))
+            .unwrap_or(0);
+        // The corner does not lower the distance: p is a minimum over the triangle.
+        if n.dot(c[s] - p) > -1e-9 {
+            break;
+        }
+        let (g, d) = golden_min(|g| gap(solids, index, p.lerp(c[s], g)).0, LINE_ITERATIONS);
+        for value in &mut w {
+            *value *= 1.0 - g;
+        }
+        w[s] += g;
+        if d < best.1 {
+            best = (w, d);
+        }
+    }
+    best
+}
+
+/// Whether the signed distance of a convex solid does not fall from `point` toward any of
+/// `others`, given the outward unit `normal` there: then `point` is the deepest point of the
+/// element spanned by `point` and `others`. A convex function whose slope toward a point is not
+/// negative does not fall farther along that way.
+pub(crate) fn is_deepest_toward(point: DVec3, normal: DVec3, others: &[DVec3]) -> bool {
+    others.iter().all(|&o| normal.dot(o - point) >= 0.0)
 }
 
 #[cfg(test)]
