@@ -12,7 +12,7 @@ Two causes were measured.
 ## Goals
 
 - At rest, no point of any cloth triangle is inside a solid.
-- A drape still settles, so Simulate still goes to sleep.
+- A drape still settles, so Simulate still goes to sleep. Part one as built misses this in Normal mode at 10 mm particle distance (see "Readings").
 
 ## Non-goals
 
@@ -36,7 +36,7 @@ Two causes were measured.
 | A finer mesh | Makes the fault smaller, never gone, and costs far more per step. |
 | A larger gap | Hides the fault at one particle distance and lifts the whole cloth off the solid. |
 
-One contact per triangle alone is not enough: a cube edge meets a triangle along a line and the triangle rocks on one point (Pelletier-Guénette, Mercier-Aubin and Andrews 2025). Mesh edges therefore get contacts of their own.
+One contact per triangle alone is not enough: a triangle lying flat on a box is not held by a single point (Pelletier-Guénette, Mercier-Aubin and Andrews 2025, who divide the triangle). Here each mesh edge gets a contact of its own instead.
 
 ### How a contact holds its load
 
@@ -64,7 +64,7 @@ All of it is inside `seamwright-sim`. No public interface, file format, command 
 - An augmented Lagrangian multiplier, kept from step to step as in Zheng, Luo and Li 2025 ("Robust and Efficient Penetration-Free Elastodynamics without Barriers") and in Giles, Diaz and Yuksel 2025 ("Augmented Vertex Block Descent").
 - Each contact has a push L ≥ 0 in newtons, zero at first. During a step its force is max(0, L + k (t - d)), with k the stiffness, t the target distance and d the distance. After the step L becomes that force. At the start of the next step it is multiplied by 0.95. A contact that no longer exists loses its push.
 - Friction takes its normal force from the push when there is one.
-- It needs Normal mode at up to 4 Newton iterations (2 now) with the linear-solver tolerance kept at 1e-2.
+- It acts in every mode. It needs Normal mode at up to 4 Newton iterations (2 now) with the linear-solver tolerance kept at 1e-2.
 - A variant that pushes only below a safe distance was measured and dropped: moving the cloth by 3 mm changed whether it settled and whether the cone tip stayed out.
 
 ## Readings
@@ -82,7 +82,7 @@ Step cost of the built code, scope timers, 1200 steps of the 500 mm square over 
 | 20 mm | 4 of 4, rests 5.0 to 6.4 mm inside | 4 of 4, rests 1.7 to 1.9 mm outside | 4 of 4, 1.8 to 1.95 mm outside |
 | 10 mm | 4 of 4, rests 2.0 to 2.7 mm inside | **1 of 4**, rests 1.1 to 1.5 mm outside | 4 of 4, 1.2 to 1.5 mm outside |
 
-**Where it rests (mm), part one alone against both parts:**
+**Where it rests (mm), part one alone against both parts** (throwaway build in both columns; the built code rests within 0.2 mm of the first column where both were run; the large cloth ran with 4 iterations and tolerance 1e-2 in both columns):
 
 | Case | Part one, Normal | Both parts, 4 iterations, tolerance 1e-2 |
 |---|---|---|
@@ -95,16 +95,18 @@ Step cost of the built code, scope timers, 1200 steps of the 500 mm square over 
 | Cube, 10 mm, two start positions | 1.18 settled, 1.50 not settled | 1.97 settled, **1.56 not settled** |
 | Pulled 100 mm sideways over the cube, 20 mm | settles at 1542 | 1.89 to 2.00, **not settled** |
 
+**At 5 mm particle distance** (the smallest allowed), part one alone in Normal: over the cube it rests 1.17 to 1.21 mm outside and settles at step 1707; over the cone the tip stays 1.7 mm inside. Neither way of the open decision was run there at its own settings. Both parts with tolerance 3e-2 (1200 steps) kept the cloth off the cone, settled, and did not settle over the cube.
+
 Both parts together took 1.05 to 2.2 times the linear-solver iterations of part one alone in these rows (the large cloth on the cone is left out, since its two runs had other settings), 2.1 times for the 1500 mm cloth. Three existing drape tests failed with the push on and passed with it off: the sphere drape does not settle within 2400 steps, and in two cube drapes the top of the cloth stands 8.08 mm above its nominal height where the limit is 8 mm.
 
 ## Open decision
 
-Normal mode changes once, after this choice, because the two ways need different settings.
+Normal mode changes once, after this choice, because the two ways need different settings. The time per step of either way is not measured; the counts below are solver work over 1800 steps against part one as built.
 
 | Way | Gives | Costs |
 |---|---|---|
-| A. Part one with Normal at 4 iterations and tolerance 3e-2 | Every cube drape measured settles | The tip of a cone still shows at 10 mm particle distance and under a large cloth |
-| B. Both parts with Normal at 4 iterations and tolerance 1e-2 | Every case measured rests outside the solid, the large cloth on the cone included | Some drapes keep moving slightly and never sleep; more work per step; the reason the sphere drape does not settle has to be found first |
+| A. Part one with Normal at up to 4 iterations and tolerance 3e-2 | Every cube drape measured settles (8 of 8) | The tip of a cone still shows at 10 mm particle distance and under a large cloth. 0.7 to 1.05 times the linear-solver iterations and 1.0 to 1.4 times the Newton iterations on the cube |
+| B. Both parts with Normal at up to 4 iterations and tolerance 1e-2 | Every case measured rests outside the solid, the large cloth on the cone included | One of 8 cube and cone drapes, and the pulled one, keep moving slightly and never sleep. 1.05 to 2.2 times the linear-solver iterations and up to 1.7 times the Newton iterations. The push acts in Fitting and Animation too, which the readings do not cover: there the sphere drape stops settling and the top of the cloth on the cube passes an existing 8 mm limit by 0.08 mm, and both have to be answered first |
 
 ## Tests
 
