@@ -7,12 +7,12 @@ A solid must never show through the cloth draped on it. A pattern maker reads th
 Two causes were measured.
 
 1. **Contact acted on cloth vertices only.** No vertex was inside the cube, but the flat triangles between vertices cut its edges and corners. The first part of this design removes this cause and is built.
-2. **A contact gives way under load, or traps the solid.** The penalty pushes back by stiffness times depth, and the stiffness follows the mass of one vertex. On a sharp tip with a fine mesh or a large cloth, the tip stays inside the cloth. The second part answers this cause. It is measured and not built: it needs a decision (see "Open decision").
+2. **A contact gives way under load, or traps the solid.** The penalty pushes back by stiffness times depth, and the stiffness follows the mass of one vertex. On a sharp tip with a fine mesh or a large cloth, the tip stays inside the cloth. The second part answers this cause. It is measured and not built (see "Decision on Normal mode").
 
 ## Goals
 
 - At rest, no point of any cloth triangle is inside a solid.
-- A drape still settles, so Simulate still goes to sleep. Part one as built misses this in Normal mode at 10 mm particle distance (see "Readings").
+- A drape still settles, so Simulate still goes to sleep. One start position of 8 at 20 mm particle distance still misses this in Normal mode (see "Decision on Normal mode").
 
 ## Non-goals
 
@@ -64,16 +64,18 @@ All of it is inside `seamwright-sim`. No public interface, file format, command 
 - An augmented Lagrangian multiplier, kept from step to step as in Zheng, Luo and Li 2025 ("Robust and Efficient Penetration-Free Elastodynamics without Barriers") and in Giles, Diaz and Yuksel 2025 ("Augmented Vertex Block Descent").
 - Each contact has a push L ≥ 0 in newtons, zero at first. During a step its force is max(0, L + k (t - d)), with k the stiffness, t the target distance and d the distance. After the step L becomes that force. At the start of the next step it is multiplied by 0.95. A contact that no longer exists loses its push.
 - Friction takes its normal force from the push when there is one.
-- It acts in every mode. It needs Normal mode at up to 4 Newton iterations (2 now) with the linear-solver tolerance kept at 1e-2.
+- It acts in every mode. It needs Normal mode at up to 4 Newton iterations with a linear-solver tolerance of 1e-2.
 - A variant that pushes only below a safe distance was measured and dropped: moving the cloth by 3 mm changed whether it settled and whether the cone tip stayed out.
 
 ## Readings
 
 Distances are sampled inside every triangle; the target is 2 mm and a negative number is inside the solid. Cloth 500 mm square unless said, 1800 steps (7.5 s), one run per row. The rows come from a throwaway build of both parts, except where the built code is named.
 
-Built code, 20 mm particle distance, Normal mode: over the cube the lowest point was 4.96 mm inside without the new contacts and is 1.95 mm outside with them, settled at step 1215; over the cone it was 9.64 mm inside and is 1.88 mm outside, settled at step 1077. A 1500 mm square over the cube and onto the floor rests 1.76 mm outside, settled at step 334; a 500 mm square rests 1.92 mm outside a sphere and 1.83 to 1.89 mm outside a capsule.
+Readings in this section use Normal mode as it stood before the decision below: 2 Newton iterations, linear-solver tolerance 1e-2.
 
-Step cost of the built code, scope timers, 1200 steps of the 500 mm square over the cube, median of 6 alternating rounds with other programs using 37 to 40 percent of the processors: 5.18 to 5.77 ms a step at 20 mm (11 percent more) and 27.3 to 28.4 ms at 10 mm (4 percent more).
+Part one in the program, 20 mm particle distance, Normal mode: over the cube the lowest point was 4.96 mm inside without the new contacts and is 1.95 mm outside with them, settled at step 1215; over the cone it was 9.64 mm inside and is 1.88 mm outside, settled at step 1077. A 1500 mm square over the cube and onto the floor rests 1.76 mm outside, settled at step 334; a 500 mm square rests 1.92 mm outside a sphere and 1.83 to 1.89 mm outside a capsule.
+
+Step cost of part one, scope timers, 1200 steps of the 500 mm square over the cube, median of 6 alternating rounds with other programs using 37 to 40 percent of the processors: 5.18 to 5.77 ms a step at 20 mm (11 percent more) and 27.3 to 28.4 ms at 10 mm (4 percent more).
 
 **Does it settle, over the 200 mm cube, from four start positions 3 mm apart:**
 
@@ -95,22 +97,45 @@ Step cost of the built code, scope timers, 1200 steps of the 500 mm square over 
 | Cube, 10 mm, two start positions | 1.18 settled, 1.50 not settled | 1.97 settled, **1.56 not settled** |
 | Pulled 100 mm sideways over the cube, 20 mm | settles at 1542 | 1.89 to 2.00, **not settled** |
 
-**At 5 mm particle distance** (the smallest allowed), part one alone in Normal: over the cube it rests 1.17 to 1.21 mm outside and settles at step 1707; over the cone the tip stays 1.7 mm inside. Neither way of the open decision was run there at its own settings. Both parts with tolerance 3e-2 (1200 steps) kept the cloth off the cone, settled, and did not settle over the cube.
+**At 5 mm particle distance** (the smallest allowed), part one alone in Normal: over the cube it rests 1.17 to 1.21 mm outside and settles at step 1707; over the cone the tip stays 1.7 mm inside. Normal with the built settings was not run there. Both parts with tolerance 3e-2 (1200 steps) kept the cloth off the cone, settled, and did not settle over the cube.
 
 Both parts together took 1.05 to 2.2 times the linear-solver iterations of part one alone in these rows (the large cloth on the cone is left out, since its two runs had other settings), 2.1 times for the 1500 mm cloth. Three existing drape tests failed with the push on and passed with it off: the sphere drape does not settle within 2400 steps, and in two cube drapes the top of the cloth stands 8.08 mm above its nominal height where the limit is 8 mm.
 
-## Open decision
+## Decision on Normal mode
 
-Normal mode changes once, after this choice, because the two ways need different settings. The time per step of either way is not measured; the counts below are solver work over 1800 steps against part one as built.
+The owner picked way A: part one, with Normal mode at up to 4 Newton iterations and a linear-solver tolerance of 3e-2. Way B, the remembered push, is not built: it kept the cone out in every case measured, and left some drapes moving, one of them in Fitting mode.
 
-| Way | Gives | Costs |
+Built code, 500 mm square over the 200 mm cube, start positions not used in the tables above, 2400 steps; "settle" is the first time the run would go to sleep:
+
+| Particle distance | 2 iterations, tolerance 1e-2 | 4 iterations, tolerance 3e-2 (built) |
 |---|---|---|
-| A. Part one with Normal at up to 4 iterations and tolerance 3e-2 | Every cube drape measured settles (8 of 8) | The tip of a cone still shows at 10 mm particle distance and under a large cloth. 0.7 to 1.05 times the linear-solver iterations and 1.0 to 1.4 times the Newton iterations on the cube |
-| B. Both parts with Normal at up to 4 iterations and tolerance 1e-2 | Every case measured rests outside the solid, the large cloth on the cone included | One of 8 cube and cone drapes, and the pulled one, keep moving slightly and never sleep. 1.05 to 2.2 times the linear-solver iterations and up to 1.7 times the Newton iterations. The push acts in Fitting and Animation too, which the readings do not cover: there the sphere drape stops settling and the top of the cloth on the cube passes an existing 8 mm limit by 0.08 mm, and both have to be answered first |
+| 10 mm, 8 start positions | 6 settle, at steps 1637 to 1898 | 8 settle, at steps 1105 to 1402 |
+| 20 mm, 4 start positions | 3 settle, at steps 1364 to 1448 | 3 settle, at steps 901 to 1591 |
+
+With the four start positions of the first table above, 12 of 12 settle at 10 mm and 7 of 8 at 20 mm with the built settings. The tables above stop at 1800 steps. The 10 mm drape shifted by 3 mm, named there as not settled, settles at step 2025 with the old settings.
+
+Other scenes with the built settings: the 1500 mm square over the cube settles at step 348 and rests 1.69 mm outside; the sphere at 657, 1.92 mm; the cone at 20 mm, two start positions, at 544 and 534, 1.62 and 1.79 mm.
+
+Step cost, scope timers, 1200 steps of the 500 mm square over the cube, median of 4 alternating rounds with other programs using 33 to 38 percent of the processors: from 10.4 ms with the old settings to 11.8 ms with the new at 20 mm (13 percent more), and from 52.7 to 65.9 ms at 10 mm (25 percent more). These times are nearly twice those in "Readings" for the same old settings; the cause is not known, so compare only within one run.
+
+## Open: the tip of a cone at 10 mm
+
+The stiffness of a contact is 1e7 per second squared times the mass at its point, and a step pushes at most 1 mm. One vertex at 10 mm then holds about 0.1 N, where the 500 mm square weighs 0.29 N, so the tip sinks in until enough contacts share the load. At 20 mm a vertex has 4 times the mass and holds 4 times as much.
+
+A throwaway build scaled the stiffness at 10 mm, with the built settings, 1800 steps, two start positions each:
+
+| Stiffness | Cone | Cube |
+|---|---|---|
+| 1 times (built) | 2.27 and 1.13 mm inside, settled | 1.2 to 1.5 mm outside, settled |
+| 4 times | 1.68 and 1.77 mm outside, settled at 539 and 392 | 1.84 and 1.88 mm outside, settled at 1253 and 1107 |
+| 16 times | 0.74 to 1.99 mm outside, never settles | 0.67 mm inside to 1.95 mm outside, never settles |
+
+Under the 1000 mm cloth, 4 times the stiffness brings the tip from 9.4 mm inside (4 iterations, tolerance 1e-2) to 2.6 mm inside after 1200 steps, so it moves the limit and does not remove it. Not measured: particle distances under 10 mm, and a stiffness that grows only at a contact that stays too deep (as in the adaptive rule of Li et al. 2020).
 
 ## Tests
 
 - The square over the cube and over the cone in Normal mode settles with no sampled point of a triangle inside the solid.
+- A square meshed at 10 mm over the cube in Normal mode settles within 1800 steps with no sampled point inside.
 - The searches match a dense sampling for each solid kind, with and without the shortcut.
 - An element contact's matrix blocks are the weighted blocks of its point.
 - The drape, floor, pin and stepping tests pass.

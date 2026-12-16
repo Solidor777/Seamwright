@@ -90,8 +90,8 @@ fn solver_of(pieces: Vec<SimPiece>) -> Solver {
 }
 
 /// Settings that solve each step to convergence, so that two scenes differ only where the pin
-/// acts: the loose conjugate gradient tolerance and the two Newton iterations of the Normal mode
-/// couple pieces that share no force through the solve's global residual and step length.
+/// acts: the loose conjugate gradient tolerance and few Newton iterations of the Normal mode couple
+/// pieces that share no force through the solve's global residual and step length.
 const CONVERGED: SolverSettings = SolverSettings {
     time_step_s: 1.0 / 240.0,
     max_newton_iterations: 40,

@@ -32,9 +32,10 @@ fn cone_on_the_ground() -> Solid {
 #[test]
 fn no_point_of_a_triangle_is_inside_the_cube_after_a_normal_drape() {
     // Pass: settled within 2400 steps (10 s) in Normal mode and every sampled point of every
-    // triangle (45 per triangle) has signed distance >= 0 mm. Measured: with vertex contacts alone
-    // the lowest sampled point is 4.96 mm inside the cube; with element contacts the drape settles
-    // at step 1215 and the lowest sampled point is 1.95 mm outside.
+    // triangle (45 per triangle) has signed distance >= 0 mm. Measured: settled at step 1473
+    // with the lowest sampled point 1.83 mm outside. Vertex contacts alone leave the cube showing:
+    // the lowest sampled point is 4.96 mm inside at two Newton iterations and a conjugate gradient
+    // tolerance of 1e-2.
     let cube = cube_on_the_ground();
     let (mesh, mut solver) =
         horizontal_square_with(SolverSettings::NORMAL, vec![cube], 500.0, 300.0);
@@ -48,9 +49,10 @@ fn no_point_of_a_triangle_is_inside_the_cube_after_a_normal_drape() {
 #[test]
 fn no_point_of_a_triangle_is_inside_the_cone_after_a_normal_drape() {
     // Pass: settled within 2400 steps (10 s) in Normal mode and every sampled point of every
-    // triangle (45 per triangle) has signed distance >= 0 mm. Measured: with vertex contacts alone
-    // the lowest sampled point is 9.64 mm inside the cone; with element contacts the drape settles
-    // at step 1077 and the lowest sampled point is 1.88 mm outside.
+    // triangle (45 per triangle) has signed distance >= 0 mm. Measured: settled at step 544
+    // with the lowest sampled point 1.84 mm outside. Vertex contacts alone leave the cone showing:
+    // the lowest sampled point is 9.64 mm inside at two Newton iterations and a conjugate gradient
+    // tolerance of 1e-2.
     let cone = cone_on_the_ground();
     let (mesh, mut solver) =
         horizontal_square_with(SolverSettings::NORMAL, vec![cone], 500.0, 300.0);

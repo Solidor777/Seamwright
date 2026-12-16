@@ -18,13 +18,13 @@ fn fitting_keeps_the_values_the_drape_tests_were_tuned_with() {
 }
 
 #[test]
-fn normal_is_two_newton_solves_with_a_loose_conjugate_gradient_stop() {
+fn normal_is_four_newton_solves_with_a_loose_conjugate_gradient_stop() {
     assert_eq!(
         SolverSettings::NORMAL,
         SolverSettings {
             time_step_s: TIME_STEP_S,
-            max_newton_iterations: 2,
-            cg_tolerance: 1e-2,
+            max_newton_iterations: 4,
+            cg_tolerance: 3e-2,
             cg_max_iterations: 400,
         }
     );

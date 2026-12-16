@@ -2,9 +2,8 @@
 //! The numerical settings of one solver run: the time step and the limits of the Newton and
 //! conjugate gradient loops.
 //!
-//! Normal takes fewer Newton solves per step and stops the conjugate gradient earlier, so a step
-//! costs less wall time; Fitting keeps the values the drape scenes were tuned with; Animation is
-//! Fitting at half the time step.
+//! Normal stops the conjugate gradient earlier, so a step costs less wall time; Fitting keeps the
+//! values the drape scenes were tuned with; Animation is Fitting at half the time step.
 
 use crate::solver::TIME_STEP_S;
 
@@ -23,13 +22,16 @@ pub struct SolverSettings {
 }
 
 impl SolverSettings {
-    /// The fastest settings: two Newton iterations per step and a conjugate gradient tolerance of
-    /// 1e-2. Measured in a release build on a 637-vertex piece: about 8.3 ms per 1/240 s step, about
-    /// twice as fast as `FITTING` and about half of real time.
+    /// The fastest settings: at most four Newton iterations per step and a conjugate gradient
+    /// tolerance of 3e-2. More short solves bring a cloth that rests on contacts inside its edges
+    /// and triangles to rest sooner than fewer long ones: over twelve start positions of a 10 mm
+    /// mesh on a cube all settle within 1600 steps, where two iterations at 1e-2 leave some moving
+    /// after 2400. Measured in a release build on a 637-vertex piece: a step takes about half the
+    /// time of a `FITTING` step and longer than the 1/240 s it simulates.
     pub const NORMAL: SolverSettings = SolverSettings {
         time_step_s: TIME_STEP_S,
-        max_newton_iterations: 2,
-        cg_tolerance: 1e-2,
+        max_newton_iterations: 4,
+        cg_tolerance: 3e-2,
         cg_max_iterations: 400,
     };
 

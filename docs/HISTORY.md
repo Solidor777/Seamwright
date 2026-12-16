@@ -231,3 +231,12 @@
 - Measured in a throwaway build and not built: a push remembered per contact (augmented Lagrangian). It keeps the cone out in every case measured, the large cloth included, and leaves some drapes unsettled. The design document holds the readings and the open decision.
 - Not run: the tests that open a window or use the graphics processor.
 - Updated the simulation skill and its reference on element contacts.
+
+## 2026-12-16 — Normal mode at four short Newton solves
+
+- Normal mode takes up to 4 Newton iterations with a conjugate gradient tolerance of 3e-2, where it took 2 with 1e-2. This is way A of the cloth contact design; the remembered push is not built.
+- Measured over the 200 mm cube with a 500 mm square, new start positions, 2,400 steps: at 10 mm particle distance 8 of 8 settle (steps 1,105 to 1,402), where 6 of 8 did (1,637 to 1,898); at 20 mm 3 of 4 settle, as before, from different start positions.
+- Measured step cost (scope timers, median of 4 alternating rounds over 1,200 steps, on a busy machine): from 10.4 ms with the old settings to 11.8 ms with the new at 20 mm, and from 52.7 to 65.9 ms at 10 mm. The old settings read 5.8 and 28.4 ms in the entry before; the cause of that difference is not known, so compare only within one run. A Normal step still takes less than half the time of a Fitting step (10.8 against 22.8 ms on the 637-vertex timing piece).
+- Correction to "Cloth contact between vertices": the 10 mm drapes named there as not settling were stopped at 1,800 steps. One of them, run longer, settles at step 2,025.
+- Not run: the tests that open a window or use the graphics processor.
+- Updated the simulation skill and its reference on element contacts.
