@@ -62,10 +62,12 @@ fn no_point_of_a_triangle_is_inside_the_cone_after_a_normal_drape() {
 }
 
 #[test]
-fn the_vertex_forces_of_the_element_contacts_add_up_to_the_force_at_the_points() {
-    // Pass: one triangle held over the tip of a cone with its corners well outside the cone has a
-    // contact at a point inside the triangle, and the gradient the contacts add to the vertices
-    // sums to the gradient of the penalty at those points to within 1e-9 relative.
+fn the_matrix_of_the_element_contacts_holds_the_weighted_blocks_of_the_points() {
+    // Pass: one triangle held over the tip of a cone with its corners well outside the cone has
+    // contacts at points inside its edges and inside the triangle. For every pair of vertices
+    // (i, j) the 3 by 3 block the contacts add to the matrix is the sum, over the contacts that
+    // hold both vertices, of w_i w_j times the contact's block, and the gradient they add to vertex
+    // i is the sum of w_i times the contact's gradient, each to within 1e-9 relative.
     let cone = cone_on_the_ground();
     let piece = SimPiece {
         piece: ObjectId::from_raw(1).unwrap(),
@@ -90,18 +92,55 @@ fn the_vertex_forces_of_the_element_contacts_add_up_to_the_force_at_the_points()
         data.elements.iter().any(|c| c.count == 3),
         "no contact inside the triangle"
     );
-    let expected: DVec3 = data
-        .elements
+    let (gradient_with, matrix_with) = solver.assemble(&x, &data);
+    let contacts = std::mem::take(&mut data.elements);
+    let (gradient_without, matrix_without) = solver.assemble(&x, &data);
+    let terms: Vec<_> = contacts
         .iter()
-        .map(|c| c.terms(&solver.solids, &x).gradient)
-        .sum();
-    let (with, _) = solver.assemble(&x, &data);
-    data.elements.clear();
-    let (without, _) = solver.assemble(&x, &data);
-    let added: DVec3 = with.iter().zip(&without).map(|(a, b)| *a - *b).sum();
-    assert!(expected.length() > 0.0);
-    assert!(
-        (added - expected).length() <= 1e-9 * expected.length(),
-        "vertex forces sum to {added}, point force {expected}"
-    );
+        .map(|c| c.terms(&solver.solids, &x))
+        .collect();
+    // The weight of vertex i in contact c, zero when the contact does not hold it.
+    let weight = |c: &super::super::ElementContact, i: u32| -> f64 {
+        (0..c.count)
+            .filter(|&k| c.vertices[k] == i)
+            .map(|k| c.weights[k])
+            .sum()
+    };
+    let close = |a: DVec3, b: DVec3| (a - b).length() <= 1e-9 * (a.length() + b.length());
+    for i in 0..3_u32 {
+        let expected: DVec3 = contacts
+            .iter()
+            .zip(&terms)
+            .map(|(c, t)| weight(c, i) * t.gradient)
+            .sum();
+        let added = gradient_with[i as usize] - gradient_without[i as usize];
+        assert!(
+            close(added, expected),
+            "vertex {i}: gradient {added}, expected {expected}"
+        );
+    }
+    // Column j of the added matrix is the product of the matrices' difference with a unit vector
+    // at vertex j.
+    for j in 0..3_u32 {
+        for axis in 0..3 {
+            let mut unit = vec![DVec3::ZERO; 3];
+            unit[j as usize][axis] = 1.0;
+            let mut with = vec![DVec3::ZERO; 3];
+            let mut without = vec![DVec3::ZERO; 3];
+            matrix_with.multiply(&unit, &mut with);
+            matrix_without.multiply(&unit, &mut without);
+            for i in 0..3_u32 {
+                let expected: DVec3 = contacts
+                    .iter()
+                    .zip(&terms)
+                    .map(|(c, t)| t.hessian * (weight(c, i) * weight(c, j)) * DVec3::AXES[axis])
+                    .sum();
+                let added = with[i as usize] - without[i as usize];
+                assert!(
+                    close(added, expected),
+                    "block ({i}, {j}) axis {axis}: {added}, expected {expected}"
+                );
+            }
+        }
+    }
 }

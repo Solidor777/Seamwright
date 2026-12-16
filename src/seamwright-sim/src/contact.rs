@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Contact of a cloth vertex with the placed primitives and the floor: a penalty energy on the
+//! Contact of a cloth point with the placed primitives and the floor: a penalty energy on the
 //! signed distance and a lagged smoothed Coulomb friction energy, with gradients and Hessians in SI units
-//! (metres, kilograms, seconds, newtons, joules).
+//! (metres, kilograms, seconds, newtons, joules). The point is a vertex or a point inside a mesh
+//! edge or triangle.
 //!
 //! Sources: the penalty is the one-sided quadratic of the signed distance to a target distance;
 //! its Hessian keeps the Gauss-Newton part k n nT, which is exact on flat faces and positive
-//! semi-definite on curved ones. The target is the collision thickness, except that a vertex
+//! semi-definite on curved ones. The target is the collision thickness, except that a point
 //! deeper than the thickness less `MAX_PUSH_M` at the start of a step is pushed at most
-//! `MAX_PUSH_M` farther out in that step: a vertex that starts deep inside a solid then comes out
+//! `MAX_PUSH_M` farther out in that step: a point that starts deep inside a solid then comes out
 //! at a bounded speed instead of releasing the whole penalty energy of its depth as speed, which
 //! launches the cloth. This bounds the depenetration speed in the way of a maximum
 //! depenetration velocity in rigid-body contact solvers. The friction is the lagged smoothed Coulomb potential
@@ -33,8 +34,8 @@ use crate::Fabric;
 use glam::{DMat3, DVec2, DVec3};
 use seamwright_geom::Solid;
 
-/// The contact stiffness per kilogram of vertex mass, in newtons per metre per kilogram (s^-2).
-/// A vertex at 2 m/s stops within 0.63 mm. The stiffness must also hold the load the cloth's
+/// The contact stiffness per kilogram of the mass of a vertex or of a point in an element, in
+/// newtons per metre per kilogram (s^-2). A vertex at 2 m/s stops within 0.63 mm. The stiffness must also hold the load the cloth's
 /// tension puts on a vertex at a convex edge or corner of a solid, which is not bounded by the
 /// vertex's own weight: a 500 mm cotton square draped over a 200 mm cube presses a vertex of
 /// 2.7e-5 kg at a top corner with about 0.07 N, about 250 times its weight, which this stiffness
@@ -53,11 +54,11 @@ pub(crate) const FRICTION_SMOOTHING_M_S: f64 = 1.0e-3;
 /// Millimetres per metre: the solids are in millimetres and the solver in metres.
 const MM_PER_M: f64 = 1000.0;
 
-/// The contact energy of one vertex with its derivatives.
+/// The contact energy of one vertex or one point in an element, with its derivatives.
 pub(crate) struct Penalty {
     /// Joules.
     pub(crate) energy: f64,
-    /// Newtons: the derivative of the energy with respect to the vertex position.
+    /// Newtons: the derivative of the energy with respect to the position of the vertex or point.
     pub(crate) gradient: DVec3,
     /// Newtons per metre.
     pub(crate) hessian: DMat3,
@@ -81,7 +82,7 @@ fn outer(n: DVec3) -> DMat3 {
 }
 
 /// The target distance of the penalty against each solid and then the floor for a step that
-/// starts with the vertex at `start` (metres), metres: the collision thickness `thickness_m`, or
+/// starts with the point at `start` (metres), metres: the collision thickness `thickness_m`, or
 /// the start's signed distance plus `MAX_PUSH_M` when that is smaller.
 pub(crate) fn targets(solids: &[Solid], start: DVec3, thickness_m: f64) -> Vec<f64> {
     (0..=solids.len())
@@ -101,7 +102,8 @@ pub(crate) fn target_against(
     thickness_m.min(gap(solids, index, start).0 + MAX_PUSH_M)
 }
 
-/// The penalty of a vertex of `mass_kg` at `x` (metres) against every solid and the floor: for
+/// The penalty of a vertex or a point in an element, of `mass_kg` at `x` (metres), against every
+/// solid and the floor: for
 /// each obstacle with signed distance d below its target distance t (`targets`, metres, one per
 /// obstacle), the energy k (t - d)^2 / 2 with k the contact stiffness per kilogram times the
 /// mass, summed over the obstacles.
@@ -148,7 +150,8 @@ pub(crate) fn penalty_against(
     }
 }
 
-/// The friction of one vertex against one solid it touched at the start of a step. The normal
+/// The friction of one vertex or one point in an element against one solid it touched at the start
+/// of a step. The normal
 /// force and the tangent plane are frozen at the start position (lagging), so the energy is a
 /// function of the tangential slip alone.
 pub(crate) struct Friction {
@@ -165,11 +168,11 @@ pub(crate) struct Friction {
 }
 
 impl Friction {
-    /// One friction term per obstacle (solid or floor) the vertex touches at `start` (metres):
+    /// One friction term per obstacle (solid or floor) the vertex or point touches at `start` (metres):
     /// outside the obstacle and within the fabric thickness of it. The normal force is the penalty
-    /// force k (t - d) at the start, with t the obstacle's entry in `targets` (metres). A vertex
-    /// inside a solid or below the floor gets no friction from it: it is not in contact with the surface but intersecting the solid, and
-    /// friction from the penalty force there holds the intersection in place. The vertex mass is
+    /// force k (t - d) at the start, with t the obstacle's entry in `targets` (metres). A vertex or
+    /// point inside a solid or below the floor gets no friction from it: it is not in contact with the surface but intersecting the solid, and
+    /// friction from the penalty force there holds the intersection in place. The mass is
     /// `mass_kg` and the step `step_s` seconds.
     pub(crate) fn lagged(
         solids: &[Solid],

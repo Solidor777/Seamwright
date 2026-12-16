@@ -310,23 +310,31 @@ fn feature_cases() -> Vec<(Solid, DVec3)> {
 }
 
 /// Edges as offsets in millimetres from a feature: across it, through the solid, flat above it, far
-/// from it, and along the solid's side.
-const EDGE_OFFSETS: [([f64; 3], [f64; 3]); 5] = [
+/// from it, along the solid's side, and 5 mm above the top face of a cuboid (the face lies on the
+/// plane of the feature).
+const EDGE_OFFSETS: [([f64; 3], [f64; 3]); 6] = [
     ([-30.0, 10.0, 0.0], [30.0, 10.0, 0.0]),
     ([-20.0, -20.0, -20.0], [20.0, 20.0, 20.0]),
     ([10.0, 10.0, 10.0], [60.0, 10.0, 10.0]),
     ([0.0, 60.0, 0.0], [40.0, 80.0, 0.0]),
     ([-5.0, -40.0, 0.0], [-5.0, 15.0, 0.0]),
+    ([-70.0, 5.0, -20.0], [-20.0, 5.0, -70.0]),
 ];
 
 /// Triangles as offsets in millimetres from a feature: over it, dipping 3 mm into it, tilted across
-/// it with a corner 5 mm below it, far from it, and standing on its side.
-const TRIANGLE_OFFSETS: [[[f64; 3]; 3]; 5] = [
+/// it with a corner 5 mm below it, far from it, standing on its side, and flat on the top face of
+/// a cuboid (the face lies on the plane of the feature).
+const TRIANGLE_OFFSETS: [[[f64; 3]; 3]; 6] = [
     [[-30.0, 8.0, -30.0], [30.0, 8.0, -30.0], [0.0, 8.0, 40.0]],
     [[-30.0, -3.0, -30.0], [30.0, -3.0, -30.0], [0.0, -3.0, 40.0]],
     [[-40.0, -5.0, 0.0], [40.0, -5.0, 0.0], [0.0, 30.0, 0.0]],
     [[0.0, 80.0, 0.0], [30.0, 80.0, 0.0], [0.0, 80.0, 30.0]],
     [[-30.0, -6.0, 5.0], [30.0, -6.0, 5.0], [0.0, 20.0, 5.0]],
+    [
+        [-90.0, 0.0, -90.0],
+        [-30.0, 0.0, -90.0],
+        [-60.0, 0.0, -30.0],
+    ],
 ];
 
 /// The point at `offset` millimetres from `feature` (millimetres), in metres.
@@ -367,8 +375,8 @@ fn dense_triangle(solid: &Solid, c: [DVec3; 3]) -> f64 {
 
 #[test]
 fn the_deepest_point_of_an_edge_agrees_with_dense_sampling_on_every_kind() {
-    // Pass: on 5 edges at each of the 4 kinds (across a corner or tip, through the solid, flat
-    // above it, far away, along its side) the distance at the point the search returns is within
+    // Pass: on 6 edges at each of the 4 kinds (across a corner or tip, through the solid, flat
+    // above it, far away, along its side, 5 mm above the top face of a cuboid) the distance at the point the search returns is within
     // 0.05 mm of the smallest of 2001 samples, and the point lies on the edge at that distance.
     // Measured: the largest difference is 0.025 mm.
     for (s, feature) in feature_cases() {
@@ -384,8 +392,8 @@ fn the_deepest_point_of_an_edge_agrees_with_dense_sampling_on_every_kind() {
 
 #[test]
 fn the_deepest_point_of_a_triangle_agrees_with_dense_sampling_on_every_kind() {
-    // Pass: on 5 triangles at each of the 4 kinds (over a corner or tip, dipping 3 mm into it,
-    // tilted across it, far away, on its side) the smaller of the triangle's search and its three edges'
+    // Pass: on 6 triangles at each of the 4 kinds (over a corner or tip, dipping 3 mm into it,
+    // tilted across it, far away, on its side, flat on the top face of a cuboid) the smaller of the triangle's search and its three edges'
     // searches is within 0.2 mm of the smallest of 45,451 grid points, the weights add up to 1 and are not negative.
     // Measured: the largest difference is 0.117 mm.
     for (s, feature) in feature_cases() {
@@ -405,7 +413,7 @@ fn the_shortcut_finds_the_point_the_search_finds() {
     // Pass: wherever the shortcut names an end of an edge, a corner of a triangle, or the deepest
     // point of an edge of a triangle as the element's deepest point, the search's distance is within
     // 0.05 mm (edges) or 0.2 mm (triangles) of the distance at that point. The cases are those of
-    // the search tests. Measured: 37 cases name a deepest point; the largest difference is 0.025 mm.
+    // the search tests. Measured: 51 cases name a deepest point; the largest difference is 0.025 mm.
     let mut named = 0;
     for (s, feature) in feature_cases() {
         let solids = [s];
