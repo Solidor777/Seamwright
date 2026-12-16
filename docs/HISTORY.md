@@ -221,3 +221,13 @@
 - Updated the architecture document's section on threads, the threading design's record, the roadmap and the render, scene, interface, command, simulation, scope-timer and core skills.
 - After the review of this part: the 3D view draws a set of buffers only for the document it was made from (before that, a change of document could show the shapes of the one before for a frame or more); a panic on the render thread is resumed on the window thread at the next frame, where it used to surface only at exit; the control layer's wait for the drawn input and its pictures leave one more frame, so the scene of the last change is handed over before they look; `RenderLink::latest` takes the document's number, `RenderThread::has_ended` and `View3dScene::document` are new.
 - Correction to "The solver step in tasks": the loop of the pool test is long enough for eight tasks; the pools of one and two threads split it into fewer.
+
+## 2026-12-16 — Cloth contact between vertices
+
+- Added contacts at the deepest point of every mesh edge and triangle against each solid, on top of the vertex contacts, with the same penalty and friction, in `seamwright-sim`. The points are found again at every Newton iteration; a shortcut that holds for convex solids skips most searches. No public interface, setting or file format changed.
+- Measured in Normal mode at 20 mm particle distance, sampling points inside every triangle: a 500 mm square over the 200 mm cube went from 4.96 mm inside to 1.95 mm outside, and over a cone from 9.64 mm inside to 1.88 mm outside; a 1,500 mm square over the cube, and 500 mm squares over a sphere and a capsule, rest 1.76 to 1.92 mm outside. All settle.
+- Measured step cost (scope timers, median of 6 alternating rounds on a machine with other work on it): 5.18 to 5.77 ms at 20 mm and 27.3 to 28.4 ms at 10 mm.
+- Found by the measurements and logged as open bugs: at 10 mm particle distance a Normal drape over a cube often does not settle, and the tip of a cone stays inside a fine or a large cloth.
+- Measured in a throwaway build and not built: a push remembered per contact (augmented Lagrangian). It keeps the cone out in every case measured, the large cloth included, and leaves some drapes unsettled. The design document holds the readings and the open decision.
+- Not run: the tests that open a window or use the graphics processor.
+- Updated the simulation skill and its reference on element contacts.
