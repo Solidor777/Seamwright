@@ -118,6 +118,22 @@ Other scenes with the built settings: the 1500 mm square over the cube settles a
 
 Step cost, scope timers, 1200 steps of the 500 mm square over the cube, median of 4 alternating rounds with other programs using 33 to 38 percent of the processors: from 10.4 ms with the old settings to 11.8 ms with the new at 20 mm (13 percent more), and from 52.7 to 65.9 ms at 10 mm (25 percent more). These times are nearly twice those in "Readings" for the same old settings; the cause is not known, so compare only within one run.
 
+## The cloth beside the cube's edge
+
+The owner accepts a higher rim: the window test's limit on how far the cloth over the cube top may rise went from 0.4 to 0.5 times the particle distance. The edge may no longer cut through a triangle, so the stiff triangles across it lift the cloth just inside it.
+
+500 mm square over the 200 mm cube, 16 runs with each contact: the same start positions, 20 and 30 mm, Normal and Fitting. "Top" is the highest vertex more than 20 mm inside the cube's edges, above the resting height.
+
+| | Vertices only | Vertices, edges and triangles (built) |
+|---|---|---|
+| Runs where the cube cuts into the cloth | 16, by 4.3 to 11 mm | 0, closest 1.5 to 2 mm outside |
+| Highest top at 20 mm | 6.8 mm | 9.1 mm |
+| Highest top at 30 mm | 13.8 mm | 18.1 mm |
+| Runs with a top over 0.5 times the particle distance | 0 | 4, all at 30 mm |
+| Fitting at 30 mm settled within 10 s | 8 of 8 | 5 of 8 |
+
+The window tests set the cloth down centred, where the top is 6.4 mm (Normal, 20 mm) and 13.3 mm (Fitting, 30 mm). The four runs over the limit started off the centre, so the limit does not hold for every start. The drapes that do not settle in Fitting mode are an open bug; the cause is not known.
+
 ## Accepted for now: the tip of a cone at 10 mm
 
 The owner accepts this limit for now: cloth will rarely rest on a sharp point, and the cube is what has to work. No fix is planned. The readings below are for whoever takes it up.

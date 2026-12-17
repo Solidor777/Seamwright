@@ -47,9 +47,12 @@ const FLAT_HALF_MM: f64 = 80.0;
 const FLAT_BELOW_MM: f64 = 1.5;
 
 /// How far the cloth over the cube top may rise above its resting height, as a fraction of the
-/// piece's particle distance: 8 mm at 20 mm and 12 mm at 30 mm. Measured tops above the resting
-/// height: 5.2 mm in Normal mode at 20 mm and 8.9 mm in Fitting mode at 30 mm.
-const FLAT_ABOVE_PER_PARTICLE: f64 = 0.4;
+/// piece's particle distance: 10 mm at 20 mm and 15 mm at 30 mm. The cube's edge may not cut
+/// through a triangle, so the stiff triangles across the edge lift the cloth just inside it.
+/// Measured tops above the resting height with the cloth centred on the cube: 6.4 mm in Normal
+/// mode at 20 mm and 13.3 mm in Fitting mode at 30 mm. A cloth set down off the centre can stand
+/// higher, up to 18.1 mm at 30 mm, and is not covered by this limit.
+const FLAT_ABOVE_PER_PARTICLE: f64 = 0.5;
 
 /// A shell with the 3D view in front, a cube added from the Piece menu and a square piece whose
 /// 3D rotation and position are typed in the property panel so that it lies level with its

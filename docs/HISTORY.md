@@ -247,3 +247,10 @@
 - On a developer machine `scripts/limited-cargo.mjs` waits until the machine is 80 percent idle for 10 seconds before the timing tests. After 10 minutes it fails without running them, so the push check stays red.
 - The set-up that the six run-every-command tests share waits up to 60 seconds for the cloth, where it was 10.
 - The design is `docs/superpowers/specs/2026-12-17-timing-test-split-design.md`. Updated the project rules, the architecture document's testing rules, and the core and simulation skills.
+
+## 2026-12-17 — The cloth beside a cube's edge
+
+- The first run of the window tests with the edge and triangle contacts failed one: a 30 mm cloth in Fitting mode stood 13.3 mm above its resting height over the cube top, where the limit was 12 mm. The contacts hold the stiff triangles off the cube's edge, which lifts the cloth just inside it. The owner accepts the higher rim; the limit is 0.5 times the particle distance, where it was 0.4.
+- Measured over 16 drapes with each contact: the cube cut into the cloth in 16 with vertex contacts and in none with the built ones; the highest top over the cube went from 6.8 to 9.1 mm at 20 mm particle distance and from 13.8 to 18.1 mm at 30 mm.
+- Found by the measurements and logged as an open bug: 3 of 8 Fitting drapes at 30 mm do not settle within 10 s.
+- Updated the cloth contact design and the simulation skill's reference on element contacts.
