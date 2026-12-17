@@ -118,7 +118,9 @@ Other scenes with the built settings: the 1500 mm square over the cube settles a
 
 Step cost, scope timers, 1200 steps of the 500 mm square over the cube, median of 4 alternating rounds with other programs using 33 to 38 percent of the processors: from 10.4 ms with the old settings to 11.8 ms with the new at 20 mm (13 percent more), and from 52.7 to 65.9 ms at 10 mm (25 percent more). These times are nearly twice those in "Readings" for the same old settings; the cause is not known, so compare only within one run.
 
-## Open: the tip of a cone at 10 mm
+## Accepted for now: the tip of a cone at 10 mm
+
+The owner accepts this limit for now: cloth will rarely rest on a sharp point, and the cube is what has to work. No fix is planned. The readings below are for whoever takes it up.
 
 The stiffness of a contact is 1e7 per second squared times the mass at its point, and a step pushes at most 1 mm. One vertex at 10 mm then holds about 0.1 N, where the 500 mm square weighs 0.29 N, so the tip sinks in until enough contacts share the load. At 20 mm a vertex has 4 times the mass and holds 4 times as much.
 
