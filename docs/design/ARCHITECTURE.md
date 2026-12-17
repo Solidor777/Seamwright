@@ -184,6 +184,7 @@ Each crate is added at the task that first needs it. No other dependency is adde
 - File formats have round-trip tests and malformed-input tests.
 - The solver has analytic checks (energy derivatives against finite differences) and standard scenes (hanging sheet, cantilever bend, drape over a sphere) compared with reference results.
 - Interface tests drive the real application state through the interface test harness. An end-to-end test sends its clicks, drags and keys through the control layer.
+- Tests that a short limit in real time can fail are named `timed_` and run last, one at a time, on a quiet machine.
 - Tests use synthetic data only.
 
 ## 16. Open choices

@@ -367,7 +367,7 @@ fn frame_rows(text: &str) -> Vec<Vec<f64>> {
 }
 
 #[test]
-fn the_header_states_a_scope_cost() {
+fn timed_the_header_states_a_scope_cost() {
     let text = crate::start(only(&[])).finish().unwrap();
     let cost: u64 = header_value(&text, "scope cost")
         .strip_suffix(" ns")
@@ -381,7 +381,7 @@ fn the_header_states_a_scope_cost() {
 }
 
 #[test]
-fn the_budget_drops_the_spans_of_the_fastest_frames_first() {
+fn timed_the_budget_drops_the_spans_of_the_fastest_frames_first() {
     crate::group!(BUDGET, "t_budget");
     let session = crate::start(SessionConfig {
         span_budget: 40,

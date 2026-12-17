@@ -171,7 +171,7 @@ fn a_cube_in_front_of_a_piece_is_picked_first() {
 /// With Simulate on, the cloth is drawn from the positions of the snapshot the view read
 /// themselves, not from a copy of them, and those positions are not the flat ones.
 #[test]
-fn a_running_piece_is_drawn_from_the_snapshots_positions() {
+fn timed_a_running_piece_is_drawn_from_the_snapshots_positions() {
     let mut shell = shell_with_piece();
     let flat = drawn_cloths(&shell)[0].positions().to_vec();
     shell.run(CMD_SIMULATE, ParamValues::new());

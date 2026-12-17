@@ -102,7 +102,7 @@ fn stored_positions(shell: &Shell) -> Vec<DVec3> {
 
 /// A piece with a stored drape moves with the gizmo and its drape moves by the same offset.
 #[test]
-fn a_draped_piece_keeps_its_drape_when_moved() {
+fn timed_a_draped_piece_keeps_its_drape_when_moved() {
     let (mut shell, piece, ..) = piece_shell();
     shell.run(CMD_SIMULATE, ParamValues::new());
     let bound = Instant::now() + Duration::from_secs(WAIT_BOUND_S);

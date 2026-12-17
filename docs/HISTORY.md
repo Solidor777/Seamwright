@@ -240,3 +240,10 @@
 - Correction to "Cloth contact between vertices": the 10 mm drapes named there as not settling were stopped at 1,800 steps. One of them, run longer, settles at step 2,025.
 - Not run: the tests that open a window or use the graphics processor.
 - Updated the simulation skill and its reference on element contacts.
+
+## 2026-12-17 — Timing tests run apart on a quiet machine
+
+- 58 tests that depend on real time are named `timed_`: a limit of 10 seconds or less can fail them, or they compare real times that close together. Every push check and CI run takes the other tests first, then these one at a time, in both builds.
+- On a developer machine `scripts/limited-cargo.mjs` waits until the machine is 80 percent idle for 10 seconds before the timing tests. After 10 minutes it fails without running them, so the push check stays red.
+- The set-up that the six run-every-command tests share waits up to 60 seconds for the cloth, where it was 10.
+- The design is `docs/superpowers/specs/2026-12-17-timing-test-split-design.md`. Updated the project rules, the architecture document's testing rules, and the core and simulation skills.

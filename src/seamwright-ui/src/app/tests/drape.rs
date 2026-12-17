@@ -187,7 +187,7 @@ fn shown_icon(shell: &Shell) -> Option<Icon> {
 /// A click on Simulate turns it on and the cloth falls: the lowest drawn vertex drops at least
 /// 20 mm within the bound.
 #[test]
-fn clicking_simulate_makes_the_cloth_fall() {
+fn timed_clicking_simulate_makes_the_cloth_fall() {
     let (mut shell, _dialogs, _piece) = big_scene();
     let start = lowest(&drawn(&shell));
     click_simulate(&mut shell);
@@ -200,7 +200,7 @@ fn clicking_simulate_makes_the_cloth_fall() {
 
 /// Turning Simulate off again stores the drape as one undo step.
 #[test]
-fn clicking_simulate_again_records_one_undo_step() {
+fn timed_clicking_simulate_again_records_one_undo_step() {
     let (mut shell, _dialogs, _piece) = big_scene();
     let steps = undo_len(&shell);
     click_simulate(&mut shell);
@@ -237,7 +237,7 @@ fn typing_a_3d_position_in_the_property_panel_moves_the_piece() {
 /// one undo step, Simulate stays on and the cloth the run draws next is where it was, to within
 /// 5 mm.
 #[test]
-fn moving_a_piece_in_the_2d_view_while_simulating_keeps_it_running_and_still() {
+fn timed_moving_a_piece_in_the_2d_view_while_simulating_keeps_it_running_and_still() {
     let (mut shell, _dialogs, piece) = scene(SMALL_MM, SMALL_HEIGHT_MM);
     click_simulate(&mut shell);
     wait_until(&mut shell, "the cloth to settle", |shell| {
@@ -271,7 +271,7 @@ fn moving_a_piece_in_the_2d_view_while_simulating_keeps_it_running_and_still() {
 /// Dragging a corner in the 2D view while Simulate is on is a 2D edit: Simulate turns off and no
 /// run is left.
 #[test]
-fn editing_a_corner_while_simulating_turns_simulate_off() {
+fn timed_editing_a_corner_while_simulating_turns_simulate_off() {
     let (mut shell, _dialogs, _piece) = scene(SMALL_MM, SMALL_HEIGHT_MM);
     click_simulate(&mut shell);
     wait_for_steps(&mut shell, 1);
@@ -286,7 +286,7 @@ fn editing_a_corner_while_simulating_turns_simulate_off() {
 
 /// With the resume preference on, the same 2D edit turns Simulate back on.
 #[test]
-fn the_resume_preference_turns_simulate_back_on_after_a_2d_edit() {
+fn timed_the_resume_preference_turns_simulate_back_on_after_a_2d_edit() {
     let (mut shell, _dialogs, _piece) = scene(SMALL_MM, SMALL_HEIGHT_MM);
     shell.click("Edit");
     shell.click("Preferences…");
@@ -310,7 +310,7 @@ fn the_resume_preference_turns_simulate_back_on_after_a_2d_edit() {
 /// Ctrl+Z while Simulate is on turns it off and returns the flat cloth; Ctrl+Shift+Z brings
 /// the drape back.
 #[test]
-fn undo_while_simulating_returns_the_cloth_and_turns_simulate_off() {
+fn timed_undo_while_simulating_returns_the_cloth_and_turns_simulate_off() {
     let (mut shell, _dialogs, _piece) = big_scene();
     click_simulate(&mut shell);
     wait_for_steps(&mut shell, 48);
@@ -327,7 +327,7 @@ fn undo_while_simulating_returns_the_cloth_and_turns_simulate_off() {
 
 /// The Redo button is enabled after an undo and disabled while Simulate is on.
 #[test]
-fn redo_is_disabled_while_simulating() {
+fn timed_redo_is_disabled_while_simulating() {
     let (mut shell, _dialogs, _piece) = big_scene();
     click_simulate(&mut shell);
     wait_for_steps(&mut shell, 24);
@@ -342,7 +342,7 @@ fn redo_is_disabled_while_simulating() {
 /// Save As while Simulate is on writes the drape and leaves the run going; the file opens in a
 /// new window with the drape in it.
 #[test]
-fn saving_while_simulating_saves_the_drape_and_keeps_running() {
+fn timed_saving_while_simulating_saves_the_drape_and_keeps_running() {
     let (mut shell, dialogs, _piece) = big_scene();
     click_simulate(&mut shell);
     let seen = wait_for_steps(&mut shell, 48).steps;
@@ -363,7 +363,7 @@ fn saving_while_simulating_saves_the_drape_and_keeps_running() {
 /// Closing a saved document while Simulate is on stores the drape, which is an unsaved change,
 /// so the close dialog shows.
 #[test]
-fn closing_a_document_while_simulating_asks_to_save_the_drape() {
+fn timed_closing_a_document_while_simulating_asks_to_save_the_drape() {
     let (mut shell, dialogs, _piece) = big_scene();
     let path = shell.root().join("scene.seamwright");
     dialogs.answer_save(Some(path));
@@ -380,7 +380,7 @@ fn closing_a_document_while_simulating_asks_to_save_the_drape() {
 /// Quitting a saved document while Simulate is on asks first, and Save All writes the drape to
 /// the file before the program quits.
 #[test]
-fn quitting_while_simulating_asks_to_save_the_drape() {
+fn timed_quitting_while_simulating_asks_to_save_the_drape() {
     let (mut shell, dialogs, _piece) = big_scene();
     let path = shell.root().join("scene.seamwright");
     dialogs.answer_save(Some(path.clone()));
@@ -404,7 +404,7 @@ fn quitting_while_simulating_asks_to_save_the_drape() {
 /// The window's close button asks about a running drape as Quit does, and Cancel keeps the
 /// program open.
 #[test]
-fn closing_the_window_while_simulating_asks_to_save_the_drape() {
+fn timed_closing_the_window_while_simulating_asks_to_save_the_drape() {
     let (mut shell, dialogs, _piece) = big_scene();
     let path = shell.root().join("scene.seamwright");
     dialogs.answer_save(Some(path));
@@ -421,7 +421,7 @@ fn closing_the_window_while_simulating_asks_to_save_the_drape() {
 
 /// Reset Cloth while Simulate is on stores the flat cloth and the run goes on.
 #[test]
-fn reset_while_simulating_puts_the_piece_flat_and_keeps_running() {
+fn timed_reset_while_simulating_puts_the_piece_flat_and_keeps_running() {
     let (mut shell, _dialogs, piece) = big_scene();
     click_simulate(&mut shell);
     wait_for_steps(&mut shell, 48);
@@ -442,7 +442,7 @@ fn reset_while_simulating_puts_the_piece_flat_and_keeps_running() {
 
 /// While the cloth runs, thirty frames each return within 500 ms.
 #[test]
-fn the_interface_keeps_drawing_frames_while_simulating() {
+fn timed_the_interface_keeps_drawing_frames_while_simulating() {
     let (mut shell, _dialogs, _piece) = big_scene();
     click_simulate(&mut shell);
     for frame in 0..30 {
@@ -459,7 +459,7 @@ fn the_interface_keeps_drawing_frames_while_simulating() {
 
 /// Picking Animation from the pop-up makes the run take half-size steps.
 #[test]
-fn holding_simulate_and_picking_animation_runs_at_half_the_time_step() {
+fn timed_holding_simulate_and_picking_animation_runs_at_half_the_time_step() {
     let (mut shell, _dialogs, _piece) = big_scene();
     hold_simulate(&mut shell);
     shell.click("Animation");
@@ -477,7 +477,7 @@ fn holding_simulate_and_picking_animation_runs_at_half_the_time_step() {
 
 /// Picking Fitting while Simulate is on keeps the run on and records no undo step.
 #[test]
-fn picking_fitting_while_simulating_keeps_the_run_on() {
+fn timed_picking_fitting_while_simulating_keeps_the_run_on() {
     let (mut shell, _dialogs, _piece) = big_scene();
     click_simulate(&mut shell);
     wait_for_steps(&mut shell, 1);
@@ -521,7 +521,7 @@ fn typing_a_particle_distance_re_meshes_the_piece() {
 /// A particle distance typed while Simulate is on turns it off and leaves the piece flat at its
 /// placement.
 #[test]
-fn typing_a_particle_distance_while_simulating_turns_simulate_off() {
+fn timed_typing_a_particle_distance_while_simulating_turns_simulate_off() {
     let (mut shell, _dialogs, _piece) = big_scene();
     click_simulate(&mut shell);
     wait_for_steps(&mut shell, 24);

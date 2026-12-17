@@ -120,7 +120,7 @@ fn snapshot_with_steps(shell: &mut Shell) -> std::sync::Arc<Snapshot> {
 /// Pressing on a vertex of the hanging cloth and moving the pointer 80 points to the right pulls
 /// that vertex toward the pointer: within the bound its x grows by at least 20 millimetres.
 #[test]
-fn dragging_cloth_pulls_the_grabbed_vertex_toward_the_pointer() {
+fn timed_dragging_cloth_pulls_the_grabbed_vertex_toward_the_pointer() {
     let mut shell = hanging_shell();
     let before = snapshot_with_steps(&mut shell);
     let vertex = before.pieces[0]
@@ -158,7 +158,7 @@ fn dragging_cloth_pulls_the_grabbed_vertex_toward_the_pointer() {
 /// A press and a drag on cloth begin a grab, and its release lets go; none of it adds an undo
 /// step.
 #[test]
-fn a_grab_records_no_undo_step_and_the_release_lets_go() {
+fn timed_a_grab_records_no_undo_step_and_the_release_lets_go() {
     let mut shell = hanging_shell();
     snapshot_with_steps(&mut shell);
     let steps_before = undo_len(&shell);
@@ -175,7 +175,7 @@ fn a_grab_records_no_undo_step_and_the_release_lets_go() {
 
 /// Escape during a grab lets the cloth go while the button is still down.
 #[test]
-fn escape_lets_go_of_a_grab() {
+fn timed_escape_lets_go_of_a_grab() {
     let mut shell = hanging_shell();
     snapshot_with_steps(&mut shell);
     let from = shell.view3d_point(GRAB_TARGET);
@@ -190,7 +190,7 @@ fn escape_lets_go_of_a_grab() {
 /// A sphere between the camera and the cloth blocks a grab at the pixel it covers; the same press
 /// without the sphere grabs.
 #[test]
-fn a_primitive_in_front_of_the_cloth_blocks_the_grab() {
+fn timed_a_primitive_in_front_of_the_cloth_blocks_the_grab() {
     for blocker in [false, true] {
         let mut shell = hanging_shell_with(blocker);
         snapshot_with_steps(&mut shell);
@@ -205,7 +205,7 @@ fn a_primitive_in_front_of_the_cloth_blocks_the_grab() {
 /// With the Transform tool on and a piece selected the gizmo is drawn; while Simulate runs it is
 /// not, and it returns when the run ends.
 #[test]
-fn the_gizmo_is_hidden_while_simulating() {
+fn timed_the_gizmo_is_hidden_while_simulating() {
     let mut shell = shell_with_piece();
     let piece = the_piece(&shell);
     shell.select(&[piece]);

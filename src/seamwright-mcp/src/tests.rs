@@ -372,7 +372,7 @@ fn a_taken_port_moves_to_the_next_and_ten_taken_ports_are_named() {
 }
 
 #[test]
-fn a_connection_closed_during_a_call_releases_what_was_held() {
+fn timed_a_connection_closed_during_a_call_releases_what_was_held() {
     let (handle, queue) = control_channel();
     let mut server = McpServer::new();
     let address = server.start_in(KEY, handle, 47720, 47729).expect("free");
@@ -398,7 +398,7 @@ fn a_connection_closed_during_a_call_releases_what_was_held() {
 }
 
 #[test]
-fn a_call_answered_after_its_connection_closed_releases_again() {
+fn timed_a_call_answered_after_its_connection_closed_releases_again() {
     let (handle, queue) = control_channel();
     let mut server = McpServer::new();
     let address = server.start_in(KEY, handle, 47760, 47769).expect("free");
@@ -440,7 +440,7 @@ fn a_connection_that_ends_after_its_answer_releases_nothing() {
 }
 
 #[test]
-fn stopping_frees_the_port_and_ends_a_running_call() {
+fn timed_stopping_frees_the_port_and_ends_a_running_call() {
     let (handle, queue) = control_channel();
     let mut server = McpServer::new();
     let address = server.start_in(KEY, handle, 47740, 47749).expect("free");
@@ -481,7 +481,7 @@ fn keys_are_sixty_four_hex_digits_and_differ() {
 }
 
 #[test]
-fn the_last_call_is_the_current_time_while_one_runs() {
+fn timed_the_last_call_is_the_current_time_while_one_runs() {
     let (handle, queue) = control_channel();
     let mut server = McpServer::new();
     let address = server.start_in(KEY, handle, 47750, 47759).expect("free");
@@ -560,7 +560,7 @@ fn closed_within_five_seconds(stream: &mut TcpStream) -> (bool, Duration) {
 }
 
 #[test]
-fn the_sixty_fifth_connection_is_closed_and_the_others_go_on_working() {
+fn timed_the_sixty_fifth_connection_is_closed_and_the_others_go_on_working() {
     let (_server, address, _interface) = started(47800, 47809);
     let mut held: Vec<TcpStream> = (0..64)
         .map(|_| TcpStream::connect(address).expect("the server listens"))
@@ -584,7 +584,7 @@ fn the_sixty_fifth_connection_is_closed_and_the_others_go_on_working() {
 }
 
 #[test]
-fn a_connection_that_sends_nothing_is_closed_after_the_idle_time() {
+fn timed_a_connection_that_sends_nothing_is_closed_after_the_idle_time() {
     let (handle, queue) = control_channel();
     let mut server = McpServer::new();
     let limits = Limits {
@@ -601,7 +601,7 @@ fn a_connection_that_sends_nothing_is_closed_after_the_idle_time() {
 }
 
 #[test]
-fn a_call_that_runs_longer_than_the_idle_time_is_not_cut_off() {
+fn timed_a_call_that_runs_longer_than_the_idle_time_is_not_cut_off() {
     let (handle, queue) = control_channel();
     let mut server = McpServer::new();
     let limits = Limits {

@@ -3,7 +3,7 @@ import { test, expect } from "vitest";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { computeLimit, idleProcessors, limitEnv, localCommand } from "./limited-cargo.mjs";
+import { computeLimit, idleProcessors, limitEnv, localCommand, runsTimedTests, waitForQuiet } from "./limited-cargo.mjs";
 
 const SCRIPT = resolve(fileURLToPath(import.meta.url), "..", "limited-cargo.mjs");
 
@@ -58,6 +58,38 @@ test("a cargo gate command goes through the script on a developer machine and ru
   expect(localCommand("cargo test --all", {})).toBe("node scripts/limited-cargo.mjs cargo test --all");
   expect(localCommand("cargo test --all", { CI: "true" })).toBe("cargo test --all");
   expect(localCommand("pnpm lint:comments", {})).toBe("pnpm lint:comments");
+});
+
+test("only a cargo test command with the timed_ filter waits for a quiet machine", () => {
+  expect(runsTimedTests(["test", "--all", "--tests", "timed_", "--", "--test-threads=1"])).toBe(true);
+  expect(runsTimedTests(["test", "--all", "--", "--skip", "timed_"])).toBe(false);
+  expect(runsTimedTests(["test", "--all"])).toBe(false);
+  expect(runsTimedTests(["build", "timed_"])).toBe(false);
+});
+
+/** A reader of the idle share that gives `shares` in order, then its last one for ever, and counts its reads. */
+const reader = (...shares) => {
+  const read = async () => shares[Math.min(read.count++, shares.length - 1)];
+  read.count = 0;
+  return read;
+};
+
+test("a machine at 80 percent idle is quiet after ten one-second readings", async () => {
+  const read = reader(0.8);
+  expect((await waitForQuiet(read)).quiet).toBe(true);
+  expect(read.count).toBe(10);
+});
+
+test("one busy second starts the ten seconds again", async () => {
+  const read = reader(...Array(9).fill(0.95), 0.79, 0.95);
+  expect((await waitForQuiet(read)).quiet).toBe(true);
+  expect(read.count).toBe(20);
+});
+
+test("a machine that stays busy is given up on after ten minutes, with its last reading", async () => {
+  const read = reader(0.5);
+  expect(await waitForQuiet(read)).toEqual({ quiet: false, share: 0.5 });
+  expect(read.count).toBe(600);
 });
 
 test("the command's exit code and the chosen limit reach the caller", () => {

@@ -146,7 +146,13 @@ tier = "push"
 [[gate]]
 workflow = "ci.yml"
 job = "rust"
-command = "cargo test --all"
+command = "cargo test --all -- --skip timed_"
+tier = "push"
+
+[[gate]]
+workflow = "ci.yml"
+job = "rust"
+command = "cargo test --all --tests timed_ -- --test-threads=1"
 tier = "push"
 
 [[gate]]
@@ -209,5 +215,11 @@ tier = "push"
 [[gate]]
 workflow = "ci.yml"
 job = "rust-profile"
-command = "cargo test --all --features seamwright/profile"
+command = "cargo test --all --features seamwright/profile -- --skip timed_"
+tier = "push"
+
+[[gate]]
+workflow = "ci.yml"
+job = "rust-profile"
+command = "cargo test --all --tests --features seamwright/profile timed_ -- --test-threads=1"
 tier = "push"

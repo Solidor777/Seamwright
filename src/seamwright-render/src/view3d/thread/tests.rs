@@ -83,7 +83,7 @@ fn a_newer_scene_replaces_one_not_yet_taken() {
 /// The thread prepares the scene handed over into a set that holds the scene's numbers,
 /// publishes it and asks for a repaint.
 #[test]
-fn the_render_thread_publishes_the_scene_handed_over() {
+fn timed_the_render_thread_publishes_the_scene_handed_over() {
     let (device, queue) = gpu_device();
     let repaints = Arc::new(AtomicUsize::new(0));
     let count = Arc::clone(&repaints);
@@ -120,7 +120,7 @@ fn dropping_the_render_thread_ends_it() {
 /// The newest set is given only for the document its scene shows, so a view that changed to
 /// another document does not draw the shapes of the one before.
 #[test]
-fn a_set_is_given_only_for_the_document_it_was_made_from() {
+fn timed_a_set_is_given_only_for_the_document_it_was_made_from() {
     let (device, queue) = gpu_device();
     let thread = RenderThread::start(device, queue, Arc::new(|| {}));
     let link = thread.link();
@@ -133,7 +133,7 @@ fn a_set_is_given_only_for_the_document_it_was_made_from() {
 /// A scene the thread cannot prepare (a triangle names a vertex that does not exist) ends the
 /// thread; the link's owner can see that, and dropping the thread resumes its panic.
 #[test]
-fn a_panic_on_the_render_thread_is_seen_and_resumed() {
+fn timed_a_panic_on_the_render_thread_is_seen_and_resumed() {
     let (device, queue) = gpu_device();
     let thread = RenderThread::start(device, queue, Arc::new(|| {}));
     assert!(!thread.has_ended());

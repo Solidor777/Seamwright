@@ -95,7 +95,7 @@ fn the_first_snapshot_holds_the_start_positions() {
 }
 
 #[test]
-fn the_worker_steps_at_real_time_pace() {
+fn timed_the_worker_steps_at_real_time_pace() {
     let (scene, _) = square(|p| p.y == 0.0);
     let begun = Instant::now();
     let worker = Worker::start(scene, SolverSettings::NORMAL);
@@ -113,7 +113,7 @@ fn the_worker_steps_at_real_time_pace() {
 }
 
 #[test]
-fn a_settled_run_stops_stepping() {
+fn timed_a_settled_run_stops_stepping() {
     let (scene, _) = square(|_| true);
     let worker = Worker::start(scene, SolverSettings::NORMAL);
     let settled = wait_for(&worker, |s| s.settled);

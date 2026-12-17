@@ -238,7 +238,7 @@ fn a_right_click_on_a_piece_selects_it_and_offers_reset_cloth() {
 
 /// Reset Cloth from the menu puts a draped piece back to flat at its placement.
 #[test]
-fn reset_cloth_from_the_menu_flattens_a_draped_piece() {
+fn timed_reset_cloth_from_the_menu_flattens_a_draped_piece() {
     let mut shell = shell_with_piece();
     let flat = drawn_cloths(&shell)[0].positions().to_vec();
     shell.run_command(CMD_SIMULATE);

@@ -381,7 +381,7 @@ fn a_server_that_cannot_start_says_why_and_stays_off() {
 
 /// The status bar adds the caller note for 30 seconds after the last call.
 #[test]
-fn a_caller_shows_in_the_status_bar_for_thirty_seconds() {
+fn timed_a_caller_shows_in_the_status_bar_for_thirty_seconds() {
     let record = Record::default();
     let mut shell = shell_with(Recording::new(&record));
     shell.click("Allow remote control");

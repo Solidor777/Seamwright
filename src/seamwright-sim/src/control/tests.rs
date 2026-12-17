@@ -173,7 +173,7 @@ fn move_cube(session: &mut Session, cube: ObjectId, x: f64, gesture: Option<Gest
 }
 
 #[test]
-fn simulate_on_starts_a_run_and_off_writes_one_undo_step() {
+fn timed_simulate_on_starts_a_run_and_off_writes_one_undo_step() {
     let mut s = scene();
     let original = snapshot(&s.session);
     let flat_before = flat(&s.session, s.piece);
@@ -204,7 +204,7 @@ fn simulate_on_starts_a_run_and_off_writes_one_undo_step() {
 }
 
 #[test]
-fn simulate_off_with_every_vertex_pinned_records_one_step_with_the_cloth_at_its_pins() {
+fn timed_simulate_off_with_every_vertex_pinned_records_one_step_with_the_cloth_at_its_pins() {
     let control = SimControl::new();
     let mut session = sim_session(&control);
     let piece = add_rectangle(&mut session, 40.0, 40.0);
@@ -245,7 +245,7 @@ fn simulate_off_with_every_vertex_pinned_records_one_step_with_the_cloth_at_its_
 }
 
 #[test]
-fn an_edit_while_running_records_the_run_first_and_the_run_continues() {
+fn timed_an_edit_while_running_records_the_run_first_and_the_run_continues() {
     let mut s = scene();
     let steps = undo_len(&s.session);
     run(&mut s.session, CMD_SIMULATE, &[]);
@@ -259,7 +259,7 @@ fn an_edit_while_running_records_the_run_first_and_the_run_continues() {
 }
 
 #[test]
-fn a_2d_edit_while_running_turns_simulate_off() {
+fn timed_a_2d_edit_while_running_turns_simulate_off() {
     let mut s = scene();
     select(&mut s.session, &[s.piece]);
     run(&mut s.session, CMD_SIMULATE, &[]);
@@ -282,7 +282,7 @@ fn a_2d_edit_while_running_turns_simulate_off() {
 }
 
 #[test]
-fn a_2d_edit_with_the_preference_resumes_the_run() {
+fn timed_a_2d_edit_with_the_preference_resumes_the_run() {
     let mut s = scene();
     select(&mut s.session, &[s.piece]);
     run(&mut s.session, CMD_SIMULATE, &[]);
@@ -299,7 +299,7 @@ fn a_2d_edit_with_the_preference_resumes_the_run() {
 }
 
 #[test]
-fn a_rigid_2d_move_while_running_keeps_the_run() {
+fn timed_a_rigid_2d_move_while_running_keeps_the_run() {
     let mut s = scene();
     select(&mut s.session, &[s.piece]);
     run(&mut s.session, CMD_SIMULATE, &[]);
@@ -317,7 +317,7 @@ fn a_rigid_2d_move_while_running_keeps_the_run() {
 }
 
 #[test]
-fn undo_while_running_returns_the_cloth_and_turns_simulate_off() {
+fn timed_undo_while_running_returns_the_cloth_and_turns_simulate_off() {
     let mut s = scene();
     let original = snapshot(&s.session);
     run(&mut s.session, CMD_SIMULATE, &[]);
@@ -351,7 +351,7 @@ fn redo_is_disabled_while_running() {
 }
 
 #[test]
-fn saving_while_running_records_the_run_and_the_run_continues() {
+fn timed_saving_while_running_records_the_run_and_the_run_continues() {
     let mut s = scene();
     let folder = scratch();
     let steps = undo_len(&s.session);
@@ -367,7 +367,7 @@ fn saving_while_running_records_the_run_and_the_run_continues() {
 }
 
 #[test]
-fn reset_while_running_puts_the_piece_flat_and_the_run_continues() {
+fn timed_reset_while_running_puts_the_piece_flat_and_the_run_continues() {
     let mut s = scene();
     run(&mut s.session, CMD_SIMULATE, &[]);
     wait_steps(&s.control, s.handle, 24);
@@ -381,7 +381,7 @@ fn reset_while_running_puts_the_piece_flat_and_the_run_continues() {
 }
 
 #[test]
-fn a_closed_document_stops_its_worker() {
+fn timed_a_closed_document_stops_its_worker() {
     let mut s = scene();
     run(&mut s.session, CMD_SIMULATE, &[]);
     wait_steps(&s.control, s.handle, 24);
@@ -406,7 +406,7 @@ fn simulate_is_disabled_without_a_piece() {
 }
 
 #[test]
-fn a_document_opens_with_simulate_off() {
+fn timed_a_document_opens_with_simulate_off() {
     let mut s = scene();
     let folder = scratch();
     run(&mut s.session, CMD_SIMULATE, &[]);
@@ -426,7 +426,7 @@ fn a_document_opens_with_simulate_off() {
 }
 
 #[test]
-fn cancelling_a_drag_while_running_keeps_simulate_on() {
+fn timed_cancelling_a_drag_while_running_keeps_simulate_on() {
     let mut s = scene();
     run(&mut s.session, CMD_SIMULATE, &[]);
     wait_steps(&s.control, s.handle, 24);
@@ -447,7 +447,7 @@ fn cancelling_a_drag_while_running_keeps_simulate_on() {
 }
 
 #[test]
-fn a_command_after_a_cancelled_drag_does_not_write_the_old_run() {
+fn timed_a_command_after_a_cancelled_drag_does_not_write_the_old_run() {
     let mut s = scene();
     run(&mut s.session, CMD_SIMULATE, &[]);
     wait_steps(&s.control, s.handle, 24);
@@ -498,7 +498,7 @@ fn set_particle_distance(session: &mut Session, piece: ObjectId, mm: f64) {
 }
 
 #[test]
-fn changing_the_particle_distance_while_running_turns_simulate_off() {
+fn timed_changing_the_particle_distance_while_running_turns_simulate_off() {
     let mut s = scene();
     run(&mut s.session, CMD_SIMULATE, &[]);
     wait_steps(&s.control, s.handle, 24);
@@ -510,7 +510,7 @@ fn changing_the_particle_distance_while_running_turns_simulate_off() {
 }
 
 #[test]
-fn changing_the_particle_distance_with_the_preference_restarts_on_the_new_mesh() {
+fn timed_changing_the_particle_distance_with_the_preference_restarts_on_the_new_mesh() {
     let mut s = scene();
     run(&mut s.session, CMD_SIMULATE, &[]);
     wait_steps(&s.control, s.handle, 24);
@@ -541,7 +541,7 @@ fn wait_after(
 }
 
 #[test]
-fn a_run_starts_in_the_chosen_mode() {
+fn timed_a_run_starts_in_the_chosen_mode() {
     let mut s = scene();
     s.control.set_mode(SimMode::Animation);
     run(&mut s.session, CMD_SIMULATE, &[]);
@@ -551,7 +551,7 @@ fn a_run_starts_in_the_chosen_mode() {
 }
 
 #[test]
-fn changing_the_mode_while_running_keeps_the_run_and_its_new_time_step_applies() {
+fn timed_changing_the_mode_while_running_keeps_the_run_and_its_new_time_step_applies() {
     let mut s = scene();
     s.control.set_mode(SimMode::Animation);
     run(&mut s.session, CMD_SIMULATE, &[]);
@@ -569,7 +569,7 @@ fn changing_the_mode_while_running_keeps_the_run_and_its_new_time_step_applies()
 }
 
 #[test]
-fn a_restart_after_an_edit_keeps_the_mode() {
+fn timed_a_restart_after_an_edit_keeps_the_mode() {
     let mut s = scene();
     s.control.set_mode(SimMode::Animation);
     run(&mut s.session, CMD_SIMULATE, &[]);

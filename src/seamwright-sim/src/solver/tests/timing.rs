@@ -35,8 +35,8 @@ fn mean_step_ms(settings: SolverSettings) -> (usize, f64) {
 }
 
 #[test]
-#[ignore = "release-build timing check: cargo test --release -p seamwright-sim -- --ignored normal_mode_steps_at_least_twice_as_fast --nocapture"]
-fn normal_mode_steps_at_least_twice_as_fast_as_fitting() {
+#[ignore = "release-build timing check: cargo test --release -p seamwright-sim -- --ignored timed_normal_mode_steps_at_least_twice_as_fast --nocapture"]
+fn timed_normal_mode_steps_at_least_twice_as_fast_as_fitting() {
     if cfg!(debug_assertions) {
         panic!("the check measures release code only");
     }

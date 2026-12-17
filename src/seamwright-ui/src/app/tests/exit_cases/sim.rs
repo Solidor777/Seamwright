@@ -18,7 +18,7 @@ use super::{Before, Case};
 use crate::fixtures::{FakeDialogs, Shell};
 
 /// The longest a setup waits for the worker, seconds.
-const WAIT_BOUND_S: u64 = 10;
+const WAIT_BOUND_S: u64 = 60;
 
 /// The number of steps a run takes before a setup stops it, so the cloth has moved.
 const WAIT_STEPS: u64 = 24;
