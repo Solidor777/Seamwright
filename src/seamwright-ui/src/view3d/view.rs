@@ -2,7 +2,7 @@
 //! The 3D view panel view: it builds the solids, cloths and pins of the active document, draws
 //! them with the transform gizmo, turns a primary click into a selection (or, with the pin tool
 //! on, into a pin selected, started or finished) and a drag on a gizmo handle into transform runs. While the
-//! document runs, a press on cloth with Move, Rotate or Scale active grabs a vertex of it. A secondary click
+//! document runs, a press on cloth with Move, Rotate, Scale or Transform active grabs a vertex of it. A secondary click
 //! that stays within `CLICK_SLOP_POINTS` opens a context menu on the object under it, locked ones
 //! included. Locked primitives and locked pieces are skipped by primary clicks and by the gizmo.
 //! The gizmo also moves and turns selected pieces, which count as the box of their drawn cloth.
@@ -248,7 +248,7 @@ pub(super) struct View3dView {
     /// Whether the primary button went down on a gizmo handle or on cloth, or a box became real,
     /// and is still down, so its release is not a click.
     grabbed: bool,
-    /// Whether the active document runs: Move, Rotate and Scale grab cloth then and show no gizmo.
+    /// Whether the active document runs: Move, Rotate, Scale and Transform grab cloth then and show no gizmo.
     running: bool,
     /// The cloth grab that runs, with the index of its piece in the run's snapshot.
     grab: Option<(GrabDrag, usize)>,
@@ -878,7 +878,7 @@ impl View3dView {
         Some(after_box(&built.key.selection, &ids, add))
     }
 
-    /// Runs the grab of the Move, Rotate and Scale tools while the document runs: a press at `press` on cloth
+    /// Runs the grab of the Move, Rotate, Scale and Transform tools while the document runs: a press at `press` on cloth
     /// holds the nearest vertex of the hit triangle, each frame sends the pointer's target in the
     /// plane facing the camera, and a release, or the end of the run or of the tool, lets go. The
     /// grab is sent every frame so a restarted run, which starts with none, picks it up again.

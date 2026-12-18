@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The 3D view: the centre panel that draws the active document's primitives, picks them
 //! with a click and moves, turns and resizes them with the transform gizmo while the Move,
-//! Rotate or Scale tool is active.
+//! Rotate, Scale or Transform tool is active.
 //!
 //! The view builds the solids from the document each frame, draws them with a GPU paint
 //! callback through the renderer of `seamwright-render`, and turns a primary click into a
 //! selection through the same `PanelContext::set_selection` as the pattern canvas, so every
 //! panel sees one selection. Picking and the gizmo's hit tests and drags run on the CPU and do
-//! not need a GPU. One of five tools (Select, Move, Rotate, Scale, Pin) is always active; each
-//! tool is a command, and the active one is kept in `View3dShared`.
+//! not need a GPU. One of six tools (Select, Move, Rotate, Scale, Transform, Pin) is always
+//! active; each tool is a command, and the active one is kept in `View3dShared`.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

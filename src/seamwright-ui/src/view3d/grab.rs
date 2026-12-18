@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The cloth grab of the 3D view's Move, Rotate and Scale tools while a run is on: the vertex held by the pointer and the
+//! The cloth grab of the 3D view's Move, Rotate, Scale and Transform tools while a run is on: the vertex held by the pointer and the
 //! plane it is dragged in.
 //!
 //! The target of the held vertex is the point where the pointer ray meets the plane through the
