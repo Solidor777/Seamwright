@@ -156,6 +156,41 @@ fn the_rotate_mode_turns_about_world_y() {
     assert!(turned.x.abs() < 1e-9 && turned.z.abs() < 1e-9);
 }
 
+/// A press 11 points from the Y ring starts a turn; a press 13 points away does nothing. At 22
+/// degrees round the ring no other handle lies within 13 points of the press.
+#[test]
+fn a_press_eleven_points_from_a_ring_drags_and_thirteen_does_not() {
+    let (mut shell, cone) = cone_shell();
+    shell.run_command(CMD_GIZMO_ROTATE);
+    let (centre, unit) = centre_and_unit(&shell, cone);
+    let on_ring = |angle: f64| {
+        let turn = angle.to_radians();
+        centre + (DVec3::Z * turn.cos() + DVec3::X * turn.sin()) * 80.0 * unit
+    };
+    let middle = screen_at(&shell, centre);
+    let at = screen_at(&shell, on_ring(22.0));
+    let tangent =
+        (screen_at(&shell, on_ring(22.2)) - screen_at(&shell, on_ring(21.8))).normalized();
+    let normal = egui::vec2(-tangent.y, tangent.x);
+    let outward = if normal.dot(at - middle) < 0.0 {
+        -normal
+    } else {
+        normal
+    };
+    for (offset, turns) in [(11.0, true), (13.0, false)] {
+        let from = at + outward * offset;
+        let to = from + tangent * 40.0;
+        let (steps, before) = (undo_len(&shell), triple(&shell, cone, "rotation"));
+        shell.drag_view3d(from, to, false, 5);
+        assert_eq!(undo_len(&shell) == steps + 1, turns, "{offset}");
+        assert_eq!(
+            triple(&shell, cone, "rotation") != before,
+            turns,
+            "{offset}"
+        );
+    }
+}
+
 /// With only a locked piece selected no gizmo shows: a press where the X arrow would be selects
 /// by picking and runs no transform.
 #[test]

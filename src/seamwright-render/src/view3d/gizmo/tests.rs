@@ -149,6 +149,24 @@ fn each_handle_is_hit_where_it_is_drawn() {
     }
 }
 
+/// A press within 12 points of the X arrow takes it; 13 points away it does not.
+#[test]
+fn a_press_within_twelve_points_of_a_handle_takes_it() {
+    let camera = Camera::fixed();
+    let gizmo = world_gizmo(GizmoMode::Move, DVec3::ZERO);
+    let unit = camera.pixel_size_at(DVec3::ZERO, VIEWPORT);
+    let middle = screen(DVec3::X * 60.0 * unit);
+    let along = (screen(DVec3::X * 90.0 * unit) - screen(DVec3::ZERO)).normalize();
+    let away = DVec2::new(along.y, -along.x);
+    let eleven_away = middle + away * 11.0;
+    let thirteen_away = middle + away * 13.0;
+    assert_eq!(
+        gizmo.hit(&camera, VIEWPORT, eleven_away),
+        Some(Handle::Arrow(Axis::X))
+    );
+    assert_eq!(gizmo.hit(&camera, VIEWPORT, thirteen_away), None);
+}
+
 #[test]
 fn a_pointer_far_from_the_gizmo_hits_nothing() {
     let camera = Camera::fixed();

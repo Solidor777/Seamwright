@@ -34,8 +34,10 @@ const SCALE_BOX_DISTANCE: f64 = 90.0;
 const SCALE_BOX_HALF: f64 = 6.0;
 /// Half side of the centre box, in points.
 const CENTRE_BOX_HALF: f64 = 8.0;
-/// Distance from a handle within which the pointer hits it, in points.
-const HIT_TOLERANCE: f64 = 8.0;
+/// Distance from a handle within which the pointer hits it, in points. 12 points makes a band 24
+/// points wide, the minimum target size of WCAG 2.2 success criterion 2.5.8 (Target Size
+/// (Minimum)).
+const HIT_TOLERANCE: f64 = 12.0;
 /// Smallest primitive size, in millimetres.
 const MIN_SIZE: f64 = 1.0;
 /// Largest primitive size, in millimetres.
