@@ -13,7 +13,7 @@ use super::picking::{add, selected, shell_with_view};
 use crate::fixtures::{Shell, centre_and_unit, length, shell_rect, triple, undo_len};
 use crate::view3d::commands::{CMD_SET_MOVE_STEP, CMD_SET_SCALE_STEP, CMD_SET_TURN_STEP};
 use crate::view3d::{
-    CMD_AXES_RELATIVE, CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE,
+    CMD_AXES_RELATIVE, CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE, CMD_GIZMO_TRANSFORM,
     CMD_PROJECTION_ORTHOGRAPHIC, CMD_SELECT_TOOL, CMD_TOGGLE_MOVE_SNAP, CMD_TOGGLE_SCALE_SNAP,
     CMD_TOGGLE_TURN_SNAP,
 };
@@ -25,6 +25,7 @@ fn marked(shell: &Shell) -> Vec<&'static str> {
         CMD_GIZMO_MOVE,
         CMD_GIZMO_ROTATE,
         CMD_GIZMO_SCALE,
+        CMD_GIZMO_TRANSFORM,
     ]
     .into_iter()
     .filter(|id| {
@@ -218,10 +219,48 @@ fn the_tool_keys_choose_one_tool() {
         ("W", CMD_GIZMO_MOVE),
         ("E", CMD_GIZMO_SCALE),
         ("R", CMD_GIZMO_ROTATE),
+        ("T", CMD_GIZMO_TRANSFORM),
     ] {
         shell.press_over("view3d.main", key);
         assert_eq!(marked(&shell), vec![id], "{key}");
     }
+}
+
+/// With Transform active a Ctrl drag on the X arrow moves 47 mm as 50, and a drag on the Y ring turns the cone.
+#[test]
+fn with_transform_an_arrow_drag_moves_and_a_ring_drag_turns() {
+    let (mut shell, cone) = cone_shell();
+    shell.run_command(CMD_GIZMO_TRANSFORM);
+    let (centre, unit) = centre_and_unit(&shell, cone);
+    let from = screen_at(&shell, centre + DVec3::X * 60.0 * unit);
+    let to = screen_at(&shell, centre + DVec3::X * (60.0 * unit + 47.0));
+    shell.drag_view3d(from, to, true, 5);
+    assert!((triple(&shell, cone, "position").x - 50.0).abs() < 1e-9);
+    let (centre, unit) = centre_and_unit(&shell, cone);
+    let on_ring = |degrees: f64| {
+        let turn = degrees.to_radians();
+        centre + (DVec3::Z * turn.cos() + DVec3::X * turn.sin()) * 80.0 * unit
+    };
+    let turned_from = triple(&shell, cone, "rotation");
+    shell.drag_view3d(
+        screen_at(&shell, on_ring(45.0)),
+        screen_at(&shell, on_ring(75.0)),
+        false,
+        5,
+    );
+    assert_ne!(triple(&shell, cone, "rotation"), turned_from);
+}
+
+/// A press 105 points out along X, on the arrowhead that only Transform's longer arrows reach, moves the cone.
+#[test]
+fn with_transform_a_press_on_an_arrowhead_moves() {
+    let (mut shell, cone) = cone_shell();
+    shell.run_command(CMD_GIZMO_TRANSFORM);
+    let (centre, unit) = centre_and_unit(&shell, cone);
+    let from = screen_at(&shell, centre + DVec3::X * 105.0 * unit);
+    let to = screen_at(&shell, centre + DVec3::X * (105.0 * unit + 47.0));
+    shell.drag_view3d(from, to, true, 5);
+    assert!((triple(&shell, cone, "position").x - 50.0).abs() < 1e-9);
 }
 
 /// While Select is active the gizmo does not show: a press on the spot of the X arrow runs no

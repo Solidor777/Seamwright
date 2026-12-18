@@ -10,10 +10,11 @@ use crate::canvas::CanvasSettings;
 use crate::fixtures::Shell;
 use crate::view3d::{
     CMD_AXES_RELATIVE, CMD_AXES_WORLD, CMD_DISPLAY_LIT, CMD_DISPLAY_SHADED, CMD_DISPLAY_WIREFRAME,
-    CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE, CMD_PIN_TOOL, CMD_PIVOT_ORIGIN,
-    CMD_PIVOT_SELECTION, CMD_PIVOT_SMART, CMD_PROJECTION_ORTHOGRAPHIC, CMD_PROJECTION_PERSPECTIVE,
-    CMD_SELECT_TOOL, CMD_SET_MOVE_STEP, CMD_SET_SCALE_STEP, CMD_SET_TURN_STEP,
-    CMD_TOGGLE_MOVE_SNAP, CMD_TOGGLE_SCALE_SNAP, CMD_TOGGLE_TURN_SNAP, camera_command,
+    CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE, CMD_GIZMO_TRANSFORM, CMD_PIN_TOOL,
+    CMD_PIVOT_ORIGIN, CMD_PIVOT_SELECTION, CMD_PIVOT_SMART, CMD_PROJECTION_ORTHOGRAPHIC,
+    CMD_PROJECTION_PERSPECTIVE, CMD_SELECT_TOOL, CMD_SET_MOVE_STEP, CMD_SET_SCALE_STEP,
+    CMD_SET_TURN_STEP, CMD_TOGGLE_MOVE_SNAP, CMD_TOGGLE_SCALE_SNAP, CMD_TOGGLE_TURN_SNAP,
+    camera_command,
 };
 
 /// The check state the session reports for `command`.
@@ -29,6 +30,7 @@ fn only_marked(shell: &Shell, command: &str) -> bool {
         CMD_GIZMO_MOVE,
         CMD_GIZMO_ROTATE,
         CMD_GIZMO_SCALE,
+        CMD_GIZMO_TRANSFORM,
     ];
     tools
         .into_iter()
@@ -106,6 +108,7 @@ pub(super) fn cases() -> Vec<Case> {
             .check(|shell, _| only_marked(shell, CMD_GIZMO_MOVE)),
         Case::new(CMD_GIZMO_ROTATE).check(|shell, _| only_marked(shell, CMD_GIZMO_ROTATE)),
         Case::new(CMD_GIZMO_SCALE).check(|shell, _| only_marked(shell, CMD_GIZMO_SCALE)),
+        Case::new(CMD_GIZMO_TRANSFORM).check(|shell, _| only_marked(shell, CMD_GIZMO_TRANSFORM)),
         Case::new(CMD_PIN_TOOL).grid_only().check(|shell, _| {
             state_of(shell, CMD_PIN_TOOL) == Some((CheckKind::Toggle, true))
                 && [
@@ -113,6 +116,7 @@ pub(super) fn cases() -> Vec<Case> {
                     CMD_GIZMO_MOVE,
                     CMD_GIZMO_ROTATE,
                     CMD_GIZMO_SCALE,
+                    CMD_GIZMO_TRANSFORM,
                 ]
                 .into_iter()
                 .all(|id| state_of(shell, id) == Some((CheckKind::Choice, false)))

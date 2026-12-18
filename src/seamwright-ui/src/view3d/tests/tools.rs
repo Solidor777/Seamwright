@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Tests of the five tools of the 3D view: the tool that is active at the start, the keys, the
-//! slot that holds Move, Rotate and Scale, and how Pin and Escape change the active tool.
+//! Tests of the six tools of the 3D view: the tool that is active at the start, the keys, the
+//! slot that holds Move, Rotate, Scale and Transform, and how Pin and Escape change the active tool.
 
 use glam::{DVec2, DVec3};
 use seamwright_cmd::{CheckKind, CommandId, ToolId};
@@ -12,7 +12,8 @@ use super::picking::{selected, shell_with_view};
 use super::slots::hold;
 use crate::fixtures::{Shell, triple, undo_len};
 use crate::view3d::{
-    CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE, CMD_PIN_TOOL, CMD_SELECT_TOOL,
+    CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE, CMD_GIZMO_TRANSFORM, CMD_PIN_TOOL,
+    CMD_SELECT_TOOL,
 };
 
 /// A shell with the 3D view shown and a 400 mm by 300 mm piece, selected.
@@ -108,22 +109,37 @@ fn r_over_the_2d_view_starts_rectangle_piece_and_keeps_the_3d_tool() {
     assert!(chosen(&shell, CMD_GIZMO_MOVE));
 }
 
-/// The slot's menu lists the three tools with their keys, and a row makes its tool the face.
+/// T over the 2D view leaves the 3D tool alone; over the 3D view it chooses Transform, which the slot then shows.
 #[test]
-fn the_transform_slot_menu_lists_three_tools_with_their_keys() {
+fn t_over_the_3d_view_chooses_transform_and_not_over_the_2d_view() {
+    let (mut shell, _) = piece_shell();
+    shell.show_panel("canvas.pattern");
+    shell.press_over("canvas.pattern", "T");
+    assert!(chosen(&shell, CMD_GIZMO_MOVE));
+    shell.show_panel("view3d.main");
+    shell.press_over("view3d.main", "T");
+    assert!(chosen(&shell, CMD_GIZMO_TRANSFORM));
+    assert!(handles_drawn(&shell));
+    assert!(shell.has("Transform Tool") && shell.is_selected("Transform Tool"));
+}
+
+/// The slot's menu lists the four tools with their keys, and a row makes its tool the face.
+#[test]
+fn the_transform_slot_menu_lists_four_tools_with_their_keys() {
     let (mut shell, _) = piece_shell();
     hold(&mut shell, "Move Tool");
     for (label, key) in [
         ("Move Tool", "W"),
         ("Rotate Tool", "R"),
         ("Scale Tool", "E"),
+        ("Transform Tool", "T"),
     ] {
         assert!(shell.has_in_menu(label), "{label}");
         assert_eq!(shell.menu_shortcut(label).as_deref(), Some(key), "{label}");
     }
-    shell.click("Scale Tool");
-    assert!(chosen(&shell, CMD_GIZMO_SCALE));
-    assert!(shell.has("Scale Tool") && shell.is_selected("Scale Tool"));
+    shell.click("Transform Tool");
+    assert!(chosen(&shell, CMD_GIZMO_TRANSFORM));
+    assert!(shell.has("Transform Tool") && shell.is_selected("Transform Tool"));
 }
 
 /// A secondary click opens the slot's menu and leaves the tool as it was.
