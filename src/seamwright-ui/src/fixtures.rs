@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::f64::consts::TAU;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -469,6 +469,51 @@ impl Mod for PadMod {
             label: "Notes".into(),
             default_dock: DockSide::Left,
             build: Arc::new(notes_panel),
+        })
+    }
+}
+
+/// A mod with a panel and a command whose shortcut W acts only over that panel, in namespace
+/// `limited`. A run of `limited.act` adds one to `runs`.
+#[derive(Default)]
+pub(crate) struct LimitedMod {
+    /// How many times `limited.act` has run.
+    pub(crate) runs: Arc<AtomicUsize>,
+}
+
+impl Mod for LimitedMod {
+    fn namespace(&self) -> &str {
+        "limited"
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        let view = PanelId::parse("limited.view").unwrap();
+        let runs = self.runs.clone();
+        registrar.command(
+            CommandDef::new(
+                cmd("limited.act"),
+                "Limited Act",
+                move |_context, _params| {
+                    runs.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                },
+            )
+            .with_shortcut(KeyChord::parse("W").unwrap())
+            .with_shortcut_panel(view.clone()),
+        )?;
+        registrar.command(
+            CommandDef::new(
+                cmd("limited.other"),
+                "Limited Other",
+                |_context, _params| Ok(()),
+            )
+            .with_shortcut_panel(view.clone()),
+        )?;
+        registrar.panel(PanelDef {
+            id: view,
+            label: "Limited View".into(),
+            default_dock: DockSide::Left,
+            build: Arc::new(|_session| PanelContent { items: Vec::new() }),
         })
     }
 }
@@ -1510,6 +1555,39 @@ impl Shell {
         self.press("Mod+A");
         self.type_text(text);
         self.press("Enter");
+    }
+
+    /// Moves the pointer to the screen position `at` through the control layer, then runs frames
+    /// until idle.
+    pub(crate) fn hover(&mut self, at: egui::Pos2) {
+        self.move_to(at, Modifiers::default());
+    }
+
+    /// Moves the pointer to the centre of the pane of the panel `panel`, as the dock recorded it
+    /// in the last frame. Fails the test when the panel has no pane on screen.
+    pub(crate) fn hover_panel(&mut self, panel: &str) {
+        let id = PanelId::parse(panel).unwrap();
+        let rect = self.app().pane_rect(&id);
+        let rect = rect.unwrap_or_else(|| panic!("no pane on screen shows {panel}"));
+        self.hover(rect.center());
+    }
+
+    /// Clicks the centre of the pane of the panel `panel`, which gives the panel the panel focus.
+    pub(crate) fn click_panel(&mut self, panel: &str) {
+        let id = PanelId::parse(panel).unwrap();
+        let rect = self.app().pane_rect(&id);
+        let rect = rect.unwrap_or_else(|| panic!("no pane on screen shows {panel}"));
+        self.click_at(
+            rect.center(),
+            egui::PointerButton::Primary,
+            Modifiers::default(),
+        );
+    }
+
+    /// Hovers the pane of `panel`, then presses the chord `chord`.
+    pub(crate) fn press_over(&mut self, panel: &str, chord: &str) {
+        self.hover_panel(panel);
+        self.press(chord);
     }
 
     /// Presses and releases the chord `chord`, written as in a keymap, through the control layer

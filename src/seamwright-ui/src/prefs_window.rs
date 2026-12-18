@@ -85,8 +85,13 @@ pub(crate) enum PrefsChange {
         /// The action the chord is to start.
         action: Action,
     },
-    /// Remove the binding of the chord.
-    Unbind(KeyChord),
+    /// Remove the binding of the chord to the action.
+    Unbind {
+        /// The chord to free.
+        chord: KeyChord,
+        /// The action that has the chord.
+        action: Action,
+    },
     /// Put every shortcut back to its default.
     ResetKeymap,
     /// Turn remote control on or off.
@@ -266,9 +271,10 @@ impl PrefsWindow {
             self.end_capture();
             return;
         }
-        // Enter, Space and Tab start the focused button, so binding them would break keyboard
-        // use of every button; the capture refuses them and keeps waiting.
-        let reserved = [Key::Enter, Key::Space, Key::Tab];
+        // Enter and Tab move between and press the focused controls, so binding them would break
+        // keyboard use of every control; the capture refuses them and keeps waiting. Space is a
+        // chord like any other: the shortcut dispatch leaves a plain Space to a focused widget.
+        let reserved = [Key::Enter, Key::Tab];
         if reserved.into_iter().any(|key| chord == plain(key)) {
             self.reserved = true;
             return;
@@ -277,9 +283,10 @@ impl PrefsWindow {
             return;
         };
         self.reserved = false;
-        match env.session.keymap().lookup(&chord) {
+        let keymap = env.session.keymap();
+        match keymap.clash(&chord, &action) {
+            None if keymap.chords_for(&action).contains(&chord) => {}
             None => answer.changes.push(PrefsChange::Bind { chord, action }),
-            Some(other) if *other == action => {}
             Some(other) => {
                 self.taken = Some(Taken {
                     chord,
@@ -392,14 +399,29 @@ impl PrefsWindow {
     ) {
         let strings = env.strings;
         ui.label(label);
+        let limit = env.session.keymap().limit_of(action);
+        let panel = limit.map(|id| match env.session.registry().panel(id) {
+            Some(def) => strings.panel_label(def),
+            None => id.to_string(),
+        });
         ui.horizontal(|ui| {
             for chord in env.session.keymap().chords_for(action) {
                 let shown = chord.label(env.platform);
                 let args = [("chord", shown.as_str()), ("action", label)];
                 let remove = strings.format(Text::PrefsRemoveShortcut, &args);
-                let button = ui.button(&shown).accessible_name(&remove);
+                let button = match &panel {
+                    // A limited chord shows its panel; the face is its name for assistive tools.
+                    Some(panel) => {
+                        let args = [("chord", shown.as_str()), ("panel", panel.as_str())];
+                        ui.button(strings.format(Text::PrefsShortcutInPanel, &args))
+                    }
+                    None => ui.button(&shown).accessible_name(&remove),
+                };
                 if button.on_hover_text(&remove).clicked() {
-                    answer.changes.push(PrefsChange::Unbind(chord));
+                    answer.changes.push(PrefsChange::Unbind {
+                        chord,
+                        action: action.clone(),
+                    });
                 }
             }
         });

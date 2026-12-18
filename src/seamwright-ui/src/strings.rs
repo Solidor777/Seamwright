@@ -363,11 +363,14 @@ define_texts! {
     PrefsAddShortcutFace => "prefs.add_shortcut_face",
     /// The line shown while the next key press is taken as the new chord.
     PrefsPressKeys => "prefs.press_keys",
-    /// The line shown when Enter, Space or Tab is pressed while a chord is captured.
+    /// The line shown when Enter or Tab is pressed while a chord is captured.
     PrefsKeyReserved => "prefs.key_reserved",
     /// The line shown when the chord pressed starts another action. Placeholders: `chord`,
     /// `action`.
     PrefsAlreadyUsed => "prefs.already_used",
+    /// The face of a chord button whose action acts only in one panel. Placeholders: `chord`,
+    /// `panel`.
+    PrefsShortcutInPanel => "prefs.shortcut_in_panel",
     /// The button that gives a chord to a new action although another one has it.
     PrefsReplace => "prefs.replace",
     /// The button that puts every shortcut back to its default.

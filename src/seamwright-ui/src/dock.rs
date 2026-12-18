@@ -555,11 +555,18 @@ impl Dock {
     /// last frame, else the pane that has the panel focus. The request lasts one frame whether or
     /// not the pane reads it.
     pub(crate) fn request_frame(&mut self, pointer: Option<egui::Pos2>) {
+        self.frame_request = self.key_panel(pointer);
+    }
+
+    /// The key panel: the panel whose pane, as drawn in the last frame, holds `pointer`, else the
+    /// panel that has the panel focus. A pane is the whole area the dock gives its panel, grid and
+    /// top bar included.
+    pub(crate) fn key_panel(&self, pointer: Option<egui::Pos2>) -> Option<PanelId> {
         let under = pointer.and_then(|at| {
             let found = self.rects.iter().find(|(_, rect)| rect.contains(at));
             found.map(|(panel, _)| panel.clone())
         });
-        self.frame_request = under.or_else(|| self.focused.clone());
+        under.or_else(|| self.focused.clone())
     }
 
     /// Whether a pane has been asked to frame its content and has not yet been drawn.

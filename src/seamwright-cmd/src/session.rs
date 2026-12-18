@@ -867,7 +867,10 @@ impl Session {
             let default = command
                 .default_shortcut
                 .map(|chord| chord.normalized(self.keymap.platform()))
-                .filter(|chord| self.keymap.lookup(chord) == Some(&action));
+                .filter(|chord| {
+                    let limit = self.keymap.limit_of(&action);
+                    self.keymap.lookup(chord, limit) == Some(&action)
+                });
             CommandStatus {
                 id: command.id.clone(),
                 label: command.label.clone(),
@@ -907,7 +910,7 @@ impl Session {
     /// let save = Action::Command(CommandId::parse("seamwright.save").unwrap());
     /// let chord = KeyChord::parse("Mod+S").unwrap();
     /// session.keymap_mut().bind(chord, save.clone());
-    /// assert_eq!(session.keymap().lookup(&chord), Some(&save));
+    /// assert_eq!(session.keymap().lookup(&chord, None), Some(&save));
     /// ```
     pub fn keymap_mut(&mut self) -> &mut Keymap {
         &mut self.keymap

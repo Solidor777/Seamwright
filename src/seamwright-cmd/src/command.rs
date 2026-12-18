@@ -15,7 +15,7 @@ use seamwright_doc::{
     ParamValues, QualifiedName, ReadError, SchemaError, Transaction, Value, WriteError,
 };
 
-use crate::{CommandId, DocumentHandle, KeyChord, Selection, Session};
+use crate::{CommandId, DocumentHandle, KeyChord, PanelId, Selection, Session};
 
 /// Decides from the session whether a command can run now.
 pub type EnabledFn = Arc<dyn Fn(&Session) -> bool + Send + Sync>;
@@ -258,6 +258,10 @@ pub struct CommandDef {
     pub label: String,
     /// The shortcut the command has until the user changes it.
     pub default_shortcut: Option<KeyChord>,
+    /// The panel the command's shortcuts are limited to, when it has one: a shortcut of the command
+    /// acts only while that panel is the key panel, and there wins over an unlimited shortcut on the
+    /// same chord. The limit belongs to the command, so rebinding a shortcut keeps it.
+    pub shortcut_panel: Option<PanelId>,
     /// The parameters a run takes.
     pub params: ParamSchema,
     /// Whether the command can run now.
@@ -320,6 +324,7 @@ impl CommandDef {
             id,
             label: label.to_owned(),
             default_shortcut: None,
+            shortcut_panel: None,
             params: ParamSchema::empty(),
             enabled: Arc::new(|_| true),
             run: Arc::new(run),
@@ -462,6 +467,24 @@ impl CommandDef {
     /// ```
     pub fn with_shortcut(mut self, chord: KeyChord) -> CommandDef {
         self.default_shortcut = Some(chord);
+        self
+    }
+
+    /// Limits the command's shortcuts to the panel `panel`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId, PanelId};
+    ///
+    /// let panel = PanelId::parse("notes.view").unwrap();
+    /// let id = CommandId::parse("notes.clear").unwrap();
+    /// let clear = CommandDef::new(id, "Clear notes", |_, _| Ok(()))
+    ///     .with_shortcut_panel(panel.clone());
+    /// assert_eq!(clear.shortcut_panel, Some(panel));
+    /// ```
+    pub fn with_shortcut_panel(mut self, panel: PanelId) -> CommandDef {
+        self.shortcut_panel = Some(panel);
         self
     }
 

@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::{CommandId, KeyChord, Platform, Registry, ToolId};
+use crate::{CommandId, KeyChord, PanelId, Platform, Registry, ToolId};
 
 #[cfg(test)]
 mod tests;
@@ -31,7 +31,8 @@ pub enum Action {
     Tool(ToolId),
 }
 
-/// Two default shortcuts that are the same chord on the keymap's platform.
+/// Two default shortcuts that are the same chord with the same panel limit on the keymap's
+/// platform.
 ///
 /// # Examples
 ///
@@ -65,14 +66,17 @@ pub struct KeymapConflict {
 /// let mut keymap = Keymap::new(Platform::Windows);
 /// let save = Action::Command(CommandId::parse("seamwright.save").unwrap());
 /// keymap.bind(KeyChord::parse("Ctrl+S").unwrap(), save.clone());
-/// assert_eq!(keymap.lookup(&KeyChord::parse("Mod+S").unwrap()), Some(&save));
+/// assert_eq!(keymap.lookup(&KeyChord::parse("Mod+S").unwrap(), None), Some(&save));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Keymap {
     /// The platform every chord is normalized for.
     platform: Platform,
-    /// The action of each bound chord. Every key is normalized for `platform`.
-    bindings: BTreeMap<KeyChord, Action>,
+    /// The action of each bound chord and panel limit. Every chord is normalized for
+    /// `platform`; the limit is `None` for an action that acts in every panel.
+    bindings: BTreeMap<(KeyChord, Option<PanelId>), Action>,
+    /// The panel each limited command's shortcuts are limited to. A tool has no limit.
+    limits: BTreeMap<CommandId, PanelId>,
 }
 
 impl Default for Keymap {
@@ -96,6 +100,7 @@ impl Keymap {
         Keymap {
             platform,
             bindings: BTreeMap::new(),
+            limits: BTreeMap::new(),
         }
     }
 
@@ -115,8 +120,8 @@ impl Keymap {
     /// The default shortcuts of `registry` on `platform`: every command's, in registration
     /// order, then every tool's.
     ///
-    /// A chord that is already bound keeps its first action, and the later one is reported as a
-    /// conflict.
+    /// A chord that is already bound with the same panel limit keeps its first action, and the
+    /// later one is reported as a conflict.
     ///
     /// # Examples
     ///
@@ -138,24 +143,31 @@ impl Keymap {
             Some((tool.default_shortcut?, action))
         });
         let mut keymap = Keymap::new(platform);
+        for command in registry.commands() {
+            if let Some(panel) = &command.shortcut_panel {
+                keymap.limits.insert(command.id.clone(), panel.clone());
+            }
+        }
         let mut conflicts = Vec::new();
         for (chord, action) in commands.chain(tools) {
             let chord = chord.normalized(platform);
-            match keymap.bindings.get(&chord) {
+            let key = (chord, keymap.limit_of(&action).cloned());
+            match keymap.bindings.get(&key) {
                 Some(kept) => conflicts.push(KeymapConflict {
                     chord,
                     kept: kept.clone(),
                     dropped: action,
                 }),
                 None => {
-                    keymap.bindings.insert(chord, action);
+                    keymap.bindings.insert(key, action);
                 }
             }
         }
         (keymap, conflicts)
     }
 
-    /// The action `chord` starts.
+    /// The action `chord` starts while `key_panel` is the key panel: the action bound to the chord
+    /// with that panel as its limit, else the action bound to it with no limit.
     ///
     /// # Examples
     ///
@@ -163,10 +175,57 @@ impl Keymap {
     /// use seamwright_cmd::{KeyChord, Keymap, Platform};
     ///
     /// let keymap = Keymap::new(Platform::Linux);
-    /// assert!(keymap.lookup(&KeyChord::parse("Mod+S").unwrap()).is_none());
+    /// assert!(keymap.lookup(&KeyChord::parse("Mod+S").unwrap(), None).is_none());
     /// ```
-    pub fn lookup(&self, chord: &KeyChord) -> Option<&Action> {
-        self.bindings.get(&chord.normalized(self.platform))
+    pub fn lookup(&self, chord: &KeyChord, key_panel: Option<&PanelId>) -> Option<&Action> {
+        let chord = chord.normalized(self.platform);
+        let limited = key_panel.and_then(|panel| {
+            let key = (chord, Some(panel.clone()));
+            self.bindings.get(&key)
+        });
+        limited.or_else(|| self.bindings.get(&(chord, None)))
+    }
+
+    /// The panel `action`'s shortcuts are limited to, or `None` when they act in every panel.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{Action, CommandId, Keymap, Platform};
+    ///
+    /// let keymap = Keymap::new(Platform::Linux);
+    /// let save = Action::Command(CommandId::parse("seamwright.save").unwrap());
+    /// assert!(keymap.limit_of(&save).is_none());
+    /// ```
+    pub fn limit_of(&self, action: &Action) -> Option<&PanelId> {
+        match action {
+            Action::Command(id) => self.limits.get(id),
+            Action::Tool(_) => None,
+        }
+    }
+
+    /// The other action bound to `chord` with the same panel limit as `action`: the one a new
+    /// binding of `chord` to `action` would replace.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{Action, CommandId, KeyChord, Keymap, Platform};
+    ///
+    /// let mut keymap = Keymap::new(Platform::Linux);
+    /// let save = Action::Command(CommandId::parse("seamwright.save").unwrap());
+    /// let close = Action::Command(CommandId::parse("seamwright.close").unwrap());
+    /// let chord = KeyChord::parse("Mod+W").unwrap();
+    /// keymap.bind(chord, save.clone());
+    /// assert_eq!(keymap.clash(&chord, &close), Some(&save));
+    /// assert_eq!(keymap.clash(&chord, &save), None);
+    /// ```
+    pub fn clash(&self, chord: &KeyChord, action: &Action) -> Option<&Action> {
+        let key = (
+            chord.normalized(self.platform),
+            self.limit_of(action).cloned(),
+        );
+        self.bindings.get(&key).filter(|bound| *bound != action)
     }
 
     /// The chords that start `action`, in ascending order.
@@ -184,10 +243,11 @@ impl Keymap {
     /// ```
     pub fn chords_for(&self, action: &Action) -> Vec<KeyChord> {
         let bound = self.bindings.iter().filter(|(_, bound)| *bound == action);
-        bound.map(|(chord, _)| *chord).collect()
+        bound.map(|((chord, _), _)| *chord).collect()
     }
 
-    /// Binds `chord` to `action` and returns the action the chord started before.
+    /// Binds `chord` to `action` and returns the action the chord started before with the same
+    /// panel limit as `action`.
     ///
     /// # Examples
     ///
@@ -202,11 +262,14 @@ impl Keymap {
     /// assert_eq!(keymap.bind(chord, close), Some(save));
     /// ```
     pub fn bind(&mut self, chord: KeyChord, action: Action) -> Option<Action> {
-        self.bindings
-            .insert(chord.normalized(self.platform), action)
+        let key = (
+            chord.normalized(self.platform),
+            self.limit_of(&action).cloned(),
+        );
+        self.bindings.insert(key, action)
     }
 
-    /// Removes the binding of `chord` and returns the action it started.
+    /// Removes the binding of `chord` to `action` and returns whether it existed.
     ///
     /// # Examples
     ///
@@ -216,13 +279,21 @@ impl Keymap {
     /// let mut keymap = Keymap::new(Platform::Windows);
     /// let save = Action::Command(CommandId::parse("seamwright.save").unwrap());
     /// keymap.bind(KeyChord::parse("Mod+S").unwrap(), save.clone());
-    /// assert_eq!(keymap.unbind(&KeyChord::parse("Ctrl+S").unwrap()), Some(save));
+    /// assert!(keymap.unbind(&KeyChord::parse("Ctrl+S").unwrap(), &save));
+    /// assert!(!keymap.unbind(&KeyChord::parse("Ctrl+S").unwrap(), &save));
     /// ```
-    pub fn unbind(&mut self, chord: &KeyChord) -> Option<Action> {
-        self.bindings.remove(&chord.normalized(self.platform))
+    pub fn unbind(&mut self, chord: &KeyChord, action: &Action) -> bool {
+        let key = (
+            chord.normalized(self.platform),
+            self.limit_of(action).cloned(),
+        );
+        if self.bindings.get(&key) != Some(action) {
+            return false;
+        }
+        self.bindings.remove(&key).is_some()
     }
 
-    /// Every binding, in ascending chord order.
+    /// Every binding, in ascending chord order; a chord appears once for each action bound on it.
     ///
     /// # Examples
     ///
@@ -235,6 +306,8 @@ impl Keymap {
     /// assert_eq!(keymap.bindings().count(), 1);
     /// ```
     pub fn bindings(&self) -> impl Iterator<Item = (&KeyChord, &Action)> {
-        self.bindings.iter()
+        self.bindings
+            .iter()
+            .map(|((chord, _), action)| (chord, action))
     }
 }

@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use glam::DVec3;
 use seamwright_cmd::{
-    CheckKind, CommandContext, CommandDef, CommandError, DocumentHandle, Session,
+    CheckKind, CommandContext, CommandDef, CommandError, DocumentHandle, KeyChord, Session,
 };
 use seamwright_doc::cloth::{ClothKinds, ClothView};
 use seamwright_doc::pattern::PatternGeometry;
@@ -461,7 +461,7 @@ fn is_simulating(session: &Session) -> bool {
 }
 
 /// The definition of `sim.simulate`: a toggle, enabled while a run is on or the document has a
-/// piece, with no default shortcut.
+/// piece, with the default shortcut Space in every panel.
 pub(crate) fn simulate_def(control: &SimControl) -> CommandDef {
     let control = control.clone();
     CommandDef::new(
@@ -473,5 +473,6 @@ pub(crate) fn simulate_def(control: &SimControl) -> CommandDef {
         |session| is_simulating(session) || has_piece(session),
         qn(MSG_NO_PIECE),
     )
+    .with_shortcut(KeyChord::parse("Space").unwrap())
     .with_checked(CheckKind::Toggle, is_simulating)
 }

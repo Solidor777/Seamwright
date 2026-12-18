@@ -101,8 +101,10 @@ fn command_statuses_list_label_shortcut_and_enabled_state() {
     let ids: Vec<_> = statuses.iter().map(|c| c.id.clone()).collect();
     let registered: Vec<_> = s.registry().commands().map(|c| c.id.clone()).collect();
     assert_eq!(ids, registered);
-    s.keymap_mut()
-        .unbind(&KeyChord::parse("Mod+Shift+N").unwrap());
+    s.keymap_mut().unbind(
+        &KeyChord::parse("Mod+Shift+N").unwrap(),
+        &Action::Command(cmd("geo.add_note")),
+    );
     let shortcut_of_add = |s: &Session| {
         let statuses = s.command_statuses();
         let add = statuses.iter().find(|c| c.id == cmd("geo.add_note"));

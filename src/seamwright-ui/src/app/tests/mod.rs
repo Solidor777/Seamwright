@@ -8,6 +8,7 @@ mod drape;
 mod drape_exit;
 mod exit;
 mod exit_cases;
+mod key_panel;
 mod layouts;
 mod lifecycle;
 mod menu_size;
