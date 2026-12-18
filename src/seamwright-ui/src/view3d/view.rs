@@ -883,10 +883,11 @@ impl View3dView {
         })
     }
 
-    /// Why no handles show, or `None` when they show or the reason is none of the three: a tool
-    /// with handles is active, the selection is not empty, `handles_show` is false and no handle
-    /// drag, direct drag, real box or cloth grab runs. The first line that fits wins: a running
-    /// simulation, Scale with pieces and no primitive it can resize, a fully locked selection.
+    /// Why no handles show. A reason is given only while a tool with handles is active, the
+    /// selection is not empty, `handles_show` is false and no handle drag, direct drag, real box
+    /// or cloth grab runs. The first reason that fits wins: a running simulation, Scale with
+    /// pieces and no primitive it can resize, a selection whose primitives and pieces are all
+    /// locked. The result is `None` when no reason is given or none of the three fits.
     fn hidden_handles_line(&self, handles_show: bool) -> Option<HiddenHandles> {
         let mode = self.shared.gizmo_mode()?;
         let built = self.built.as_ref()?;

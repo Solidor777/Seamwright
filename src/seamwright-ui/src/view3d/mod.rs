@@ -126,7 +126,7 @@ pub(crate) enum HiddenHandles {
     Running,
     /// Scale is active and the selection holds pieces but no primitive it can resize.
     ScalePieces,
-    /// Everything in the selection is locked.
+    /// Every primitive and piece in the selection is locked.
     Locked,
 }
 

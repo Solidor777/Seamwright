@@ -8,9 +8,9 @@ use seamwright_cmd::control::ControlInfo;
 /// The kind a panel is listed with.
 const KIND_PANEL: &str = "panel";
 
-/// The roles a person can act on, the role of the status text that a drag shows, and the role of
-/// a panel. A node of another role is not listed
-/// as a control.
+/// The roles a person can act on, the role of a status text (the amount a 3D drag shows beside
+/// the pointer and the status bar's line on hidden handles), and the role of a panel. A node of
+/// another role is not listed as a control.
 const CONTROL_ROLES: [Role; 16] = [
     Role::Pane,
     Role::Button,
