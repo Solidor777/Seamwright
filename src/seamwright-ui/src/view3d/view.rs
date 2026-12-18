@@ -2,7 +2,7 @@
 //! The 3D view panel view: it builds the solids, cloths and pins of the active document, draws
 //! them with the transform gizmo, turns a primary click into a selection (or, with the pin tool
 //! on, into a pin selected, started or finished) and a drag on a gizmo handle into transform runs. While the
-//! document runs, a press on cloth with the Transform tool grabs a vertex of it. A secondary click
+//! document runs, a press on cloth with Move, Rotate or Scale active grabs a vertex of it. A secondary click
 //! that stays within `CLICK_SLOP_POINTS` opens a context menu on the object under it, locked ones
 //! included. Locked primitives and locked pieces are skipped by primary clicks and by the gizmo.
 //! The gizmo also moves and turns selected pieces, which count as the box of their drawn cloth.
@@ -61,7 +61,7 @@ struct SceneKey {
 /// changed.
 #[derive(PartialEq)]
 struct DrawKey {
-    /// The gizmo drawn, or `None` when the Transform tool is off, the document runs or the
+    /// The gizmo drawn, or `None` when Select or Pin is active, the document runs or the
     /// selection holds no unlocked primitive or piece.
     gizmo: Option<Gizmo>,
     /// The handle drawn highlighted.
@@ -228,7 +228,7 @@ pub(super) struct View3dView {
     /// Whether the primary button went down on a gizmo handle or on cloth and is still down, so
     /// its release is not a click.
     grabbed: bool,
-    /// Whether the active document runs: the Transform tool grabs cloth then and shows no gizmo.
+    /// Whether the active document runs: Move, Rotate and Scale grab cloth then and show no gizmo.
     running: bool,
     /// The cloth grab that runs, with the index of its piece in the run's snapshot.
     grab: Option<(GrabDrag, usize)>,
@@ -726,8 +726,8 @@ impl View3dView {
     }
 
     /// The gizmo of the active tool at the centre of the selected primitives and the drawn cloths of the
-    /// selected pieces, with the axes and snap steps of `settings`, or `None` unless Move, Rotate or
-    /// Scale is active and nothing it moves is selected. Scale leaves pieces alone, so its gizmo sits at
+    /// selected pieces, with the axes and snap steps of `settings`, or `None` when Select or Pin is
+    /// active, the active document runs, or nothing the tool moves is selected. Scale leaves pieces alone, so its gizmo sits at
     /// the centre of the primitives and is absent for pieces only. Relative axes are those of the
     /// last primitive or piece in the selection's order.
     fn idle_gizmo(&self, settings: &CanvasSettings) -> Option<Gizmo> {

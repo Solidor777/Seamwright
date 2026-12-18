@@ -91,7 +91,7 @@ pub const VIEW_MORE: MenuSection = MenuSection::new("view.more");
 /// The modes group of the Tools menu: the canvas modes.
 pub const TOOLS_MODES: MenuSection = MenuSection::new("tools.modes");
 
-/// The commands of the Transform submenu of Tools: the transform tool and its modes.
+/// The commands of the Transform submenu of Tools: the five 3D tools and the axes of the transform gizmo.
 pub const TRANSFORM_COMMANDS: MenuSection = MenuSection::new("transform.commands");
 
 /// The group of the Transform submenu of Tools that chooses the axes of the transform gizmo.
