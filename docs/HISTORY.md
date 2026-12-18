@@ -268,3 +268,6 @@
 - Three limits are known and logged in the deferred-work backlog: no handles for Scale on a piece alone, no message when handles are hidden, and no keyboard route to a slot's menu.
 - Design: `docs/superpowers/specs/2026-12-17-view3d-tools-slots-and-shortcuts-design.md`.
 - Updated the command, interface, scene, render, pattern and simulation skills, the architecture document, the deferred-work backlog, the open bugs and the post-work findings.
+- Correction to the line on Q, W, E and R above: the keys act while the pointer is over the 3D view, or over no panel while the 3D view has the panel focus.
+- Correction to the line on the 2D piece fill above: the fill differs from the background by at least 20 lightness units (CIE L*) in both palettes; in the dark palette it is the lighter of the two.
+- Correction to the line on the three limits above: the design's three known limits are no handles for Scale on a piece alone and no message when handles are hidden (both in the deferred-work backlog), and Space as the held key of a pan gesture also switching Simulate (in the open bugs). The missing keyboard route to a slot's menu is a further backlog entry.

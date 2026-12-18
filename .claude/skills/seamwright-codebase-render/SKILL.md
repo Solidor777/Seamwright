@@ -34,7 +34,7 @@ Under `seamwright_render::view3d`: `camera` (`Camera`, `Camera::from_pose`, `Cam
 ## Invariants
 
 - The CPU fallback in the interface crate draws the same `CanvasScene` values the GPU renderer uploads, so a scene is the one drawing description for both backends.
-- `build_overlay` returns a fresh scene on every call. The interface crate's `CanvasView` caches that scene (with the grid lines) by the geometry handle and revision, the `OverlayInput`, the whole `Viewport`, the grid settings and the dark flag; only the document scene is keyed by `SceneKey`.
+- `build_overlay` returns a fresh scene on every call. The interface crate's `CanvasView` caches that scene, and the grid's own scene beside it, by the geometry handle and revision, the `OverlayInput`, the whole `Viewport`, the grid settings and the dark flag; only the document scene is keyed by `SceneKey`.
 - No window or egui code. The crate depends on `seamwright-geom` and `seamwright-doc` among workspace crates.
 - Every position in a scene is `(p - origin)` as `f32`, where `origin` is 1000 mm times the origin cell of the view (`round(centre / 1000)`). Labels carry absolute millimetre positions in `f64`.
 - The document layer is keyed by `SceneKey`: anything that changes the scene must change the key, or the cached scene goes stale.
