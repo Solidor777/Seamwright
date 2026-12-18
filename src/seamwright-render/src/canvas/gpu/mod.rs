@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The wgpu renderer for the 2D canvas.
 //!
-//! A [`CanvasRenderer`] draws a [`CanvasScene`] in two layers, the document and the overlay. Each
-//! layer owns its vertex and instance buffers and a [`ViewUniform`] that maps scene positions
+//! A [`CanvasRenderer`] draws three layers, each a [`CanvasScene`]: the grid, the document over it
+//! and the overlay on top. Each layer owns its vertex and instance buffers and a [`ViewUniform`] that maps scene positions
 //! (millimetres relative to the scene origin) to clip space. The renderer records into a render
 //! pass its caller supplies, so it runs inside an egui paint callback or into an offscreen texture.
 //!
@@ -326,7 +326,7 @@ pub struct CanvasRenderer {
     line_pipeline: wgpu::RenderPipeline,
     /// The pipeline for point instances.
     point_pipeline: wgpu::RenderPipeline,
-    /// The document layer then the overlay layer.
+    /// The grid layer, the document layer and the overlay layer, in the order they are drawn.
     layers: [LayerData; 3],
 }
 

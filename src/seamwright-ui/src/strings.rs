@@ -113,7 +113,7 @@ define_texts! {
     MenuNudge => "menu.nudge",
     /// The submenu of the commands that walk a piece along another.
     MenuWalk => "menu.walk",
-    /// The submenu of the 3D tools and the axes of the transform gizmo.
+    /// The submenu of the 3D tools Select, Move, Rotate and Scale and the axes of the transform gizmo.
     MenuTransform => "menu.transform",
     /// The submenu of the guide commands.
     MenuGuides => "menu.guides",
