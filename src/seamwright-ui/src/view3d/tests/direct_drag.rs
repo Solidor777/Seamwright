@@ -250,3 +250,18 @@ fn under_an_orthographic_camera_a_direct_drag_moves_by_the_pointer_travel() {
     drag_right(&mut shell, CUBE_CENTRE);
     assert!((triple(&shell, cube, "position") - dvec3(100.0, 0.0, 0.0)).length() < 0.5);
 }
+
+/// A direct drag that becomes real in the frame of its release moves both selected objects, so
+/// the release is not also a click that selects only the cube under the pointer. The travel is
+/// inside the distance egui counts as a click.
+#[test]
+fn a_direct_drag_made_and_released_in_one_frame_is_not_also_a_click() {
+    let (mut shell, cube) = cube_shell();
+    let sphere = sphere_beside(&mut shell);
+    shell.select(&[cube, sphere]);
+    let from = off_handles(&shell, CUBE_CENTRE, PRESS);
+    shell.press_view3d(from, true);
+    shell.move_and_release_view3d(from + egui::vec2(5.0, 0.0));
+    assert_ne!(triple(&shell, cube, "position"), DVec3::ZERO);
+    assert_eq!(selected(&shell), vec![cube, sphere]);
+}

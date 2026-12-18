@@ -167,10 +167,10 @@ struct Drag {
     grip: Grip,
     /// The gizmo as it was at the press. Its centre stays where it was while the primitives move.
     gizmo: Gizmo,
-    /// The selected primitives at the press.
+    /// The selected primitives at the press of a handle drag, or when a direct drag becomes real.
     start: Vec<(ObjectId, Solid)>,
-    /// The selected pieces' placements at the press; empty for a scale drag, which leaves pieces
-    /// alone.
+    /// The selected pieces' placements at the press of a handle drag, or when a direct drag becomes
+    /// real; empty for a scale drag, which leaves pieces alone.
     pieces: Vec<(ObjectId, (DVec3, DVec3))>,
     /// The press point, in points from the top-left corner of the view.
     from: DVec2,
@@ -267,8 +267,8 @@ pub(super) struct View3dView {
     /// The press point (in points from the top-left corner of the view) and the anchor (in
     /// millimetres) of a direct drag in waiting, if any.
     waiting: Option<(DVec2, DVec3)>,
-    /// Whether the primary button went down on a gizmo handle or on cloth, or a box became real,
-    /// and is still down, so its release is not a click.
+    /// Whether the primary button went down on a gizmo handle or on cloth, or a box or a direct
+    /// drag became real, and is still down, so its release is not a click.
     grabbed: bool,
     /// Whether the active document runs: Move, Rotate, Scale and Transform grab cloth then and show no gizmo.
     running: bool,
@@ -384,8 +384,8 @@ fn lists_of(handle: Handle) -> &'static [&'static str] {
     }
 }
 
-/// The parameters of the transform runs that take the primitives and pieces of `drag` to where
-/// the pointer is now: one run for each list the handle can change, holding every dragged
+/// The parameters of the transform runs that take the primitives and pieces of `drag`, held by a
+/// handle or by a point of the screen-parallel drag, to where the pointer is now: one run for each list the handle can change, holding every dragged
 /// primitive that has the list, then every dragged piece for the position and rotation lists,
 /// with its value for the pointer position, and whether any value differs from the one at the
 /// press.
@@ -1265,6 +1265,7 @@ impl PanelView for View3dView {
         {
             cx.set_selection(Selection::from_ids(selection));
         }
+        let taken = was_grabbed || self.grabbed;
         if !input.down {
             self.drag = None;
             self.waiting = None;
@@ -1320,7 +1321,7 @@ impl PanelView for View3dView {
         );
 
         if response.clicked()
-            && !was_grabbed
+            && !taken
             && let Some(at) = response.interact_pointer_pos()
             && let Some(built) = &self.built
         {

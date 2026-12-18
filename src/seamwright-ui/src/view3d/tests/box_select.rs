@@ -251,3 +251,18 @@ fn timed_a_box_during_a_simulation_selects_the_running_piece() {
     );
     assert_eq!(selected(&shell), vec![piece]);
 }
+
+/// A box that becomes real in the frame of its release selects what it covers, so the release is
+/// not also a click that selects only the nearer of two objects. The travel is inside the
+/// distance egui counts as a click.
+#[test]
+fn a_box_made_and_released_in_one_frame_is_not_also_a_click() {
+    let mut shell = shell_with_view();
+    let cube = add(&mut shell, "cube", DVec3::ZERO, None);
+    let ball = add(&mut shell, "sphere", dvec3(0.0, 60.0, -200.0), Some(40.0));
+    shell.select(&[]);
+    let at = screen(&shell, 0.0, 60.0, -200.0);
+    shell.press_view3d(at - vec2(1.8, 1.8), true);
+    shell.move_and_release_view3d(at + vec2(1.8, 1.8));
+    assert_eq!(selected(&shell), vec![cube, ball]);
+}
