@@ -528,14 +528,14 @@ impl UiMod for View3dUiMod {
         registrar.panel_toolbar_edge(&panel, PanelEdge::Left)?;
         let parse =
             |id: &str| CommandId::parse(id).expect("the command id constants are qualified names");
-        for (id, icon) in [
-            (CMD_ADD_CONE, Icon::CONE),
+        let primitives = [
             (CMD_ADD_CUBE, Icon::CUBE),
-            (CMD_ADD_CAPSULE, Icon::CAPSULE),
             (CMD_ADD_SPHERE, Icon::SPHERE),
-        ] {
-            registrar.panel_toolbar_item(&panel, &parse(id), icon)?;
-        }
+            (CMD_ADD_CAPSULE, Icon::CAPSULE),
+            (CMD_ADD_CONE, Icon::CONE),
+        ]
+        .map(|(id, icon)| (parse(id), icon));
+        registrar.panel_toolbar_slot(&panel, &primitives)?;
         let tool = parse(CMD_TRANSFORM_TOOL);
         registrar.panel_toolbar_item(&panel, &tool, Icon::TRANSFORM)?;
         let modes = [CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE].map(parse);

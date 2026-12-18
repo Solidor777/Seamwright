@@ -11,12 +11,13 @@ use seamwright_cmd::builtin::{CMD_OPEN, CMD_REDO, CMD_UNDO};
 use seamwright_cmd::{Action, CheckKind, CommandDef, CommandId, PanelId, ToolDef};
 use seamwright_doc::{ParamName, ParamValues, Value};
 
+use crate::icons::ICON_FAMILY;
 use crate::menu_skeleton::{DynamicList, MENUS, SectionSpec, Slot};
 use crate::panel_context::{PanelEffect, PanelEnv};
 use crate::shell_mod::{
     CMD_ACTIVATE_DOCUMENT, CMD_USE_LAYOUT, PARAM_DOCUMENT_POSITION, PARAM_LAYOUT_NAME,
 };
-use crate::{Menu, Text, UiRegistry, labels, status};
+use crate::{Icon, Menu, Text, UiRegistry, labels, status};
 
 /// What one menu entry shows.
 #[derive(Clone, Copy, Debug)]
@@ -34,6 +35,8 @@ pub(crate) struct EntryLook<'a> {
     /// Whether a plain entry keeps the width of a mark free, so it lines up with the marked
     /// entries of its list. A marked entry ignores it.
     pub(crate) gutter: bool,
+    /// The icon drawn before the text, in the icon font; `None` for a text-only entry.
+    pub(crate) icon: Option<Icon>,
 }
 
 /// Draws one menu entry and returns whether it was clicked.
@@ -51,6 +54,10 @@ pub(crate) fn entry(ui: &mut egui::Ui, look: &EntryLook<'_>) -> bool {
             egui::IdSalt::new("menu_mark_gutter"),
             egui::vec2(width, 0.0),
         ));
+    }
+    if let Some(icon) = look.icon {
+        let family = egui::FontFamily::Name(ICON_FAMILY.into());
+        atoms.push_right(egui::RichText::new(icon.0).family(family));
     }
     atoms.push_right(look.text);
     if let Some(shortcut) = look.shortcut {
@@ -585,6 +592,7 @@ pub(crate) fn plain_entry(ui: &mut egui::Ui, text: &str, enabled: bool, gutter: 
         check: None,
         reason: None,
         gutter,
+        icon: None,
     };
     let clicked = entry(ui, &look);
     if clicked {
@@ -622,6 +630,7 @@ fn draw_column(
                     check: *check,
                     reason: reason.as_deref(),
                     gutter,
+                    icon: None,
                 };
                 if entry(ui, &look) {
                     chosen.push(action.clone());
@@ -647,6 +656,7 @@ fn draw_column(
                     check: Some((CheckKind::Toggle, *active)),
                     reason: None,
                     gutter,
+                    icon: None,
                 };
                 if entry(ui, &look) {
                     effects.push(activate_document_effect(*position));

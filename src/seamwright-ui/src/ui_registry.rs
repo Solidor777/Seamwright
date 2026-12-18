@@ -245,6 +245,9 @@ pub enum UiRegistryError {
     /// tool.
     #[error("`{0}` is placed twice")]
     DuplicatePlacement(String),
+    /// A slot was registered with no members. The payload is the panel whose grid it was for.
+    #[error("a slot in the grid of the panel `{0}` has no members")]
+    EmptySlot(PanelId),
     /// A dropdown was registered for a command that has no toolbar button.
     #[error("the command `{0}` has no toolbar button to give a dropdown")]
     NoToolbarButton(CommandId),
@@ -670,6 +673,73 @@ impl UiRegistrar<'_> {
             .entry(panel.clone())
             .or_default()
             .push((Action::Command(command.clone()), icon));
+        Ok(())
+    }
+
+    /// Adds a tool slot to the grid of tool buttons of `panel`, after the buttons that grid
+    /// already holds. A slot is one grid cell that shows the icon of its active member, which
+    /// starts as the first of `members`. A click runs the active member; a press held for half a
+    /// second, or a secondary click, opens a menu of every member, and choosing one runs it and
+    /// makes it the active member. A member run any other way becomes the active member too.
+    ///
+    /// The panel must be registered in the engine registry (`UnknownPanel`), every member too
+    /// (`UnknownCommand`), and the list must not be empty (`EmptySlot`). A member has no other
+    /// grid button, sits in no other slot and is listed once (`DuplicatePlacement`); it may also
+    /// sit in a menu. The panel may lie in any namespace.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::builtin::{CMD_NEW, CMD_OPEN, builtin_registry};
+    /// use seamwright_cmd::{CommandId, PanelId};
+    /// use seamwright_ui::{Icon, UiMod, UiRegistrar, UiRegistry, UiRegistryError};
+    ///
+    /// struct Slot;
+    ///
+    /// impl UiMod for Slot {
+    ///     fn namespace(&self) -> &str {
+    ///         "notes"
+    ///     }
+    ///
+    ///     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+    ///         let panel = PanelId::parse("notes.list").unwrap();
+    ///         let new = CommandId::parse(CMD_NEW).unwrap();
+    ///         let open = CommandId::parse(CMD_OPEN).unwrap();
+    ///         registrar.panel_toolbar_slot(&panel, &[(new, Icon::NEW), (open, Icon::OPEN)])
+    ///     }
+    /// }
+    ///
+    /// // The built-in registry has no panel `notes.list`, so the slot is refused.
+    /// let registry = builtin_registry().unwrap();
+    /// let error = UiRegistry::build(&registry, &[&Slot as &dyn UiMod]).err();
+    /// assert!(matches!(error, Some(UiRegistryError::UnknownPanel(_))));
+    /// ```
+    pub fn panel_toolbar_slot(
+        &mut self,
+        panel: &PanelId,
+        members: &[(CommandId, Icon)],
+    ) -> Result<(), UiRegistryError> {
+        if self.registry.panel(panel).is_none() {
+            return Err(UiRegistryError::UnknownPanel(panel.clone()));
+        }
+        let Some((first, first_icon)) = members.first() else {
+            return Err(UiRegistryError::EmptySlot(panel.clone()));
+        };
+        let mut seen = BTreeSet::new();
+        for (member, _) in members {
+            if self.registry.command(member).is_none() {
+                return Err(UiRegistryError::UnknownCommand(member.clone()));
+            }
+            if self.ui.has_button(member) || !seen.insert(member) {
+                return Err(UiRegistryError::DuplicatePlacement(member.to_string()));
+            }
+        }
+        self.ui
+            .panel_toolbars
+            .entry(panel.clone())
+            .or_default()
+            .push((Action::Command(first.clone()), *first_icon));
+        self.ui.slots.insert(first.clone(), members.to_vec());
         Ok(())
     }
 
@@ -1182,6 +1252,8 @@ pub struct UiRegistry {
     panel_toolbars: BTreeMap<PanelId, Vec<(Action, Icon)>>,
     /// The edge each panel that named one puts its grid along.
     panel_edges: BTreeMap<PanelId, PanelEdge>,
+    /// The members of each tool slot, keyed by the slot's first member, which holds its grid cell.
+    slots: BTreeMap<CommandId, Vec<(CommandId, Icon)>>,
     /// The commands each button's dropdown lists.
     dropdowns: BTreeMap<CommandId, Vec<CommandId>>,
     /// The choices each button opens when it is pressed and held, with the icon the button shows
@@ -1230,7 +1302,9 @@ impl UiRegistry {
     /// Whether `command` has a button in the shared row or in a panel's row.
     fn has_button(&self, command: &CommandId) -> bool {
         let action = Action::Command(command.clone());
-        self.toolbar.iter().any(|(placed, _)| placed == command) || self.has_panel_button(&action)
+        self.toolbar.iter().any(|(placed, _)| placed == command)
+            || self.has_panel_button(&action)
+            || self.slot_of(command).is_some()
     }
 
     /// Whether `action` has a button in a panel's grid.
@@ -1402,6 +1476,31 @@ impl UiRegistry {
         self.panel_edges.get(panel).copied().unwrap_or_default()
     }
 
+    /// The members of the tool slot whose first member is `first`, with the icon each shows, in
+    /// registration order; empty when `first` starts no slot.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::CommandId;
+    /// use seamwright_cmd::builtin::builtin_registry;
+    /// use seamwright_ui::UiRegistry;
+    ///
+    /// let ui = UiRegistry::build(&builtin_registry().unwrap(), &[]).unwrap();
+    /// assert!(ui.toolbar_slot(&CommandId::parse("seamwright.new").unwrap()).is_empty());
+    /// ```
+    pub fn toolbar_slot(&self, first: &CommandId) -> &[(CommandId, Icon)] {
+        self.slots.get(first).map_or(&[], Vec::as_slice)
+    }
+
+    /// The first member of the slot that `member` sits in, or `None` when it sits in no slot.
+    pub(crate) fn slot_of(&self, member: &CommandId) -> Option<&CommandId> {
+        self.slots
+            .iter()
+            .find(|(_, members)| members.iter().any(|(placed, _)| placed == member))
+            .map(|(first, _)| first)
+    }
+
     /// The commands in the dropdown of the toolbar button of `command`, in registration order;
     /// empty when the button has no dropdown.
     ///
@@ -1500,6 +1599,7 @@ impl UiRegistry {
             .flatten()
             .any(|(action, _)| matches!(action, Action::Command(id) if id == command));
         is_button
+            || self.slot_of(command).is_some()
             || self
                 .hold_choices
                 .values()

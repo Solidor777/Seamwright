@@ -31,19 +31,12 @@ fn the_grid_is_on_the_left_edge_of_the_view() {
     assert!(button.max.x <= view.min.x, "{button:?} {view:?}");
 }
 
-/// With the 3D view in front its pane shows the four Add Primitive buttons, the Transform Tool
+/// With the 3D view in front its pane shows the Add Primitive slot, the Transform Tool
 /// button and the button that opens its modes.
 #[test]
 fn the_view_shows_its_own_row_of_buttons() {
     let shell = shell_with_view();
-    for label in [
-        "Add Cone",
-        "Add Cube",
-        "Add Capsule",
-        "Add Sphere",
-        "Transform Tool",
-        "Transform Tool choices",
-    ] {
+    for label in ["Add Cube", "Transform Tool", "Transform Tool choices"] {
         assert!(shell.has(label), "{label}");
     }
 }

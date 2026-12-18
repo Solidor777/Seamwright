@@ -58,6 +58,7 @@ use crate::shell_mod::{
 };
 use crate::shell_ui_mod::ShellUiMod;
 use crate::shortcuts::{plain, press_of, take_escape_claim};
+use crate::slots::SlotState;
 use crate::status::file_title;
 use crate::tool_bar::ToolBar;
 use crate::unit_overrides::UnitOverrides;
@@ -365,6 +366,8 @@ pub struct ShellApp {
     applied_theme: Option<ThemeChoice>,
     /// The views and menu placements of every interface mod.
     ui_registry: UiRegistry,
+    /// The active member of each tool slot.
+    slots: SlotState,
     /// Where the shell's own commands post what they ask of the window.
     bus: ShellBus,
     /// What the canvas commands, the canvas views and the shell share.
@@ -601,6 +604,7 @@ impl ShellApp {
             preferences_file: file,
             applied_theme: None,
             ui_registry,
+            slots: SlotState::default(),
             bus,
             canvas,
             view3d,
@@ -1030,7 +1034,7 @@ impl ShellApp {
         preferences: &'a Preferences,
         toggles: &'a BTreeMap<CommandId, PanelId>,
         gpu: &GpuHealth,
-        frame: (&'a UnitOverrides, &'a InterfaceSettings),
+        frame: (&'a UnitOverrides, &'a InterfaceSettings, &'a SlotState),
         keys_blocked: bool,
     ) -> PanelEnv<'a> {
         PanelEnv {
@@ -1044,6 +1048,7 @@ impl ShellApp {
             gpu_available: gpu.is_available(),
             keys_blocked,
             interface: frame.1,
+            slots: frame.2,
         }
     }
 
@@ -1060,7 +1065,7 @@ impl ShellApp {
             &self.preferences,
             &self.toggles,
             &self.gpu,
-            (&overrides, &interface),
+            (&overrides, &interface, &self.slots),
             self.shortcuts_blocked(ui.ctx()) || self.text_was_focused,
         );
         let layouts = self.dock.names();
@@ -1415,6 +1420,7 @@ impl ShellApp {
         gesture: Option<seamwright_doc::GestureId>,
     ) -> Result<(), CommandError> {
         self.session.run(command, params, gesture)?;
+        self.slots.ran(command, &self.ui_registry);
         let name = command.to_string();
         if [CMD_OPEN, CMD_SAVE, CMD_SAVE_AS].contains(&name.as_str()) {
             let path = self.session.active_document().and_then(|open| open.path());
@@ -2305,7 +2311,7 @@ impl ShellApp {
             &self.preferences,
             &self.toggles,
             &self.gpu,
-            (self.dock.unit_overrides(), &interface),
+            (self.dock.unit_overrides(), &interface, &self.slots),
             false,
         );
         let entries = palette::entries(env, &self.dock.names(), self.recent.paths());
@@ -2348,7 +2354,7 @@ impl ShellApp {
             &self.preferences,
             &self.toggles,
             &self.gpu,
-            (self.dock.unit_overrides(), &interface),
+            (self.dock.unit_overrides(), &interface, &self.slots),
             false,
         );
         let layouts = self.dock.names();
@@ -2375,7 +2381,7 @@ impl ShellApp {
             &self.preferences,
             &self.toggles,
             &self.gpu,
-            (self.dock.unit_overrides(), &interface),
+            (self.dock.unit_overrides(), &interface, &self.slots),
             false,
         );
         let layouts = self.dock.names();

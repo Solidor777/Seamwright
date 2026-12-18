@@ -268,7 +268,7 @@ fn draw_item(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, item: &BarItem) {
 fn icon_button(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, command: &CommandId, icon: Icon) {
     let action = Action::Command(command.clone());
     let side = ui.spacing().interact_size.y;
-    let Some((response, _)) = draw_button(ui, cx.env(), (&action, icon), side) else {
+    let Some((response, _)) = draw_button(ui, cx.env(), (&action, icon), side, false) else {
         return;
     };
     if response.clicked() {
@@ -336,6 +336,7 @@ fn list_entries(ui: &mut egui::Ui, env: PanelEnv<'_>, listing: &Listing<'_>) -> 
             check: env.session.check_state(command),
             reason: None,
             gutter: false,
+            icon: None,
         };
         if menu::entry(ui, &look) && enabled {
             picked = Some(match params {
