@@ -451,7 +451,6 @@ const BOTH_ROWS_UI: Ui = Ui {
 fn panel_rows_are_checked() {
     let registry = Registry::from_mods([&PanelAndCommandsMod as &dyn Mod]).unwrap();
     let ui = UiRegistry::build(&registry, &[&PANEL_ROW_UI as &dyn UiMod]).unwrap();
-    let second = CommandId::parse("view.second").unwrap();
     assert_eq!(
         ui.panel_toolbar_items(&list()),
         [(Action::Command(wave()), Icon::SAVE)]
