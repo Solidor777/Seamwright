@@ -276,3 +276,12 @@
 
 - The two timing-test steps are `ci-only` in the gate manifest: CI runs them on every push, and `pnpm gate:push` no longer runs them or waits for a quiet machine.
 - Run by hand through `scripts/limited-cargo.mjs`, they still wait for a quiet machine first.
+
+## 2026-12-18 — 3D view: box select, direct drag, drag readout, hidden-handles line and the Transform tool
+
+- Box select: a press in the 3D view that no handle, pin, cloth grab or direct drag takes, dragged 4 points or more, draws a rectangle; its release selects every unlocked primitive and piece whose drawn shape touches it, hidden ones included and never a pin, and Shift at the release adds to the selection. Escape drops the rectangle and keeps the selection.
+- Direct drag: with Move or Transform active and no simulation running, a press on a selected primitive or piece, dragged, moves every selected object parallel to the screen as one undo step; Ctrl or a move snap rounds the move to the move step, and Escape restores the objects.
+- Drag readout: during a handle drag or a direct drag the amount applied shows beside the pointer, a length or an angle in the display units or a factor.
+- Hidden-handles line: the status bar says why the 3D view shows no handles while a tool with handles is active and something is selected: the simulation runs, Scale has no handles for pieces, or the selection is locked. The two backlog lines about missing messages are removed.
+- Transform tool: a fourth tool in the Move, Rotate and Scale slot of the 3D view's grid, key T and a Tools menu entry, shows the arrows, plane squares and rings together with no scale boxes; Move and Rotate behave as before.
+- The control layer lists the status text of the drag readout and of the hidden-handles line as controls of kind `status`.

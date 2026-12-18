@@ -2,6 +2,25 @@
 
 The rules for what a pointer event reaches in the 3D view. All of them run on the CPU from `ClothLayer` (`seamwright-ui/src/view3d/cloth.rs`) and the `Built` solids of `View3dView`, so they work without a GPU.
 
+## The left press
+
+`View3dView::ui` decides a primary press in this order; the first rule that fits takes it:
+
+1. The camera gesture holds the primary button (`NavDrag::button`).
+2. The Pin tool is on (`pins::first_click` and `second_click` handle the click).
+3. A run grabs cloth (`step_grab`).
+4. A gizmo handle is under the pointer (`begin_drag`, `Grip::Handle`).
+5. Move or Transform is active, no run is going and the nearest unlocked object under the pointer (`pick_nearest(&built.pickable, ray, true)`) is a selected primitive (`Built::targets`) or piece (`Built::pieces`): a direct drag in waiting (`View3dView::waiting`: the press point and the hit point as anchor).
+6. Any other press: a box in waiting (`BoxDrag { from, to, real }`).
+
+`begin_waiting` takes rules 5 and 6 and returns at once for rules 1 to 4. A waiting box or direct drag becomes real once the pointer is `CLICK_SLOP_POINTS` (4 points) from the press (`step_box`, `step_waiting`); that sets `grabbed`, which the release reads (as `taken`, before it clears the flag) so a box or direct drag that becomes real in the frame of its release does not also click. Egui reports a click up to 6 points from the press, so a press of 4 up to 6 points that releases in one frame would otherwise do both. A press that never becomes real is a click (the rules below). A press held longer than 0.8 s of frame time is not a click for the toolkit; the window tests that click-sized drags use `Shell::start_with_frames_of`.
+
+- **Box select.** The release of a real box (`after_box_release`) takes the unlocked primitives (`solid_in_rect` over `Built::pickable`), then the unlocked pieces (`ClothLayer::boxed`: `cloth_in_rect` over the last built cloths), whose drawn shape lies inside or crosses `ScreenRect::spanning(from, to)`. Objects behind others count; pins and locked objects never. Both tests cut away what lies nearer than the camera's near plane first (Sutherland and Hodgman 1974) and then test the projected polygon against the rectangle by the separating axis theorem (Ericson 2005, 5.2.1). Shift is read from the primary release event of the frame, once, for the box and the click; `after_box` replaces the selection or, with Shift, appends the boxed objects after it. Escape drops a real box and a direct drag still waiting, keeping the selection and the tool.
+- **Direct drag.** Only Move and Transform, with no run going (Select, Rotate, Scale and Pin never start one). The drag is a `Drag` with `Grip::Screen(anchor)` and an idle gizmo at the press; each step (`screen_runs`) sends one `scene.transform` run whose `position` list holds, for the targets then the pieces, the start position plus `screen_move` (rotation and size are not sent), under one `GestureId`: one undo step, and Escape cancels the gesture. It moves every selected unlocked object, not only the one pressed.
+- **The Transform handle set.** `GizmoMode::Transform` hits the plane squares, the arrows (110 points long, `TRANSFORM_ARROW_LENGTH`) and the rings, no scale boxes. `Gizmo::hit` takes the nearest handle within 12 points; a handle replaces the best one only when it is nearer by more than `HIT_TIE` (1e-6 points), so on a tie the first of the mode's list wins: plane squares, then arrows, then rings. Move lists plane squares then arrows.
+- **The readout.** `Gizmo::amount` gives a `DragAmount` for a handle: `Along` (signed mm along an arrow), `Moved` (mm, the length of a plane square's move), `Turned` (radians within (-pi, pi]) or `Factor`; a direct drag also reports `Moved`, the length of the `screen_move` vector in mm. The view never derives it from the moved objects.
+- **The hidden-handles line.** After the gizmo step the view works out `HiddenHandles` (running, scale with pieces only, locked) when a tool with handles is active, the selection is not empty, no handles show and no drag, grab or real box runs, and stores it with `View3dShared::set_hidden_handles`. The status bar reads it with `hidden_handles(pass)` in a later frame, so the text lags the cause by one frame, and reads none when the view did not draw in the pass before (it is behind another tab).
+
 ## What picks what
 
 - **Primary click.** `ClothLayer::pick_nearest(&built.pickable, ray, true)`: the nearest of the unlocked primitives, the cloths of unlocked pieces and the pins, by ray parameter in millimetres. A primitive wins a tie with cloth and a pin wins a tie with the cloth it sits on. A locked primitive and a locked piece are skipped, so the click reaches what lies behind them or nothing. Shift adds to or removes from the selection. While `view3d.pin_tool` is on the click goes to `pins::first_click` or `pins::second_click` instead.
