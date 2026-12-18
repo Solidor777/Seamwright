@@ -40,7 +40,7 @@
 - Show the menus in the macOS global menu bar; egui draws them inside the window, and the global bar needs another crate.
 - Give a tool slot's menu a keyboard route: a focused slot runs its active member, and its menu opens only on a held press or a secondary click.
 - Decide the fill of the Monochrome and RandomColour piece styles against the 20 lightness-unit gap the default fill keeps from the background.
-- Decide what stopping Select, Move, Rotate or Scale through the control layer does: one 3D tool is always active, so the request leaves the tool on.
+- Decide what stopping Select, Move, Rotate, Scale or Transform through the control layer does: one 3D tool is always active, so the request leaves the tool on.
 
 ## Owner rulings pending
 

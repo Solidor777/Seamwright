@@ -7,7 +7,7 @@ Detail for the scene skill: which crate and path holds what, and the published s
 | `seamwright-geom/src/solid/` | `Solid`, `SolidShape`, `TriMesh`, `Ray3`, `Aabb3`, `rotation_matrix`, `rotation_angles` |
 | `seamwright-doc/src/scene/` | the five kinds (including `scene.view`), their groups, `solid_of`, `default_values`, `placement_values` |
 | `seamwright-cmd/src/builtin/scene/` | `SceneMod`, `scene.transform`, the delete rule, the panel, the named-view commands (`views.rs`) and `scene.no_applied_view` |
-| `seamwright-render/src/view3d/` | `camera`, `navigate`, `pick`, `gizmo` and `gpu` (`View3dRenderer`, `view3d.wgsl`) |
+| `seamwright-render/src/view3d/` | `camera`, `navigate`, `pick`, `gizmo`, `screen` and `gpu` (`View3dRenderer`, `view3d.wgsl`) |
 | `seamwright-doc/src/view/`, `seamwright-doc/src/scene/view.rs` | `ViewState`, `CameraPose`, `ViewCamera`, `DisplayMode`; the named-view kind, `NamedView`, `view_of`, `view_values` |
 | `seamwright-cmd/src/builtin/scene/views.rs` | the four named-view commands |
 | `seamwright-ui/src/view3d/` | `view.rs` (the panel view, navigation, picking, gizmo drags, framing), `paint.rs` (the paint callback), `commands.rs` (camera, projection, display, pivot, axes and snap commands), `mod.rs` (the mods, the button grid and the 3D bar) |
