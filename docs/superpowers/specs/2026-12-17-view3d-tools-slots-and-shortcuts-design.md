@@ -72,6 +72,7 @@ The owner saw pieces as wireframe. Pieces are filled today, but the fill is clos
 - The fill and the background differ by at least 20 in lightness in both palettes. Starting values: fill (92, 88, 82) in the dark palette and (198, 190, 174) in the light one.
 - Every colour drawn on a piece (outline, internal lines, holes, selection, hover, handles, text, locked, warning) keeps a contrast of at least 3 to 1 against the new fill; a colour that falls below is adjusted.
 - The first step is a picture of a new rectangle piece in a real window, in both palettes, to confirm this is what the owner saw. The same picture is taken after the change.
+- **The grid lies under the pieces.** The first pictures showed the grid lines drawn over the fill, which makes a filled piece look like a mesh. A filled piece hides the grid behind it. The grid still shows through a hole and through a piece drawn in the Transparent style. Guides, selection marks, handles and labels stay on top of the pieces. Grid snapping does not change.
 
 ## Known limits
 

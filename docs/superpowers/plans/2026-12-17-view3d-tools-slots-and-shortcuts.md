@@ -53,8 +53,9 @@ Each lane runs in its own git worktree with its own Cargo build folder. The one-
 | T6 A 12-point handle hit band | `src/seamwright-render/src/view3d/gizmo.rs`, `src/seamwright-render/src/view3d/gizmo/tests.rs`, `src/seamwright-ui/src/view3d/tests/gizmo.rs` | none | T4 | G3 | phase end | no |
 | T7 Pictures for the owner | pictures under `<run folder>/pictures/`, scratch under `<run folder>/picture-config/` (outside the repository; nothing in the repository) | the screen | T2, T4, T5, T6 | G4 | phase end | no |
 | T8 Skills, tracking documents and work log | `.claude/skills/seamwright-codebase-cmd/`, `.claude/skills/seamwright-codebase-ui/`, `.claude/skills/seamwright-codebase-scene/`, `.claude/skills/seamwright-codebase-render/`, `.claude/skills/seamwright-codebase-sim/`, `.claude/skills/seamwright-codebase-mcp/`, `docs/HISTORY.md`, `docs/OPEN_BUGS.md`, `docs/TODO.md`, `docs/PLAN.md`, `docs/design/ARCHITECTURE.md` | none | T1, T2, T3, T4, T5, T6, T7 | G4 | phase end | no |
+| T9 The grid under the pieces in the 2D view | `src/seamwright-ui/src/canvas/view.rs`, its test file, `src/seamwright-render/src/canvas/` only if needed; pictures under `<run folder>/pictures/` | the screen | T3 | G2 | on landing | no |
 
-T3 can run beside T1 and T2 from the start; it shares no file with them. T5 and T6 can run side by side after T4. T3 and T7 never hold the screen at once.
+T9 was added after the pictures of T3 showed the grid drawn over the fill. T3 can run beside T1 and T2 from the start; it shares no file with them. T5 and T6 can run side by side after T4. T3 and T7 never hold the screen at once.
 
 | Stop | Where | Kind |
 |---|---|---|
@@ -1083,6 +1084,34 @@ Expected: both pass. Commit with the message "Record the 3D tools, slots and sho
 
 **Done when:** no skill or design document describes the removed command, dropdown, keys or Escape rule; every `SKILL.md` is under 20,000 characters, measured; the tracking documents hold the three known limits and the work log entry.
 
+### Task 9: The grid under the pieces in the 2D view
+
+The owner saw pieces in the 2D view as wireframe. The pictures of Task 3 show why: the grid lines are drawn over the piece fill, so a filled piece looks like a mesh. Today the grid lines are part of the overlay scene (`grid_lines` in `src/seamwright-render/src/canvas/scene.rs`, joined to the overlay in `CanvasView::layers` in `src/seamwright-ui/src/canvas/view.rs`), and the overlay is drawn after the document scene that holds the piece fills. This task draws the grid before the pieces.
+
+Results:
+- In the piece styles Opaque, Monochrome and RandomColour, no grid line is visible inside the filled area of a piece. The grid shows around the pieces as it does today, and through a hole in a piece.
+- In the Transparent style the grid shows through the fill, dimmed by it.
+- Everything else the overlay draws stays on top of the pieces as it is today: guides, snap and selection marks, hover, handles, the rubber band, previews and labels.
+- Grid snapping, the grid step, the grid colours and the grid's cache key behaviour do not change. No new setting, command or public item beyond what the draw order needs.
+
+**Files:**
+- Modify: `src/seamwright-ui/src/canvas/view.rs` (`CanvasView::layers` and what draws the layers) and, only if the draw order cannot be changed there, the canvas renderer under `src/seamwright-render/src/canvas/`.
+- Test: the sibling test file of whichever file holds the draw order.
+- Pictures (not in the repository): `<run folder>/pictures/2d-grid-under-dark.png`, `2d-grid-under-light.png`
+
+**Interfaces:**
+- Consumes: Task 3's palette values (already on this branch).
+- Produces: nothing other tasks use.
+
+- [ ] **Step 1: Read how the two scenes are drawn** and find the smallest change that draws the grid lines before the document scene while the rest of the overlay stays after it. Reuse the existing layer and cache structure; say in the report what you found and which change you chose.
+- [ ] **Step 2: Write a failing test** that proves a grid line crossing a piece is drawn before that piece's fill and that a guide or selection mark is still drawn after it. Use the strongest form the existing test fixtures allow: a rendered picture's pixel on a grid line inside the piece equals the fill colour if the crate's tests can already render off screen; otherwise the order of the drawn layers as data. Run it and see it fail.
+- [ ] **Step 3: Change the draw order.** Run the test and see it pass.
+- [ ] **Step 4: Run** `node scripts/limited-cargo.mjs cargo test -p seamwright-render` and `node scripts/limited-cargo.mjs cargo test -p seamwright-ui -- canvas`. Expected: all pass.
+- [ ] **Step 5: Take pictures** by the Picture procedure, as Task 3 Step 1 does (a 300 mm by 200 mm piece from `pattern.create_rectangle`, `canvas.zoom_fit`, `picture {"panel": "canvas.pattern"}`), in the dark and the light palette, saved as `2d-grid-under-dark.png` and `2d-grid-under-light.png`. Look at each: the piece is one flat colour with no grid lines inside, the grid shows around it, the outline, handles and name are on top.
+- [ ] **Step 6: Commit.** Run `pnpm gate:commit` (expected: every gate passes), then commit with the message "Draw the 2D grid under the pieces". Report the two picture paths.
+
+**Done when:** the test passes, the canvas tests pass, and both pictures show a solid piece with the grid only around it.
+
 ---
 
 ## Self-review
@@ -1120,6 +1149,7 @@ Expected: both pass. Commit with the message "Record the 3D tools, slots and sho
 | Preferences shows the panel and checks by the same rule; older keymap files load | T1 |
 | Space accepted; Enter and Tab refused; focused widget gets Space; a clicked button does not take Space | T1 (tests and stop) |
 | 2D fill 20 L* from the background; 3:1 colours; pictures before and after | T3 |
+| The grid lies under the pieces | T9 |
 | Known limits logged | T8 |
 | Not built list | none (out of scope) |
 | Design tests 1 to 12 | 1, 2, 3, 4, 6, 8, 9, 10, 11 in T4; 5 in T2; 7 in T1; 12 in T6 |
