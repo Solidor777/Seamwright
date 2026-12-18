@@ -4,8 +4,10 @@
 use seamwright_doc::ObjectId;
 
 use super::after_click;
+use super::view::after_box;
 
 mod bar;
+mod box_select;
 mod camera;
 mod cloth;
 mod commands;
@@ -45,4 +47,19 @@ fn a_toggling_click_adds_or_removes_the_hit() {
     assert_eq!(after_click(&[a, b], Some(c), true), vec![a, b, c]);
     assert_eq!(after_click(&[a, b, c], Some(b), true), vec![a, c]);
     assert_eq!(after_click(&[a, b], None, true), vec![a, b]);
+}
+
+/// A box replaces the selection with the boxed objects, or with Shift adds them after it.
+#[test]
+fn after_box_replaces_the_selection_or_adds_to_it() {
+    assert_eq!(
+        after_box(&[id(1)], &[id(2), id(3)], false),
+        vec![id(2), id(3)]
+    );
+    assert_eq!(
+        after_box(&[id(1), id(2)], &[id(2), id(3)], true),
+        vec![id(1), id(2), id(3)]
+    );
+    assert_eq!(after_box(&[id(1)], &[], false), Vec::<ObjectId>::new());
+    assert_eq!(after_box(&[id(1)], &[], true), vec![id(1)]);
 }

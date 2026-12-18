@@ -102,7 +102,7 @@ fn hanging_shell_with(blocker: bool) -> Shell {
 }
 
 /// The latest snapshot the view read, once it holds a step; waits at most the bound.
-fn snapshot_with_steps(shell: &mut Shell) -> std::sync::Arc<Snapshot> {
+pub(super) fn snapshot_with_steps(shell: &mut Shell) -> std::sync::Arc<Snapshot> {
     let bound = Instant::now() + Duration::from_secs(WAIT_BOUND_S);
     loop {
         shell.step();
