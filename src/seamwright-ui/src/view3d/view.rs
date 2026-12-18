@@ -11,7 +11,9 @@
 //! grab of running cloth, then a gizmo handle; any other press is a box in waiting. Once the
 //! pointer is `CLICK_SLOP_POINTS` from the press the box is real and a rectangle is drawn over the
 //! picture; its release selects every unlocked primitive and piece whose drawn shape touches the
-//! rectangle, and Shift adds them to the selection. A release before that is a click.
+//! rectangle, and Shift adds them to the selection. A release before that is a click. While the camera gesture holds the primary button none of the
+//! others starts (no handle drag, grab, direct drag or box), and a press that does not travel is
+//! still a click.
 //!
 //! With Move or Transform active and no simulation running, a press on a selected unlocked
 //! primitive or piece that no handle took is a direct drag in waiting, anchored at the hit point.
@@ -911,6 +913,14 @@ impl View3dView {
         }
     }
 
+    /// Whether the camera gesture holds the primary button: a press then starts no handle drag,
+    /// cloth grab, direct drag or box.
+    fn camera_has_press(&self) -> bool {
+        self.nav
+            .as_ref()
+            .is_some_and(|nav| nav.button == PointerButton::Primary)
+    }
+
     /// Starts a drag when the press at `origin` (in points from the top-left corner of the view)
     /// is on a handle of the gizmo.
     fn begin_drag(
@@ -921,6 +931,9 @@ impl View3dView {
         camera: &Camera,
         viewport: DVec2,
     ) {
+        if self.camera_has_press() {
+            return;
+        }
         let (Some(gizmo), Some(built)) = (self.idle_gizmo(settings), &self.built) else {
             return;
         };
@@ -949,11 +962,11 @@ impl View3dView {
     /// button. The direct drag needs Move or Transform, no simulation running and the nearest
     /// unlocked object under the press to be a selected primitive or piece.
     fn begin_waiting(&mut self, at: DVec2, camera: &Camera, viewport: DVec2) {
-        let camera_has_press = self
-            .nav
-            .as_ref()
-            .is_some_and(|nav| nav.button == PointerButton::Primary);
-        if self.drag.is_some() || self.grab.is_some() || self.shared.pin_on() || camera_has_press {
+        if self.drag.is_some()
+            || self.grab.is_some()
+            || self.shared.pin_on()
+            || self.camera_has_press()
+        {
             return;
         }
         let ray = camera.ray(at, viewport);
@@ -1054,6 +1067,7 @@ impl View3dView {
             return;
         }
         if let Some(at) = press
+            && !self.camera_has_press()
             && self.grab.is_none()
             && let Some(snapshot) = snapshot
             && let Some(built) = &self.built

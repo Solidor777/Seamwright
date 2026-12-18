@@ -24,6 +24,27 @@ fn an_arrow_amount_reads_as_a_signed_length() {
     );
 }
 
+/// An amount that shows as zero has no sign, however small and however it came to be negative; one
+/// that shows a digit keeps it.
+#[test]
+fn a_zero_amount_has_no_sign() {
+    let (strings, units) = (english(), DisplayUnits::default());
+    for amount in [
+        DragAmount::Along(-0.0),
+        DragAmount::Along(-0.004),
+        DragAmount::Moved(-0.0),
+    ] {
+        assert_eq!(readout_text(&strings, &units, amount), "0.00 mm");
+    }
+    for amount in [DragAmount::Turned(-0.0), DragAmount::Turned(-0.00001)] {
+        assert_eq!(readout_text(&strings, &units, amount), "0.00 °");
+    }
+    assert_eq!(
+        readout_text(&strings, &units, DragAmount::Along(-0.01)),
+        "-0.01 mm"
+    );
+}
+
 /// A plane amount reads as a length.
 #[test]
 fn a_plane_amount_reads_as_a_length() {

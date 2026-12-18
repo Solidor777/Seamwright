@@ -11,6 +11,7 @@ use seamwright_render::view3d::ClothHit;
 use seamwright_sim::{CMD_SIMULATE, Snapshot};
 
 use super::cloth::{in_front_of, shell_with_piece, the_piece};
+use super::navigation::orbit_with_left_button;
 use super::picking::{add, selected};
 use crate::fixtures::{Shell, undo_len};
 use crate::view3d::CMD_SELECT_TOOL;
@@ -199,6 +200,33 @@ fn timed_a_primitive_in_front_of_the_cloth_blocks_the_grab() {
         shell.release_view3d(from);
         shell.run(CMD_SIMULATE, ParamValues::new());
     }
+}
+
+/// With orbit on the left button, a press on running cloth and a drag orbit the camera and grab
+/// nothing.
+#[test]
+fn timed_a_left_orbit_that_starts_on_running_cloth_grabs_nothing() {
+    let mut shell = hanging_shell();
+    orbit_with_left_button(&mut shell);
+    snapshot_with_steps(&mut shell);
+    let pose_of = |shell: &Shell| {
+        *shell
+            .app()
+            .session()
+            .active_document()
+            .unwrap()
+            .view_state()
+            .active_pose()
+    };
+    let before = pose_of(&shell);
+    let from = shell.view3d_point(GRAB_TARGET);
+    shell.press_view3d(from, false);
+    assert!(!shell.app().view3d_grab_held(), "the press began a grab");
+    shell.move_view3d(from + egui::vec2(60.0, 0.0));
+    assert!(!shell.app().view3d_grab_held(), "the drag began a grab");
+    shell.release_view3d(from + egui::vec2(60.0, 0.0));
+    assert_ne!(pose_of(&shell), before);
+    shell.run(CMD_SIMULATE, ParamValues::new());
 }
 
 /// With the Move tool active and a piece selected the gizmo is drawn; while Simulate runs it is

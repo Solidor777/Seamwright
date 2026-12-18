@@ -3,14 +3,16 @@
 
 use egui::{PointerButton, Pos2, vec2};
 use glam::{DVec3, dvec3};
+use seamwright_cmd::Modifiers;
 use seamwright_doc::scene::solid_of;
 use seamwright_doc::view::{CameraPose, Projection, ViewCamera};
 use seamwright_geom::Solid;
 use seamwright_render::view3d::{Camera, first_hit};
 
 use super::picking::{add, shell_with_view};
-use crate::fixtures::{Shell, undo_len};
+use crate::fixtures::{Shell, centre_and_unit, triple, undo_len};
 use crate::view3d::{CMD_PIVOT_ORIGIN, CMD_PIVOT_SELECTION, CMD_PIVOT_SMART, camera_command};
+use crate::{DragGesture, PointerButton as GestureButton};
 
 /// The pose of the active camera of the active document.
 fn pose(shell: &Shell) -> CameraPose {
@@ -54,6 +56,35 @@ fn switch_on(shell: &mut Shell) {
         .preferences_mut()
         .navigation
         .orbit_side_switches_free = true;
+}
+
+/// Maps the orbit gesture to the left button with no modifier and no key, and lets an orbit in a
+/// side camera hand over to the Free camera so that it moves every camera.
+pub(super) fn orbit_with_left_button(shell: &mut Shell) {
+    let navigation = &mut shell.app_mut().preferences_mut().navigation;
+    navigation.orbit = Some(DragGesture {
+        button: GestureButton::Primary,
+        modifiers: Modifiers::default(),
+        held_key: None,
+    });
+    navigation.orbit_side_switches_free = true;
+}
+
+/// With orbit on the left button, a press on a gizmo handle and a drag orbits the camera and
+/// leaves the object and the undo list alone.
+#[test]
+fn a_left_orbit_that_starts_on_a_handle_moves_only_the_camera() {
+    let mut shell = shell_with_view();
+    let cone = add(&mut shell, "cone", DVec3::ZERO, None);
+    orbit_with_left_button(&mut shell);
+    let (centre, unit) = centre_and_unit(&shell, cone);
+    let steps_before = undo_len(&shell);
+    let before = pose(&shell);
+    let from = shell.view3d_point(centre + DVec3::X * 60.0 * unit);
+    shell.drag_view3d(from, from + vec2(60.0, 0.0), false, 5);
+    assert_ne!(pose(&shell), before);
+    assert_eq!(triple(&shell, cone, "position"), DVec3::ZERO);
+    assert_eq!(undo_len(&shell), steps_before);
 }
 
 /// A right drag of 60 points to the right turns the Free camera about the origin pivot: the eye
