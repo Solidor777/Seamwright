@@ -43,6 +43,10 @@ The drag buttons come from `NavigationMap` (default: secondary button orbits, mi
 
 Described under Seams in `SKILL.md`. A named view stores its own camera id and pose, so applying it makes that camera active at that pose. Applying one (`view3d.apply_view`) sets `OpenDocument::applied_view`; undoing the save of the applied view removes the object, and the session clears the applied view in its prune pass, so Update, Rename and Delete turn off.
 
+## Screen move
+
+`seamwright_render::view3d::screen_move(camera, viewport, anchor, pointer, snap)` is the move of a direct drag, in world millimetres. `Camera::axes` gives the unit `forward`, `right` and `up` of the camera. The plane goes through `anchor` (the point under the pointer at the press) with normal `forward`; the pointer's ray at the press and at the pointer now each meet it, and the move is the second point minus the first, so the anchor stays under the pointer. Every camera ray has a positive component along `forward`, so the division never meets zero. With Ctrl held or the move snap on, the `right` and `up` parts of the move are each rounded to the move step and nothing is added along `forward`. Under orthographic projection the rays are parallel and the same construction holds.
+
 ## Gizmo axes and snap
 
 `GizmoAxes` and the snap steps are canvas settings (`canvas.json`: `pivot_mode`, `gizmo_axes`, `move_snap`, `move_step` in millimetres, `turn_snap`, `turn_step` in radians, `scale_snap`, `scale_step` in percent). `View3dView` builds `Gizmo::axes` and `Gizmo::snap` from them each frame; Ctrl snaps a drag to the same steps. `GizmoSnap::default` (10 mm, 15 degrees, 0.1) is the render crate's own default, not the settings default.

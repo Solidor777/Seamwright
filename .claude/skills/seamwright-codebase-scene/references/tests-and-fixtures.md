@@ -1,0 +1,9 @@
+# Tests and fixtures of the scene domain
+
+Detail for the scene skill: where the tests and the window-test fixtures are.
+
+- `seamwright-geom/src/solid/tests.rs` (closed-form hits, bounds against meshes, mesh deviation); `seamwright-doc/src/scene/tests.rs`; `seamwright-cmd/src/builtin/scene/tests.rs` (own small helpers; the pattern fixtures are private to the pattern module).
+- `seamwright-doc/src/view/tests.rs`; `seamwright-cmd/src/builtin/scene/views.rs` is tested in `scene/tests.rs`.
+- `seamwright-render/src/view3d/camera/tests.rs`, `navigate/tests.rs`, `pick/tests.rs`, `gizmo/tests.rs`, `screen/tests.rs` (no GPU) and `gpu/tests.rs` (offscreen render through `gpu_device`, `render_offscreen` and `block_on` in `fixtures.rs`).
+- `seamwright-ui/src/view3d/tests/` (`bar.rs`, `box_select.rs`, `camera.rs`, `commands.rs`, `direct_drag.rs`, `focus.rs`, `gizmo.rs`, `hidden_line.rs`, `navigation.rs`, `picking.rs`, `readout.rs`, `row.rs`, `views.rs`) and `object_list/tests.rs`; fixtures on `Shell`: `view3d_point`, `click_view3d`, `press_view3d`, `move_view3d`, `release_view3d`, `drag_view3d`, `drag_button_view3d`, `drag_view3d_shift`, `right_drag_view3d`, `middle_drag_view3d`, `right_click_view3d`, `wheel_view3d`, `click_with`, `is_selected` and `menu_labels` (the labels of the open context menu); the 3D menu's tests are `view3d/tests/menu.rs` and `app/tests/context_menus.rs`.
+- Exit rows: `app/tests/exit_cases/scene.rs` and `view3d.rs`. The exit check of the primitives is `app/tests/primitives.rs`: one of each primitive added from the menu, placed with the gizmo and typed fields (arithmetic included), saved, closed and reopened with the same values. The cameras are checked through the window in `app/tests/camera_controls.rs`, and `app/tests/views_exit.rs` saves and reopens a project with its cameras, display mode and a named view.
