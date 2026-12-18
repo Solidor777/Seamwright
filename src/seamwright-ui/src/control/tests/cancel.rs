@@ -13,7 +13,6 @@ use super::{Pending, begin, button_down, call, drag, finish, mouse, press};
 use crate::fixtures::{
     Shell, centre_and_unit, length, pattern_geometry, piece_count, shell_rect, triple, undo_len,
 };
-use crate::view3d::CMD_TRANSFORM_TOOL;
 
 /// Asserts that `reply` is a refusal.
 fn assert_refused(reply: ControlReply) {
@@ -36,7 +35,7 @@ fn rightwards(from: egui::Pos2) -> Vec<[f64; 2]> {
         .collect()
 }
 
-/// A shell with the 3D view in front, a cone selected and the Transform tool on, and the window
+/// A shell with the 3D view in front, a cone selected and the Move tool active, and the window
 /// position of the cone's X arrow.
 fn cone_shell(tool: Option<&str>) -> (Shell, ObjectId, egui::Pos2) {
     let mut shell = Shell::start();
@@ -57,7 +56,6 @@ fn cone_shell(tool: Option<&str>) -> (Shell, ObjectId, egui::Pos2) {
         .unwrap()
         .id();
     shell.select(&[cone]);
-    shell.run_command(CMD_TRANSFORM_TOOL);
     let (centre, unit) = centre_and_unit(&shell, cone);
     let arrow = shell.view3d_point(centre + DVec3::X * 60.0 * unit);
     (shell, cone, arrow)

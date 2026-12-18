@@ -10,7 +10,7 @@ use seamwright_doc::view::{DisplayMode, ViewCamera, ViewState};
 
 use super::picking::{add, selected, shell_with_view};
 use crate::fixtures::{Shell, centre_and_unit, triple, undo_len};
-use crate::view3d::{CMD_PROJECTION_ORTHOGRAPHIC, CMD_TRANSFORM_TOOL, camera_command};
+use crate::view3d::{CMD_PROJECTION_ORTHOGRAPHIC, camera_command};
 use crate::{PanelContext, PanelView, UiMod, UiRegistrar, UiRegistryError};
 
 /// Under the Top camera a cone away from the origin is dragged along X by its gizmo's arrow, aimed
@@ -20,7 +20,6 @@ use crate::{PanelContext, PanelView, UiMod, UiRegistrar, UiRegistryError};
 fn the_gizmo_is_hit_and_dragged_through_the_active_camera() {
     let mut shell = shell_with_view();
     let cone = add(&mut shell, "cone", dvec3(300.0, 0.0, 200.0), None);
-    shell.run_command(CMD_TRANSFORM_TOOL);
     shell.run_command(camera_command(ViewCamera::Top));
     let (centre, unit) = centre_and_unit(&shell, cone);
     let from = shell.view3d_point(centre + DVec3::X * 60.0 * unit);

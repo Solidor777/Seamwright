@@ -15,8 +15,8 @@ use seamwright_sim::{CMD_SIMULATE, Snapshot};
 
 use super::picking::{add, selected, shell_with_view};
 use crate::fixtures::Shell;
-use crate::view3d::camera_command;
 use crate::view3d::cloth::ClothLayer;
+use crate::view3d::{CMD_SELECT_TOOL, camera_command};
 
 /// The longest a test waits for the worker, in seconds.
 const WAIT_BOUND_S: u64 = 10;
@@ -112,6 +112,7 @@ fn clicking_a_piece_selects_it() {
 #[test]
 fn clicking_a_pin_selects_it() {
     let mut shell = shell_with_piece();
+    shell.run_command(CMD_SELECT_TOOL);
     let piece = the_piece(&shell);
     let middle = centre_of(&drawn_cloths(&shell)[0]);
     let params = [

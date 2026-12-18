@@ -138,6 +138,14 @@ fn a_read_after_next_project_sees_that_project() {
 #[test]
 fn a_view_mode_that_is_on_is_reported_as_the_tool() {
     let mut shell = Shell::start();
+    let before = read(&mut shell, ObjectFilter::All);
+    assert_eq!(
+        before.tool,
+        Some(ToolOn {
+            id: "view3d.gizmo_move".to_owned(),
+            prompt: None
+        })
+    );
     shell.run_command("view3d.pin_tool");
     let state = read(&mut shell, ObjectFilter::All);
     assert_eq!(

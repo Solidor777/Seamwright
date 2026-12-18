@@ -21,6 +21,7 @@ mod pins;
 mod row;
 mod sim_modes;
 mod slots;
+mod tools;
 mod views;
 
 /// The object with the raw id `raw`.

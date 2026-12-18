@@ -24,7 +24,8 @@ fn the_toolbar_names_and_runs_its_commands() {
         "Add Cube",
         "Add Capsule",
         "Add Sphere",
-        "Transform Tool",
+        "Select Tool",
+        "Move Tool",
     ] {
         assert!(!shell.has(label), "{label}");
     }

@@ -49,7 +49,7 @@ impl Icon {
     pub const PALETTE: Icon = Icon('\u{f002}');
     /// A gear, for the preferences window.
     pub const PREFERENCES: Icon = Icon('\u{f013}');
-    /// An arrow pointer, for the piece selection mode.
+    /// An arrow pointer, for the piece selection mode and the Select tool.
     pub const ARROW_POINTER: Icon = Icon('\u{f245}');
     /// A Bezier curve with its handles, for the point editing mode.
     pub const BEZIER_CURVE: Icon = Icon('\u{f55b}');
@@ -103,13 +103,13 @@ impl Icon {
 
     /// A caret pointing down, for the button that opens the choices of a toolbar button.
     pub const CARET_DOWN: Icon = Icon('\u{f0d7}');
-    /// Four arrows pointing outwards, for the Transform tool.
-    pub const TRANSFORM: Icon = Icon('\u{f0b2}');
+    /// Four arrows pointing up, down, left and right, for the Move tool.
+    pub const UP_DOWN_LEFT_RIGHT: Icon = Icon('\u{f0b2}');
     /// Arrows up, down, left and right, for the move snap toggle.
     pub const ARROWS_UP_DOWN_LEFT_RIGHT: Icon = Icon('\u{f047}');
-    /// A circular arrow, for the turn snap toggle.
+    /// A circular arrow, for the Rotate tool and the turn snap toggle.
     pub const ROTATE: Icon = Icon('\u{f2f1}');
-    /// Two arrows pointing to opposite corners, for the scale snap toggle.
+    /// Two arrows pointing to opposite corners, for the Scale tool and the scale snap toggle.
     pub const UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER: Icon = Icon('\u{f424}');
     /// Four arrows pointing outwards to the corners, for the Focus button.
     pub const EXPAND: Icon = Icon('\u{f065}');
@@ -155,7 +155,7 @@ impl Icon {
         Icon::CUBE,
         Icon::CAPSULE,
         Icon::SPHERE,
-        Icon::TRANSFORM,
+        Icon::UP_DOWN_LEFT_RIGHT,
         Icon::CARET_DOWN,
         Icon::MAGNET,
         Icon::ARROWS_UP_DOWN_LEFT_RIGHT,

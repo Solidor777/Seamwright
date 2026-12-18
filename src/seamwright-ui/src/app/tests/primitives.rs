@@ -12,9 +12,6 @@ use crate::fixtures::{
     FakeDialogs, Shell, centre_and_unit, length, object_ids, triple, undo_len, value_of,
 };
 
-/// The menu command that turns the Transform tool on and off.
-const TRANSFORM_TOOL: &str = "view3d.transform_tool";
-
 /// The objects of the active document, cloned.
 fn objects(shell: &Shell) -> Vec<Object> {
     let open = shell.app().session().active_document().unwrap();
@@ -79,7 +76,6 @@ fn a_cone_from_the_menu_typed_and_moved_saves_and_reopens_the_same() {
     assert_eq!(shell.field_number("Height"), Some(60.0));
 
     shell.show_panel("view3d.main");
-    click_menu(&mut shell, TRANSFORM_TOOL);
     drag_x_arrow(&mut shell, cone, 100.0);
     let moved = triple(&shell, cone, "position");
     assert!((moved.x - 100.0).abs() < 0.5, "x is {}", moved.x);
@@ -115,7 +111,6 @@ fn one_of_each_primitive_placed_with_the_gizmo_and_typed_fields_saves_and_reopen
         click_menu(&mut shell, command);
     }
     shell.show_panel("view3d.main");
-    click_menu(&mut shell, TRANSFORM_TOOL);
     let ids = object_ids(&shell);
     let rows = [
         ("Cone 1", -600.0, "Height", "200+100"),
@@ -126,18 +121,18 @@ fn one_of_each_primitive_placed_with_the_gizmo_and_typed_fields_saves_and_reopen
     for (at, ((label, distance, field, size), id)) in rows.into_iter().zip(&ids).enumerate() {
         shell.click(label);
         let steps = undo_len(&shell);
-        shell.press("G");
+        shell.press_over("view3d.main", "W");
         drag_x_arrow(&mut shell, *id, distance);
         assert_eq!(undo_len(&shell), steps + 1, "{label} move is one step");
         assert!((triple(&shell, *id, "position").x - distance).abs() < 1.0);
         if at < 2 {
-            shell.press("T");
+            shell.press_over("view3d.main", "R");
             drag_y_ring(&mut shell, *id);
             assert!(
                 triple(&shell, *id, "rotation").y.abs() > 0.1,
                 "{label} turned"
             );
-            shell.press("S");
+            shell.press_over("view3d.main", "E");
             let tall = length(&shell, *id, "height");
             drag_y_box(&mut shell, *id);
             assert!(length(&shell, *id, "height") > tall * 1.5, "{label} grew");

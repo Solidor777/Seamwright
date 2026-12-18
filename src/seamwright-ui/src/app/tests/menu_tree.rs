@@ -171,10 +171,10 @@ fn the_tools_menu_is_laid_out_as_designed() {
         "Measure [command canvas.mode_measure]",
         "Walk Pieces [command canvas.mode_walk]",
         "Transform >",
-        "  Transform Tool [command view3d.transform_tool]",
-        "  Move Gizmo [command view3d.gizmo_move]",
-        "  Rotate Gizmo [command view3d.gizmo_rotate]",
-        "  Scale Gizmo [command view3d.gizmo_scale]",
+        "  Select Tool [command view3d.select_tool]",
+        "  Move Tool [command view3d.gizmo_move]",
+        "  Rotate Tool [command view3d.gizmo_rotate]",
+        "  Scale Tool [command view3d.gizmo_scale]",
         "  ---",
         "  World Axes [command view3d.axes_world]",
         "  Relative Axes [command view3d.axes_relative]",
@@ -211,7 +211,8 @@ fn the_tools_menu_is_laid_out_as_designed() {
     assert_eq!(menu_outline(Menu::Tools), expected);
 }
 
-/// Simulate, Reset Cloth, and the pin tool are in the 3D view's grid and in no menu.
+/// Simulate, Reset Cloth, and the pin tool are in the 3D view's grid and in no menu; Simulate and
+/// Reset Cloth are its last two items.
 #[test]
 fn simulate_reset_and_pin_are_in_the_3d_grid_and_no_menu() {
     let lines = menu_outline(Menu::Tools);
@@ -227,8 +228,9 @@ fn simulate_reset_and_pin_are_in_the_3d_grid_and_no_menu() {
             Action::Tool(id) => id.to_string(),
         })
         .collect();
-    let tail = ["sim.simulate", "sim.reset", "view3d.pin_tool"].map(str::to_owned);
+    let tail = ["sim.simulate", "sim.reset"].map(str::to_owned);
     assert!(grid.ends_with(&tail));
+    assert!(grid.contains(&"view3d.pin_tool".to_owned()));
 }
 
 /// The Piece menu: creation, transforms with the Nudge submenu, locking.

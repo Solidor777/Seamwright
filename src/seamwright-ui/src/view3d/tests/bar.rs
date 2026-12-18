@@ -155,8 +155,8 @@ fn the_projection_list_is_disabled_unless_free_is_active() {
 }
 
 /// The grid along the left edge holds the Add Primitive slot (the four Add Primitive commands
-/// share one slot, listed by its first member), the Transform tool, Simulate, Reset Cloth and the
-/// pin tool only.
+/// share one slot, listed by its first member), the Select tool, the slot of the Move, Rotate and
+/// Scale tools (listed by Move), the Pin tool, Simulate and Reset Cloth only.
 #[test]
 fn the_left_grid_keeps_only_its_tools() {
     let shell = shell_with_view();
@@ -170,11 +170,12 @@ fn the_left_grid_keeps_only_its_tools() {
         })
         .collect();
     let expected = [
+        "view3d.select_tool",
+        "view3d.gizmo_move",
+        "view3d.pin_tool",
         "scene.add_cube",
-        "view3d.transform_tool",
         "sim.simulate",
         "sim.reset",
-        "view3d.pin_tool",
     ];
     assert_eq!(commands, expected);
 }

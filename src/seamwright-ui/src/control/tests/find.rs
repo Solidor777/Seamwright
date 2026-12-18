@@ -13,6 +13,7 @@ use seamwright_sim::CMD_SIMULATE;
 
 use super::{answer, call, click, drag, mouse};
 use crate::fixtures::{Shell, object_ids, piece_bounds, shell_rect, triple};
+use crate::view3d::CMD_SELECT_TOOL;
 
 /// The rectangle tool's button.
 const RECTANGLE: &str = "Rectangle Piece";
@@ -138,6 +139,7 @@ fn a_place_on_a_sphere_is_visible_in_front_and_covered_behind() {
 #[test]
 fn a_cloth_spot_follows_the_running_cloth() {
     let (mut shell, piece) = piece_scene();
+    shell.run_command(CMD_SELECT_TOOL);
     let place = FindPlace::Cloth {
         piece,
         at: [100.0, 100.0],

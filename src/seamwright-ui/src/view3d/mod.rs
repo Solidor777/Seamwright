@@ -72,19 +72,19 @@ fn next_number() -> u64 {
 /// The id of the 3D view panel.
 pub(crate) const PANEL_VIEW3D: &str = "view3d.main";
 
-/// The id of the command that turns the Transform tool on and off.
-pub(crate) const CMD_TRANSFORM_TOOL: &str = "view3d.transform_tool";
+/// The id of the command that makes Select the active tool.
+pub(crate) const CMD_SELECT_TOOL: &str = "view3d.select_tool";
 
 /// The id of the command that turns the pin tool on and off.
 pub(crate) const CMD_PIN_TOOL: &str = "view3d.pin_tool";
 
-/// The id of the command that makes the gizmo move the selection.
+/// The id of the command that makes Move the active tool.
 pub(crate) const CMD_GIZMO_MOVE: &str = "view3d.gizmo_move";
 
-/// The id of the command that makes the gizmo turn the selection.
+/// The id of the command that makes Rotate the active tool.
 pub(crate) const CMD_GIZMO_ROTATE: &str = "view3d.gizmo_rotate";
 
-/// The id of the command that makes the gizmo resize the selection.
+/// The id of the command that makes Scale the active tool.
 pub(crate) const CMD_GIZMO_SCALE: &str = "view3d.gizmo_scale";
 
 /// The id of the internal command that makes a named view's camera active at the view's pose.
@@ -96,8 +96,23 @@ const MSG_NOT_A_VIEW: &str = "view3d.not_a_view";
 /// The name of the parameter of the apply command that holds the named view.
 const PARAM_VIEW: &str = "view";
 
+/// The five tools of the 3D view; exactly one is active.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum View3dTool {
+    /// Selects objects; draws no handles and grabs no cloth.
+    Select,
+    /// Handles that move the selection.
+    Move,
+    /// Handles that turn the selection.
+    Rotate,
+    /// Handles that resize the selection.
+    Scale,
+    /// Pins cloth to cloth or to a solid.
+    Pin,
+}
+
 /// What the commands and the view of the 3D view share: the screen rectangle the view last drew
-/// in, in points, the gizmo mode and whether the Transform tool is on.
+/// in, in points, the active tool and the tool Pin returns to.
 #[derive(Debug)]
 struct State {
     /// The rectangle of the last frame, or `None` before the first frame.
@@ -106,12 +121,10 @@ struct State {
     layer: Option<egui::LayerId>,
     /// The number of the pass that drew the view last, from `egui::Context::cumulative_pass_nr`.
     frame: u64,
-    /// What the gizmo does to the selection.
-    mode: GizmoMode,
-    /// Whether the Transform tool is on, which is when the gizmo shows.
-    tool_on: bool,
-    /// Whether the pin tool is on. It and the Transform tool are never both on.
-    pin_on: bool,
+    /// The active tool.
+    tool: View3dTool,
+    /// The tool that was active when Pin was chosen; never Pin.
+    before_pin: View3dTool,
     /// The link to the render thread, or `None` in a window without a GPU.
     render: Option<RenderLink>,
     /// Whether the scene counts as not published whatever the render thread says. It stands in
@@ -132,9 +145,8 @@ impl Default for State {
             rect: None,
             layer: None,
             frame: 0,
-            mode: GizmoMode::Move,
-            tool_on: false,
-            pin_on: false,
+            tool: View3dTool::Move,
+            before_pin: View3dTool::Move,
             render: None,
             #[cfg(test)]
             held: false,
@@ -230,47 +242,40 @@ impl View3dShared {
         self.inner().held = held;
     }
 
-    /// What the gizmo does to the selection.
-    pub(crate) fn mode(&self) -> GizmoMode {
-        self.inner().mode
+    /// The active tool.
+    pub(crate) fn tool(&self) -> View3dTool {
+        self.inner().tool
     }
 
-    /// Whether the Transform tool is on.
-    pub(crate) fn tool_on(&self) -> bool {
-        self.inner().tool_on
-    }
-
-    /// Whether the pin tool is on.
-    pub(crate) fn pin_on(&self) -> bool {
-        self.inner().pin_on
-    }
-
-    /// Sets what the gizmo does to the selection and turns the Transform tool on and the pin tool
-    /// off.
-    fn select_mode(&self, mode: GizmoMode) {
-        let mut state = self.inner();
-        state.mode = mode;
-        state.tool_on = true;
-        state.pin_on = false;
-    }
-
-    /// Turns the Transform tool off when it is on and on when it is off; turning it on turns the
-    /// pin tool off.
-    fn toggle_tool(&self) {
-        let mut state = self.inner();
-        state.tool_on = !state.tool_on;
-        if state.tool_on {
-            state.pin_on = false;
+    /// What the handles do to the selection: `Some` while Move, Rotate or Scale is active.
+    pub(crate) fn gizmo_mode(&self) -> Option<GizmoMode> {
+        match self.inner().tool {
+            View3dTool::Move => Some(GizmoMode::Move),
+            View3dTool::Rotate => Some(GizmoMode::Rotate),
+            View3dTool::Scale => Some(GizmoMode::Scale),
+            View3dTool::Select | View3dTool::Pin => None,
         }
     }
 
-    /// Turns the pin tool off when it is on and on when it is off; turning it on turns the
-    /// Transform tool off.
-    fn toggle_pin(&self) {
+    /// Whether Pin is the active tool.
+    pub(crate) fn pin_on(&self) -> bool {
+        self.inner().tool == View3dTool::Pin
+    }
+
+    /// Makes `tool` the active tool; choosing a tool while Pin is active ends Pin.
+    pub(crate) fn choose(&self, tool: View3dTool) {
+        self.inner().tool = tool;
+    }
+
+    /// Makes Pin the active tool and remembers the tool it replaces; while Pin is active, returns
+    /// to that tool.
+    pub(crate) fn toggle_pin(&self) {
         let mut state = self.inner();
-        state.pin_on = !state.pin_on;
-        if state.pin_on {
-            state.tool_on = false;
+        if state.tool == View3dTool::Pin {
+            state.tool = state.before_pin;
+        } else {
+            state.before_pin = state.tool;
+            state.tool = View3dTool::Pin;
         }
     }
 }
@@ -349,7 +354,7 @@ pub(crate) fn after_click(
     }
 }
 
-/// The engine mod of the namespace `view3d`: the Transform tool and gizmo mode commands, the
+/// The engine mod of the namespace `view3d`: the five tool commands, the
 /// camera, projection, display, pivot, axes and snap commands, the internal command that applies
 /// a named view, and the 3D view panel.
 #[derive(Debug)]
@@ -367,19 +372,22 @@ impl View3dMod {
         View3dMod { shared, canvas }
     }
 
-    /// The command `id` labelled `label` with the default shortcut `chord`: it sets the gizmo
-    /// mode to `mode`, turns the Transform tool on, and is marked while that mode is the current
-    /// one.
-    fn mode_command(&self, id: &str, label: &str, chord: &str, mode: GizmoMode) -> CommandDef {
+    /// The command `id` labelled `label` with the default shortcut `chord`, limited to the 3D
+    /// view: it makes `tool` the active tool and is marked while that tool is active.
+    fn mode_command(&self, id: &str, label: &str, chord: &str, tool: View3dTool) -> CommandDef {
         let (setter, reader) = (self.shared.clone(), self.shared.clone());
         let id = CommandId::parse(id).expect("the command id constants are qualified names");
         let chord = KeyChord::parse(chord).expect("the shortcuts of this module are chord text");
         CommandDef::new(id, label, move |_context, _params| {
-            setter.select_mode(mode);
+            setter.choose(tool);
             Ok(())
         })
+        .as_tool_mode()
         .with_shortcut(chord)
-        .with_checked(CheckKind::Choice, move |_session| reader.mode() == mode)
+        .with_shortcut_panel(
+            PanelId::parse(PANEL_VIEW3D).expect("the panel id constant is a qualified name"),
+        )
+        .with_checked(CheckKind::Choice, move |_session| reader.tool() == tool)
     }
 }
 
@@ -389,18 +397,15 @@ impl Mod for View3dMod {
     }
 
     fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
-        let toggler = self.shared.clone();
-        let reader = self.shared.clone();
-        let tool = CommandId::parse(CMD_TRANSFORM_TOOL)
-            .expect("the command id constants are qualified names");
-        registrar.command(
-            CommandDef::new(tool, "Transform Tool", move |_context, _params| {
-                toggler.toggle_tool();
-                Ok(())
-            })
-            .as_tool_mode()
-            .with_checked(CheckKind::Toggle, move |_session| reader.tool_on()),
-        )?;
+        let tools = [
+            (CMD_SELECT_TOOL, "Select Tool", "Q", View3dTool::Select),
+            (CMD_GIZMO_MOVE, "Move Tool", "W", View3dTool::Move),
+            (CMD_GIZMO_ROTATE, "Rotate Tool", "R", View3dTool::Rotate),
+            (CMD_GIZMO_SCALE, "Scale Tool", "E", View3dTool::Scale),
+        ];
+        for (id, label, chord, tool) in tools {
+            registrar.command(self.mode_command(id, label, chord, tool))?;
+        }
         let (pin_toggler, pin_reader) = (self.shared.clone(), self.shared.clone());
         let pin =
             CommandId::parse(CMD_PIN_TOOL).expect("the command id constants are qualified names");
@@ -426,14 +431,6 @@ impl Mod for View3dMod {
             "That object is not a named view.",
         ))?;
         commands::register(&self.shared, &self.canvas, registrar)?;
-        let modes = [
-            (CMD_GIZMO_MOVE, "Move Gizmo", "G", GizmoMode::Move),
-            (CMD_GIZMO_ROTATE, "Rotate Gizmo", "T", GizmoMode::Rotate),
-            (CMD_GIZMO_SCALE, "Scale Gizmo", "S", GizmoMode::Scale),
-        ];
-        for (id, label, chord, mode) in modes {
-            registrar.command(self.mode_command(id, label, chord, mode))?;
-        }
         let id = PanelId::parse(PANEL_VIEW3D).expect("the panel id constant is a qualified name");
         registrar.panel(PanelDef {
             id,
@@ -528,6 +525,15 @@ impl UiMod for View3dUiMod {
         registrar.panel_toolbar_edge(&panel, PanelEdge::Left)?;
         let parse =
             |id: &str| CommandId::parse(id).expect("the command id constants are qualified names");
+        registrar.panel_toolbar_item(&panel, &parse(CMD_SELECT_TOOL), Icon::ARROW_POINTER)?;
+        let transforms = [
+            (CMD_GIZMO_MOVE, Icon::UP_DOWN_LEFT_RIGHT),
+            (CMD_GIZMO_ROTATE, Icon::ROTATE),
+            (CMD_GIZMO_SCALE, Icon::UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER),
+        ]
+        .map(|(id, icon)| (parse(id), icon));
+        registrar.panel_toolbar_slot(&panel, &transforms)?;
+        registrar.panel_toolbar_item(&panel, &parse(CMD_PIN_TOOL), Icon::THUMBTACK)?;
         let primitives = [
             (CMD_ADD_CUBE, Icon::CUBE),
             (CMD_ADD_SPHERE, Icon::SPHERE),
@@ -536,10 +542,6 @@ impl UiMod for View3dUiMod {
         ]
         .map(|(id, icon)| (parse(id), icon));
         registrar.panel_toolbar_slot(&panel, &primitives)?;
-        let tool = parse(CMD_TRANSFORM_TOOL);
-        registrar.panel_toolbar_item(&panel, &tool, Icon::TRANSFORM)?;
-        let modes = [CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE].map(parse);
-        registrar.toolbar_dropdown(&tool, &modes)?;
         let simulate = parse(CMD_SIMULATE);
         registrar.panel_toolbar_item(&panel, &simulate, Icon::PLAY)?;
         let sim_modes = [
@@ -550,7 +552,6 @@ impl UiMod for View3dUiMod {
         .map(|(id, icon)| (parse(id), icon));
         registrar.toolbar_hold_choices(&simulate, &sim_modes)?;
         registrar.panel_toolbar_item(&panel, &parse(CMD_RESET), Icon::ARROW_ROTATE_LEFT)?;
-        registrar.panel_toolbar_item(&panel, &parse(CMD_PIN_TOOL), Icon::THUMBTACK)?;
         let dropdown = |name: &str| QualifiedName::parse(name).expect("the bar name is qualified");
         let camera = BarEntries::Built(Arc::new(camera_entries));
         registrar.bar_dropdown(
