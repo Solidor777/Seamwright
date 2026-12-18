@@ -176,6 +176,26 @@ fn escape_drops_the_box_and_keeps_the_selection() {
     assert_eq!(check, Some((CheckKind::Choice, true)));
 }
 
+/// Escape before the box has become real drops it too: the drag that follows draws no box and
+/// its release selects nothing new.
+#[test]
+fn escape_before_the_box_is_real_drops_it() {
+    let mut shell = shell_with_view();
+    let (cube, _) = two_objects(&mut shell);
+    shell.select(&[cube]);
+    let (from, to) = (
+        screen(&shell, 0.0, 700.0, 0.0),
+        screen(&shell, 600.0, -100.0, 0.0),
+    );
+    shell.press_view3d(from, false);
+    shell.press("Escape");
+    for step in 1..=5 {
+        shell.move_view3d(from + (to - from) * (step as f32 / 5.0));
+    }
+    shell.release_view3d(to);
+    assert_eq!(selected(&shell), vec![cube]);
+}
+
 /// A press that moves 3 points is a click: it selects the nearest object only, where a box there
 /// would also take the ball the cube hides. The frames are short so the press is not held long
 /// enough to be a long press.

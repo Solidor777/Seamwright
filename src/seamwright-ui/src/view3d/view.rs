@@ -1257,9 +1257,7 @@ impl PanelView for View3dView {
         if input.escape {
             match self.drag.take() {
                 Some(drag) => cx.cancel_gesture(drag.gesture),
-                None if self.boxing.as_ref().is_some_and(|boxing| boxing.real) => {
-                    self.boxing = None;
-                }
+                None if self.boxing.is_some() => self.boxing = None,
                 None if self.waiting.is_some() => self.waiting = None,
                 None if cx.keys_blocked() => {}
                 None if self.grab.is_some() => {
