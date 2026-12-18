@@ -151,7 +151,7 @@ fn a_command_that_reports_in_the_status_bar_returns_that_text() {
 }
 
 /// A drawing tool, the pin tool and a mod's mode each show as on after they are started and as
-/// off after they are stopped; the Move tool is on at the start and again after the pin tool stops.
+/// off after they are stopped; the Move tool is active at the start and again after the pin tool stops.
 #[test]
 fn tools_and_view_modes_are_listed_started_and_stopped() {
     let mut shell = Shell::start_owned(|config| config.with_mod(Box::new(ModeMod)));

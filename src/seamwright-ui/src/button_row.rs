@@ -125,31 +125,6 @@ pub(crate) fn draw_button(
     Some((response, name))
 }
 
-/// Draws the small button after the button named `name` that opens `choices` as menu entries, and
-/// adds the commands clicked to `chosen`.
-fn dropdown(
-    ui: &mut egui::Ui,
-    env: PanelEnv<'_>,
-    name: &str,
-    choices: &[CommandId],
-    chosen: &mut Vec<Action>,
-) {
-    let family = egui::FontFamily::Name(ICON_FAMILY.into());
-    let caret = egui::RichText::new(Icon::CARET_DOWN.0).family(family);
-    let opened = ui.menu_button(caret, |ui| {
-        for choice in choices {
-            if command_entry(ui, env, choice) {
-                chosen.push(Action::Command(choice.clone()));
-                ui.close();
-            }
-        }
-    });
-    let label = env
-        .strings
-        .format(Text::ToolbarChoices, &[("command", name)]);
-    opened.response.accessible_name(label);
-}
-
 /// The icon of the first of `choices` whose check state is a checked choice, or `None` when none
 /// is checked.
 pub(crate) fn checked_icon(session: &Session, choices: &[(CommandId, Icon)]) -> Option<Icon> {
@@ -241,20 +216,11 @@ fn slot_of_action<'a>(registry: &'a UiRegistry, action: &Action) -> &'a [(Comman
     }
 }
 
-/// The commands that `registry` lists in the dropdown of the button of `action`.
-fn choices_of<'a>(registry: &'a UiRegistry, action: &Action) -> &'a [CommandId] {
-    match action {
-        Action::Command(command) => registry.toolbar_choices(command),
-        Action::Tool(_) => &[],
-    }
-}
-
 /// Draws the buttons `items` into `ui` as a row and returns the actions whose button, or whose
-/// entry in a button's dropdown, was clicked this frame.
+/// entry in a button's pop-up, was clicked this frame.
 ///
-/// A button that `registry` gives a dropdown is followed by a small button that opens the choices
-/// as menu entries. A button with hold choices shows the icon of the checked choice and opens
-/// them in a pop-up when pressed and held. The buttons wrap onto further rows when they pass the available width,
+/// A button with hold choices shows the icon of the checked choice and opens them in a pop-up
+/// when pressed and held. The buttons wrap onto further rows when they pass the available width,
 /// because a mod may add any number of them.
 pub(crate) fn show(
     ui: &mut egui::Ui,
@@ -276,22 +242,16 @@ pub(crate) fn show(
             if response.clicked() && !swallowed {
                 chosen.push(action.clone());
             }
-            let choices = choices_of(registry, action);
-            if !choices.is_empty() {
-                dropdown(ui, env, &name, choices, &mut chosen);
-            }
         }
     });
     chosen
 }
 
 /// Draws the buttons `items` into `ui` as a grid of two columns, filled row by row, and returns
-/// the actions whose button, or whose entry in a button's dropdown, was clicked this frame.
+/// the actions whose button, or whose entry in a button's pop-up, was clicked this frame.
 ///
-/// A button that `registry` gives a dropdown takes two cells: the button and the small button
-/// that opens the choices. It starts a row, so the two stay together. A button with hold choices
-/// takes one cell, shows the icon of the checked choice and opens them in a pop-up when pressed and
-/// held.
+/// Every item takes one cell. A button with hold choices shows the icon of the checked choice and
+/// opens them in a pop-up when pressed and held; a slot shows its active member.
 pub(crate) fn show_grid(
     ui: &mut egui::Ui,
     env: PanelEnv<'_>,
@@ -305,12 +265,6 @@ pub(crate) fn show_grid(
     grid.show(ui, |ui| {
         let mut column = 0;
         for (action, icon) in items {
-            let choices = choices_of(registry, action);
-            let cells = if choices.is_empty() { 1 } else { 2 };
-            if column + cells > GRID_COLUMNS {
-                ui.end_row();
-                column = 0;
-            }
             let slot = slot_of_action(registry, action);
             let hold = hold_choices_of(registry, action);
             let (action, icon, active) = match action {
@@ -340,10 +294,7 @@ pub(crate) fn show_grid(
             if response.clicked() && !swallowed {
                 chosen.push(action);
             }
-            if !choices.is_empty() {
-                dropdown(ui, env, &name, choices, &mut chosen);
-            }
-            column += cells;
+            column += 1;
             if column >= GRID_COLUMNS {
                 ui.end_row();
                 column = 0;

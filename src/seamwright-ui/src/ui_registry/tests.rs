@@ -421,14 +421,10 @@ fn a_placed_tool_is_listed_and_known_as_placed() {
     assert!(ui.is_tool_placed(&polygon()));
 }
 
-/// A button in a panel's row and a dropdown for it.
+/// A button in a panel's row.
 const PANEL_ROW_UI: Ui = Ui {
     namespace: "view",
-    register: |registrar| {
-        let second = CommandId::parse("view.second").unwrap();
-        registrar.panel_toolbar_item(&list(), &wave(), Icon::SAVE)?;
-        registrar.toolbar_dropdown(&wave(), &[second])
-    },
+    register: |registrar| registrar.panel_toolbar_item(&list(), &wave(), Icon::SAVE),
 };
 
 /// A button for a panel no mod registered.
@@ -449,35 +445,10 @@ const BOTH_ROWS_UI: Ui = Ui {
     },
 };
 
-/// A dropdown for a command with no button.
-const NO_BUTTON_UI: Ui = Ui {
-    namespace: "view",
-    register: |registrar| registrar.toolbar_dropdown(&wave(), &[]),
-};
-
-/// A dropdown that lists a command no mod registered.
-const GHOST_CHOICE_UI: Ui = Ui {
-    namespace: "view",
-    register: |registrar| {
-        registrar.toolbar_item(&wave(), Icon::SAVE)?;
-        registrar.toolbar_dropdown(&wave(), &[CommandId::parse("view.ghost").unwrap()])
-    },
-};
-
-/// Two dropdowns for one button.
-const TWO_DROPDOWNS_UI: Ui = Ui {
-    namespace: "view",
-    register: |registrar| {
-        registrar.toolbar_item(&wave(), Icon::SAVE)?;
-        registrar.toolbar_dropdown(&wave(), &[])?;
-        registrar.toolbar_dropdown(&wave(), &[])
-    },
-};
-
-/// A panel's row keeps its buttons apart from the shared row, a button's dropdown is read back,
-/// and the registrations that name something unregistered or twice are refused.
+/// A panel's row keeps its buttons apart from the shared row, and the registrations that name
+/// something unregistered or twice are refused.
 #[test]
-fn panel_rows_and_dropdowns_are_checked() {
+fn panel_rows_are_checked() {
     let registry = Registry::from_mods([&PanelAndCommandsMod as &dyn Mod]).unwrap();
     let ui = UiRegistry::build(&registry, &[&PANEL_ROW_UI as &dyn UiMod]).unwrap();
     let second = CommandId::parse("view.second").unwrap();
@@ -486,11 +457,6 @@ fn panel_rows_and_dropdowns_are_checked() {
         [(Action::Command(wave()), Icon::SAVE)]
     );
     assert!(ui.toolbar_items().is_empty());
-    assert_eq!(ui.toolbar_choices(&wave()), [second]);
-    assert!(
-        ui.toolbar_choices(&CommandId::parse("view.second").unwrap())
-            .is_empty()
-    );
     let refused = |a_mod: &Ui| UiRegistry::build(&registry, &[a_mod as &dyn UiMod]).err();
     assert!(matches!(
         refused(&GHOST_ROW_UI),
@@ -498,18 +464,6 @@ fn panel_rows_and_dropdowns_are_checked() {
     ));
     assert!(matches!(
         refused(&BOTH_ROWS_UI),
-        Some(UiRegistryError::DuplicatePlacement(_))
-    ));
-    assert!(matches!(
-        refused(&NO_BUTTON_UI),
-        Some(UiRegistryError::NoToolbarButton(_))
-    ));
-    assert!(matches!(
-        refused(&GHOST_CHOICE_UI),
-        Some(UiRegistryError::UnknownCommand(_))
-    ));
-    assert!(matches!(
-        refused(&TWO_DROPDOWNS_UI),
         Some(UiRegistryError::DuplicatePlacement(_))
     ));
 }
@@ -830,26 +784,6 @@ const HOLD_GHOST_CHOICE_UI: Ui = Ui {
     },
 };
 
-/// Hold choices for a button that has a dropdown.
-const HOLD_AFTER_DROPDOWN_UI: Ui = Ui {
-    namespace: "view",
-    register: |registrar| {
-        registrar.toolbar_item(&wave(), Icon::SAVE)?;
-        registrar.toolbar_dropdown(&wave(), &[])?;
-        registrar.toolbar_hold_choices(&wave(), &[])
-    },
-};
-
-/// A dropdown for a button that has hold choices.
-const DROPDOWN_AFTER_HOLD_UI: Ui = Ui {
-    namespace: "view",
-    register: |registrar| {
-        registrar.toolbar_item(&wave(), Icon::SAVE)?;
-        registrar.toolbar_hold_choices(&wave(), &[])?;
-        registrar.toolbar_dropdown(&wave(), &[])
-    },
-};
-
 /// Two sets of hold choices for one button.
 const TWO_HOLDS_UI: Ui = Ui {
     namespace: "view",
@@ -869,9 +803,9 @@ const HOLD_UI: Ui = Ui {
     },
 };
 
-/// Hold choices need a button, registered choices and no dropdown, and are read back in order.
+/// Hold choices need a button and registered choices, are set once, and are read back in order.
 #[test]
-fn hold_choices_need_a_button_registered_choices_and_no_dropdown() {
+fn hold_choices_need_a_button_and_registered_choices() {
     let registry = Registry::from_mods([&PanelAndCommandsMod as &dyn Mod]).unwrap();
     let ui = UiRegistry::build(&registry, &[&HOLD_UI as &dyn UiMod]).unwrap();
     assert_eq!(ui.toolbar_hold_choices(&wave()), [(wave(), Icon::OPEN)]);
@@ -888,16 +822,10 @@ fn hold_choices_need_a_button_registered_choices_and_no_dropdown() {
         refused(&HOLD_GHOST_CHOICE_UI),
         Some(UiRegistryError::UnknownCommand(_))
     ));
-    for duplicate in [
-        &HOLD_AFTER_DROPDOWN_UI,
-        &DROPDOWN_AFTER_HOLD_UI,
-        &TWO_HOLDS_UI,
-    ] {
-        assert!(matches!(
-            refused(duplicate),
-            Some(UiRegistryError::DuplicatePlacement(_))
-        ));
-    }
+    assert!(matches!(
+        refused(&TWO_HOLDS_UI),
+        Some(UiRegistryError::DuplicatePlacement(_))
+    ));
 }
 
 /// An interface mod that keeps the handle it got at registration.

@@ -101,8 +101,6 @@ impl Icon {
     /// A magnet, for the grid snap toggle.
     pub const MAGNET: Icon = Icon('\u{f076}');
 
-    /// A caret pointing down, for the button that opens the choices of a toolbar button.
-    pub const CARET_DOWN: Icon = Icon('\u{f0d7}');
     /// Four arrows pointing up, down, left and right, for the Move tool.
     pub const UP_DOWN_LEFT_RIGHT: Icon = Icon('\u{f0b2}');
     /// Arrows up, down, left and right, for the move snap toggle.
@@ -125,7 +123,7 @@ impl Icon {
     pub const PERSON_WALKING: Icon = Icon('\u{f554}');
 
     /// Every icon the interface ships.
-    pub const ALL: [Icon; 41] = [
+    pub const ALL: [Icon; 40] = [
         Icon::NEW,
         Icon::OPEN,
         Icon::SAVE,
@@ -156,7 +154,6 @@ impl Icon {
         Icon::CAPSULE,
         Icon::SPHERE,
         Icon::UP_DOWN_LEFT_RIGHT,
-        Icon::CARET_DOWN,
         Icon::MAGNET,
         Icon::ARROWS_UP_DOWN_LEFT_RIGHT,
         Icon::ROTATE,

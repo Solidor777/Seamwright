@@ -81,7 +81,7 @@ fn a_primitive_in_front_of_the_cloth_blocks_the_pin_click() {
     assert_eq!(pins_of(&shell).len(), 1);
 }
 
-/// Turning one of the pin tool and the transform tools on turns the other off.
+/// Choosing Pin makes it the active tool and choosing Move makes Pin inactive.
 #[test]
 fn the_pin_tool_and_the_transform_tools_are_exclusive() {
     let mut shell = shell_with_piece();
@@ -431,8 +431,8 @@ fn escape_cancels_a_started_pin_and_keeps_the_tool_on() {
     assert!(pins_of(&shell).is_empty());
 }
 
-/// Turning the tool off drops a started pin: after it is turned on again, a click on empty space
-/// adds no pin.
+/// Clicking the lit Pin button drops a started pin: after Pin is chosen again, a click on empty
+/// space adds no pin.
 #[test]
 fn turning_the_tool_off_cancels_a_started_pin() {
     let (mut shell, middle) = started_shell();
