@@ -103,7 +103,7 @@ impl Camera {
 
     /// The unit view direction, the right axis and the up axis perpendicular to both, so the
     /// three are an orthonormal right-handed frame (right is forward x up).
-    fn axes(&self) -> (DVec3, DVec3, DVec3) {
+    pub(crate) fn axes(&self) -> (DVec3, DVec3, DVec3) {
         let forward = (self.target - self.eye).normalize();
         let right = forward.cross(self.up).normalize();
         (forward, right, right.cross(forward))

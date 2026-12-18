@@ -6,7 +6,7 @@
 //! maths: closest points of two lines and ray-plane intersection (Ericson 2005, "Real-Time
 //! Collision Detection", 5.1.8 and 5.3.1).
 
-use std::f64::consts::PI;
+use std::f64::consts::{PI, TAU};
 
 use glam::{DMat3, DVec2, DVec3};
 use seamwright_geom::{Ray3, Solid, SolidShape, rotation_angles, rotation_matrix};
@@ -16,6 +16,11 @@ use crate::canvas::Rgba;
 
 /// Arrow length from the gizmo centre, in points.
 const ARROW_LENGTH: f64 = 90.0;
+/// Length of an arrow in the Transform mode, in points: each arrowhead sits wholly outside the
+/// rings of radius 80 points.
+const TRANSFORM_ARROW_LENGTH: f64 = 110.0;
+/// Distances within this many points are a tie between two handles.
+const HIT_TIE: f64 = 1e-6;
 /// Arrow head length along the arrow, in points.
 const ARROW_HEAD_LENGTH: f64 = 14.0;
 /// Arrow head half width, in points.
@@ -87,6 +92,8 @@ pub enum GizmoMode {
     Rotate,
     /// Boxes that resize and a centre box that changes the scale ratio.
     Scale,
+    /// Arrows, plane squares and rings that move and turn.
+    Transform,
 }
 
 /// One of the gizmo's three axes: a column of [Gizmo::axes], which is a world axis when the
@@ -165,6 +172,14 @@ impl Handle {
 }
 
 impl GizmoMode {
+    /// The length of an arrow of the mode, in points.
+    fn arrow_length(self) -> f64 {
+        match self {
+            GizmoMode::Transform => TRANSFORM_ARROW_LENGTH,
+            _ => ARROW_LENGTH,
+        }
+    }
+
     /// The handles of the mode, in hit priority order: on equal distance the first wins.
     fn handles(self) -> Vec<Handle> {
         let axes = [Axis::X, Axis::Y, Axis::Z];
@@ -173,6 +188,12 @@ impl GizmoMode {
                 .into_iter()
                 .map(Handle::Plane)
                 .chain(axes.into_iter().map(Handle::Arrow))
+                .collect(),
+            GizmoMode::Transform => axes
+                .into_iter()
+                .map(Handle::Plane)
+                .chain(axes.into_iter().map(Handle::Arrow))
+                .chain(axes.into_iter().map(Handle::Ring))
                 .collect(),
             GizmoMode::Rotate => axes.into_iter().map(Handle::Ring).collect(),
             GizmoMode::Scale => std::iter::once(Handle::ScaleCentre)
@@ -349,6 +370,27 @@ pub struct GizmoPointer {
     pub ctrl: bool,
 }
 
+/// The amount a drag applied, after snapping.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_render::view3d::DragAmount;
+///
+/// assert_eq!(DragAmount::Along(50.0), DragAmount::Along(50.0));
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DragAmount {
+    /// The signed distance along an arrow's axis, in millimetres.
+    Along(f64),
+    /// The straight-line distance moved, in millimetres.
+    Moved(f64),
+    /// The signed angle about a ring's axis, in radians, within (-pi, pi].
+    Turned(f64),
+    /// The ratio of a scale box or the centre box.
+    Factor(f64),
+}
+
 /// The effect of one drag on every solid.
 #[derive(Clone, Copy, Debug)]
 enum Change {
@@ -376,7 +418,7 @@ impl Gizmo {
 
     /// The handle under the pointer, or `None`. The pointer is in points from the top-left corner
     /// of a viewport of `viewport` points. The nearest handle within 12 points wins; on equal
-    /// distance a plane square wins over an arrow. A plane square seen nearly edge on (the cosine
+    /// distance (within 1e-6 points) the order is plane square, arrow, ring. A plane square seen nearly edge on (the cosine
     /// between the pointer ray and its normal below 0.1) is never hit.
     ///
     /// # Examples
@@ -406,7 +448,7 @@ impl Gizmo {
             }
             if let Some(distance) = self.screen_distance(handle, unit, camera, viewport, pointer)
                 && distance <= HIT_TOLERANCE
-                && best.is_none_or(|(nearest, _)| distance < nearest)
+                && best.is_none_or(|(nearest, _)| distance < nearest - HIT_TIE)
             {
                 best = Some((distance, handle));
             }
@@ -428,7 +470,7 @@ impl Gizmo {
         let c = self.centre;
         match handle {
             Handle::Arrow(a) => {
-                let tip = project(c + self.dir(a) * ARROW_LENGTH * unit)?;
+                let tip = project(c + self.dir(a) * self.mode.arrow_length() * unit)?;
                 Some(segment_distance(pointer, project(c)?, tip))
             }
             Handle::Plane(a) => {
@@ -498,14 +540,15 @@ impl Gizmo {
             match handle {
                 Handle::Arrow(a) => {
                     let d = self.dir(a);
-                    let tip = c + d * ARROW_LENGTH * unit;
+                    let length = self.mode.arrow_length();
+                    let tip = c + d * length * unit;
                     out.lines.push(GizmoLine {
                         from: c,
                         to: tip,
                         colour,
                     });
                     let (u, v) = self.others(a);
-                    let base = c + d * (ARROW_LENGTH - ARROW_HEAD_LENGTH) * unit;
+                    let base = c + d * (length - ARROW_HEAD_LENGTH) * unit;
                     let half = ARROW_HEAD_HALF * unit;
                     let ring = [
                         base + (u + v) * half,
@@ -651,6 +694,58 @@ impl Gizmo {
                 .collect(),
             None => start.to_vec(),
         }
+    }
+
+    /// What a drag of `handle` applied, after snapping, or `None` exactly when [Gizmo::drag]
+    /// would return the start unchanged for a parallel ray. An arrow gives the signed distance
+    /// along its axis in millimetres, a plane square the straight-line distance moved in
+    /// millimetres, a ring the signed angle turned in radians within (-pi, pi], and a scale box
+    /// or the centre box the factor.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glam::{DMat3, DVec2, DVec3};
+    /// use seamwright_render::view3d::{
+    ///     Axis, Camera, DragAmount, Gizmo, GizmoMode, GizmoPointer, GizmoSnap, Handle,
+    /// };
+    ///
+    /// let camera = Camera::fixed();
+    /// let viewport = DVec2::new(800.0, 600.0);
+    /// let gizmo = Gizmo {
+    ///     mode: GizmoMode::Move,
+    ///     centre: DVec3::ZERO,
+    ///     axes: DMat3::IDENTITY,
+    ///     snap: GizmoSnap::default(),
+    /// };
+    /// let pointer = GizmoPointer {
+    ///     from: camera.project(DVec3::new(100.0, 0.0, 0.0), viewport).unwrap(),
+    ///     to: camera.project(DVec3::new(150.0, 0.0, 0.0), viewport).unwrap(),
+    ///     ctrl: false,
+    /// };
+    /// let amount = gizmo.amount(Handle::Arrow(Axis::X), pointer, &camera, viewport);
+    /// let Some(DragAmount::Along(mm)) = amount else { panic!("not an arrow amount") };
+    /// assert!((mm - 50.0).abs() < 1e-6);
+    /// ```
+    pub fn amount(
+        &self,
+        handle: Handle,
+        pointer: GizmoPointer,
+        camera: &Camera,
+        viewport: DVec2,
+    ) -> Option<DragAmount> {
+        Some(
+            match (handle, self.change(handle, pointer, camera, viewport)?) {
+                (Handle::Arrow(a), Change::Move(delta)) => {
+                    DragAmount::Along(delta.dot(self.dir(a)))
+                }
+                (_, Change::Move(delta)) => DragAmount::Moved(delta.length()),
+                (_, Change::Turn(_, angle)) => DragAmount::Turned(wrapped(angle)),
+                (_, Change::Resize(_, factor) | Change::Rescale(factor)) => {
+                    DragAmount::Factor(factor)
+                }
+            },
+        )
     }
 
     /// The change a drag makes, or `None` when a pointer ray is parallel to what it must meet.
@@ -824,8 +919,14 @@ fn resized(shape: SolidShape, axis: Axis, factor: f64) -> SolidShape {
     }
 }
 
+/// `angle` in radians brought into (-pi, pi] by whole turns.
+fn wrapped(angle: f64) -> f64 {
+    let turned = angle.rem_euclid(TAU);
+    if turned > PI { turned - TAU } else { turned }
+}
+
 /// `value` rounded to the nearest multiple of `step` when `on` is set.
-fn stepped(value: f64, step: f64, on: bool) -> f64 {
+pub(super) fn stepped(value: f64, step: f64, on: bool) -> f64 {
     if on {
         (value / step).round() * step
     } else {

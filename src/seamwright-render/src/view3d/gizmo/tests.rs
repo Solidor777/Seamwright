@@ -6,7 +6,9 @@ use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 use seamwright_doc::view::{Projection, ViewCamera};
 
-use super::{Axis, Gizmo, GizmoMode, GizmoPointer, GizmoSnap, Handle};
+use super::{
+    Axis, DragAmount, Gizmo, GizmoDrawing, GizmoMode, GizmoPointer, GizmoSnap, Handle, wrapped,
+};
 use crate::view3d::{Camera, selection_centre, side_camera};
 
 /// The viewport of every test, in points.
@@ -885,4 +887,216 @@ fn drag_placements_ignores_the_scale_handles() {
         let result = gizmo.drag_placements(handle, &start, pointer, &Camera::fixed(), VIEWPORT);
         assert_eq!(result, start.to_vec());
     }
+}
+
+/// A gizmo of `mode` at the origin with world axes.
+fn gizmo_of(mode: GizmoMode) -> Gizmo {
+    Gizmo {
+        mode,
+        centre: DVec3::ZERO,
+        axes: DMat3::IDENTITY,
+        snap: GizmoSnap::default(),
+    }
+}
+
+/// The screen position of a point `k` points right of the origin under the fixed camera, whose
+/// X axis runs screen right.
+fn at(k: f64) -> DVec2 {
+    let camera = Camera::fixed();
+    let unit = camera.pixel_size_at(DVec3::ZERO, VIEWPORT);
+    camera.project(DVec3::X * k * unit, VIEWPORT).unwrap()
+}
+
+/// A pointer movement from the projection of `X * a` to that of `X * b`.
+fn pointer(a: f64, b: f64, ctrl: bool) -> GizmoPointer {
+    between(DVec3::X * a, DVec3::X * b, ctrl)
+}
+
+/// The largest x over every line end and triangle corner of `drawing`.
+fn reach(drawing: &GizmoDrawing) -> f64 {
+    let lines = drawing.lines.iter().flat_map(|l| [l.from.x, l.to.x]);
+    let triangles = drawing
+        .triangles
+        .iter()
+        .flat_map(|t| t.corners.map(|c| c.x));
+    lines.chain(triangles).fold(f64::NEG_INFINITY, f64::max)
+}
+
+/// Whether `amount` is the variant of `expected` with a value within 1e-6.
+fn near(amount: Option<DragAmount>, expected: DragAmount) -> bool {
+    match (amount, expected) {
+        (Some(DragAmount::Along(a)), DragAmount::Along(b))
+        | (Some(DragAmount::Moved(a)), DragAmount::Moved(b))
+        | (Some(DragAmount::Turned(a)), DragAmount::Turned(b))
+        | (Some(DragAmount::Factor(a)), DragAmount::Factor(b)) => (a - b).abs() < 1e-6,
+        _ => false,
+    }
+}
+
+#[test]
+fn the_transform_mode_lists_planes_then_arrows_then_rings() {
+    let axes = [Axis::X, Axis::Y, Axis::Z];
+    let expected: Vec<Handle> = axes
+        .map(Handle::Plane)
+        .into_iter()
+        .chain(axes.map(Handle::Arrow))
+        .chain(axes.map(Handle::Ring))
+        .collect();
+    assert_eq!(GizmoMode::Transform.handles(), expected);
+}
+
+#[test]
+fn transform_arrows_reach_110_points_and_move_arrows_stay_at_90() {
+    let camera = Camera::fixed();
+    let transform = gizmo_of(GizmoMode::Transform);
+    let moving = gizmo_of(GizmoMode::Move);
+    assert_eq!(
+        transform.hit(&camera, VIEWPORT, at(105.0)),
+        Some(Handle::Arrow(Axis::X))
+    );
+    assert_eq!(moving.hit(&camera, VIEWPORT, at(105.0)), None);
+    assert_eq!(
+        moving.hit(&camera, VIEWPORT, at(85.0)),
+        Some(Handle::Arrow(Axis::X))
+    );
+}
+
+#[test]
+fn where_an_arrow_crosses_a_ring_the_arrow_wins() {
+    // 80 points along X lies on Arrow(X), Ring(Y) and Ring(Z).
+    assert_eq!(
+        gizmo_of(GizmoMode::Transform).hit(&Camera::fixed(), VIEWPORT, at(80.0)),
+        Some(Handle::Arrow(Axis::X))
+    );
+}
+
+#[test]
+fn a_transform_ring_is_hit_away_from_the_arrows() {
+    let camera = Camera::fixed();
+    let unit = camera.pixel_size_at(DVec3::ZERO, VIEWPORT);
+    let turn = 30f64.to_radians();
+    let on_ring = (DVec3::X * turn.cos() + DVec3::Y * turn.sin()) * 80.0 * unit;
+    let p = camera.project(on_ring, VIEWPORT).unwrap();
+    assert_eq!(
+        gizmo_of(GizmoMode::Transform).hit(&camera, VIEWPORT, p),
+        Some(Handle::Ring(Axis::Z))
+    );
+}
+
+#[test]
+fn the_transform_drawing_is_the_move_and_rotate_drawings_with_longer_arrows() {
+    let camera = Camera::fixed();
+    let unit = camera.pixel_size_at(DVec3::ZERO, VIEWPORT);
+    let [both, moving, turning] = [GizmoMode::Transform, GizmoMode::Move, GizmoMode::Rotate]
+        .map(|mode| gizmo_of(mode).drawing(&camera, VIEWPORT, None));
+    assert_eq!(both.lines.len(), moving.lines.len() + turning.lines.len());
+    assert_eq!(
+        both.triangles.len(),
+        moving.triangles.len() + turning.triangles.len()
+    );
+    assert!((reach(&both) - reach(&moving) - 20.0 * unit).abs() < 1e-9);
+}
+
+#[test]
+fn an_arrow_drag_reports_the_signed_distance_along_its_axis() {
+    let camera = Camera::fixed();
+    let moving = gizmo_of(GizmoMode::Move);
+    let arrow = Handle::Arrow(Axis::X);
+    assert!(near(
+        moving.amount(arrow, pointer(100.0, 150.0, false), &camera, VIEWPORT),
+        DragAmount::Along(50.0)
+    ));
+    assert!(near(
+        moving.amount(arrow, pointer(150.0, 100.0, false), &camera, VIEWPORT),
+        DragAmount::Along(-50.0)
+    ));
+}
+
+#[test]
+fn a_ctrl_arrow_drag_reports_the_snapped_distance() {
+    assert!(near(
+        gizmo_of(GizmoMode::Move).amount(
+            Handle::Arrow(Axis::X),
+            pointer(100.0, 147.0, true),
+            &Camera::fixed(),
+            VIEWPORT
+        ),
+        DragAmount::Along(50.0)
+    ));
+}
+
+#[test]
+fn a_plane_square_drag_reports_the_straight_line_distance() {
+    // World (100, 0, 0) to (130, 40, 0) on the XY square.
+    let drag = between(
+        DVec3::new(100.0, 0.0, 0.0),
+        DVec3::new(130.0, 40.0, 0.0),
+        false,
+    );
+    assert!(near(
+        gizmo_of(GizmoMode::Move).amount(Handle::Plane(Axis::Z), drag, &Camera::fixed(), VIEWPORT),
+        DragAmount::Moved(50.0)
+    ));
+}
+
+#[test]
+fn a_ring_drag_reports_the_signed_angle() {
+    let ring = Handle::Ring(Axis::Z);
+    let turning = gizmo_of(GizmoMode::Rotate);
+    let camera = Camera::fixed();
+    let forward = between(
+        DVec3::new(100.0, 0.0, 0.0),
+        DVec3::new(0.0, 100.0, 0.0),
+        false,
+    );
+    let back = between(
+        DVec3::new(0.0, 100.0, 0.0),
+        DVec3::new(100.0, 0.0, 0.0),
+        false,
+    );
+    assert!(near(
+        turning.amount(ring, forward, &camera, VIEWPORT),
+        DragAmount::Turned(FRAC_PI_2)
+    ));
+    assert!(near(
+        turning.amount(ring, back, &camera, VIEWPORT),
+        DragAmount::Turned(-FRAC_PI_2)
+    ));
+}
+
+#[test]
+fn a_turn_past_half_a_circle_reports_the_equal_smaller_turn() {
+    assert!((wrapped(1.5 * PI) + 0.5 * PI).abs() < 1e-12);
+    assert!((wrapped(-1.5 * PI) - 0.5 * PI).abs() < 1e-12);
+    assert_eq!(wrapped(PI), PI);
+    assert_eq!(wrapped(0.25), 0.25);
+}
+
+#[test]
+fn a_scale_box_drag_reports_the_factor() {
+    let scaling = gizmo_of(GizmoMode::Scale);
+    let boxed = Handle::ScaleBox(Axis::X);
+    let camera = Camera::fixed();
+    assert!(near(
+        scaling.amount(boxed, pointer(100.0, 150.0, false), &camera, VIEWPORT),
+        DragAmount::Factor(1.5)
+    ));
+    assert!(near(
+        scaling.amount(boxed, pointer(100.0, 147.0, true), &camera, VIEWPORT),
+        DragAmount::Factor(1.5)
+    ));
+}
+
+#[test]
+fn a_centre_box_drag_reports_the_factor() {
+    let c = screen(DVec3::ZERO);
+    let drag = GizmoPointer {
+        from: c + DVec2::new(50.0, 0.0),
+        to: c + DVec2::new(100.0, 0.0),
+        ctrl: false,
+    };
+    assert!(near(
+        gizmo_of(GizmoMode::Scale).amount(Handle::ScaleCentre, drag, &Camera::fixed(), VIEWPORT),
+        DragAmount::Factor(2.0)
+    ));
 }

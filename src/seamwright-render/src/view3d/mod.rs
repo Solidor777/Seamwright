@@ -10,11 +10,13 @@ mod gizmo;
 mod gpu;
 mod navigate;
 mod pick;
+mod screen;
 mod thread;
 
 pub use camera::Camera;
 pub use gizmo::{
-    Axis, Gizmo, GizmoDrawing, GizmoLine, GizmoMode, GizmoPointer, GizmoSnap, GizmoTriangle, Handle,
+    Axis, DragAmount, Gizmo, GizmoDrawing, GizmoLine, GizmoMode, GizmoPointer, GizmoSnap,
+    GizmoTriangle, Handle,
 };
 pub use gpu::{
     DEPTH_FORMAT, MESH_TOLERANCE_MM, PIN_RADIUS_MM, SceneBuffers, SceneCloth, SceneLine, ScenePin,
@@ -25,4 +27,5 @@ pub use navigate::{
     orbit_pivot, pan, side_camera, zoom,
 };
 pub use pick::{ClothHit, first_hit, pick, pick_cloth, selection_centre};
+pub use screen::{ScreenRect, cloth_in_rect, screen_move, solid_in_rect};
 pub use thread::{RenderLink, RenderThread};
