@@ -139,6 +139,40 @@ fn a_triangle_reaching_behind_the_camera_counts_its_front_part() {
 }
 
 #[test]
+fn a_rectangle_in_the_empty_corner_beside_a_slanted_edge_is_not_a_hit() {
+    let camera = ortho();
+    let at = |x: f64, y: f64| camera.project(dvec3(x, y, 0.0), VIEWPORT).unwrap();
+    let (a, b, c) = (at(-100.0, 0.0), at(100.0, 0.0), at(100.0, 200.0));
+    let positions = [
+        dvec3(-100.0, 0.0, 0.0),
+        dvec3(100.0, 0.0, 0.0),
+        dvec3(100.0, 200.0, 0.0),
+    ];
+    let around = |centre: DVec2| {
+        ScreenRect::spanning(centre - DVec2::splat(5.0), centre + DVec2::splat(5.0))
+    };
+    // The corner of the triangle's screen bounding box that the triangle does not reach.
+    let empty = DVec2::new(a.x, c.y);
+    let inward = ((a.min(b).min(c) + a.max(b).max(c)) / 2.0 - empty).normalize();
+    let beside = around(empty + inward * 10.0);
+    let on_edge = around((a + c) / 2.0);
+    assert!(!cloth_in_rect(
+        &positions,
+        &[[0, 1, 2]],
+        &camera,
+        VIEWPORT,
+        beside
+    ));
+    assert!(cloth_in_rect(
+        &positions,
+        &[[0, 1, 2]],
+        &camera,
+        VIEWPORT,
+        on_edge
+    ));
+}
+
+#[test]
 fn a_screen_move_keeps_the_pressed_point_under_the_pointer() {
     let anchor = dvec3(0.0, 100.0, 100.0);
     for camera in [Camera::fixed(), ortho()] {
