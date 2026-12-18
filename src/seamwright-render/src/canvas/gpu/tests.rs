@@ -43,15 +43,18 @@ fn line_scene(a: DVec2, b: DVec2, width: f32, colour: Rgba) -> CanvasScene {
 /// Draws `scene` seen through `view` into a `size` x `size` pixel `Rgba8UnormSrgb` texture
 /// cleared to opaque white, at one pixel per point, and returns the pixels as rows of RGBA bytes.
 fn render_offscreen(scene: &CanvasScene, view: &Viewport, size: u32) -> Vec<u8> {
+    render_layers(&[(Layer::Document, scene)], view, size)
+}
+
+/// Draws each scene on its layer, as [`render_offscreen`] does for the document layer alone.
+fn render_layers(layers: &[(Layer, &CanvasScene)], view: &Viewport, size: u32) -> Vec<u8> {
     let (device, queue) = gpu_device();
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let mut renderer = CanvasRenderer::new(&device, format, None);
-    renderer.upload(&device, &queue, Layer::Document, scene);
-    renderer.set_view(
-        &queue,
-        Layer::Document,
-        &ViewUniform::new(view, scene.origin, 1.0),
-    );
+    for (layer, scene) in layers {
+        renderer.upload(&device, &queue, *layer, scene);
+        renderer.set_view(&queue, *layer, &ViewUniform::new(view, scene.origin, 1.0));
+    }
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("offscreen target"),
         size: wgpu::Extent3d {
@@ -244,4 +247,41 @@ fn lines_keep_their_pixel_width_at_any_zoom() {
             .count();
         assert!((2..=4).contains(&dark), "zoom {zoom}: {dark}");
     }
+}
+
+/// A grid line under a filled square is covered by the fill, and a line on the overlay layer
+/// shows over it.
+#[test]
+fn the_grid_layer_is_drawn_under_the_document_and_the_overlay_over_it() {
+    let fill = Rgba([0, 0, 255, 255]);
+    let document = square_scene(dvec2(-10.0, -10.0), 20.0, fill);
+    let across = |y: f64, colour: Rgba| line_scene(dvec2(-30.0, y), dvec2(30.0, y), 3.0, colour);
+    let grid = across(0.0, Rgba([0, 0, 0, 255]));
+    let overlay = across(5.0, Rgba([255, 0, 0, 255]));
+    let view = Viewport {
+        centre: DVec2::ZERO,
+        zoom: 1.0,
+        size: dvec2(64.0, 64.0),
+    };
+    let px = render_layers(
+        &[
+            (Layer::Overlay, &overlay),
+            (Layer::Document, &document),
+            (Layer::Grid, &grid),
+        ],
+        &view,
+        64,
+    );
+    assert!(
+        pixel_near(&px, 64, 32, 32, [0, 0, 255, 255], 2),
+        "grid line inside the fill"
+    );
+    assert!(
+        pixel_near(&px, 64, 5, 32, [0, 0, 0, 255], 2),
+        "grid line outside the fill"
+    );
+    assert!(
+        pixel_near(&px, 64, 32, 27, [255, 0, 0, 255], 2),
+        "overlay line over the fill"
+    );
 }

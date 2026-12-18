@@ -106,13 +106,16 @@ struct OverlayKey {
     dark: bool,
 }
 
-/// The overlay scene (grid and highlights) and what it was built for.
+/// The grid scene, the overlay scene (highlights, guides and previews) and what they were built
+/// for.
 struct OverlayCache {
-    /// What the scene was built for.
+    /// What the scenes were built for.
     key: OverlayKey,
-    /// The scene.
+    /// The grid scene, drawn under the pieces.
+    grid: Arc<CanvasScene>,
+    /// The overlay scene, drawn over the pieces.
     scene: Arc<CanvasScene>,
-    /// The generation of the scene.
+    /// The generation of both scenes.
     generation: u64,
 }
 
@@ -994,7 +997,7 @@ impl CanvasView {
         }
     }
 
-    /// The layers to draw: the document scene and the grid, rebuilt when what they depend on
+    /// The layers to draw: the grid, the document scene and the overlay, rebuilt when what they depend on
     /// changed.
     fn layers(&mut self, settings: &CanvasSettings, dark: bool, input: OverlayInput) -> Layers {
         let palette = palette_of(dark);
@@ -1060,20 +1063,27 @@ impl CanvasView {
                         guide_lines(&geometry, &self.view, &options, scene.origin, &palette);
                     scene.lines.splice(0..0, lines);
                 }
-                if key.show {
-                    let grid =
-                        grid_lines(&self.view, key.spacing, key.auto, scene.origin, &palette);
-                    scene.lines.splice(0..0, grid);
-                }
+                let grid = CanvasScene {
+                    origin: scene.origin,
+                    lines: if key.show {
+                        grid_lines(&self.view, key.spacing, key.auto, scene.origin, &palette)
+                    } else {
+                        Vec::new()
+                    },
+                    ..CanvasScene::default()
+                };
                 self.generation += 1;
                 OverlayCache {
                     key,
+                    grid: Arc::new(grid),
                     scene: Arc::new(scene),
                     generation: self.generation,
                 }
             }
         };
         let layers = Layers {
+            grid: Arc::clone(&overlay.grid),
+            grid_generation: overlay.generation,
             document: Arc::clone(&document.scene),
             document_generation: document.generation,
             overlay: Arc::clone(&overlay.scene),
@@ -1256,6 +1266,7 @@ impl PanelView for CanvasView {
             frame: ui.ctx().cumulative_pass_nr(),
             drawn_pieces,
             hover: self.select.hover,
+            grid_lines: layers.grid.lines.len(),
             overlay_lines: layers.overlay.lines.len(),
             preview_lines,
             measurement: (self.mode == CanvasMode::Measure)
