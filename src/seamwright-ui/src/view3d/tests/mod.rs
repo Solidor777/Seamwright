@@ -11,6 +11,7 @@ mod box_select;
 mod camera;
 mod cloth;
 mod commands;
+mod direct_drag;
 mod focus;
 mod gizmo;
 mod grab;

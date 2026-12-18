@@ -12,6 +12,11 @@
 //! pointer is `CLICK_SLOP_POINTS` from the press the box is real and a rectangle is drawn over the
 //! picture; its release selects every unlocked primitive and piece whose drawn shape touches the
 //! rectangle, and Shift adds them to the selection. A release before that is a click.
+//!
+//! With Move or Transform active and no simulation running, a press on a selected unlocked
+//! primitive or piece that no handle took is a direct drag in waiting, anchored at the hit point.
+//! Once the pointer is `CLICK_SLOP_POINTS` from the press it moves every object a Move handle
+//! moves, parallel to the screen (`screen_move`), as one gesture; Escape restores them.
 
 use std::sync::Arc;
 
@@ -28,7 +33,7 @@ use seamwright_geom::{Aabb3, Ray3, Solid, rotation_matrix};
 use seamwright_render::view3d::{
     Camera, Gizmo, GizmoAxes, GizmoMode, GizmoPointer, GizmoSnap, Handle, PivotMode, SceneLine,
     SceneSolid, ScreenRect, View3dScene, bounding_sphere, first_hit, frame, orbit, orbit_pivot,
-    pan, selection_centre, solid_in_rect, zoom,
+    pan, screen_move, selection_centre, solid_in_rect, zoom,
 };
 use seamwright_sim::{CMD_ADD_PIN, CMD_RESET, Grab, SimControl, Snapshot};
 
@@ -36,7 +41,7 @@ use super::cloth::ClothLayer;
 use super::grab::GrabDrag;
 use super::paint::paint_gpu;
 use super::pins::{PinClick, StartedPin, first_click, second_click};
-use super::{CMD_PIN_TOOL, View3dShared, after_click, next_number};
+use super::{CMD_PIN_TOOL, View3dShared, View3dTool, after_click, next_number};
 use crate::canvas::{CLICK_SLOP_POINTS, CanvasSettings, CanvasShared, wheel_factor};
 use crate::document_area::{paste_entry, selection_entries, show_context_menu_opened};
 use crate::menu::plain_entry;
@@ -145,10 +150,20 @@ enum MenuOn {
     Locked(ObjectId),
 }
 
-/// A drag on a gizmo handle.
+/// What a drag holds on to.
+#[derive(Clone, Copy)]
+enum Grip {
+    /// A handle of the gizmo.
+    Handle(Handle),
+    /// A point of a selected object that no handle covers, in millimetres: the objects follow the
+    /// pointer in a plane parallel to the screen through it.
+    Screen(DVec3),
+}
+
+/// A drag of the selection, by a gizmo handle or by a point on a selected object.
 struct Drag {
-    /// The handle that was pressed.
-    handle: Handle,
+    /// What the press took hold of.
+    grip: Grip,
     /// The gizmo as it was at the press. Its centre stays where it was while the primitives move.
     gizmo: Gizmo,
     /// The selected primitives at the press.
@@ -245,6 +260,9 @@ pub(super) struct View3dView {
     drag: Option<Drag>,
     /// The box select drag that runs, if any.
     boxing: Option<BoxDrag>,
+    /// The press point (in points from the top-left corner of the view) and the anchor (in
+    /// millimetres) of a direct drag in waiting, if any.
+    waiting: Option<(DVec2, DVec3)>,
     /// Whether the primary button went down on a gizmo handle or on cloth, or a box became real,
     /// and is still down, so its release is not a click.
     grabbed: bool,
@@ -373,18 +391,20 @@ fn drag_runs(
     camera: &Camera,
     viewport: DVec2,
 ) -> (Vec<ParamValues>, bool) {
+    let handle = match drag.grip {
+        Grip::Handle(handle) => handle,
+        Grip::Screen(anchor) => return screen_runs(drag, anchor, pointer, camera, viewport),
+    };
     let start: Vec<Solid> = drag.start.iter().map(|(_, solid)| *solid).collect();
-    let moved = drag
-        .gizmo
-        .drag(drag.handle, &start, pointer, camera, viewport);
+    let moved = drag.gizmo.drag(handle, &start, pointer, camera, viewport);
     let before: Vec<ParamValues> = start.iter().map(placement_values).collect();
     let after: Vec<ParamValues> = moved.iter().map(placement_values).collect();
     let placements: Vec<(DVec3, DVec3)> = drag.pieces.iter().map(|(_, at)| *at).collect();
     let turned = drag
         .gizmo
-        .drag_placements(drag.handle, &placements, pointer, camera, viewport);
+        .drag_placements(handle, &placements, pointer, camera, viewport);
     let mut changed = false;
-    let runs = lists_of(drag.handle)
+    let runs = lists_of(handle)
         .iter()
         .filter_map(|list| {
             let key = name(list);
@@ -419,6 +439,34 @@ fn drag_runs(
     (runs, changed)
 }
 
+/// The one transform run of a screen drag from `anchor`: every dragged primitive, then every
+/// dragged piece, at its position at the press plus the move for the pointer (rotations stay), and
+/// whether that move is not zero.
+fn screen_runs(
+    drag: &Drag,
+    anchor: DVec3,
+    pointer: GizmoPointer,
+    camera: &Camera,
+    viewport: DVec2,
+) -> (Vec<ParamValues>, bool) {
+    let delta = screen_move(camera, viewport, anchor, pointer, drag.gizmo.snap);
+    let (objects, values): (Vec<ObjectId>, Vec<Value>) = drag
+        .start
+        .iter()
+        .map(|(id, solid)| (*id, Value::Point3(solid.position() + delta)))
+        .chain(
+            drag.pieces
+                .iter()
+                .map(|(id, (position, _))| (*id, Value::Point3(*position + delta))),
+        )
+        .unzip();
+    let run = ParamValues::from([
+        (name("objects"), Value::RefList(objects)),
+        (name("position"), Value::List(values)),
+    ]);
+    (vec![run], delta != DVec3::ZERO)
+}
+
 impl View3dView {
     /// A view that shares state through `shared`, reads the gizmo's axes and snap steps from
     /// `canvas` and the snapshots of running cloth from `sim`.
@@ -431,6 +479,7 @@ impl View3dView {
             built: None,
             drag: None,
             boxing: None,
+            waiting: None,
             grabbed: false,
             running: false,
             grab: None,
@@ -812,7 +861,7 @@ impl View3dView {
         };
         self.grabbed = true;
         self.drag = Some(Drag {
-            handle,
+            grip: Grip::Handle(handle),
             gizmo,
             start: built.targets.clone(),
             pieces: match gizmo.mode {
@@ -826,10 +875,12 @@ impl View3dView {
         });
     }
 
-    /// Starts a box in waiting for the press at `at` (in points from the top-left corner of the
-    /// view) when no other rule took it: no handle drag or cloth grab runs, the pin tool is off
-    /// and the camera gesture does not hold the primary button.
-    fn begin_waiting(&mut self, at: DVec2) {
+    /// Starts a direct drag in waiting, or else a box in waiting, for the press at `at` (in
+    /// points from the top-left corner of the view) when no other rule took it: no handle drag or
+    /// cloth grab runs, the pin tool is off and the camera gesture does not hold the primary
+    /// button. The direct drag needs Move or Transform, no simulation running and the nearest
+    /// unlocked object under the press to be a selected primitive or piece.
+    fn begin_waiting(&mut self, at: DVec2, camera: &Camera, viewport: DVec2) {
         let camera_has_press = self
             .nav
             .as_ref()
@@ -837,10 +888,48 @@ impl View3dView {
         if self.drag.is_some() || self.grab.is_some() || self.shared.pin_on() || camera_has_press {
             return;
         }
+        let ray = camera.ray(at, viewport);
+        if matches!(self.shared.tool(), View3dTool::Move | View3dTool::Transform)
+            && !self.running
+            && let Some(built) = &self.built
+            && let Some((id, distance)) = self.cloth.pick_nearest(&built.pickable, &ray, true)
+            && (built.targets.iter().any(|(other, _)| *other == id)
+                || built.pieces.iter().any(|(other, _)| *other == id))
+        {
+            self.waiting = Some((at, ray.origin + ray.dir * distance));
+            return;
+        }
         self.boxing = Some(BoxDrag {
             from: at,
             to: at,
             real: false,
+        });
+    }
+
+    /// Turns the direct drag in waiting into a drag once the pointer at `now` is
+    /// `CLICK_SLOP_POINTS` from the press; `step` is whether Ctrl is held. The drag takes the rest
+    /// of the press, so its release is not a click.
+    fn step_waiting(&mut self, settings: &CanvasSettings, now: DVec2, step: bool) {
+        let Some((from, anchor)) = self.waiting else {
+            return;
+        };
+        if (now - from).length() < f64::from(CLICK_SLOP_POINTS) {
+            return;
+        }
+        self.waiting = None;
+        let (Some(gizmo), Some(built)) = (self.idle_gizmo(settings), &self.built) else {
+            return;
+        };
+        self.grabbed = true;
+        self.drag = Some(Drag {
+            grip: Grip::Screen(anchor),
+            gizmo,
+            start: built.targets.clone(),
+            pieces: built.pieces.clone(),
+            from,
+            last: (from, step),
+            gesture: GestureId::fresh(),
+            sent: false,
         });
     }
 
@@ -1087,6 +1176,7 @@ impl PanelView for View3dView {
                 None if self.boxing.as_ref().is_some_and(|boxing| boxing.real) => {
                     self.boxing = None;
                 }
+                None if self.waiting.is_some() => self.waiting = None,
                 None if cx.keys_blocked() => {}
                 None if self.grab.is_some() => {
                     self.grab = None;
@@ -1110,12 +1200,6 @@ impl PanelView for View3dView {
         {
             self.begin_drag(&settings, local(origin), input.step, &camera, viewport);
         }
-        if let Some(now) = input.latest {
-            self.step_drag(cx, local(now), input.step, &camera, viewport);
-        }
-        if self.drag.is_some() || self.boxing.as_ref().is_some_and(|boxing| boxing.real) {
-            claim_escape(ui.ctx());
-        }
         if let Some(handle) = handle {
             let press = input
                 .origin
@@ -1128,10 +1212,15 @@ impl PanelView for View3dView {
             && response.is_pointer_button_down_on()
             && let Some(origin) = input.origin
         {
-            self.begin_waiting(local(origin));
+            self.begin_waiting(local(origin), &camera, viewport);
         }
         if let Some(now) = input.latest {
             self.step_box(local(now));
+            self.step_waiting(&settings, local(now), input.step);
+            self.step_drag(cx, local(now), input.step, &camera, viewport);
+        }
+        if self.drag.is_some() || self.boxing.as_ref().is_some_and(|boxing| boxing.real) {
+            claim_escape(ui.ctx());
         }
         let shift = ui.input(|input| {
             input.events.iter().any(|event| {
@@ -1155,6 +1244,7 @@ impl PanelView for View3dView {
         }
         if !input.down {
             self.drag = None;
+            self.waiting = None;
             self.grabbed = false;
         }
 
@@ -1166,7 +1256,14 @@ impl PanelView for View3dView {
             (None, Some(at), Some(gizmo)) => gizmo.hit(&camera, viewport, local(at)),
             _ => None,
         };
-        let highlight = self.drag.as_ref().map(|drag| drag.handle).or(hovered);
+        let highlight = self
+            .drag
+            .as_ref()
+            .and_then(|drag| match drag.grip {
+                Grip::Handle(handle) => Some(handle),
+                Grip::Screen(_) => None,
+            })
+            .or(hovered);
         let gizmo = match &self.drag {
             Some(drag) => Some(drag.gizmo),
             None => idle,
