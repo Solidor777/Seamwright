@@ -168,7 +168,8 @@ enum Grip {
 struct Drag {
     /// What the press took hold of.
     grip: Grip,
-    /// The gizmo as it was at the press. Its centre stays where it was while the primitives move.
+    /// The gizmo as it was when the drag began: at the press on a handle, or when a drag by a
+    /// point on an object became real. Its centre stays where it was while the primitives move.
     gizmo: Gizmo,
     /// The selected primitives at the press of a handle drag, or when a direct drag becomes real.
     start: Vec<(ObjectId, Solid)>,
@@ -388,10 +389,11 @@ fn lists_of(handle: Handle) -> &'static [&'static str] {
 }
 
 /// The parameters of the transform runs that take the primitives and pieces of `drag`, held by a
-/// handle or by a point of the screen-parallel drag, to where the pointer is now: one run for each list the handle can change, holding every dragged
-/// primitive that has the list, then every dragged piece for the position and rotation lists,
-/// with its value for the pointer position, and whether any value differs from the one at the
-/// press.
+/// handle or by a point of the screen-parallel drag, to where the pointer is now: one run for
+/// each list the drag can change (the screen-parallel drag changes the position list alone),
+/// holding every dragged primitive that has the list, then every dragged piece for the position
+/// and rotation lists, with its value for the pointer position, and whether any value differs
+/// from the one the drag began with.
 fn drag_runs(
     drag: &Drag,
     pointer: GizmoPointer,
