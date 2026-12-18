@@ -14,33 +14,31 @@ use crate::fixtures::{Shell, centre_and_unit, length, shell_rect, triple, undo_l
 use crate::view3d::commands::{CMD_SET_MOVE_STEP, CMD_SET_SCALE_STEP, CMD_SET_TURN_STEP};
 use crate::view3d::{
     CMD_AXES_RELATIVE, CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE,
-    CMD_PROJECTION_ORTHOGRAPHIC, CMD_TOGGLE_MOVE_SNAP, CMD_TOGGLE_SCALE_SNAP, CMD_TOGGLE_TURN_SNAP,
-    CMD_TRANSFORM_TOOL,
+    CMD_PROJECTION_ORTHOGRAPHIC, CMD_SELECT_TOOL, CMD_TOGGLE_MOVE_SNAP, CMD_TOGGLE_SCALE_SNAP,
+    CMD_TOGGLE_TURN_SNAP,
 };
 
-/// The ids of the mode commands the session marks, in menu order.
+/// The ids of the choice tool commands the session marks, in menu order.
 fn marked(shell: &Shell) -> Vec<&'static str> {
-    [CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE]
-        .into_iter()
-        .filter(|id| {
-            let command = CommandId::parse(id).unwrap();
-            shell.app().session().check_state(&command) == Some((CheckKind::Choice, true))
-        })
-        .collect()
+    [
+        CMD_SELECT_TOOL,
+        CMD_GIZMO_MOVE,
+        CMD_GIZMO_ROTATE,
+        CMD_GIZMO_SCALE,
+    ]
+    .into_iter()
+    .filter(|id| {
+        let command = CommandId::parse(id).unwrap();
+        shell.app().session().check_state(&command) == Some((CheckKind::Choice, true))
+    })
+    .collect()
 }
 
-/// Whether the session marks the Transform tool as on.
-fn tool_is_on(shell: &Shell) -> bool {
-    let command = CommandId::parse(CMD_TRANSFORM_TOOL).unwrap();
-    shell.app().session().check_state(&command) == Some((CheckKind::Toggle, true))
-}
-
-/// A shell with the 3D view in front, the Transform tool on and a cone standing at the origin,
+/// A shell with the 3D view in front, the Move tool active and a cone standing at the origin,
 /// selected.
 fn cone_shell() -> (Shell, ObjectId) {
     let mut shell = shell_with_view();
     let cone = add(&mut shell, "cone", DVec3::ZERO, None);
-    shell.run_command(CMD_TRANSFORM_TOOL);
     (shell, cone)
 }
 
@@ -49,15 +47,15 @@ fn screen_at(shell: &Shell, world: DVec3) -> egui::Pos2 {
     shell.view3d_point(world)
 }
 
-/// Exactly one mode command is marked at a time; Move is marked at the start, a command moves
-/// the mark, and the shortcut G brings it back to Move.
+/// Exactly one tool command is marked at a time; Move is marked at the start, a command moves
+/// the mark, and the shortcut W over the 3D view brings it back to Move.
 #[test]
 fn the_mode_commands_carry_one_radio_mark() {
     let mut shell = shell_with_view();
     assert_eq!(marked(&shell), vec![CMD_GIZMO_MOVE]);
     shell.run_command(CMD_GIZMO_ROTATE);
     assert_eq!(marked(&shell), vec![CMD_GIZMO_ROTATE]);
-    shell.press("G");
+    shell.press_over("view3d.main", "W");
     assert_eq!(marked(&shell), vec![CMD_GIZMO_MOVE]);
 }
 
@@ -176,31 +174,27 @@ fn with_only_a_locked_piece_selected_no_gizmo_shows() {
     assert_eq!(selected(&shell), vec![cone]);
 }
 
-/// The tool is off at the start, the Transform Tool command turns it on and off, and the mode
-/// commands and their shortcuts turn it on in their mode.
+/// Q, W, E and R over the 3D view each leave exactly their tool marked.
 #[test]
-fn the_tool_toggles_and_the_mode_commands_turn_it_on() {
+fn the_tool_keys_choose_one_tool() {
     let mut shell = shell_with_view();
-    assert!(!tool_is_on(&shell));
-    shell.run_command(CMD_TRANSFORM_TOOL);
-    assert!(tool_is_on(&shell));
-    shell.run_command(CMD_TRANSFORM_TOOL);
-    assert!(!tool_is_on(&shell));
-    shell.press("T");
-    assert!(tool_is_on(&shell));
-    assert_eq!(marked(&shell), vec![CMD_GIZMO_ROTATE]);
-    shell.run_command(CMD_TRANSFORM_TOOL);
-    shell.run_command(CMD_GIZMO_SCALE);
-    assert!(tool_is_on(&shell));
-    assert_eq!(marked(&shell), vec![CMD_GIZMO_SCALE]);
+    for (key, id) in [
+        ("Q", CMD_SELECT_TOOL),
+        ("W", CMD_GIZMO_MOVE),
+        ("E", CMD_GIZMO_SCALE),
+        ("R", CMD_GIZMO_ROTATE),
+    ] {
+        shell.press_over("view3d.main", key);
+        assert_eq!(marked(&shell), vec![id], "{key}");
+    }
 }
 
-/// While the tool is off the gizmo does not show: a press on the spot of the X arrow runs no
+/// While Select is active the gizmo does not show: a press on the spot of the X arrow runs no
 /// transform.
 #[test]
-fn with_the_tool_off_no_gizmo_shows() {
+fn with_select_active_no_gizmo_shows() {
     let (mut shell, cone) = cone_shell();
-    shell.run_command(CMD_TRANSFORM_TOOL);
+    shell.run_command(CMD_SELECT_TOOL);
     let (centre, unit) = centre_and_unit(&shell, cone);
     let steps_before = undo_len(&shell);
     let from = screen_at(&shell, centre + DVec3::X * 60.0 * unit);
@@ -210,16 +204,7 @@ fn with_the_tool_off_no_gizmo_shows() {
     assert_eq!(triple(&shell, cone, "position"), DVec3::ZERO);
 }
 
-/// Escape with no drag running turns the tool off.
-#[test]
-fn escape_without_a_drag_turns_the_tool_off() {
-    let (mut shell, _) = cone_shell();
-    assert!(tool_is_on(&shell));
-    shell.press("Escape");
-    assert!(!tool_is_on(&shell));
-}
-
-/// Escape during a drag cancels the drag and leaves the tool on.
+/// Escape during a drag cancels the drag and leaves the tool active.
 #[test]
 fn escape_during_a_drag_keeps_the_tool_on() {
     let (mut shell, cone) = cone_shell();
@@ -230,7 +215,7 @@ fn escape_during_a_drag_keeps_the_tool_on() {
     shell.move_view3d(to);
     shell.press("Escape");
     shell.release_view3d(to);
-    assert!(tool_is_on(&shell));
+    assert_eq!(marked(&shell), vec![CMD_GIZMO_MOVE]);
     assert_eq!(triple(&shell, cone, "position"), DVec3::ZERO);
 }
 
@@ -253,23 +238,23 @@ fn a_drag_back_to_the_start_returns_the_cone_to_the_start() {
     assert_eq!(undo_len(&shell), steps_before + 1);
 }
 
-/// Escape while a number field has the keyboard focus leaves the Transform tool on.
+/// Escape while a number field has the keyboard focus leaves the Move tool active.
 #[test]
 fn escape_in_a_text_field_leaves_the_tool_on() {
     let (mut shell, _) = cone_shell();
     shell.type_into("Radius", "12");
     shell.press("Escape");
-    assert!(tool_is_on(&shell));
+    assert_eq!(marked(&shell), vec![CMD_GIZMO_MOVE]);
 }
 
-/// Escape that closes the command palette leaves the Transform tool on.
+/// Escape that closes the command palette leaves the Move tool active.
 #[test]
 fn escape_closing_the_palette_leaves_the_tool_on() {
     let (mut shell, _) = cone_shell();
     shell.press("Mod+Shift+P");
     shell.press("Escape");
     assert!(shell.app().palette_labels().is_none());
-    assert!(tool_is_on(&shell));
+    assert_eq!(marked(&shell), vec![CMD_GIZMO_MOVE]);
 }
 
 /// A pointer move that arrives in the frame of the release is applied: the cone ends where the
@@ -337,7 +322,6 @@ fn relative_axes_drag_along_the_last_selected_primitives_x_axis() {
             ),
         ],
     );
-    shell.run_command(CMD_TRANSFORM_TOOL);
     shell.run_command(CMD_AXES_RELATIVE);
     let (centre, unit) = centre_and_unit(&shell, cube);
     let along = dvec3(FRAC_PI_4.cos(), 0.0, -FRAC_PI_4.sin());

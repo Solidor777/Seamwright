@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Tests of the grab tool of the 3D view: the geometry of a grab and the Transform tool pulling
+//! Tests of the grab tool of the 3D view: the geometry of a grab and the Move tool pulling
 //! running cloth.
 
 use std::time::{Duration, Instant};
@@ -11,9 +11,9 @@ use seamwright_render::view3d::ClothHit;
 use seamwright_sim::{CMD_SIMULATE, Snapshot};
 
 use super::cloth::{in_front_of, shell_with_piece, the_piece};
-use super::picking::add;
+use super::picking::{add, selected};
 use crate::fixtures::{Shell, undo_len};
-use crate::view3d::CMD_TRANSFORM_TOOL;
+use crate::view3d::CMD_SELECT_TOOL;
 use crate::view3d::grab::GrabDrag;
 
 /// The longest a test waits for the worker, in seconds.
@@ -70,7 +70,7 @@ fn the_grab_target_lies_in_the_plane_facing_the_camera() {
 /// The point of the hanging cloth that the grab tests press on, in millimetres.
 const GRAB_TARGET: DVec3 = dvec3(300.0, 300.0, 300.0);
 
-/// A shell with the Transform tool on and a 600 mm square piece pinned at its two top corners,
+/// A shell with the Move tool active and a 600 mm square piece pinned at its two top corners,
 /// running: the cloth hangs.
 fn hanging_shell() -> Shell {
     hanging_shell_with(false)
@@ -97,7 +97,6 @@ fn hanging_shell_with(blocker: bool) -> Shell {
         shell.run_pattern("sim.add_pin", &params);
     }
     shell.select(&[piece]);
-    shell.run_command(CMD_TRANSFORM_TOOL);
     shell.run(CMD_SIMULATE, ParamValues::new());
     shell
 }
@@ -202,18 +201,33 @@ fn timed_a_primitive_in_front_of_the_cloth_blocks_the_grab() {
     }
 }
 
-/// With the Transform tool on and a piece selected the gizmo is drawn; while Simulate runs it is
+/// With the Move tool active and a piece selected the gizmo is drawn; while Simulate runs it is
 /// not, and it returns when the run ends.
 #[test]
 fn timed_the_gizmo_is_hidden_while_simulating() {
     let mut shell = shell_with_piece();
     let piece = the_piece(&shell);
     shell.select(&[piece]);
-    shell.run_command(CMD_TRANSFORM_TOOL);
     assert!(!shell.app().view3d_drawn().unwrap().0.gizmo.lines.is_empty());
     shell.run(CMD_SIMULATE, ParamValues::new());
     snapshot_with_steps(&mut shell);
     assert!(shell.app().view3d_drawn().unwrap().0.gizmo.lines.is_empty());
     shell.run(CMD_SIMULATE, ParamValues::new());
     assert!(!shell.app().view3d_drawn().unwrap().0.gizmo.lines.is_empty());
+}
+
+/// With Select active, a press on running cloth grabs nothing and a click selects the piece.
+#[test]
+fn timed_with_select_active_a_press_on_running_cloth_selects_and_grabs_nothing() {
+    let mut shell = hanging_shell();
+    shell.run_command(CMD_SELECT_TOOL);
+    snapshot_with_steps(&mut shell);
+    shell.select(&[]);
+    let at = shell.view3d_point(GRAB_TARGET);
+    shell.press_view3d(at, false);
+    assert!(!shell.app().view3d_grab_held());
+    shell.release_view3d(at);
+    assert!(!shell.app().view3d_grab_held());
+    shell.click_view3d(at, false);
+    assert_eq!(selected(&shell), vec![the_piece(&shell)]);
 }

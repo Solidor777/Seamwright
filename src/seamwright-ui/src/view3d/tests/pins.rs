@@ -16,7 +16,7 @@ use seamwright_sim::{CMD_SIMULATE, COTTON};
 use super::cloth::{centre_of, drawn_cloths, in_front_of, lock_piece, shell_with_piece, the_piece};
 use super::picking::{add, selected};
 use crate::fixtures::{Shell, piece_bounds, undo_len, value_of};
-use crate::view3d::{CMD_PIN_TOOL, CMD_TRANSFORM_TOOL};
+use crate::view3d::{CMD_GIZMO_MOVE, CMD_PIN_TOOL};
 use seamwright_doc::view::ViewCamera;
 use seamwright_sim::Snapshot;
 
@@ -81,25 +81,23 @@ fn a_primitive_in_front_of_the_cloth_blocks_the_pin_click() {
     assert_eq!(pins_of(&shell).len(), 1);
 }
 
-/// Turning one of the pin tool and the Transform tool on turns the other off.
+/// Turning one of the pin tool and the transform tools on turns the other off.
 #[test]
-fn the_pin_tool_and_the_transform_tool_are_exclusive() {
+fn the_pin_tool_and_the_transform_tools_are_exclusive() {
     let mut shell = shell_with_piece();
-    shell.click("Transform Tool");
-    assert!(is_on(&shell, CMD_TRANSFORM_TOOL) && !is_on(&shell, CMD_PIN_TOOL));
+    assert!(is_on(&shell, CMD_GIZMO_MOVE) && !is_on(&shell, CMD_PIN_TOOL));
     shell.click("Pin Tool");
-    assert!(is_on(&shell, CMD_PIN_TOOL) && !is_on(&shell, CMD_TRANSFORM_TOOL));
-    shell.click("Transform Tool");
-    assert!(is_on(&shell, CMD_TRANSFORM_TOOL) && !is_on(&shell, CMD_PIN_TOOL));
+    assert!(is_on(&shell, CMD_PIN_TOOL) && !is_on(&shell, CMD_GIZMO_MOVE));
+    shell.click("Move Tool");
+    assert!(is_on(&shell, CMD_GIZMO_MOVE) && !is_on(&shell, CMD_PIN_TOOL));
 }
 
-/// A click with the Transform tool selects a pin, and Delete removes it in one undo step.
+/// A click with the Move tool selects a pin, and Delete removes it in one undo step.
 #[test]
 fn delete_removes_a_selected_pin() {
     let mut shell = shell_with_piece();
     let held = centre_of(&drawn_cloths(&shell)[0]) + DVec3::Z * 20.0;
     add_pin_at(&mut shell, held);
-    shell.run_command(CMD_TRANSFORM_TOOL);
     shell.click_view3d(shell.view3d_point(held), false);
     assert_eq!(selected(&shell).len(), 1);
     let steps = undo_len(&shell);

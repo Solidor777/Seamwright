@@ -16,7 +16,7 @@ fn count_of(shell: &Shell, kind: &str) -> usize {
 }
 
 /// Presses the button labelled `label` for longer than the hold time and lets go.
-fn hold(shell: &mut Shell, label: &str) {
+pub(super) fn hold(shell: &mut Shell, label: &str) {
     let at = shell.rect_of(label).center();
     shell.press_view3d(at, false);
     shell.advance(HOLD_SECONDS + 0.1);

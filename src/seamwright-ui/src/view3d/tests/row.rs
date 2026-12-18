@@ -1,17 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the grid of icon buttons along the left edge of the 3D view's pane.
 
-use seamwright_cmd::{CheckKind, CommandId};
-
 use super::picking::shell_with_view;
 use crate::fixtures::Shell;
-use crate::view3d::{CMD_GIZMO_MOVE, CMD_GIZMO_ROTATE, CMD_TRANSFORM_TOOL};
-
-/// The check state of the command `id`.
-fn check_of(shell: &Shell, id: &str) -> Option<(CheckKind, bool)> {
-    let command = CommandId::parse(id).unwrap();
-    shell.app().session().check_state(&command)
-}
 
 /// The number of objects in the active document.
 fn object_count(shell: &Shell) -> usize {
@@ -31,12 +22,19 @@ fn the_grid_is_on_the_left_edge_of_the_view() {
     assert!(button.max.x <= view.min.x, "{button:?} {view:?}");
 }
 
-/// With the 3D view in front its pane shows the Add Primitive slot, the Transform Tool
-/// button and the button that opens its modes.
+/// With the 3D view in front its pane shows the tool buttons, the Add Primitive slot, Simulate and
+/// Reset Cloth.
 #[test]
 fn the_view_shows_its_own_row_of_buttons() {
     let shell = shell_with_view();
-    for label in ["Add Cube", "Transform Tool", "Transform Tool choices"] {
+    for label in [
+        "Select Tool",
+        "Move Tool",
+        "Pin Tool",
+        "Add Cube",
+        "Simulate",
+        "Reset Cloth",
+    ] {
         assert!(shell.has(label), "{label}");
     }
 }
@@ -50,54 +48,24 @@ fn a_click_on_an_add_button_adds_the_primitive() {
     assert_eq!(object_count(&shell), before + 1);
 }
 
-/// A click on the Transform Tool button turns the tool on, and a second click turns it off.
+/// The grid has two columns filled row by row: Select | Move slot, Pin | primitive slot, Simulate
+/// | Reset Cloth.
 #[test]
-fn the_transform_button_toggles_the_tool() {
-    let mut shell = shell_with_view();
-    assert_eq!(
-        check_of(&shell, CMD_TRANSFORM_TOOL),
-        Some((CheckKind::Toggle, false))
+fn the_grid_places_the_tools_in_two_columns() {
+    let shell = shell_with_view();
+    let at = |label: &str| shell.rect_of(label).center();
+    let (select, mover, pin, cube, simulate, reset) = (
+        at("Select Tool"),
+        at("Move Tool"),
+        at("Pin Tool"),
+        at("Add Cube"),
+        at("Simulate"),
+        at("Reset Cloth"),
     );
-    shell.click("Transform Tool");
-    assert_eq!(
-        check_of(&shell, CMD_TRANSFORM_TOOL),
-        Some((CheckKind::Toggle, true))
-    );
-    shell.click("Transform Tool");
-    assert_eq!(
-        check_of(&shell, CMD_TRANSFORM_TOOL),
-        Some((CheckKind::Toggle, false))
-    );
-}
-
-/// The Transform Tool button is pressed while the tool is on: G turns it on and Escape turns it off.
-#[test]
-fn the_transform_button_shows_whether_the_tool_is_on() {
-    let mut shell = shell_with_view();
-    assert!(!shell.is_selected("Transform Tool"));
-    shell.press("G");
-    assert!(shell.is_selected("Transform Tool"));
-    shell.press("Escape");
-    assert!(!shell.is_selected("Transform Tool"));
-}
-
-/// The dropdown lists the three modes; choosing one sets that mode and turns the tool on.
-#[test]
-fn the_dropdown_chooses_a_mode_and_turns_the_tool_on() {
-    let mut shell = shell_with_view();
-    shell.click("Transform Tool choices");
-    assert!(shell.has("Move Gizmo") && shell.has("Rotate Gizmo") && shell.has("Scale Gizmo"));
-    shell.click("Rotate Gizmo");
-    assert_eq!(
-        check_of(&shell, CMD_GIZMO_ROTATE),
-        Some((CheckKind::Choice, true))
-    );
-    assert_eq!(
-        check_of(&shell, CMD_GIZMO_MOVE),
-        Some((CheckKind::Choice, false))
-    );
-    assert_eq!(
-        check_of(&shell, CMD_TRANSFORM_TOOL),
-        Some((CheckKind::Toggle, true))
-    );
+    assert!(select.x < mover.x && (select.y - mover.y).abs() <= 1.0);
+    assert!(pin.y > select.y && (pin.x - select.x).abs() <= 1.0);
+    assert!(cube.y > mover.y && (cube.x - mover.x).abs() <= 1.0);
+    assert!((pin.y - cube.y).abs() <= 1.0);
+    assert!(simulate.y > pin.y && (simulate.x - pin.x).abs() <= 1.0);
+    assert!(reset.y > cube.y && (reset.x - cube.x).abs() <= 1.0);
 }

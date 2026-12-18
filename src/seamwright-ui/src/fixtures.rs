@@ -1455,6 +1455,18 @@ impl Shell {
         })
     }
 
+    /// The keyboard shortcut that the node labelled `label` inside the open menu reports, or
+    /// `None` when no such node reports one.
+    pub(crate) fn menu_shortcut(&self, label: &str) -> Option<String> {
+        self.harness.query_all_by_label(label).find_map(|node| {
+            let data = node.accesskit_node();
+            data.data()
+                .keyboard_shortcut()
+                .filter(|_| in_menu(&node))
+                .map(str::to_owned)
+        })
+    }
+
     /// Whether the one interactive node with the label `label` shows as selected.
     pub(crate) fn is_selected(&self, label: &str) -> bool {
         self.interactive(label).accesskit_node().toggled() == Some(Toggled::True)

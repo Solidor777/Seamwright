@@ -30,7 +30,7 @@ use super::cloth::ClothLayer;
 use super::grab::GrabDrag;
 use super::paint::paint_gpu;
 use super::pins::{PinClick, StartedPin, first_click, second_click};
-use super::{CMD_PIN_TOOL, CMD_TRANSFORM_TOOL, View3dShared, after_click, next_number};
+use super::{CMD_PIN_TOOL, View3dShared, after_click, next_number};
 use crate::canvas::{CLICK_SLOP_POINTS, CanvasSettings, CanvasShared, wheel_factor};
 use crate::document_area::{paste_entry, selection_entries, show_context_menu_opened};
 use crate::menu::plain_entry;
@@ -725,13 +725,14 @@ impl View3dView {
         cx.set_view_state(state);
     }
 
-    /// The gizmo of `mode` at the centre of the selected primitives and the drawn cloths of the
-    /// selected pieces, with the axes and snap steps of `settings`, or `None` while the Transform
-    /// tool is off or nothing it moves is selected. Scale leaves pieces alone, so its gizmo sits at
+    /// The gizmo of the active tool at the centre of the selected primitives and the drawn cloths of the
+    /// selected pieces, with the axes and snap steps of `settings`, or `None` unless Move, Rotate or
+    /// Scale is active and nothing it moves is selected. Scale leaves pieces alone, so its gizmo sits at
     /// the centre of the primitives and is absent for pieces only. Relative axes are those of the
     /// last primitive or piece in the selection's order.
-    fn idle_gizmo(&self, mode: GizmoMode, settings: &CanvasSettings) -> Option<Gizmo> {
-        if !self.shared.tool_on() || self.running {
+    fn idle_gizmo(&self, settings: &CanvasSettings) -> Option<Gizmo> {
+        let mode = self.shared.gizmo_mode()?;
+        if self.running {
             return None;
         }
         let built = self.built.as_ref()?;
@@ -762,14 +763,13 @@ impl View3dView {
     /// is on a handle of the gizmo.
     fn begin_drag(
         &mut self,
-        mode: GizmoMode,
         settings: &CanvasSettings,
         origin: DVec2,
         step: bool,
         camera: &Camera,
         viewport: DVec2,
     ) {
-        let (Some(gizmo), Some(built)) = (self.idle_gizmo(mode, settings), &self.built) else {
+        let (Some(gizmo), Some(built)) = (self.idle_gizmo(settings), &self.built) else {
             return;
         };
         let Some(handle) = gizmo.hit(camera, viewport, origin) else {
@@ -780,7 +780,7 @@ impl View3dView {
             handle,
             gizmo,
             start: built.targets.clone(),
-            pieces: match mode {
+            pieces: match gizmo.mode {
                 GizmoMode::Scale => Vec::new(),
                 _ => built.pieces.clone(),
             },
@@ -791,7 +791,7 @@ impl View3dView {
         });
     }
 
-    /// Runs the grab of the Transform tool while the document runs: a press at `press` on cloth
+    /// Runs the grab of the Move, Rotate and Scale tools while the document runs: a press at `press` on cloth
     /// holds the nearest vertex of the hit triangle, each frame sends the pointer's target in the
     /// plane facing the camera, and a release, or the end of the run or of the tool, lets go. The
     /// grab is sent every frame so a restarted run, which starts with none, picks it up again.
@@ -803,7 +803,7 @@ impl View3dView {
         (camera, viewport): (&Camera, DVec2),
         snapshot: Option<&Snapshot>,
     ) {
-        if !self.running || !self.shared.tool_on() {
+        if !self.running || self.shared.gizmo_mode().is_none() {
             if self.grab.take().is_some() {
                 self.sim.set_grab(handle, None);
             }
@@ -1005,10 +1005,6 @@ impl PanelView for View3dView {
                     }
                 }
                 None if self.started.is_some() => self.started = None,
-                None if self.shared.tool_on() => cx.invoke(
-                    CommandId::parse(CMD_TRANSFORM_TOOL)
-                        .expect("the command id constant is a qualified name"),
-                ),
                 None if self.shared.pin_on() => cx.invoke(
                     CommandId::parse(CMD_PIN_TOOL)
                         .expect("the command id constant is a qualified name"),
@@ -1016,21 +1012,13 @@ impl PanelView for View3dView {
                 None => {}
             }
         }
-        let mode = self.shared.mode();
         if input.pressed
             && input.down
             && self.drag.is_none()
             && response.is_pointer_button_down_on()
             && let Some(origin) = input.origin
         {
-            self.begin_drag(
-                mode,
-                &settings,
-                local(origin),
-                input.step,
-                &camera,
-                viewport,
-            );
+            self.begin_drag(&settings, local(origin), input.step, &camera, viewport);
         }
         if let Some(now) = input.latest {
             self.step_drag(cx, local(now), input.step, &camera, viewport);
@@ -1053,7 +1041,7 @@ impl PanelView for View3dView {
         #[cfg(test)]
         self.shared.set_grab_held(self.grab.is_some());
 
-        let idle = self.idle_gizmo(mode, &settings);
+        let idle = self.idle_gizmo(&settings);
         let hovered = match (&self.drag, response.hover_pos(), idle) {
             (None, Some(at), Some(gizmo)) => gizmo.hit(&camera, viewport, local(at)),
             _ => None,

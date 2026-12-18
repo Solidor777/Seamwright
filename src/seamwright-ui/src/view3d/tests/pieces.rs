@@ -13,19 +13,18 @@ use seamwright_sim::CMD_SIMULATE;
 use super::cloth::{centre_of, drawn_cloths, lock_piece, shell_with_piece, the_piece};
 use super::picking::add;
 use crate::fixtures::{Shell, centre_and_unit, length, triple, undo_len};
-use crate::view3d::{CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE, CMD_TRANSFORM_TOOL};
+use crate::view3d::{CMD_GIZMO_ROTATE, CMD_GIZMO_SCALE};
 
 /// The longest a test waits for the worker, in seconds.
 const WAIT_BOUND_S: u64 = 10;
 
-/// A shell with one piece at its default placement, selected, and the Transform tool on. Returns
+/// A shell with one piece at its default placement, selected, and the Move tool active. Returns
 /// the piece, the middle of its drawn cloth in millimetres and the millimetres one point of the
 /// view stands for there.
 fn piece_shell() -> (Shell, ObjectId, DVec3, f64) {
     let mut shell = shell_with_piece();
     let piece = the_piece(&shell);
     shell.select(&[piece]);
-    shell.run_command(CMD_TRANSFORM_TOOL);
     let (centre, unit) = piece_centre_and_unit(&shell);
     (shell, piece, centre, unit)
 }

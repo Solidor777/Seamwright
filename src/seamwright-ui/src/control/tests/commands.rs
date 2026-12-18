@@ -151,18 +151,27 @@ fn a_command_that_reports_in_the_status_bar_returns_that_text() {
 }
 
 /// A drawing tool, the pin tool and a mod's mode each show as on after they are started and as
-/// off after they are stopped.
+/// off after they are stopped; the Move tool is on at the start and again after the pin tool stops.
 #[test]
 fn tools_and_view_modes_are_listed_started_and_stopped() {
     let mut shell = Shell::start_owned(|config| config.with_mod(Box::new(ModeMod)));
-    for id in ["pattern.polygon", "view3d.pin_tool", "mode.sketch"] {
+    let mover = "view3d.gizmo_move";
+    assert_eq!(on(&mut shell), [mover]);
+    for id in ["pattern.polygon", "mode.sketch"] {
         switch(&mut shell, id, true);
-        let on_after_start = on(&mut shell);
+        let mut on_after_start = on(&mut shell);
+        on_after_start.sort();
         switch(&mut shell, id, false);
         let on_after_stop = on(&mut shell);
-        assert_eq!(on_after_start, [id], "{id}");
-        assert!(on_after_stop.is_empty(), "{id}");
+        let mut expected = vec![id.to_owned(), mover.to_owned()];
+        expected.sort();
+        assert_eq!(on_after_start, expected, "{id}");
+        assert_eq!(on_after_stop, [mover], "{id}");
     }
+    switch(&mut shell, "view3d.pin_tool", true);
+    assert_eq!(on(&mut shell), ["view3d.pin_tool"]);
+    switch(&mut shell, "view3d.pin_tool", false);
+    assert_eq!(on(&mut shell), [mover]);
 }
 
 /// A tool that does not exist is refused by name.
