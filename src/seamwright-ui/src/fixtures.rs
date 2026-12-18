@@ -2098,6 +2098,18 @@ impl Shell {
         self.drag_through(&points, egui::PointerButton::Primary, modifiers);
     }
 
+    /// Drags the primary button in the 3D view from the screen position `from` to `to` in
+    /// `steps` equal moves with one frame each and Shift held, then releases and runs frames
+    /// until idle.
+    pub(crate) fn drag_view3d_shift(&mut self, from: egui::Pos2, to: egui::Pos2, steps: usize) {
+        let modifiers = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        let points = along(from, to, steps);
+        self.drag_through(&points, egui::PointerButton::Primary, modifiers);
+    }
+
     /// Drags `button` in the 3D view from the screen position `from` to `to` in `steps` equal
     /// moves with one frame each, then releases and runs frames until idle. With no steps the
     /// drag is a click.

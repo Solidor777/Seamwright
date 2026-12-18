@@ -22,7 +22,8 @@ use seamwright_doc::pattern::{PatternGeometry, PieceView};
 use seamwright_doc::{Document, ObjectId};
 use seamwright_geom::{Aabb3, Ray3, Solid, SolidShape};
 use seamwright_render::view3d::{
-    ClothHit, PIN_RADIUS_MM, SceneCloth, SceneLine, ScenePin, pick, pick_cloth,
+    Camera, ClothHit, PIN_RADIUS_MM, SceneCloth, SceneLine, ScenePin, ScreenRect, cloth_in_rect,
+    pick, pick_cloth,
 };
 use seamwright_sim::mesh::PieceMesh;
 use seamwright_sim::{FlatMeshes, PieceCloth, Snapshot, piece_cloths, pin_places};
@@ -260,6 +261,25 @@ impl ClothLayer {
                     });
                 Some((cloth.piece, Aabb3 { min, max }))
             })
+            .collect()
+    }
+
+    /// The unlocked pieces whose last built cloth has a part inside or crossing `rect` (points
+    /// from the top-left corner of a view of size `viewport`), in the order of the cloths. A pin
+    /// is never taken.
+    pub(crate) fn boxed(
+        &self,
+        camera: &Camera,
+        viewport: DVec2,
+        rect: ScreenRect,
+    ) -> Vec<ObjectId> {
+        self.cloths
+            .iter()
+            .filter(|(id, _)| !self.locked.contains(id))
+            .filter(|(_, cloth)| {
+                cloth_in_rect(cloth.positions(), cloth.triangles(), camera, viewport, rect)
+            })
+            .map(|(id, _)| *id)
             .collect()
     }
 

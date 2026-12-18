@@ -6,6 +6,12 @@
 //! that stays within `CLICK_SLOP_POINTS` opens a context menu on the object under it, locked ones
 //! included. Locked primitives and locked pieces are skipped by primary clicks and by the gizmo.
 //! The gizmo also moves and turns selected pieces, which count as the box of their drawn cloth.
+//!
+//! A primary press is decided in one order: the camera gesture takes it, then the pin tool, then a
+//! grab of running cloth, then a gizmo handle; any other press is a box in waiting. Once the
+//! pointer is `CLICK_SLOP_POINTS` from the press the box is real and a rectangle is drawn over the
+//! picture; its release selects every unlocked primitive and piece whose drawn shape touches the
+//! rectangle, and Shift adds them to the selection. A release before that is a click.
 
 use std::sync::Arc;
 
@@ -21,8 +27,8 @@ use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};
 use seamwright_geom::{Aabb3, Ray3, Solid, rotation_matrix};
 use seamwright_render::view3d::{
     Camera, Gizmo, GizmoAxes, GizmoMode, GizmoPointer, GizmoSnap, Handle, PivotMode, SceneLine,
-    SceneSolid, View3dScene, bounding_sphere, first_hit, frame, orbit, orbit_pivot, pan,
-    selection_centre, zoom,
+    SceneSolid, ScreenRect, View3dScene, bounding_sphere, first_hit, frame, orbit, orbit_pivot,
+    pan, selection_centre, solid_in_rect, zoom,
 };
 use seamwright_sim::{CMD_ADD_PIN, CMD_RESET, Grab, SimControl, Snapshot};
 
@@ -161,6 +167,18 @@ struct Drag {
     sent: bool,
 }
 
+/// A box select drag: it starts as a press that no other rule took and becomes real once the
+/// pointer has travelled `CLICK_SLOP_POINTS` from the press.
+struct BoxDrag {
+    /// The press point, in points from the top-left corner of the view.
+    from: DVec2,
+    /// The latest pointer position, in points from the top-left corner of the view.
+    to: DVec2,
+    /// Whether the pointer has left the click distance, so the box is drawn and its release
+    /// selects.
+    real: bool,
+}
+
 /// What a navigation drag does once the pointer is past the click distance.
 #[derive(Clone, Copy)]
 enum Motion {
@@ -225,8 +243,10 @@ pub(super) struct View3dView {
     built: Option<Built>,
     /// The drag that runs, if any.
     drag: Option<Drag>,
-    /// Whether the primary button went down on a gizmo handle or on cloth and is still down, so
-    /// its release is not a click.
+    /// The box select drag that runs, if any.
+    boxing: Option<BoxDrag>,
+    /// Whether the primary button went down on a gizmo handle or on cloth, or a box became real,
+    /// and is still down, so its release is not a click.
     grabbed: bool,
     /// Whether the active document runs: Move, Rotate and Scale grab cloth then and show no gizmo.
     running: bool,
@@ -313,6 +333,20 @@ fn zoomed(
     next
 }
 
+/// The selection after a box select released: `boxed` replaces `selection`, or with `add` follows
+/// it after the objects it already holds.
+///
+/// Example: with `add` set, the selection `[1, 2]` and the boxed `[2, 3]` give `[1, 2, 3]`.
+pub(super) fn after_box(selection: &[ObjectId], boxed: &[ObjectId], add: bool) -> Vec<ObjectId> {
+    let mut next = if add { selection.to_vec() } else { Vec::new() };
+    for id in boxed {
+        if !next.contains(id) {
+            next.push(*id);
+        }
+    }
+    next
+}
+
 /// The parameter name `text`, one of the constants of this module.
 fn name(text: &str) -> ParamName {
     ParamName::new(text).expect("the parameter names of this module are valid")
@@ -396,6 +430,7 @@ impl View3dView {
             cloth: ClothLayer::new(),
             built: None,
             drag: None,
+            boxing: None,
             grabbed: false,
             running: false,
             grab: None,
@@ -791,6 +826,58 @@ impl View3dView {
         });
     }
 
+    /// Starts a box in waiting for the press at `at` (in points from the top-left corner of the
+    /// view) when no other rule took it: no handle drag or cloth grab runs, the pin tool is off
+    /// and the camera gesture does not hold the primary button.
+    fn begin_waiting(&mut self, at: DVec2) {
+        let camera_has_press = self
+            .nav
+            .as_ref()
+            .is_some_and(|nav| nav.button == PointerButton::Primary);
+        if self.drag.is_some() || self.grab.is_some() || self.shared.pin_on() || camera_has_press {
+            return;
+        }
+        self.boxing = Some(BoxDrag {
+            from: at,
+            to: at,
+            real: false,
+        });
+    }
+
+    /// Follows the pointer at `now` with the box, and makes it real, so it takes the rest of the
+    /// press, once the pointer is `CLICK_SLOP_POINTS` from the press.
+    fn step_box(&mut self, now: DVec2) {
+        let Some(boxing) = &mut self.boxing else {
+            return;
+        };
+        boxing.to = now;
+        if !boxing.real && (now - boxing.from).length() >= f64::from(CLICK_SLOP_POINTS) {
+            boxing.real = true;
+            self.grabbed = true;
+        }
+    }
+
+    /// The selection a released real box makes: the unlocked primitives, then the unlocked
+    /// pieces, whose drawn shape lies inside or crosses the box, with Shift (`add`) after the
+    /// current selection. A pin is never taken.
+    fn after_box_release(
+        &self,
+        boxing: &BoxDrag,
+        add: bool,
+        (camera, viewport): (&Camera, DVec2),
+    ) -> Option<Vec<ObjectId>> {
+        let built = self.built.as_ref()?;
+        let rect = ScreenRect::spanning(boxing.from, boxing.to);
+        let mut ids: Vec<ObjectId> = built
+            .pickable
+            .iter()
+            .filter(|(_, solid)| solid_in_rect(solid, camera, viewport, rect))
+            .map(|(id, _)| *id)
+            .collect();
+        ids.extend(self.cloth.boxed(camera, viewport, rect));
+        Some(after_box(&built.key.selection, &ids, add))
+    }
+
     /// Runs the grab of the Move, Rotate and Scale tools while the document runs: a press at `press` on cloth
     /// holds the nearest vertex of the hit triangle, each frame sends the pointer's target in the
     /// plane facing the camera, and a release, or the end of the run or of the tool, lets go. The
@@ -997,6 +1084,9 @@ impl PanelView for View3dView {
         if input.escape {
             match self.drag.take() {
                 Some(drag) => cx.cancel_gesture(drag.gesture),
+                None if self.boxing.as_ref().is_some_and(|boxing| boxing.real) => {
+                    self.boxing = None;
+                }
                 None if cx.keys_blocked() => {}
                 None if self.grab.is_some() => {
                     self.grab = None;
@@ -1023,7 +1113,7 @@ impl PanelView for View3dView {
         if let Some(now) = input.latest {
             self.step_drag(cx, local(now), input.step, &camera, viewport);
         }
-        if self.drag.is_some() {
+        if self.drag.is_some() || self.boxing.as_ref().is_some_and(|boxing| boxing.real) {
             claim_escape(ui.ctx());
         }
         if let Some(handle) = handle {
@@ -1032,6 +1122,36 @@ impl PanelView for View3dView {
                 .filter(|_| input.pressed && input.down && response.is_pointer_button_down_on());
             let pointer = (press.map(local), input.latest.map(local), input.down);
             self.step_grab(handle, pointer, (&camera, viewport), snapshot.as_deref());
+        }
+        if input.pressed
+            && input.down
+            && response.is_pointer_button_down_on()
+            && let Some(origin) = input.origin
+        {
+            self.begin_waiting(local(origin));
+        }
+        if let Some(now) = input.latest {
+            self.step_box(local(now));
+        }
+        let shift = ui.input(|input| {
+            input.events.iter().any(|event| {
+                matches!(
+                    event,
+                    Event::PointerButton {
+                        button: PointerButton::Primary,
+                        pressed: false,
+                        modifiers,
+                        ..
+                    } if modifiers.shift
+                )
+            })
+        });
+        if !input.down
+            && let Some(boxing) = self.boxing.take()
+            && boxing.real
+            && let Some(selection) = self.after_box_release(&boxing, shift, (&camera, viewport))
+        {
+            cx.set_selection(Selection::from_ids(selection));
         }
         if !input.down {
             self.drag = None;
@@ -1118,20 +1238,7 @@ impl PanelView for View3dView {
                     .cloth
                     .pick_nearest(&built.pickable, &ray, true)
                     .map(|(id, _)| id);
-                let toggle = ui.input(|input| {
-                    input.events.iter().any(|event| {
-                        matches!(
-                            event,
-                            Event::PointerButton {
-                                button: PointerButton::Primary,
-                                pressed: false,
-                                modifiers,
-                                ..
-                            } if modifiers.shift
-                        )
-                    })
-                });
-                let selection = after_click(&built.key.selection, hit, toggle);
+                let selection = after_click(&built.key.selection, hit, shift);
                 cx.set_selection(Selection::from_ids(selection));
             }
         }
@@ -1156,6 +1263,13 @@ impl PanelView for View3dView {
             let message = cx.strings().text(Text::View3dNoGpu).to_owned();
             let mut child = ui.new_child(UiBuilder::new().max_rect(rect));
             child.centered_and_justified(|ui| ui.add(Label::new(message).selectable(false)));
+        }
+        if let Some(boxing) = self.boxing.as_ref().filter(|boxing| boxing.real) {
+            let corner = |at: DVec2| rect.min + egui::vec2(at.x as f32, at.y as f32);
+            let area = egui::Rect::from_two_pos(corner(boxing.from), corner(boxing.to));
+            let selection = ui.visuals().selection;
+            painter.rect_filled(area, 0.0, selection.bg_fill.gamma_multiply(0.25));
+            painter.rect_stroke(area, 0.0, selection.stroke, egui::StrokeKind::Inside);
         }
     }
 }

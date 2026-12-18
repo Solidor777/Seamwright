@@ -115,7 +115,7 @@ fn the_nearer_primitive_wins_a_click() {
 }
 
 /// Locks the primitive `id` through `pattern.lock`.
-fn lock(shell: &mut Shell, id: ObjectId) {
+pub(super) fn lock(shell: &mut Shell, id: ObjectId) {
     shell.run_pattern("pattern.lock", &[("objects", Value::RefList(vec![id]))]);
 }
 
