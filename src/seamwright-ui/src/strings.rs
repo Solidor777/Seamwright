@@ -228,6 +228,8 @@ define_texts! {
     View3dArea => "view3d.area",
     /// The message the 3D view shows instead of drawing when no graphics adapter is available.
     View3dNoGpu => "view3d.no_gpu",
+    /// The text beside the pointer during a scale drag; `{factor}` is the ratio.
+    View3dReadoutFactor => "view3d.readout_factor",
     /// The accessible name of the square where the two rulers meet, which sets the ruler origin.
     CanvasRulerCorner => "canvas.ruler_corner",
     /// The context-menu entry that unlocks the piece that owns the clicked object.

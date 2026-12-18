@@ -8,9 +8,10 @@ use seamwright_cmd::control::ControlInfo;
 /// The kind a panel is listed with.
 const KIND_PANEL: &str = "panel";
 
-/// The roles a person can act on, and the role of a panel. A node of another role is not listed
+/// The roles a person can act on, the role of the status text that a drag shows, and the role of
+/// a panel. A node of another role is not listed
 /// as a control.
-const CONTROL_ROLES: [Role; 15] = [
+const CONTROL_ROLES: [Role; 16] = [
     Role::Pane,
     Role::Button,
     Role::CheckBox,
@@ -26,6 +27,7 @@ const CONTROL_ROLES: [Role; 15] = [
     Role::Link,
     Role::Switch,
     Role::Splitter,
+    Role::Status,
 ];
 
 /// A control found in the accessibility tree.
@@ -88,6 +90,17 @@ pub(crate) fn name_panel(ctx: &egui::Context, id: egui::Id, rect: egui::Rect, na
 pub(crate) fn mark_panel(response: &egui::Response) {
     response.ctx.accesskit_node_builder(response.id, |node| {
         node.set_role(Role::Pane);
+    });
+}
+
+/// Marks the node of `response`, a label that shows a short status text, as a status and names it
+/// by that text, so that the list of controls shows it. A plain label is not listed.
+pub(crate) fn mark_status(response: &egui::Response) {
+    response.ctx.accesskit_node_builder(response.id, |node| {
+        node.set_role(Role::Status);
+        if let Some(text) = node.value().map(str::to_owned) {
+            node.set_label(text);
+        }
     });
 }
 

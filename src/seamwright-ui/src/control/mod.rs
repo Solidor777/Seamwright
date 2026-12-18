@@ -23,7 +23,7 @@ use seamwright_doc::ParamValues;
 
 use crate::app::ShellApp;
 
-pub(crate) use controls::{mark_panel, name_panel};
+pub(crate) use controls::{mark_panel, mark_status, name_panel};
 pub(crate) use input::{Driver, Reply, wake};
 
 /// A change of the application, answered a frame after it was made.

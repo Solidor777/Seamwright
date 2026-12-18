@@ -45,6 +45,7 @@ mod commands;
 mod grab;
 mod paint;
 mod pins;
+mod readout;
 mod view;
 
 #[cfg(test)]

@@ -21,6 +21,7 @@ mod picking;
 mod pieces;
 mod pin_points;
 mod pins;
+mod readout;
 mod row;
 mod sim_modes;
 mod slots;
