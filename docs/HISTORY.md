@@ -254,3 +254,17 @@
 - Measured over 16 drapes with each contact: the cube cut into the cloth in 16 with vertex contacts and in none with the built ones; the highest top over the cube went from 6.8 to 9.1 mm at 20 mm particle distance and from 13.8 to 18.1 mm at 30 mm.
 - Found by the measurements and logged as an open bug: 3 of 8 Fitting drapes at 30 mm do not settle within 10 s.
 - Updated the cloth contact design and the simulation skill's reference on element contacts.
+
+## 2026-12-17 — 3D tools, tool slots and shortcuts
+
+- The 3D view has five tools (Select, Move, Rotate, Scale, Pin); one is always active and Move is active at start.
+- Q, W, E and R choose Select, Move, Scale and Rotate while the pointer is over the 3D view (or it is the focused panel); a command can limit its shortcuts to one panel (`CommandDef::shortcut_panel`), and the keymap holds a limited and an unlimited action on one chord.
+- Space switches Simulate on or off; a plain Space goes to a focused widget first.
+- Tool slots (`UiRegistrar::panel_toolbar_slot`) hold several commands in one grid cell and show the one run last; the 3D grid has two, Move, Rotate and Scale, and the four primitives.
+- The toolbar dropdown is removed, and its registrar function is removed from the interface registry's public interface; hold buttons and slots open their pop-ups on a held press or a secondary click.
+- A gizmo handle is taken within 12 points of the pointer, a band 24 points wide.
+- The 2D piece fill is darker than the background by at least 20 lightness units, and the light and dark palette colours are adjusted to keep their contrast against it.
+- The 2D grid is drawn as its own layer under the pieces.
+- Three limits are known and logged in the deferred-work backlog: no handles for Scale on a piece alone, no message when handles are hidden, and no keyboard route to a slot's menu.
+- Design: `docs/superpowers/specs/2026-12-17-view3d-tools-slots-and-shortcuts-design.md`.
+- Updated the command, interface, scene, render, pattern and simulation skills, the architecture document, the deferred-work backlog, the open bugs and the post-work findings.

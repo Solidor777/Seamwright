@@ -81,7 +81,7 @@ Mods add their own data in namespaced sections of the document. A document that 
 
 ## 6. Commands, tools and undo
 
-- **Command registry.** Every action is defined once: id, label, default shortcut, enabled test, parameter schema, and the function that runs it. Menus, context menus, the command palette, toolbars and shortcut dispatch are all drawn from the registry. Source: the desktop UX skill, scenario playbook 8.
+- **Command registry.** Every action is defined once: id, label, default shortcut, enabled test, parameter schema, and the function that runs it. Menus, context menus, the command palette, toolbars and shortcut dispatch are all drawn from the registry. A command can limit its shortcuts to one panel (`CommandDef::shortcut_panel`); such a shortcut acts for the key panel (the pane under the pointer, else the focused panel) and wins there over an unlimited shortcut on the same chord. Source: the desktop UX skill, scenario playbook 8.
 - **Parameter schema.** Each tool and each object type declares its parameters once (name, type, unit, range, default). The property panel, the tool options bar, the command line prompt and the file format are all generated from that schema. This avoids the hand-written dialog per tool found in the drafting programs studied in `docs/research/ui/valentina-seamly2d-ui.md`.
 - **Tools.** An interactive tool is a small state machine: it asks for picks in order, shows a live preview, and ends by issuing one command. The same command can be issued without the tool, from a script or a test.
 - **Undo.** Each command produces a labelled, reversible change. A continuous drag is one undo step. The history is bounded and survives save.
@@ -105,7 +105,7 @@ One set of requests lets an outside caller do what a person does in the window a
 - egui with eframe, a docking layer for rearrangeable panels, and named workspace layouts with a reset command.
 - A 2D pattern canvas and a 3D view, each drawn by `seamwright-render` inside an egui paint callback. Source: `docs/research/ui/cadcraft-opencadstudio-ui.md`.
 - One shared selection across the 2D canvas, the 3D view, the object list and the property panel.
-- Density and layout follow the desktop and creative-editor UX skills: content is the focus, chrome recedes, every action is reachable by keyboard, and the command palette lists every registered action.
+- Density and layout follow the desktop and creative-editor UX skills: content is the focus, chrome recedes, every command and tool is reachable by keyboard through the command palette, which lists every command that is not internal and every tool; gestures that place or drag (a gizmo handle, a canvas drag) and the pop-up of a tool slot or hold button (opened by a held press or a secondary click) have no keyboard route.
 - Accessibility support is turned on from the first milestone.
 - All user-visible text goes through a string catalogue so the interface can be translated.
 - One design language for panels: a panel of rows draws inside `panel_context::scrolled_rows`, which scrolls both ways when the rows do not fit, and a focusable control in it calls `follow_focus` so keyboard focus scrolls into view. Panels stay condensed: the unit is stated once, in the property's heading; a property whose one row is a checkbox has no heading; a value nobody can edit has no row.

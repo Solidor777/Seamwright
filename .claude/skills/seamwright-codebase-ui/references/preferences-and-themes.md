@@ -21,7 +21,9 @@ Files: `prefs_window` (the window), `theme` (colours), `prefs` (the data and its
 - `SettingsFile::save` (every settings file, preferences included, which holds the remote access key) writes through `write_owner_only`: on macOS and Linux the temporary file is made with mode 0600 and set to 0600 again before its first byte, so the renamed file is owner-only even over an older wider file; on Windows it is the default access. The unix test in `settings_file/tests.rs` runs only on the unix test machines.
 
 - While `PrefsWindow::is_capturing`, `dispatch_shortcuts` starts nothing. The capture takes the first press (`press_of`, so Cmd or Ctrl with C, X, V works) out of the frame's events. Escape cancels the capture and leaves the window open; Escape otherwise closes the window, but only when no prompt, palette or recovery, quit or close dialog is open (`escape_closes`).
-- A chord another action has is not bound until the user presses Replace (`Taken`). A chord the same action already has changes nothing.
+- A chord another action has is not bound until the user presses Replace (`Taken`). "Another action" means `Keymap::clash`: the other action bound to the chord with the same panel limit as the new one, so a limited and an unlimited action can hold one chord. A chord the same action already has changes nothing.
+- A row's chord button shows `Text::PrefsShortcutInPanel` (the chord and the panel's label) for an action limited to a panel (`Keymap::limit_of`), the chord alone otherwise; the accessible name and hover text are `Text::PrefsRemoveShortcut` for both, and a click removes that one chord from that one action (`Keymap::unbind`).
+- `KeymapOverrides` lists changes per chord, not per action: for every chord whose set of bound actions differs between the defaults and the current keymap, `unbound` holds the chord when the defaults bind it and `bound` holds every action the current keymap binds on it. `apply` unbinds every action on each `unbound` chord, then binds each `bound` entry whose command or tool is registered; an entry for an unregistered action is skipped and logged.
 - The navigation page has no checkbox for `Modifiers::control`; a gesture keeps the value it was loaded with.
 - `theme::apply_theme` installs `shell_visuals` for both looks every time and sets the preference. The focus outline is the `active` widget stroke (see `SKILL.md`).
 
@@ -31,8 +33,8 @@ Files: `prefs_window` (the window), `theme` (colours), `prefs` (the data and its
 - A combo box is named with `combo.response.accessible_name(..)` and its options are `selectable_label` buttons, so a test uses `Shell::choose(combo, option)`.
 - The add-shortcut button shows the `PrefsAddShortcutFace` text (`+`); its accessible name and
   hover text are the full `PrefsAddShortcut` text.
-- Changing the page ends a capture and drops a pending `Taken`. A capture ignores plain Enter,
-  Space and Tab, shows `PrefsKeyReserved` and keeps waiting. A chord the action already has ends
+- Changing the page ends a capture and drops a pending `Taken`. A capture ignores plain Enter
+  and Tab, shows `PrefsKeyReserved` and keeps waiting; a plain Space is bound like any other chord (the shortcut dispatch leaves a plain Space to a focused widget). A chord the action already has ends
   the capture with no message and no change.
 - The harness starts dark, so a theme test chooses Light and asserts `!is_dark()`.
 - Fixture `ClashMod` (namespace `clash`) gives `Mod+N` to a second command so the registry-conflict list is not empty.
