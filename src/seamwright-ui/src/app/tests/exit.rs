@@ -168,7 +168,10 @@ fn spare_chords(keymap: &Keymap, needed: usize) -> Vec<KeyChord> {
                 return chords;
             }
             let chord = KeyChord::new(*key, modifiers).unwrap();
-            if keymap.lookup(&chord).is_none() {
+            let taken = keymap
+                .bindings()
+                .any(|(bound, _)| *bound == chord.normalized(keymap.platform()));
+            if !taken {
                 chords.push(chord);
             }
         }
@@ -203,8 +206,15 @@ fn commands_run_from_a_shortcut(size: Option<(f32, f32)>) {
             }
         };
         (case.setup)(&mut shell, &dialogs);
+        let limit = shell.app().session().keymap().limit_of(&action).cloned();
+        if let Some(panel) = &limit {
+            shell.show_panel(&panel.to_string());
+        }
         let before = Before::of(&shell);
-        shell.press(&chord.to_string());
+        match &limit {
+            Some(panel) => shell.press_over(&panel.to_string(), &chord.to_string()),
+            None => shell.press(&chord.to_string()),
+        }
         answer_if_prompted(&mut shell, &case);
         assert!(
             case.passes(&shell, &before),
@@ -347,6 +357,6 @@ fn the_spare_chord_pool_covers_every_unbound_command() {
         .count();
     let pool = spare_chords(keymap, unbound);
     assert_eq!(pool.len(), unbound);
-    assert!(pool.iter().all(|c| keymap.lookup(c).is_none()));
+    assert!(pool.iter().all(|c| keymap.lookup(c, None).is_none()));
     assert!(spare_chords(keymap, 10_000).len() >= 150);
 }

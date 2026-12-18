@@ -5,7 +5,7 @@
 use seamwright_cmd::{Action, CommandId, KeyChord, Platform};
 use seamwright_doc::{ParamValues, Value};
 
-use crate::fixtures::{ClashMod, Shell, scratch_dir, value_of};
+use crate::fixtures::{ClashMod, LimitedMod, Shell, scratch_dir, value_of};
 use crate::prefs::{PREFERENCES_FILE, PREFERENCES_TAG, from_json};
 use crate::settings_file::{SETTINGS_VERSION, SettingsFile, SettingsLoad};
 use crate::{AppDirs, LengthUnit, PointerButton, Preferences, StringTable, ThemeChoice};
@@ -113,7 +113,10 @@ fn adding_a_shortcut_that_is_taken_asks_before_replacing() {
     let new = Action::Command(CommandId::parse("seamwright.new").unwrap());
     let save = Action::Command(CommandId::parse("seamwright.save").unwrap());
     let mod_s = KeyChord::parse("Mod+S").unwrap();
-    assert_eq!(shell.app().session().keymap().lookup(&mod_s), Some(&new));
+    assert_eq!(
+        shell.app().session().keymap().lookup(&mod_s, None),
+        Some(&new)
+    );
     assert!(shell.app().session().keymap().chords_for(&save).is_empty());
     assert_eq!(stored_prefs(&shell).keymap.bound, [(mod_s, new)]);
 }
@@ -131,7 +134,10 @@ fn capturing_a_shortcut_suspends_the_keymap_and_cancel_keeps_it() {
     shell.click("Cancel");
     let mod_n = KeyChord::parse("Mod+N").unwrap();
     let new = Action::Command(CommandId::parse("seamwright.new").unwrap());
-    assert_eq!(shell.app().session().keymap().lookup(&mod_n), Some(&new));
+    assert_eq!(
+        shell.app().session().keymap().lookup(&mod_n, None),
+        Some(&new)
+    );
 }
 
 /// Escape during a capture cancels the capture and leaves the window open.
@@ -155,10 +161,17 @@ fn removing_and_resetting_shortcuts() {
     open_page(&mut shell, "Keyboard");
     shell.click(&format!("Remove {} from New", chord_label("Mod+N")));
     let mod_n = KeyChord::parse("Mod+N").unwrap();
-    assert_eq!(shell.app().session().keymap().lookup(&mod_n), None);
+    assert_eq!(shell.app().session().keymap().lookup(&mod_n, None), None);
     assert_eq!(stored_prefs(&shell).keymap.unbound, [mod_n]);
     shell.click("Reset All Shortcuts");
-    assert!(shell.app().session().keymap().lookup(&mod_n).is_some());
+    assert!(
+        shell
+            .app()
+            .session()
+            .keymap()
+            .lookup(&mod_n, None)
+            .is_some()
+    );
     assert!(stored_prefs(&shell).keymap.is_empty());
 }
 
@@ -279,8 +292,8 @@ fn an_unwritable_preferences_file_is_left_alone_after_changes() {
 /// The label shown while a chord is being captured.
 const PRESS_KEYS: &str = "Press the new shortcut, or Escape to cancel";
 
-/// The line shown when a key that activates the focused button is pressed during a capture.
-const KEY_RESERVED: &str = "Enter, Space and Tab cannot be shortcuts";
+/// The line shown when a key that moves between or presses the controls is pressed during a capture.
+const KEY_RESERVED: &str = "Enter and Tab cannot be shortcuts";
 
 /// Changing the page ends a capture: the next key press binds nothing, and shortcuts work.
 #[test]
@@ -291,7 +304,7 @@ fn changing_the_page_ends_a_capture() {
     shell.click("Units");
     shell.press("J");
     let free = KeyChord::parse("J").unwrap();
-    assert_eq!(shell.app().session().keymap().lookup(&free), None);
+    assert_eq!(shell.app().session().keymap().lookup(&free, None), None);
     shell.click("Keyboard");
     assert!(!shell.has(PRESS_KEYS));
     shell.press("Mod+N");
@@ -313,26 +326,70 @@ fn changing_the_page_drops_the_taken_question() {
     assert!(!shell.has("Replace"));
 }
 
-/// Enter, Space and Tab activate the focused button, so a capture ignores them, says so and
-/// keeps waiting.
+/// Enter and Tab move between and press the focused controls, so a capture ignores them, says so
+/// and keeps waiting.
 #[test]
 fn a_capture_ignores_the_keys_that_activate_a_button() {
-    for key in ["Enter", "Space", "Tab"] {
+    for key in ["Enter", "Tab"] {
         let mut shell = Shell::start();
         open_page(&mut shell, "Keyboard");
         start_quit_capture(&mut shell);
         assert!(!shell.has(KEY_RESERVED), "{key}");
         shell.press(key);
         let chord = KeyChord::parse(key).unwrap();
-        assert_eq!(shell.app().session().keymap().lookup(&chord), None, "{key}");
+        assert_eq!(
+            shell.app().session().keymap().lookup(&chord, None),
+            None,
+            "{key}"
+        );
         assert!(shell.has(KEY_RESERVED), "{key}");
         assert!(shell.has(PRESS_KEYS), "{key}");
         shell.press("J");
         let free = KeyChord::parse("J").unwrap();
         let quit = Action::Command(CommandId::parse("shell.quit").unwrap());
-        assert_eq!(shell.app().session().keymap().lookup(&free), Some(&quit));
+        assert_eq!(
+            shell.app().session().keymap().lookup(&free, None),
+            Some(&quit)
+        );
         assert!(!shell.has(KEY_RESERVED), "{key}");
     }
+}
+
+/// Space is a chord like any other: capturing it for Quit asks about Simulate, which has it.
+#[test]
+fn a_capture_accepts_space() {
+    let mut shell = Shell::start();
+    open_page(&mut shell, "Keyboard");
+    start_quit_capture(&mut shell);
+    shell.press("Space");
+    assert!(!shell.has(KEY_RESERVED));
+    assert!(shell.has(&format!(
+        "{} is already used by Simulate",
+        chord_label("Space")
+    )));
+}
+
+/// A limited shortcut shows its panel, and a chord is taken only by an action with the same limit.
+#[test]
+fn a_limited_shortcut_shows_its_panel_and_is_checked_by_its_limit() {
+    let mut shell = Shell::start_owned(|c| c.with_mod(Box::new(LimitedMod::default())));
+    open_page(&mut shell, "Keyboard");
+    shell.enter_value("Filter", "Limited");
+    assert!(shell.has(&format!("{} in Limited View", chord_label("W"))));
+    shell.click("Add Shortcut for Limited Other");
+    shell.press("W");
+    assert!(shell.has(&format!(
+        "{} is already used by Limited Act",
+        chord_label("W")
+    )));
+    shell.click("Cancel");
+    shell.enter_value("Filter", "Quit");
+    start_quit_capture(&mut shell);
+    shell.press("W");
+    assert!(shell.has(&format!(
+        "{} is already used by Walk Pieces",
+        chord_label("W")
+    )));
 }
 
 /// Capturing a chord the action already has changes nothing and ends the capture.
@@ -344,7 +401,10 @@ fn capturing_a_chord_the_action_has_changes_nothing() {
     shell.press("Mod+N");
     let mod_n = KeyChord::parse("Mod+N").unwrap();
     let new = Action::Command(CommandId::parse("seamwright.new").unwrap());
-    assert_eq!(shell.app().session().keymap().lookup(&mod_n), Some(&new));
+    assert_eq!(
+        shell.app().session().keymap().lookup(&mod_n, None),
+        Some(&new)
+    );
     assert!(!shell.has(PRESS_KEYS));
     assert!(!shell.has("Replace"));
     assert_eq!(shell.app().session().documents().count(), 1);

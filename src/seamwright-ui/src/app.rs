@@ -1248,8 +1248,8 @@ impl ShellApp {
                 self.session.keymap_mut().bind(chord, action);
                 self.record_keymap();
             }
-            PrefsChange::Unbind(chord) => {
-                self.session.keymap_mut().unbind(&chord);
+            PrefsChange::Unbind { chord, action } => {
+                self.session.keymap_mut().unbind(&chord, &action);
                 self.record_keymap();
             }
             PrefsChange::ResetKeymap => {
@@ -1773,7 +1773,14 @@ impl ShellApp {
                     continue;
                 }
             }
-            if let Some(action) = self.session.keymap().lookup(&chord).cloned() {
+            // A plain Space goes to a widget that has the keyboard focus, so a button reached with
+            // Tab is pressed with Space.
+            if chord == plain(Key::Space) && ctx.memory(|memory| memory.focused().is_some()) {
+                continue;
+            }
+            let key_panel = self.dock.key_panel(self.pointer);
+            let found = self.session.keymap().lookup(&chord, key_panel.as_ref());
+            if let Some(action) = found.cloned() {
                 self.shortcut_start = true;
                 if pasted {
                     self.start_after_paste(&action);
@@ -2431,6 +2438,12 @@ impl ShellApp {
     #[cfg(test)]
     pub(crate) fn canvas_settings(&self) -> CanvasSettings {
         self.canvas.settings()
+    }
+
+    /// The rectangle the dock drew the pane of `panel` in during the last frame.
+    #[cfg(test)]
+    pub(crate) fn pane_rect(&self, panel: &PanelId) -> Option<egui::Rect> {
+        self.dock.panel_rect(panel)
     }
 
     /// The panels that are not hidden, in layout order.

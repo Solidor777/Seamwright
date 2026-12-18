@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests for preferences: the JSON body, refused fields and keymap overrides.
 
+use std::sync::Arc;
+
 use seamwright_cmd::builtin::builtin_registry;
-use seamwright_cmd::{CommandId, Key, Modifiers, Platform};
+use seamwright_cmd::{CommandId, Key, Modifiers, PanelId, Platform};
 
 use super::json::{PREFERENCES_FILE, PREFERENCES_TAG, from_json, to_json};
 use super::*;
-use crate::fixtures::scratch_dir;
+use crate::fixtures::{LimitedMod, Shell, scratch_dir};
 use crate::settings_file::{SETTINGS_VERSION, SettingsFile, SettingsLoad};
 use crate::{AngleUnit, DragGesture, LengthUnit, PointerButton, WheelAction};
 
@@ -244,7 +246,7 @@ fn keymap_overrides_record_only_differences_and_reapply_them() {
     let registry = builtin_registry().unwrap();
     let defaults = Keymap::from_registry(&registry, Platform::current()).0;
     let mut current = Keymap::from_registry(&registry, Platform::current()).0;
-    current.unbind(&chord("Mod+S"));
+    current.unbind(&chord("Mod+S"), &command("seamwright.save"));
     current.bind(chord("Mod+K"), command("seamwright.save"));
     let overrides = KeymapOverrides::diff(&defaults, &current);
     assert_eq!(overrides.unbound, [chord("Mod+S")]);
@@ -271,7 +273,7 @@ fn overrides_for_unregistered_actions_are_skipped() {
         unbound: vec![],
     };
     overrides.apply(&mut keymap, &registry);
-    assert_eq!(keymap.lookup(&chord("Mod+K")), None);
+    assert_eq!(keymap.lookup(&chord("Mod+K"), None), None);
 }
 
 /// A missing mode reads Normal, each mode is written and read back, and any other text is refused
@@ -295,4 +297,60 @@ fn simulation_mode_defaults_to_normal_and_round_trips() {
     assert_eq!(to_json(&fitting)["simulation_mode"], "fitting");
     body.insert("simulation_mode".to_owned(), "fast".into());
     assert!(from_json(&body).unwrap_err().contains("simulation_mode"));
+}
+
+/// A registry of the built-in mods and the mod whose shortcut W is limited to one panel.
+fn registry() -> Arc<Registry> {
+    let shell = Shell::start_owned(|c| c.with_mod(Box::new(LimitedMod::default())));
+    shell.app().session().registry().clone()
+}
+
+/// The default keymap of `registry`.
+fn defaults(registry: &Registry) -> Keymap {
+    Keymap::from_registry(registry, Platform::current()).0
+}
+
+/// A preferences body whose keymap is written the way earlier versions wrote it keeps its binding
+/// and its removal.
+#[test]
+fn a_keymap_written_before_panel_limits_loads_the_same() {
+    let mut body = to_json(&Preferences::default());
+    body.insert(
+        "keymap".to_owned(),
+        serde_json::json!({
+            "bound": [{ "chord": chord("Mod+J").to_string(), "action": "command:shell.quit" }],
+            "unbound": [chord("Mod+N").to_string()],
+        }),
+    );
+    let prefs = from_json(&body).unwrap();
+    let registry = registry();
+    let mut keymap = defaults(&registry);
+    prefs.keymap.apply(&mut keymap, &registry);
+    assert_eq!(
+        keymap.lookup(&chord("Mod+J"), None),
+        Some(&command("shell.quit"))
+    );
+    assert_eq!(keymap.lookup(&chord("Mod+N"), None), None);
+}
+
+/// Overrides keep a limited and an unlimited action on one chord apart.
+#[test]
+fn overrides_keep_a_limited_and_an_unlimited_action_on_one_chord() {
+    let registry = registry();
+    let defaults = defaults(&registry);
+    let mut current = defaults.clone();
+    current.unbind(&chord("W"), &command("canvas.mode_walk"));
+    current.bind(chord("W"), command("shell.quit"));
+    let overrides = KeymapOverrides::diff(&defaults, &current);
+    let mut again = defaults.clone();
+    overrides.apply(&mut again, &registry);
+    let view = PanelId::parse("limited.view").unwrap();
+    assert_eq!(
+        again.lookup(&chord("W"), Some(&view)),
+        Some(&command("limited.act"))
+    );
+    assert_eq!(
+        again.lookup(&chord("W"), None),
+        Some(&command("shell.quit"))
+    );
 }

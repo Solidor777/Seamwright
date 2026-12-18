@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::fixtures::{ClashMod, GeoMod, cmd};
-use crate::{CommandDef, Mod, Registrar, RegistryError};
+use crate::{CommandDef, Mod, PanelId, Registrar, RegistryError};
 
 /// Registers a command whose default shortcut holds the Control key.
 struct ControlMod;
@@ -32,7 +32,7 @@ fn defaults_come_from_registered_shortcuts() {
     let (keymap, conflicts) = Keymap::from_registry(&registry, Platform::current());
     let chord = KeyChord::parse("Mod+Shift+N").unwrap();
     assert_eq!(
-        keymap.lookup(&chord),
+        keymap.lookup(&chord, None),
         Some(&Action::Command(cmd("geo.add_note")))
     );
     assert!(conflicts.is_empty());
@@ -46,7 +46,7 @@ fn conflicting_defaults_keep_the_first_and_are_reported() {
     let (keymap, conflicts) = Keymap::from_registry(&registry, Platform::current());
     let chord = KeyChord::parse("Mod+Shift+N").unwrap();
     assert_eq!(
-        keymap.lookup(&chord),
+        keymap.lookup(&chord, None),
         Some(&Action::Command(cmd("geo.add_note")))
     );
     assert_eq!(
@@ -76,11 +76,9 @@ fn bind_and_unbind_override_defaults() {
         keymap.chords_for(&Action::Command(cmd("geo.never"))),
         vec![chord]
     );
-    assert_eq!(
-        keymap.unbind(&chord),
-        Some(Action::Command(cmd("geo.never")))
-    );
-    assert_eq!(keymap.lookup(&chord), None);
+    assert!(keymap.unbind(&chord, &Action::Command(cmd("geo.never"))));
+    assert!(!keymap.unbind(&chord, &Action::Command(cmd("geo.never"))));
+    assert_eq!(keymap.lookup(&chord, None), None);
 }
 
 /// A Control chord and the same main-key chord are two bindings on macOS and one elsewhere.
@@ -92,11 +90,11 @@ fn control_chords_are_one_binding_with_command_chords_on_windows_and_linux() {
     let (mac, mac_conflicts) = Keymap::from_registry(&registry, Platform::MacOs);
     assert!(mac_conflicts.is_empty());
     assert_eq!(
-        mac.lookup(&ctrl),
+        mac.lookup(&ctrl, None),
         Some(&Action::Command(cmd("control.add")))
     );
     assert_eq!(
-        mac.lookup(&command),
+        mac.lookup(&command, None),
         Some(&Action::Command(cmd("geo.add_note")))
     );
     for platform in [Platform::Windows, Platform::Linux] {
@@ -110,7 +108,7 @@ fn control_chords_are_one_binding_with_command_chords_on_windows_and_linux() {
             }]
         );
         assert_eq!(
-            keymap.lookup(&ctrl),
+            keymap.lookup(&ctrl, None),
             Some(&Action::Command(cmd("geo.add_note")))
         );
         assert_eq!(
@@ -118,11 +116,8 @@ fn control_chords_are_one_binding_with_command_chords_on_windows_and_linux() {
             vec![command]
         );
         let mut edited = keymap.clone();
-        assert_eq!(
-            edited.unbind(&ctrl),
-            Some(Action::Command(cmd("geo.add_note")))
-        );
-        assert_eq!(edited.lookup(&command), None);
+        assert!(edited.unbind(&ctrl, &Action::Command(cmd("geo.add_note"))));
+        assert_eq!(edited.lookup(&command, None), None);
     }
 }
 
@@ -135,4 +130,123 @@ fn stored_chords_are_normalized_for_the_platform() {
     assert_eq!(keymap.bind(chord, tool.clone()), None);
     let stored: Vec<_> = keymap.bindings().collect();
     assert_eq!(stored, [(&KeyChord::parse("Mod+L").unwrap(), &tool)]);
+}
+
+/// A mod of commands with an optional shortcut W and an optional panel limit, in namespace `lim`.
+struct LimitMod(Vec<(&'static str, bool, Option<&'static str>)>);
+
+impl Mod for LimitMod {
+    fn namespace(&self) -> &str {
+        "lim"
+    }
+
+    fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
+        for (id, shortcut, limit) in &self.0 {
+            let mut command = CommandDef::new(cmd(id), id, |_context, _params| Ok(()));
+            if *shortcut {
+                command = command.with_shortcut(KeyChord::parse("W").unwrap());
+            }
+            if let Some(limit) = limit {
+                command = command.with_shortcut_panel(PanelId::parse(limit).unwrap());
+            }
+            registrar.command(command)?;
+        }
+        Ok(())
+    }
+}
+
+/// The action that runs the command `id`.
+fn act(id: &str) -> Action {
+    Action::Command(cmd(id))
+}
+
+/// A registry of the commands of `LimitMod` named by `names`, taken from this table: `near` and
+/// `far` have W (limited to `lim.view` and unlimited), `near2` and `far2` have no shortcut (limited
+/// and unlimited), `elsewhere` has none and is limited to `lim.other`.
+fn lim_registry(names: &[&str]) -> Registry {
+    let table = [
+        ("lim.near", true, Some("lim.view")),
+        ("lim.far", true, None),
+        ("lim.near2", false, Some("lim.view")),
+        ("lim.far2", false, None),
+        ("lim.elsewhere", false, Some("lim.other")),
+    ];
+    let chosen = table.into_iter().filter(|row| names.contains(&row.0));
+    Registry::from_mods([&LimitMod(chosen.collect()) as &dyn Mod]).unwrap()
+}
+
+/// The names of every command of `lim_registry`.
+const ALL: [&str; 5] = [
+    "lim.near",
+    "lim.far",
+    "lim.near2",
+    "lim.far2",
+    "lim.elsewhere",
+];
+
+/// A limited binding wins over an unlimited one on its panel and is not seen elsewhere.
+#[test]
+fn a_limited_binding_wins_in_its_panel_only() {
+    let (keymap, conflicts) = Keymap::from_registry(&lim_registry(&ALL), Platform::Linux);
+    assert!(conflicts.is_empty());
+    let w = KeyChord::parse("W").unwrap();
+    let view = PanelId::parse("lim.view").unwrap();
+    let other = PanelId::parse("lim.other").unwrap();
+    assert_eq!(keymap.lookup(&w, Some(&view)), Some(&act("lim.near")));
+    assert_eq!(keymap.lookup(&w, Some(&other)), Some(&act("lim.far")));
+    assert_eq!(keymap.lookup(&w, None), Some(&act("lim.far")));
+    assert_eq!(keymap.limit_of(&act("lim.near")), Some(&view));
+    assert_eq!(keymap.limit_of(&act("lim.far")), None);
+}
+
+/// A limited binding with no unlimited one on the chord acts in its panel alone.
+#[test]
+fn a_limited_binding_alone_acts_only_in_its_panel() {
+    let registry = lim_registry(&["lim.near"]);
+    let (keymap, _) = Keymap::from_registry(&registry, Platform::Linux);
+    let w = KeyChord::parse("W").unwrap();
+    let view = PanelId::parse("lim.view").unwrap();
+    let other = PanelId::parse("lim.other").unwrap();
+    assert_eq!(keymap.lookup(&w, Some(&view)), Some(&act("lim.near")));
+    assert_eq!(keymap.lookup(&w, Some(&other)), None);
+    assert_eq!(keymap.lookup(&w, None), None);
+}
+
+/// Two actions clash only on one chord with one limit.
+#[test]
+fn clash_needs_the_same_chord_and_the_same_limit() {
+    let (keymap, _) = Keymap::from_registry(&lim_registry(&ALL), Platform::Linux);
+    let w = KeyChord::parse("W").unwrap();
+    assert_eq!(keymap.clash(&w, &act("lim.near2")), Some(&act("lim.near")));
+    assert_eq!(keymap.clash(&w, &act("lim.far2")), Some(&act("lim.far")));
+    assert_eq!(keymap.clash(&w, &act("lim.elsewhere")), None);
+    assert_eq!(keymap.clash(&w, &act("lim.near")), None);
+}
+
+/// Two defaults on one chord and one limit are a conflict; the first registered keeps the chord.
+#[test]
+fn two_defaults_on_one_chord_and_one_limit_are_a_conflict() {
+    let rows = vec![
+        ("lim.first", true, Some("lim.view")),
+        ("lim.second", true, Some("lim.view")),
+    ];
+    let registry = Registry::from_mods([&LimitMod(rows) as &dyn Mod]).unwrap();
+    let (_, conflicts) = Keymap::from_registry(&registry, Platform::Linux);
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(conflicts[0].kept, act("lim.first"));
+    assert_eq!(conflicts[0].dropped, act("lim.second"));
+}
+
+/// Binding replaces, and unbinding removes, only the action with the same limit.
+#[test]
+fn bind_and_unbind_touch_one_limit_only() {
+    let (mut keymap, _) = Keymap::from_registry(&lim_registry(&ALL), Platform::Linux);
+    let w = KeyChord::parse("W").unwrap();
+    let view = PanelId::parse("lim.view").unwrap();
+    assert_eq!(keymap.bind(w, act("lim.near2")), Some(act("lim.near")));
+    assert_eq!(keymap.lookup(&w, None), Some(&act("lim.far")));
+    assert!(keymap.unbind(&w, &act("lim.far")));
+    assert!(!keymap.unbind(&w, &act("lim.far")));
+    assert_eq!(keymap.lookup(&w, Some(&view)), Some(&act("lim.near2")));
+    assert_eq!(keymap.lookup(&w, None), None);
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests for what the shell holds and shows when it starts.
 
-use seamwright_cmd::KeyChord;
+use seamwright_cmd::{KeyChord, Keymap, Platform};
 
 use crate::fixtures::{Shell, scratch_dir};
 use crate::prefs::{self, PREFERENCES_FILE, PREFERENCES_TAG};
@@ -32,6 +32,18 @@ fn the_shell_starts_with_one_empty_untitled_document() {
     assert!(!shell.app().should_close());
 }
 
+/// The built-in commands, tools and test mods give no two actions one chord and one limit, on
+/// any of the three systems.
+#[test]
+fn the_default_keymap_has_no_clash_on_any_system() {
+    let shell = Shell::start();
+    let registry = shell.app().session().registry();
+    for platform in [Platform::Windows, Platform::MacOs, Platform::Linux] {
+        let (_, conflicts) = Keymap::from_registry(registry, platform);
+        assert!(conflicts.is_empty(), "{platform:?}: {conflicts:?}");
+    }
+}
+
 /// The keymap changes saved in the preferences file are in force from the start.
 #[test]
 fn preferences_on_disk_set_the_keymap_at_start() {
@@ -45,7 +57,10 @@ fn preferences_on_disk_set_the_keymap_at_start() {
     };
     save_preferences(&root, &prefs);
     let shell = Shell::start_at(&root, |c| c);
-    assert_eq!(shell.app().session().keymap().lookup(&chord("Mod+N")), None);
+    assert_eq!(
+        shell.app().session().keymap().lookup(&chord("Mod+N"), None),
+        None
+    );
     assert_eq!(shell.app().preferences(), &prefs);
 }
 

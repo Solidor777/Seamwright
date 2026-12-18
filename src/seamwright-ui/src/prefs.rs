@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Preferences: the user's choices that hold across documents and runs.
 
+use std::collections::BTreeSet;
+
 use seamwright_cmd::{Action, KeyChord, Keymap, Registry};
 use seamwright_sim::SimMode;
 
@@ -64,9 +66,9 @@ pub struct KeymapOverrides {
 impl KeymapOverrides {
     /// The changes that turn the keymap `defaults` into `current`.
     ///
-    /// `bound` lists each chord of `current` whose action differs from the one `defaults`
-    /// gives it, or that `defaults` lacks. `unbound` lists each chord of `defaults` that
-    /// `current` lacks.
+    /// For every chord whose set of bound actions differs between the two keymaps, `unbound`
+    /// lists the chord when `defaults` binds it, and `bound` lists every action `current` binds
+    /// on it.
     ///
     /// # Examples
     ///
@@ -84,18 +86,29 @@ impl KeymapOverrides {
     /// assert!(overrides.unbound.is_empty());
     /// ```
     pub fn diff(defaults: &Keymap, current: &Keymap) -> KeymapOverrides {
-        let changed = current
+        let on = |keymap: &Keymap, chord: &KeyChord| -> BTreeSet<Action> {
+            let bound = keymap.bindings().filter(|(other, _)| *other == chord);
+            bound.map(|(_, action)| action.clone()).collect()
+        };
+        let chords: BTreeSet<KeyChord> = defaults
             .bindings()
-            .filter(|(chord, action)| defaults.lookup(chord) != Some(*action));
-        let removed = defaults
-            .bindings()
-            .filter(|(chord, _)| current.lookup(chord).is_none());
-        KeymapOverrides {
-            bound: changed
-                .map(|(chord, action)| (*chord, action.clone()))
-                .collect(),
-            unbound: removed.map(|(chord, _)| *chord).collect(),
+            .chain(current.bindings())
+            .map(|(chord, _)| *chord)
+            .collect();
+        let mut overrides = KeymapOverrides::default();
+        for chord in chords {
+            let now = on(current, &chord);
+            if on(defaults, &chord) == now {
+                continue;
+            }
+            if defaults.bindings().any(|(other, _)| *other == chord) {
+                overrides.unbound.push(chord);
+            }
+            overrides
+                .bound
+                .extend(now.into_iter().map(|action| (chord, action)));
         }
+        overrides
     }
 
     /// Applies the changes to `keymap`: removes every `unbound` chord, then binds every `bound`
@@ -117,11 +130,18 @@ impl KeymapOverrides {
     /// let save = Action::Command(CommandId::parse("seamwright.save").unwrap());
     /// let overrides = KeymapOverrides { bound: vec![(chord, save.clone())], unbound: Vec::new() };
     /// overrides.apply(&mut keymap, &registry);
-    /// assert_eq!(keymap.lookup(&chord), Some(&save));
+    /// assert_eq!(keymap.lookup(&chord, None), Some(&save));
     /// ```
     pub fn apply(&self, keymap: &mut Keymap, registry: &Registry) {
         for chord in &self.unbound {
-            keymap.unbind(chord);
+            let on: Vec<Action> = keymap
+                .bindings()
+                .filter(|(other, _)| *other == chord)
+                .map(|(_, action)| action.clone())
+                .collect();
+            for action in on {
+                keymap.unbind(chord, &action);
+            }
         }
         for (chord, action) in &self.bound {
             let registered = match action {
