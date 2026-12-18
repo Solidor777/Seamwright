@@ -8,13 +8,15 @@
 use std::collections::BTreeMap;
 
 use seamwright_cmd::{
-    Action, CommandId, InterfaceSettings, PanelId, Platform, Selection, Session, ToolId, ToolInput,
+    Action, CheckKind, CommandId, InterfaceSettings, PanelId, Platform, Selection, Session, ToolId,
+    ToolInput,
 };
 use seamwright_doc::view::ViewState;
 use seamwright_doc::{GestureId, ParamValues};
 
+use crate::slots::SlotState;
 use crate::unit_overrides::UnitOverrides;
-use crate::{DisplayUnits, LengthUnit, NavigationMap, Strings, labels, menu};
+use crate::{DisplayUnits, Icon, LengthUnit, NavigationMap, Strings, labels, menu};
 
 #[cfg(test)]
 mod tests;
@@ -82,6 +84,8 @@ pub(crate) struct PanelEnv<'a> {
     pub(crate) keys_blocked: bool,
     /// The interface settings a command's start function reads.
     pub(crate) interface: &'a InterfaceSettings,
+    /// The active member of each tool slot.
+    pub(crate) slots: &'a SlotState,
 }
 
 /// Draws the rows of a panel with `add` inside the scroll area that every panel of rows shares, so
@@ -128,6 +132,40 @@ pub(crate) fn command_entry(ui: &mut egui::Ui, env: PanelEnv<'_>, command: &Comm
         check: env.session.check_state(command),
         reason: reason.as_deref(),
         gutter: false,
+        icon: None,
+    };
+    menu::entry(ui, &look)
+}
+
+/// Draws the row of the slot member `member` showing `icon` and returns whether it was clicked.
+/// The row has the text and shortcut that `command_entry` gives and a choice mark that is on
+/// when `active`. A command no mod registered draws nothing and is never clicked.
+pub(crate) fn slot_entry(
+    ui: &mut egui::Ui,
+    env: PanelEnv<'_>,
+    member: &CommandId,
+    icon: Icon,
+    active: bool,
+) -> bool {
+    let registry = env.session.registry();
+    let Some(def) = registry.command(member) else {
+        return false;
+    };
+    let text = labels::command_text(env.strings, registry, env.toggles, def);
+    let action = Action::Command(member.clone());
+    let shortcut = labels::shortcut_text(env.session, &action, env.platform);
+    let reason = env
+        .session
+        .disabled_reason(member)
+        .map(|message| env.strings.message(registry, &message, env.units));
+    let look = menu::EntryLook {
+        text: &text,
+        shortcut: shortcut.as_deref(),
+        enabled: env.session.is_enabled(member),
+        check: Some((CheckKind::Choice, active)),
+        reason: reason.as_deref(),
+        gutter: false,
+        icon: Some(icon),
     };
     menu::entry(ui, &look)
 }
@@ -185,6 +223,8 @@ pub struct PanelContext<'a> {
     keys_blocked: bool,
     /// The interface settings a command's start function reads.
     interface: &'a InterfaceSettings,
+    /// The active member of each tool slot.
+    slots: &'a SlotState,
     /// Whether the pane is the one the keyboard chose or the pointer last clicked.
     focused: bool,
     /// Whether the pane received the focus by keyboard and the view has not yet been told.
@@ -216,6 +256,7 @@ impl<'a> PanelContext<'a> {
             gpu_available: env.gpu_available,
             keys_blocked: env.keys_blocked,
             interface: env.interface,
+            slots: env.slots,
             focused: focus.focused,
             focus_requested: focus.requested,
             frame_request: focus.frame,
@@ -553,6 +594,7 @@ impl<'a> PanelContext<'a> {
             gpu_available: self.gpu_available,
             keys_blocked: self.keys_blocked,
             interface: self.interface,
+            slots: self.slots,
         }
     }
 

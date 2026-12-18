@@ -945,3 +945,109 @@ fn a_mod_controls_the_program_through_the_handle_it_got_at_registration() {
     assert_eq!(shell.app().session().documents().count(), 2);
     assert!(matches!(answer, Some(Ok(ControlAnswer::Ran(_)))));
 }
+
+/// The command `view.second`.
+fn second() -> CommandId {
+    CommandId::parse("view.second").unwrap()
+}
+
+/// A slot of the two commands of the mod.
+const SLOT_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        registrar.panel_toolbar_slot(&list(), &[(wave(), Icon::CUBE), (second(), Icon::SPHERE)])
+    },
+};
+
+/// A slot with no members.
+const EMPTY_SLOT_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| registrar.panel_toolbar_slot(&list(), &[]),
+};
+
+/// A slot whose member already has a grid button.
+const SLOT_OF_BUTTON_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        registrar.panel_toolbar_item(&list(), &wave(), Icon::SAVE)?;
+        registrar.panel_toolbar_slot(&list(), &[(wave(), Icon::CUBE)])
+    },
+};
+
+/// A slot that lists a member twice.
+const SLOT_TWICE_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        registrar.panel_toolbar_slot(&list(), &[(wave(), Icon::CUBE), (wave(), Icon::SPHERE)])
+    },
+};
+
+/// Two slots that share a member.
+const SLOTS_SHARING_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        registrar.panel_toolbar_slot(&list(), &[(wave(), Icon::CUBE), (second(), Icon::SPHERE)])?;
+        registrar.panel_toolbar_slot(&list(), &[(second(), Icon::CUBE)])
+    },
+};
+
+/// A slot with a member no mod registered.
+const SLOT_GHOST_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        let ghost = CommandId::parse("view.ghost").unwrap();
+        registrar.panel_toolbar_slot(&list(), &[(ghost, Icon::CUBE)])
+    },
+};
+
+/// A slot in a panel no mod registered.
+const SLOT_GHOST_PANEL_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        let ghost = PanelId::parse("view.ghost").unwrap();
+        registrar.panel_toolbar_slot(&ghost, &[(wave(), Icon::CUBE)])
+    },
+};
+
+/// A slot is one grid item that lists its members.
+#[test]
+fn a_slot_is_one_grid_item_that_lists_its_members() {
+    let registry = Registry::from_mods([&PanelAndCommandsMod as &dyn Mod]).unwrap();
+    let ui = UiRegistry::build(&registry, &[&SLOT_UI as &dyn UiMod]).unwrap();
+    assert_eq!(
+        ui.panel_toolbar_items(&list()),
+        [(Action::Command(wave()), Icon::CUBE)]
+    );
+    assert_eq!(
+        ui.toolbar_slot(&wave()),
+        [(wave(), Icon::CUBE), (second(), Icon::SPHERE)]
+    );
+    assert!(ui.toolbar_slot(&second()).is_empty());
+    assert_eq!(ui.slot_of(&second()), Some(&wave()));
+    assert!(ui.is_in_a_grid(&second()));
+}
+
+/// A slot refuses an empty list, a placed member, an unknown member and an unknown panel.
+#[test]
+fn a_slot_refuses_an_empty_list_and_a_placed_member() {
+    let registry = Registry::from_mods([&PanelAndCommandsMod as &dyn Mod]).unwrap();
+    let refused = |a_mod: &Ui| UiRegistry::build(&registry, &[a_mod as &dyn UiMod]).err();
+    assert!(matches!(
+        refused(&EMPTY_SLOT_UI),
+        Some(UiRegistryError::EmptySlot(panel)) if panel == list()
+    ));
+    for placed in [&SLOT_OF_BUTTON_UI, &SLOT_TWICE_UI, &SLOTS_SHARING_UI] {
+        assert!(matches!(
+            refused(placed),
+            Some(UiRegistryError::DuplicatePlacement(_))
+        ));
+    }
+    assert!(matches!(
+        refused(&SLOT_GHOST_UI),
+        Some(UiRegistryError::UnknownCommand(_))
+    ));
+    assert!(matches!(
+        refused(&SLOT_GHOST_PANEL_UI),
+        Some(UiRegistryError::UnknownPanel(_))
+    ));
+}

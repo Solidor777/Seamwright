@@ -6,7 +6,7 @@ use egui::vec2;
 use seamwright_cmd::{Action, CheckKind, CommandId, Session};
 
 use crate::icons::ICON_FAMILY;
-use crate::panel_context::{PanelEnv, command_entry};
+use crate::panel_context::{PanelEnv, command_entry, slot_entry};
 use crate::{Icon, Text, UiRegistry, labels};
 
 /// The seconds a primary press on a button with hold choices lasts before its pop-up opens: the
@@ -24,6 +24,14 @@ const GRID_MARGIN: f32 = 4.0;
 
 /// The number of buttons in a row of a panel's grid.
 const GRID_COLUMNS: usize = 2;
+
+/// The length in points of each of the two short sides of the triangle that marks a button with a
+/// menu of choices.
+const CORNER_LEG_POINTS: f32 = 5.0;
+
+/// The distance in points from the button's lower right corner to the right angle of that
+/// triangle, along each side.
+const CORNER_INSET_POINTS: f32 = 2.0;
 
 /// The width in points that a grid of two columns of buttons takes in `ui`, margins included.
 pub(crate) fn grid_width(ui: &egui::Ui) -> f32 {
@@ -61,12 +69,15 @@ fn name_of(env: PanelEnv<'_>, action: &Action) -> Option<String> {
 /// The accessible name is the command's or tool's text, and the tooltip is that text with the
 /// first shortcut, when there is one. A command button is greyed out while the command is
 /// disabled and shows as pressed while its check mark is on. A tool button is greyed out while no
-/// document is open and shows as pressed while its tool runs. A button that gains the keyboard focus scrolls into view.
+/// document is open and shows as pressed while its tool runs. A button that gains the keyboard
+/// focus scrolls into view. With `corner` set, a small filled triangle in the lower right corner,
+/// in the text colour of the button's current state, shows that the button opens a menu.
 pub(crate) fn draw_button(
     ui: &mut egui::Ui,
     env: PanelEnv<'_>,
     (action, icon): (&Action, Icon),
     side: f32,
+    corner: bool,
 ) -> Option<(egui::Response, String)> {
     let name = name_of(env, action)?;
     let tip = match labels::shortcut_text(env.session, action, env.platform) {
@@ -92,6 +103,20 @@ pub(crate) fn draw_button(
         .selected(pressed)
         .min_size(vec2(side, side));
     let response = ui.add_enabled(enabled, button);
+    if corner {
+        let colour = ui.style().interact(&response).text_color();
+        let right_angle = response.rect.max - vec2(CORNER_INSET_POINTS, CORNER_INSET_POINTS);
+        let triangle = vec![
+            right_angle,
+            right_angle - vec2(CORNER_LEG_POINTS, 0.0),
+            right_angle - vec2(0.0, CORNER_LEG_POINTS),
+        ];
+        ui.painter().add(egui::Shape::convex_polygon(
+            triangle,
+            colour,
+            egui::Stroke::NONE,
+        ));
+    }
     if response.gained_focus() {
         response.scroll_to_me(None);
     }
@@ -143,8 +168,11 @@ fn hold_choices_of<'a>(registry: &'a UiRegistry, action: &Action) -> &'a [(Comma
 }
 
 /// Opens the pop-up of `choices` beside the button whose `response` is given once its primary
-/// press has lasted `HOLD_SECONDS` (a held secondary or middle press opens nothing), draws the pop-up while it is open and adds the commands
-/// clicked to `chosen`. The release of the press that opened the pop-up is not a click: the
+/// press has lasted `HOLD_SECONDS`, or when the button is clicked with the secondary button
+/// (a held secondary or middle press opens nothing before its release), draws the pop-up while it
+/// is open and adds the commands clicked to `chosen`. With `active` set, the choices are the
+/// members of a slot: each row shows its icon and the row of `active` is marked. Without it each
+/// row is a plain menu entry. The release of the press that opened the pop-up is not a click: the
 /// function returns whether this frame's click is that release, so the caller does not run the
 /// button's command for it.
 fn hold_popup(
@@ -153,6 +181,7 @@ fn hold_popup(
     response: &egui::Response,
     name: &str,
     choices: &[(CommandId, Icon)],
+    active: Option<&CommandId>,
     chosen: &mut Vec<Action>,
 ) -> bool {
     let memory = response.id.with("press_opened_popup");
@@ -175,6 +204,9 @@ fn hold_popup(
             }
         }
     }
+    if response.secondary_clicked() {
+        open = Some(egui::SetOpenCommand::Bool(true));
+    }
     let releases_the_opening_press = response.clicked() && opened_by_press;
     if !down {
         opened_by_press = false;
@@ -187,14 +219,26 @@ fn hold_popup(
         .open_memory(open)
         .accessible_name(label)
         .show(|ui| {
-            for (choice, _) in choices {
-                if command_entry(ui, env, choice) {
+            for (choice, icon) in choices {
+                let clicked = match active {
+                    Some(active) => slot_entry(ui, env, choice, *icon, choice == active),
+                    None => command_entry(ui, env, choice),
+                };
+                if clicked {
                     chosen.push(Action::Command(choice.clone()));
                     ui.close();
                 }
             }
         });
     releases_the_opening_press
+}
+
+/// The members of the slot that the grid item `action` starts; empty when it starts none.
+fn slot_of_action<'a>(registry: &'a UiRegistry, action: &Action) -> &'a [(CommandId, Icon)] {
+    match action {
+        Action::Command(command) => registry.toolbar_slot(command),
+        Action::Tool(_) => &[],
+    }
 }
 
 /// The commands that `registry` lists in the dropdown of the button of `action`.
@@ -223,11 +267,12 @@ pub(crate) fn show(
         for (action, icon) in items {
             let hold = hold_choices_of(registry, action);
             let icon = checked_icon(env.session, hold).unwrap_or(*icon);
-            let Some((response, name)) = draw_button(ui, env, (action, icon), 0.0) else {
+            let drawn = draw_button(ui, env, (action, icon), 0.0, !hold.is_empty());
+            let Some((response, name)) = drawn else {
                 continue;
             };
             let swallowed =
-                !hold.is_empty() && hold_popup(ui, env, &response, &name, hold, &mut chosen);
+                !hold.is_empty() && hold_popup(ui, env, &response, &name, hold, None, &mut chosen);
             if response.clicked() && !swallowed {
                 chosen.push(action.clone());
             }
@@ -266,22 +311,34 @@ pub(crate) fn show_grid(
                 ui.end_row();
                 column = 0;
             }
+            let slot = slot_of_action(registry, action);
             let hold = hold_choices_of(registry, action);
-            let icon = checked_icon(env.session, hold).unwrap_or(*icon);
+            let (action, icon, active) = match action {
+                Action::Command(first) if !slot.is_empty() => {
+                    let (member, member_icon) = env.slots.active(first, slot);
+                    (Action::Command(member.clone()), *member_icon, Some(member))
+                }
+                _ => (
+                    action.clone(),
+                    checked_icon(env.session, hold).unwrap_or(*icon),
+                    None,
+                ),
+            };
+            let menu = if slot.is_empty() { hold } else { slot };
             // The grid reserves exactly `BUTTON_POINTS` a column. With the usual padding a wide
             // icon glyph makes its button wider than that and the column runs past the pane's
             // edge; every glyph is narrower than the column without it.
             let padding = ui.spacing().button_padding;
             ui.spacing_mut().button_padding.x = 0.0;
-            let drawn = draw_button(ui, env, (action, icon), BUTTON_POINTS);
+            let drawn = draw_button(ui, env, (&action, icon), BUTTON_POINTS, !menu.is_empty());
             ui.spacing_mut().button_padding = padding;
             let Some((response, name)) = drawn else {
                 continue;
             };
-            let swallowed =
-                !hold.is_empty() && hold_popup(ui, env, &response, &name, hold, &mut chosen);
+            let swallowed = !menu.is_empty()
+                && hold_popup(ui, env, &response, &name, menu, active, &mut chosen);
             if response.clicked() && !swallowed {
-                chosen.push(action.clone());
+                chosen.push(action);
             }
             if !choices.is_empty() {
                 dropdown(ui, env, &name, choices, &mut chosen);

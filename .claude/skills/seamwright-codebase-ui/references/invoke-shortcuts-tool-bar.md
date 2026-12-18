@@ -58,3 +58,9 @@ Files: `invoke` (`FileDialogs`, `ParamPrompt`, `PromptAnswer`, path helpers), `s
 
 ## Grid button width
 - `button_row::show_grid` (the panel grid) sets the button's horizontal padding to 0, so a button is `BUTTON_POINTS` wide whatever its icon: the strip beside the pane is `grid_width`, two such columns, and a wider glyph makes the second column run past the pane's edge. The main toolbar and the top bars share `draw_button` and keep the usual padding. `button_row/tests.rs` checks every control in the strip against the pane's rectangle at several window widths and both display scales.
+
+## Tool slots
+
+- `UiRegistrar::panel_toolbar_slot(panel, members)` puts one grid cell in a panel's grid that holds several commands. `UiRegistry::toolbar_slot(first)` lists the members of the slot whose first member holds the cell, and `slot_of(member)` finds the first member; `has_button` and `is_in_a_grid` count every member.
+- `SlotState` (`slots.rs`, a field of `ShellApp`, lent through `PanelEnv::slots` and `PanelContext`) holds the active member of each slot for the run. `ShellApp::run_noting_recent` calls `SlotState::ran`, so a member run by any route (menu, shortcut, palette, grid, control layer) becomes the face. `Shell::run` and `Shell::run_command` call the session directly and do not change a face.
+- `button_row::show_grid` draws the active member with `draw_button(.., corner: true)` (the lower right triangle) and opens `hold_popup` with `Some(active)` after a press held `HOLD_SECONDS` or on a secondary click; rows come from `panel_context::slot_entry` (icon, name, shortcut, choice mark). Hold choices (Simulate) use the same corner and the same secondary-click opening with plain `command_entry` rows. The shared row under the menu bar draws no slots.

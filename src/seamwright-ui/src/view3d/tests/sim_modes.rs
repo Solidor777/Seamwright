@@ -125,16 +125,16 @@ fn a_short_press_opens_no_pop_up() {
     assert!(simulate_on(&shell));
 }
 
-/// A held secondary press on the button opens no pop-up and runs nothing.
+/// A secondary click on Simulate opens its modes and does not switch it on.
 #[test]
-fn a_held_secondary_press_opens_no_pop_up() {
+fn a_secondary_click_opens_the_modes_without_toggling() {
     let mut shell = shell_with_square();
-    let at = shell.rect_of("Simulate").center();
-    shell.press_button_view3d(at, egui::PointerButton::Secondary);
-    shell.advance(HOLD_SECONDS + 0.1);
-    assert!(!shell.has_in_menu("Fitting"));
-    shell.release_button_view3d(at, egui::PointerButton::Secondary);
-    assert!(!shell.has_in_menu("Fitting"));
+    shell.secondary_click("Simulate");
+    assert!(
+        shell.has_in_menu("Normal")
+            && shell.has_in_menu("Fitting")
+            && shell.has_in_menu("Animation")
+    );
     assert!(!simulate_on(&shell));
 }
 

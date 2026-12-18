@@ -1444,6 +1444,17 @@ impl Shell {
         self.click_at(at, egui::PointerButton::Primary, modifiers);
     }
 
+    /// Whether the node labelled `label` inside the open menu is a checked radio button. A slot's
+    /// face and its menu row share a label, so `is_selected` cannot tell them apart.
+    pub(crate) fn is_marked_in_menu(&self, label: &str) -> bool {
+        self.harness.query_all_by_label(label).any(|node| {
+            let data = node.accesskit_node();
+            in_menu(&node)
+                && data.role() == Role::RadioButton
+                && data.toggled() == Some(Toggled::True)
+        })
+    }
+
     /// Whether the one interactive node with the label `label` shows as selected.
     pub(crate) fn is_selected(&self, label: &str) -> bool {
         self.interactive(label).accesskit_node().toggled() == Some(Toggled::True)

@@ -41,6 +41,7 @@ mod settings_file;
 mod shell_mod;
 mod shell_ui_mod;
 mod shortcuts;
+mod slots;
 mod status;
 mod strings;
 mod theme;
