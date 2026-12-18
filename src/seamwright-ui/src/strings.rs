@@ -129,6 +129,12 @@ define_texts! {
     MenuRedoNamed => "menu.redo_named",
     /// The status line when there is nothing to report.
     StatusReady => "status.ready",
+    /// The status bar text while a simulation runs and a tool with handles is active.
+    StatusHandlesRunning => "status.handles_running",
+    /// The status bar text while Scale is active and only pieces are selected.
+    StatusHandlesScalePieces => "status.handles_scale_pieces",
+    /// The status bar text while the whole selection is locked.
+    StatusHandlesLocked => "status.handles_locked",
     /// The status bar text while remote control is on. Placeholder: `address`.
     StatusRemoteOn => "status.remote_on",
     /// The status bar text while remote control is on and a program called in the last 30

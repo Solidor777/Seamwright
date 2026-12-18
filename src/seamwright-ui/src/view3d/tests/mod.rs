@@ -15,6 +15,7 @@ mod direct_drag;
 mod focus;
 mod gizmo;
 mod grab;
+mod hidden_line;
 mod menu;
 mod navigation;
 mod picking;

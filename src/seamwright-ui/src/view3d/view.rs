@@ -42,7 +42,7 @@ use super::grab::GrabDrag;
 use super::paint::paint_gpu;
 use super::pins::{PinClick, StartedPin, first_click, second_click};
 use super::readout::readout_text;
-use super::{CMD_PIN_TOOL, View3dShared, View3dTool, after_click, next_number};
+use super::{CMD_PIN_TOOL, HiddenHandles, View3dShared, View3dTool, after_click, next_number};
 use crate::canvas::{CLICK_SLOP_POINTS, CanvasSettings, CanvasShared, wheel_factor};
 use crate::document_area::{paste_entry, selection_entries, show_context_menu_opened};
 use crate::menu::plain_entry;
@@ -134,6 +134,9 @@ struct Built {
     /// The rotation angles of the last of the `targets` alone, in radians, or `None` when there
     /// are none.
     last_solid_rotation: Option<DVec3>,
+    /// Whether the selection holds at least one primitive or piece and every one of them is
+    /// locked.
+    all_locked: bool,
     /// The scene of the last frame, or `None` before this frame drew one.
     drawn: Option<Drawn>,
 }
@@ -784,6 +787,18 @@ impl View3dView {
                 .or(piece.map(|(_, at)| at.1))
         };
         let last_rotation = key.selection.iter().rev().find_map(rotation_of);
+        let lock_flags: Vec<bool> = key
+            .selection
+            .iter()
+            .filter_map(|id| {
+                if solids.iter().any(|(other, _)| other == id) {
+                    return Some(locked.contains(id));
+                }
+                let view = PieceView::read(document.object(*id)?).ok()?;
+                Some(view.locked)
+            })
+            .collect();
+        let all_locked = !lock_flags.is_empty() && lock_flags.iter().all(|flag| *flag);
         self.built = Some(Built {
             key,
             change: next_number(),
@@ -797,6 +812,7 @@ impl View3dView {
             centre: joined.map(|bounds| bounds.centre()),
             solid_centre: selection_centre(&bodies),
             last_rotation,
+            all_locked,
             drawn: None,
         });
     }
@@ -863,6 +879,33 @@ impl View3dView {
                 scale_step: settings.scale_step / 100.0,
             },
         })
+    }
+
+    /// Why no handles show, or `None` when they show or the reason is none of the three: a tool
+    /// with handles is active, the selection is not empty, `handles_show` is false and no handle
+    /// drag, direct drag, real box or cloth grab runs. The first line that fits wins: a running
+    /// simulation, Scale with pieces and no primitive it can resize, a fully locked selection.
+    fn hidden_handles_line(&self, handles_show: bool) -> Option<HiddenHandles> {
+        let mode = self.shared.gizmo_mode()?;
+        let built = self.built.as_ref()?;
+        let boxing = self.boxing.as_ref().is_some_and(|boxing| boxing.real);
+        if handles_show
+            || built.key.selection.is_empty()
+            || self.drag.is_some()
+            || self.grab.is_some()
+            || boxing
+        {
+            return None;
+        }
+        if self.running {
+            Some(HiddenHandles::Running)
+        } else if mode == GizmoMode::Scale && !built.pieces.is_empty() && built.targets.is_empty() {
+            Some(HiddenHandles::ScalePieces)
+        } else if built.all_locked {
+            Some(HiddenHandles::Locked)
+        } else {
+            None
+        }
     }
 
     /// Starts a drag when the press at `origin` (in points from the top-left corner of the view)
@@ -1296,6 +1339,10 @@ impl PanelView for View3dView {
             Some(drag) => Some(drag.gizmo),
             None => idle,
         };
+        let hidden = self.hidden_handles_line(gizmo.is_some());
+        if self.shared.set_hidden_handles(hidden) {
+            ui.ctx().request_repaint();
+        }
         if snapshot.is_some() {
             ui.ctx().request_repaint_after(RUN_REPAINT);
         }

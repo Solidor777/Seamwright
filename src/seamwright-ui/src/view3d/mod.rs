@@ -38,7 +38,9 @@ use seamwright_sim::{
 
 use crate::canvas::CanvasShared;
 use crate::view_mod::CMD_FOCUS;
-use crate::{BarEntries, BarEntry, BarGroup, Icon, PanelEdge, UiMod, UiRegistrar, UiRegistryError};
+use crate::{
+    BarEntries, BarEntry, BarGroup, Icon, PanelEdge, Text, UiMod, UiRegistrar, UiRegistryError,
+};
 
 mod cloth;
 mod commands;
@@ -117,6 +119,28 @@ pub(crate) enum View3dTool {
     Pin,
 }
 
+/// Why no handles show while a tool with handles is active and something is selected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HiddenHandles {
+    /// A simulation runs, so the tools grab cloth instead.
+    Running,
+    /// Scale is active and the selection holds pieces but no primitive it can resize.
+    ScalePieces,
+    /// Everything in the selection is locked.
+    Locked,
+}
+
+impl HiddenHandles {
+    /// The status bar text that names the reason.
+    pub(crate) fn text(self) -> Text {
+        match self {
+            HiddenHandles::Running => Text::StatusHandlesRunning,
+            HiddenHandles::ScalePieces => Text::StatusHandlesScalePieces,
+            HiddenHandles::Locked => Text::StatusHandlesLocked,
+        }
+    }
+}
+
 /// What the commands and the view of the 3D view share: the screen rectangle the view last drew
 /// in, in points, the active tool and the tool Pin returns to.
 #[derive(Debug)]
@@ -127,6 +151,8 @@ struct State {
     layer: Option<egui::LayerId>,
     /// The number of the pass that drew the view last, from `egui::Context::cumulative_pass_nr`.
     frame: u64,
+    /// Why the last frame showed no handles, or `None` when it showed them or had no reason.
+    hidden: Option<HiddenHandles>,
     /// The active tool.
     tool: View3dTool,
     /// The tool that was active when Pin was chosen; never Pin.
@@ -151,6 +177,7 @@ impl Default for State {
             rect: None,
             layer: None,
             frame: 0,
+            hidden: None,
             tool: View3dTool::Move,
             before_pin: View3dTool::Move,
             render: None,
@@ -189,6 +216,26 @@ impl View3dShared {
     pub(crate) fn shown(&self) -> Option<(egui::Rect, egui::LayerId, u64)> {
         let state = self.inner();
         Some((state.rect?, state.layer?, state.frame))
+    }
+
+    /// Records why the view showed no handles in this frame, or `None`. Returns whether the
+    /// reason changed.
+    pub(crate) fn set_hidden_handles(&self, line: Option<HiddenHandles>) -> bool {
+        let mut state = self.inner();
+        let changed = state.hidden != line;
+        state.hidden = line;
+        changed
+    }
+
+    /// The reason the view showed no handles, read in the pass `pass` (from
+    /// `egui::Context::cumulative_pass_nr`). `None` when the view did not draw in the pass before
+    /// this one, so a view behind another tab leaves no line.
+    pub(crate) fn hidden_handles(&self, pass: u64) -> Option<HiddenHandles> {
+        let state = self.inner();
+        if state.frame + 1 < pass {
+            return None;
+        }
+        state.hidden
     }
 
     /// The rectangle of the last frame, or `None` before the first frame.

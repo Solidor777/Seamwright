@@ -476,6 +476,24 @@ fn the_list_of_controls_names_the_panels_with_their_places() {
     assert!(view.is_some_and(|view| view.rect[2] > 100.0 && view.rect[3] > 100.0));
 }
 
+/// The hidden-handles line is listed as a status control a caller can read.
+#[test]
+fn the_hidden_handles_line_is_listed_as_a_status_control() {
+    let mut shell = Shell::start_real_rate();
+    shell.show_panel("view3d.main");
+    shell.run_command("scene.add_cube");
+    let cube = object_ids(&shell)[0];
+    shell.run_pattern("pattern.lock", &[("objects", Value::RefList(vec![cube]))]);
+    shell.select(&[cube]);
+    let listed = controls(&mut shell);
+    assert!(
+        listed
+            .iter()
+            .any(|c| c.name == "The selection is locked." && c.kind == "status"),
+        "{listed:?}"
+    );
+}
+
 /// During a handle drag the readout is listed as a status control a caller can read.
 #[test]
 fn the_drag_readout_is_listed_as_a_status_control() {

@@ -1096,11 +1096,13 @@ impl ShellApp {
         let message = self.status.as_deref();
         let canvas_text = status_text(env.strings, env.units, &self.canvas);
         let remote_text = Self::remote_status(self.remote.as_ref(), env.strings, ui.ctx());
+        let hidden_handles = self.view3d.hidden_handles(ui.ctx().cumulative_pass_nr());
+        let view3d_text = hidden_handles.map(|line| env.strings.text(line.text()));
         {
             seamwright_prof::scope!(UI, "status_bar");
             egui::Panel::bottom("status_bar").show(ui, |ui| {
                 let prompt = |ui: &mut egui::Ui| self.tool_bar.show_prompt(ui, env, effects);
-                let texts = (canvas_text.as_deref(), remote_text.as_deref());
+                let texts = (canvas_text.as_deref(), view3d_text, remote_text.as_deref());
                 status::show(ui, env.strings, env.session, message, texts, prompt);
             });
         }
