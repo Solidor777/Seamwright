@@ -24,15 +24,19 @@ use crate::object_list::{ListRow, name_in};
 use crate::prof::RENDER;
 use crate::units::display_number;
 
-/// The two scenes of one frame and the generation of each. A generation changes whenever its
+/// The three scenes of one frame and the generation of each. A generation changes whenever its
 /// scene is rebuilt, so a renderer uploads a scene only when its generation is new.
 #[derive(Clone)]
 pub(super) struct Layers {
+    /// The grid, drawn under the pieces.
+    pub(super) grid: Arc<CanvasScene>,
+    /// The generation of `grid`.
+    pub(super) grid_generation: u64,
     /// The pieces.
     pub(super) document: Arc<CanvasScene>,
     /// The generation of `document`.
     pub(super) document_generation: u64,
-    /// The grid.
+    /// The highlights, guides and previews, drawn over the pieces.
     pub(super) overlay: Arc<CanvasScene>,
     /// The generation of `overlay`.
     pub(super) overlay_generation: u64,
@@ -63,7 +67,7 @@ fn screen_of(view: &Viewport, rect: Rect, scene: &CanvasScene, at: [f32; 2]) -> 
 /// Draws `layers` with toolkit shapes, clipped to `rect`.
 pub(super) fn paint_cpu(painter: &Painter, rect: Rect, view: &Viewport, layers: &Layers) {
     let painter = painter.with_clip_rect(rect);
-    for scene in [&layers.document, &layers.overlay] {
+    for scene in [&layers.grid, &layers.document, &layers.overlay] {
         let mut mesh = Mesh::default();
         for (index, vertex) in scene.fills.iter().enumerate() {
             mesh.vertices.push(Vertex {
@@ -134,6 +138,8 @@ pub(super) fn paint_labels(
 struct Slot {
     /// The renderer.
     renderer: CanvasRenderer,
+    /// The generation of the grid scene it holds, or `None` before the first upload.
+    grid: Option<u64>,
     /// The generation of the document scene it holds, or `None` before the first upload.
     document: Option<u64>,
     /// The generation of the overlay scene it holds, or `None` before the first upload.
@@ -181,10 +187,16 @@ impl CallbackTrait for CanvasCallback {
             .or_insert_with(Renderers::default);
         let slot = renderers.slots.entry(self.view_id).or_insert_with(|| Slot {
             renderer: CanvasRenderer::new(device, format, depth_format),
+            grid: None,
             document: None,
             overlay: None,
         });
         let layers = &self.layers;
+        if slot.grid != Some(layers.grid_generation) {
+            slot.renderer
+                .upload(device, queue, Layer::Grid, &layers.grid);
+            slot.grid = Some(layers.grid_generation);
+        }
         if slot.document != Some(layers.document_generation) {
             slot.renderer
                 .upload(device, queue, Layer::Document, &layers.document);
@@ -196,8 +208,10 @@ impl CallbackTrait for CanvasCallback {
             slot.overlay = Some(layers.overlay_generation);
         }
         let ppp = screen.pixels_per_point;
+        let grid = ViewUniform::new(&self.view, layers.grid.origin, ppp);
         let document = ViewUniform::new(&self.view, layers.document.origin, ppp);
         let overlay = ViewUniform::new(&self.view, layers.overlay.origin, ppp);
+        slot.renderer.set_view(queue, Layer::Grid, &grid);
         slot.renderer.set_view(queue, Layer::Document, &document);
         slot.renderer.set_view(queue, Layer::Overlay, &overlay);
         Vec::new()

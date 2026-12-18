@@ -223,3 +223,19 @@ fn switching_documents_draws_the_active_documents_pieces() {
     shell.step();
     assert_eq!(shell.app().canvas_status().unwrap().drawn_pieces, 1);
 }
+
+/// The grid is drawn under the pieces on a layer of its own, so the overlay that is drawn over
+/// them holds no grid line.
+#[test]
+fn the_grid_is_not_part_of_the_overlay_drawn_over_the_pieces() {
+    let mut shell = Shell::start();
+    shell.run_pattern(
+        "pattern.create_rectangle",
+        &[("width", Value::mm(100.0)), ("height", Value::mm(50.0))],
+    );
+    shell.run_command("canvas.zoom_fit");
+    shell.select(&[]);
+    let status = shell.app().canvas_status().unwrap();
+    assert!(status.grid_lines > 0);
+    assert_eq!(status.overlay_lines, 0);
+}

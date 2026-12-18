@@ -22,6 +22,16 @@ fn contrast(a: Rgba, b: Rgba) -> f64 {
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
+/// CIE 1976 L* of an opaque colour, from its relative luminance Y (CIE 15:2004).
+fn lightness(colour: Rgba) -> f64 {
+    let y = luminance(colour);
+    if y > 216.0 / 24389.0 {
+        116.0 * y.cbrt() - 16.0
+    } else {
+        y * 24389.0 / 27.0
+    }
+}
+
 /// The outline and text colours read against the background in both palettes.
 #[test]
 fn outlines_contrast_with_the_background() {
@@ -37,4 +47,42 @@ fn default_options_are_opaque_with_names() {
     let options = DisplayOptions::default();
     assert_eq!(options.style, PieceStyle::Opaque);
     assert!(!options.show_vertices && options.show_names && !options.show_lengths);
+}
+
+/// Both palettes fill a piece at least 20 lightness units away from the background.
+#[test]
+fn the_piece_fill_stands_apart_from_the_background() {
+    for (name, palette) in [
+        ("light", CanvasPalette::light()),
+        ("dark", CanvasPalette::dark()),
+    ] {
+        let gap = (lightness(palette.piece_fill) - lightness(palette.background)).abs();
+        assert!(gap >= 20.0, "{name}: {gap}");
+    }
+}
+
+/// Every colour drawn on a piece keeps a contrast of at least 3 to 1 against the piece fill.
+#[test]
+fn colours_drawn_on_a_piece_contrast_with_its_fill() {
+    for (name, palette) in [
+        ("light", CanvasPalette::light()),
+        ("dark", CanvasPalette::dark()),
+    ] {
+        for (role, colour) in [
+            ("outline", palette.outline),
+            ("internal", palette.internal),
+            ("hole", palette.hole),
+            ("selection", palette.selection),
+            ("hover", palette.hover),
+            ("handle", palette.handle),
+            ("text", palette.text),
+            ("locked", palette.locked),
+            ("warning", palette.warning),
+            ("guide", palette.guide),
+            ("snap", palette.snap),
+        ] {
+            let ratio = contrast(colour, palette.piece_fill);
+            assert!(ratio >= 3.0, "{name} {role}: {ratio}");
+        }
+    }
 }

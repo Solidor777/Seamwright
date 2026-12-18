@@ -62,7 +62,10 @@ pub(crate) struct CanvasStatus {
     pub(crate) drawn_pieces: usize,
     /// The object under the pointer, as the canvas draws its highlight.
     pub(crate) hover: Option<PickTarget>,
-    /// The number of lines in the overlay scene: the grid, the highlights and the previews.
+    /// The number of lines in the grid scene drawn under the pieces.
+    pub(crate) grid_lines: usize,
+    /// The number of lines in the overlay scene drawn over the pieces: the highlights, the guides
+    /// and the previews.
     pub(crate) overlay_lines: usize,
     /// The polylines of the overlay's tool previews and guides in millimetres, each with whether
     /// it closes back to its first point.

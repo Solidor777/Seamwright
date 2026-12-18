@@ -37,7 +37,8 @@ const POINT_STRIDE: u64 = 20;
 /// The bytes of a [`ViewUniform`].
 const UNIFORM_SIZE: u64 = 32;
 
-/// A canvas layer: the scene of the document, or the overlay drawn above it.
+/// A canvas layer: the grid drawn first, the scene of the document over it, or the overlay drawn
+/// above both.
 ///
 /// # Examples
 ///
@@ -45,10 +46,13 @@ const UNIFORM_SIZE: u64 = 32;
 /// use seamwright_render::canvas::gpu::Layer;
 ///
 /// assert_ne!(Layer::Document, Layer::Overlay);
+/// assert_ne!(Layer::Grid, Layer::Document);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layer {
-    /// The document scene, drawn first.
+    /// The grid scene, drawn first so the document's fills cover it.
+    Grid,
+    /// The document scene, drawn over the grid.
     Document,
     /// The overlay scene, drawn over the document.
     Overlay,
@@ -58,8 +62,9 @@ impl Layer {
     /// The index of the layer in the renderer's layer array.
     fn index(self) -> usize {
         match self {
-            Layer::Document => 0,
-            Layer::Overlay => 1,
+            Layer::Grid => 0,
+            Layer::Document => 1,
+            Layer::Overlay => 2,
         }
     }
 }
@@ -322,7 +327,7 @@ pub struct CanvasRenderer {
     /// The pipeline for point instances.
     point_pipeline: wgpu::RenderPipeline,
     /// The document layer then the overlay layer.
-    layers: [LayerData; 2],
+    layers: [LayerData; 3],
 }
 
 impl std::fmt::Debug for CanvasRenderer {
@@ -511,6 +516,7 @@ impl CanvasRenderer {
             line_pipeline,
             point_pipeline,
             layers: [
+                layer("canvas grid layer"),
                 layer("canvas document layer"),
                 layer("canvas overlay layer"),
             ],
@@ -563,7 +569,8 @@ impl CanvasRenderer {
         queue.write_buffer(&self.layers[layer.index()].uniform, 0, &view.to_bytes());
     }
 
-    /// Draws the document layer, then the overlay layer, each as fills, lines, then points.
+    /// Draws the grid layer, then the document layer, then the overlay layer, each as fills,
+    /// lines, then points.
     ///
     /// # Examples
     ///
@@ -575,13 +582,14 @@ impl CanvasRenderer {
     /// }
     /// ```
     pub fn paint(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.paint_layer(pass, Layer::Grid);
         self.paint_layer(pass, Layer::Document);
         self.paint_layer(pass, Layer::Overlay);
     }
 
     /// Draws what [`CanvasRenderer::paint`] draws and times it on the GPU with `timer`: the
-    /// scope `canvas.document` around the document layer and `canvas.overlay` around the
-    /// overlay layer.
+    /// scopes `canvas.grid`, `canvas.document` and `canvas.overlay` around the grid, document and
+    /// overlay layers.
     ///
     /// # Examples
     ///
@@ -595,10 +603,15 @@ impl CanvasRenderer {
     /// ```
     #[cfg(feature = "profile")]
     pub fn paint_timed(&self, pass: &mut wgpu::RenderPass<'_>, timer: &GpuTimer) {
+        /// The GPU scope of the grid layer.
+        static GRID: Site = seamwright_prof::site!("canvas.grid");
         /// The GPU scope of the document layer.
         static DOCUMENT: Site = seamwright_prof::site!("canvas.document");
         /// The GPU scope of the overlay layer.
         static OVERLAY: Site = seamwright_prof::site!("canvas.overlay");
+        let layer = timer.scope(pass, &GRID);
+        self.paint_layer(pass, Layer::Grid);
+        layer.end(pass);
         let layer = timer.scope(pass, &DOCUMENT);
         self.paint_layer(pass, Layer::Document);
         layer.end(pass);
