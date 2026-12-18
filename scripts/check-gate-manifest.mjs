@@ -23,7 +23,7 @@ const CHECKER = "lint:gate-manifest";
 export const MANIFEST = "scripts/gates.toml";
 export const WORKFLOWS_DIR = ".github/workflows";
 export const TIERS = ["commit", "push", "setup", "ci-only"];
-// A tier that does not run locally is a CLAIM about the step — "cannot run here" or "is not a
+// A tier that does not run locally is a CLAIM about the step — "does not run here" or "is not a
 // gate" — and an unreasoned claim is the one made under pressure: re-tiering a checker to
 // `setup` silently stops it running locally while the drift check still reports zero
 // discrepancies. So both non-running tiers carry a `reason`, checked the same way.

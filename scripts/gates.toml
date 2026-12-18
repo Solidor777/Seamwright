@@ -16,9 +16,10 @@
 #   setup    — not a gate: installs a toolchain or dependency set, or builds a prerequisite a
 #              later step consumes; `reason` names what it prepares.
 #   commit   — fast, deterministic, run before every commit.
-#   push     — slower or environment-sensitive; run before every push. Cost, contention or
-#              flakiness never moves an entry out of this tier.
-#   ci-only  — cannot run on a developer machine; `reason` says why.
+#   push     — slower or environment-sensitive; run before every push. Cost or flakiness never
+#              moves an entry out of this tier.
+#   ci-only  — not run by a local tier: the step cannot run on a developer machine, or its
+#              verdict depends on how busy the machine is (the timing tests); `reason` says which.
 
 [[gate]]
 workflow = "ci.yml"
@@ -153,7 +154,8 @@ tier = "push"
 workflow = "ci.yml"
 job = "rust"
 command = "cargo test --all --tests timed_ -- --test-threads=1"
-tier = "push"
+tier = "ci-only"
+reason = "A timing test's verdict depends on how busy the machine is, and a developer machine in use is rarely quiet. CI runs these on every push, on a runner that does nothing else."
 
 [[gate]]
 workflow = "ci.yml"
@@ -222,4 +224,5 @@ tier = "push"
 workflow = "ci.yml"
 job = "rust-profile"
 command = "cargo test --all --tests --features seamwright/profile timed_ -- --test-threads=1"
-tier = "push"
+tier = "ci-only"
+reason = "A timing test's verdict depends on how busy the machine is, and a developer machine in use is rarely quiet. CI runs these on every push, on a runner that does nothing else."

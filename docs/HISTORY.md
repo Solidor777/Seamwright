@@ -271,3 +271,8 @@
 - Correction to the line on Q, W, E and R above: the keys act while the pointer is over the 3D view, or over no panel while the 3D view has the panel focus.
 - Correction to the line on the 2D piece fill above: the fill differs from the background by at least 20 lightness units (CIE L*) in both palettes; in the dark palette it is the lighter of the two.
 - Correction to the line on the three limits above: the design's three known limits are no handles for Scale on a piece alone and no message when handles are hidden (both in the deferred-work backlog), and Space as the held key of a pan gesture also switching Simulate (in the open bugs). The missing keyboard route to a slot's menu is a further backlog entry.
+
+## 2026-12-18 — Timing tests leave the local push check
+
+- The two timing-test steps are `ci-only` in the gate manifest: CI runs them on every push, and `pnpm gate:push` no longer runs them or waits for a quiet machine.
+- Run by hand through `scripts/limited-cargo.mjs`, they still wait for a quiet machine first.

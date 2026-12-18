@@ -27,7 +27,7 @@ pnpm gate:commit
 pnpm gate:push
 ```
 
-- `pnpm gate:commit` runs the commit tier. `pnpm gate:push` runs the commit tier and then the push tier. `scripts/gates.toml` lists every gate and its tier.
+- `pnpm gate:commit` runs the commit tier. `pnpm gate:push` runs the commit tier and then the push tier. `scripts/gates.toml` lists every gate and its tier. A gate marked CI runs only in CI, on every push; neither local command runs it.
 
 | Gate | Tier | Fails when |
 |---|---|---|
@@ -49,7 +49,7 @@ pnpm gate:push
 | `cargo clippy --all-targets -- -D warnings` | push | clippy reports any warning |
 | `cargo clippy --all-targets -- -D missing-docs -D clippy::missing-docs-in-private-items` | push | any public or private item lacks a doc comment |
 | `cargo test --all -- --skip timed_` | push | a test that is not a timing test fails |
-| `cargo test --all --tests timed_ -- --test-threads=1` | push | a timing test fails, or on a developer machine the machine stays too busy to run them |
+| `cargo test --all --tests timed_ -- --test-threads=1` | CI | a timing test fails |
 | `pnpm docs:api:rust` | push | the documentation build reports a warning |
 | `pnpm docs:check-rust-examples` | push | a documented function lacks a usage example |
 | `cargo build --release` | push | the release build fails |
@@ -57,7 +57,7 @@ pnpm gate:push
 | `pnpm lint:profile-compiled-out` | push | the release binary holds the tag every scope timer name starts with, or the first line of a profile file |
 | `cargo clippy --all-targets --features seamwright/profile -- -D warnings -D missing-docs -D clippy::missing-docs-in-private-items` | push | clippy reports a warning, or an item lacks a doc comment, in the build that records scope timers |
 | `cargo test --all --features seamwright/profile -- --skip timed_` | push | a test that is not a timing test fails in the build that records scope timers |
-| `cargo test --all --tests --features seamwright/profile timed_ -- --test-threads=1` | push | a timing test fails in that build, or on a developer machine the machine stays too busy to run them |
+| `cargo test --all --tests --features seamwright/profile timed_ -- --test-threads=1` | CI | a timing test fails in that build |
 
 - Run every cargo build, test, clippy and doc command as `node scripts/limited-cargo.mjs cargo <args>`. It limits compile jobs and test threads to the idle processors, at most half of the machine; a `-j` or `--test-threads` you give wins. `pnpm gate:commit` and `pnpm gate:push` do this on a developer machine; CI runs plain cargo.
 - Gates are retroactive. Nothing is grandfathered: a violation already in the tree is a defect to fix, not a precedent.
@@ -124,7 +124,8 @@ pnpm gate:push
 
 ### Timing Tests
 - A test that a limit of 10 seconds or less in real time can fail on a slow machine has a name that starts with `timed_`. So does a test that compares real times that close together.
-- They run apart, one at a time. On a developer machine `limited-cargo.mjs` first waits until the machine is 80% idle for 10 seconds, and gives up after 10 minutes with a failure.
+- They run apart, one at a time, in CI on every push. `pnpm gate:push` leaves them out, because their verdict depends on how busy the machine is.
+- Run by hand on a developer machine, `limited-cargo.mjs` first waits until the machine is 80% idle for 10 seconds, and gives up after 10 minutes with a failure.
 - A wait that is only set-up for another check gets a limit of 60 seconds and no prefix.
 - **Good:** `fn timed_a_settled_run_stops_stepping()`
 - **Bad:** a 5-second wait for the worker in a test with no prefix, which fails when another build is running.
