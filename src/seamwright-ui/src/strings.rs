@@ -465,7 +465,8 @@ define_texts! {
     /// The tooltip of a toolbar button whose command has a shortcut. Placeholders: `command`,
     /// `shortcut`.
     ToolbarTooltip => "toolbar.tooltip",
-    /// The accessible name and tooltip of the button that opens the choices of a toolbar button.
+    /// The accessible name of the pop-up menu that a hold button or a tool slot opens on a held press
+    /// or a secondary click.
     /// Placeholder: `command`.
     ToolbarChoices => "toolbar.choices",
     /// The one entry of the recent-files submenu when there is no recent file.

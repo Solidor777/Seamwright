@@ -375,7 +375,7 @@ impl Gizmo {
     }
 
     /// The handle under the pointer, or `None`. The pointer is in points from the top-left corner
-    /// of a viewport of `viewport` points. The nearest handle within 8 points wins; on equal
+    /// of a viewport of `viewport` points. The nearest handle within 12 points wins; on equal
     /// distance a plane square wins over an arrow. A plane square seen nearly edge on (the cosine
     /// between the pointer ray and its normal below 0.1) is never hit.
     ///
