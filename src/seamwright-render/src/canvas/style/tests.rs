@@ -78,6 +78,8 @@ fn colours_drawn_on_a_piece_contrast_with_its_fill() {
             ("text", palette.text),
             ("locked", palette.locked),
             ("warning", palette.warning),
+            ("guide", palette.guide),
+            ("snap", palette.snap),
         ] {
             let ratio = contrast(colour, palette.piece_fill);
             assert!(ratio >= 3.0, "{name} {role}: {ratio}");

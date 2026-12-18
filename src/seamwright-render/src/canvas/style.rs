@@ -89,12 +89,12 @@ impl CanvasPalette {
             hover: Rgba([51, 102, 160, 255]),
             handle: Rgba([0, 114, 84, 255]),
             rubber_band: Rgba([0, 95, 209, 255]),
-            guide: Rgba([190, 50, 190, 255]),
+            guide: Rgba([152, 40, 152, 255]),
             grid_minor: Rgba([228, 228, 224, 255]),
             grid_major: Rgba([200, 200, 195, 255]),
             text: Rgba([28, 28, 32, 255]),
             preview: Rgba([0, 95, 209, 255]),
-            snap: Rgba([220, 50, 50, 255]),
+            snap: Rgba([176, 40, 40, 255]),
         }
     }
 
@@ -121,12 +121,12 @@ impl CanvasPalette {
             hover: Rgba([140, 195, 255, 255]),
             handle: Rgba([70, 210, 160, 255]),
             rubber_band: Rgba([118, 176, 255, 255]),
-            guide: Rgba([230, 120, 230, 255]),
+            guide: Rgba([235, 147, 235, 255]),
             grid_minor: Rgba([44, 44, 50, 255]),
             grid_major: Rgba([66, 66, 74, 255]),
             text: Rgba([238, 238, 232, 255]),
             preview: Rgba([118, 176, 255, 255]),
-            snap: Rgba([255, 110, 110, 255]),
+            snap: Rgba([255, 139, 139, 255]),
         }
     }
 }
