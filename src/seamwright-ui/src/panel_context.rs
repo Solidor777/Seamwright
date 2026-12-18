@@ -114,6 +114,34 @@ pub(crate) fn follow_focus(response: &egui::Response) {
 /// Draws the menu entry of `command` and returns whether it was clicked. A command no mod
 /// registered draws nothing and is never clicked.
 pub(crate) fn command_entry(ui: &mut egui::Ui, env: PanelEnv<'_>, command: &CommandId) -> bool {
+    let check = env.session.check_state(command);
+    entry_of(ui, env, command, check, None)
+}
+
+/// Draws the row of the slot member `member` showing `icon` and returns whether it was clicked.
+/// The row has the text and shortcut that `command_entry` gives and a choice mark that is on
+/// when `active`. A command no mod registered draws nothing and is never clicked.
+pub(crate) fn slot_entry(
+    ui: &mut egui::Ui,
+    env: PanelEnv<'_>,
+    member: &CommandId,
+    icon: Icon,
+    active: bool,
+) -> bool {
+    let check = Some((CheckKind::Choice, active));
+    entry_of(ui, env, member, check, Some(icon))
+}
+
+/// Draws the menu row of `command` with the given `check` and `icon`: the command's text,
+/// shortcut, enabled state and the reason it is disabled. Returns whether it was clicked; a
+/// command no mod registered draws nothing.
+fn entry_of(
+    ui: &mut egui::Ui,
+    env: PanelEnv<'_>,
+    command: &CommandId,
+    check: Option<(CheckKind, bool)>,
+    icon: Option<Icon>,
+) -> bool {
     let registry = env.session.registry();
     let Some(def) = registry.command(command) else {
         return false;
@@ -129,43 +157,10 @@ pub(crate) fn command_entry(ui: &mut egui::Ui, env: PanelEnv<'_>, command: &Comm
         text: &text,
         shortcut: shortcut.as_deref(),
         enabled: env.session.is_enabled(command),
-        check: env.session.check_state(command),
+        check,
         reason: reason.as_deref(),
         gutter: false,
-        icon: None,
-    };
-    menu::entry(ui, &look)
-}
-
-/// Draws the row of the slot member `member` showing `icon` and returns whether it was clicked.
-/// The row has the text and shortcut that `command_entry` gives and a choice mark that is on
-/// when `active`. A command no mod registered draws nothing and is never clicked.
-pub(crate) fn slot_entry(
-    ui: &mut egui::Ui,
-    env: PanelEnv<'_>,
-    member: &CommandId,
-    icon: Icon,
-    active: bool,
-) -> bool {
-    let registry = env.session.registry();
-    let Some(def) = registry.command(member) else {
-        return false;
-    };
-    let text = labels::command_text(env.strings, registry, env.toggles, def);
-    let action = Action::Command(member.clone());
-    let shortcut = labels::shortcut_text(env.session, &action, env.platform);
-    let reason = env
-        .session
-        .disabled_reason(member)
-        .map(|message| env.strings.message(registry, &message, env.units));
-    let look = menu::EntryLook {
-        text: &text,
-        shortcut: shortcut.as_deref(),
-        enabled: env.session.is_enabled(member),
-        check: Some((CheckKind::Choice, active)),
-        reason: reason.as_deref(),
-        gutter: false,
-        icon: Some(icon),
+        icon,
     };
     menu::entry(ui, &look)
 }

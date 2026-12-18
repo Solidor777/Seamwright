@@ -11,8 +11,8 @@ use crate::{Icon, UiRegistry};
 #[cfg(test)]
 mod tests;
 
-/// The active member of every slot that has had a member other than its first run. The choice
-/// lives for one run of the program.
+/// The active member of every slot that has had a member run. The choice lives for one run of
+/// the program.
 #[derive(Debug, Default)]
 pub(crate) struct SlotState {
     /// The active member of each slot, keyed by the slot's first member.

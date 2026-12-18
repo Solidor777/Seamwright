@@ -375,7 +375,9 @@ fn a_limited_shortcut_shows_its_panel_and_is_checked_by_its_limit() {
     let mut shell = Shell::start_owned(|c| c.with_mod(Box::new(LimitedMod::default())));
     open_page(&mut shell, "Keyboard");
     shell.enter_value("Filter", "Limited");
-    assert!(shell.has(&format!("{} in Limited View", chord_label("W"))));
+    let face = format!("{} in Limited View", chord_label("W"));
+    assert_eq!(shell.texts_drawn(&face), 1);
+    assert!(shell.has(&format!("Remove {} from Limited Act", chord_label("W"))));
     shell.click("Add Shortcut for Limited Other");
     shell.press("W");
     assert!(shell.has(&format!(

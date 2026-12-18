@@ -1478,18 +1478,7 @@ impl UiRegistry {
 
     /// The members of the tool slot whose first member is `first`, with the icon each shows, in
     /// registration order; empty when `first` starts no slot.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use seamwright_cmd::CommandId;
-    /// use seamwright_cmd::builtin::builtin_registry;
-    /// use seamwright_ui::UiRegistry;
-    ///
-    /// let ui = UiRegistry::build(&builtin_registry().unwrap(), &[]).unwrap();
-    /// assert!(ui.toolbar_slot(&CommandId::parse("seamwright.new").unwrap()).is_empty());
-    /// ```
-    pub fn toolbar_slot(&self, first: &CommandId) -> &[(CommandId, Icon)] {
+    pub(crate) fn toolbar_slot(&self, first: &CommandId) -> &[(CommandId, Icon)] {
         self.slots.get(first).map_or(&[], Vec::as_slice)
     }
 
