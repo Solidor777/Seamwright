@@ -31,9 +31,9 @@ use seamwright_doc::view::{DisplayMode, ViewCamera, ViewState};
 use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};
 use seamwright_geom::{Aabb3, Ray3, Solid, rotation_matrix};
 use seamwright_render::view3d::{
-    Camera, Gizmo, GizmoAxes, GizmoMode, GizmoPointer, GizmoSnap, Handle, PivotMode, SceneLine,
-    SceneSolid, ScreenRect, View3dScene, bounding_sphere, first_hit, frame, orbit, orbit_pivot,
-    pan, screen_move, selection_centre, solid_in_rect, zoom,
+    Camera, DragAmount, Gizmo, GizmoAxes, GizmoMode, GizmoPointer, GizmoSnap, Handle, PivotMode,
+    SceneLine, SceneSolid, ScreenRect, View3dScene, bounding_sphere, first_hit, frame, orbit,
+    orbit_pivot, pan, screen_move, selection_centre, solid_in_rect, zoom,
 };
 use seamwright_sim::{CMD_ADD_PIN, CMD_RESET, Grab, SimControl, Snapshot};
 
@@ -41,6 +41,7 @@ use super::cloth::ClothLayer;
 use super::grab::GrabDrag;
 use super::paint::paint_gpu;
 use super::pins::{PinClick, StartedPin, first_click, second_click};
+use super::readout::readout_text;
 use super::{CMD_PIN_TOOL, View3dShared, View3dTool, after_click, next_number};
 use crate::canvas::{CLICK_SLOP_POINTS, CanvasSettings, CanvasShared, wheel_factor};
 use crate::document_area::{paste_entry, selection_entries, show_context_menu_opened};
@@ -258,6 +259,9 @@ pub(super) struct View3dView {
     built: Option<Built>,
     /// The drag that runs, if any.
     drag: Option<Drag>,
+    /// The pointer position (in points from the top-left corner of the view) and the amount of
+    /// the handle drag or direct drag that runs, for the text beside the pointer.
+    readout: Option<(DVec2, DragAmount)>,
     /// The box select drag that runs, if any.
     boxing: Option<BoxDrag>,
     /// The press point (in points from the top-left corner of the view) and the anchor (in
@@ -439,6 +443,23 @@ fn drag_runs(
     (runs, changed)
 }
 
+/// What `drag` applies for the pointer position, after snapping: the gizmo's amount for a handle,
+/// the length of the screen move for a direct drag.
+fn drag_amount(
+    drag: &Drag,
+    pointer: GizmoPointer,
+    camera: &Camera,
+    viewport: DVec2,
+) -> Option<DragAmount> {
+    match drag.grip {
+        Grip::Handle(handle) => drag.gizmo.amount(handle, pointer, camera, viewport),
+        Grip::Screen(anchor) => {
+            let delta = screen_move(camera, viewport, anchor, pointer, drag.gizmo.snap);
+            Some(DragAmount::Moved(delta.length()))
+        }
+    }
+}
+
 /// The one transform run of a screen drag from `anchor`: every dragged primitive, then every
 /// dragged piece, at its position at the press plus the move for the pointer (rotations stay), and
 /// whether that move is not zero.
@@ -478,6 +499,7 @@ impl View3dView {
             cloth: ClothLayer::new(),
             built: None,
             drag: None,
+            readout: None,
             boxing: None,
             waiting: None,
             grabbed: false,
@@ -1031,15 +1053,16 @@ impl View3dView {
         let Some(drag) = &mut self.drag else {
             return;
         };
-        if drag.last == (now, step) {
-            return;
-        }
-        drag.last = (now, step);
         let pointer = GizmoPointer {
             from: drag.from,
             to: now,
             ctrl: step,
         };
+        self.readout = drag_amount(drag, pointer, camera, viewport).map(|amount| (now, amount));
+        if drag.last == (now, step) {
+            return;
+        }
+        drag.last = (now, step);
         let (runs, changed) = drag_runs(drag, pointer, camera, viewport);
         if !changed && !drag.sent {
             return;
@@ -1251,6 +1274,10 @@ impl PanelView for View3dView {
         #[cfg(test)]
         self.shared.set_grab_held(self.grab.is_some());
 
+        if self.drag.is_none() {
+            self.readout = None;
+        }
+
         let idle = self.idle_gizmo(&settings);
         let hovered = match (&self.drag, response.hover_pos(), idle) {
             (None, Some(at), Some(gizmo)) => gizmo.hit(&camera, viewport, local(at)),
@@ -1360,6 +1387,24 @@ impl PanelView for View3dView {
             let message = cx.strings().text(Text::View3dNoGpu).to_owned();
             let mut child = ui.new_child(UiBuilder::new().max_rect(rect));
             child.centered_and_justified(|ui| ui.add(Label::new(message).selectable(false)));
+        }
+        if let Some((at, amount)) = self.readout {
+            let text = readout_text(cx.strings(), cx.units(), amount);
+            let spot = rect.min + egui::vec2(at.x as f32 + 16.0, at.y as f32 + 16.0);
+            egui::Area::new(egui::Id::unique("view3d.readout"))
+                .order(egui::Order::Tooltip)
+                .interactable(false)
+                .fixed_pos(spot)
+                .show(ui.ctx(), |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        let label = ui.add(
+                            Label::new(text)
+                                .selectable(false)
+                                .wrap_mode(egui::TextWrapMode::Extend),
+                        );
+                        crate::control::mark_status(&label);
+                    });
+                });
         }
         if let Some(boxing) = self.boxing.as_ref().filter(|boxing| boxing.real) {
             let corner = |at: DVec2| rect.min + egui::vec2(at.x as f32, at.y as f32);

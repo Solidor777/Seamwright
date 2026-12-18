@@ -475,3 +475,26 @@ fn the_list_of_controls_names_the_panels_with_their_places() {
         .find(|c| c.name == "3D view" && c.kind == "panel");
     assert!(view.is_some_and(|view| view.rect[2] > 100.0 && view.rect[3] > 100.0));
 }
+
+/// During a handle drag the readout is listed as a status control a caller can read.
+#[test]
+fn the_drag_readout_is_listed_as_a_status_control() {
+    let mut shell = Shell::start_real_rate();
+    shell.show_panel("view3d.main");
+    shell.run_command("scene.add_cone");
+    let cone = object_ids(&shell)[0];
+    let (centre, unit) = crate::fixtures::centre_and_unit(&shell, cone);
+    let from = shell.view3d_point(centre + glam::DVec3::X * 60.0 * unit);
+    let to = shell.view3d_point(centre + glam::DVec3::X * (60.0 * unit + 47.0));
+    shell.press_view3d(from, true);
+    for step in 1..=5 {
+        shell.move_view3d(from + (to - from) * (step as f32 / 5.0));
+    }
+    let listed = controls(&mut shell);
+    assert!(
+        listed
+            .iter()
+            .any(|c| c.name == "50.00 mm" && c.kind == "status"),
+        "{listed:?}"
+    );
+}
