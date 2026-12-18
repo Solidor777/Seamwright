@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The 3D view panel view: it builds the solids, cloths and pins of the active document, draws
 //! them with the transform gizmo, turns a primary click into a selection (or, with the pin tool
-//! on, into a pin selected, started or finished) and a drag on a gizmo handle into transform runs. While the
-//! document runs, a press on cloth with Move, Rotate, Scale or Transform active grabs a vertex of it. A secondary click
-//! that stays within `CLICK_SLOP_POINTS` opens a context menu on the object under it, locked ones
-//! included. Locked primitives and locked pieces are skipped by primary clicks and by the gizmo.
+//! on, into a pin selected, started or finished) and a drag on a gizmo handle into transform
+//! runs. While the document runs, a press on cloth with Move, Rotate, Scale or Transform active
+//! grabs a vertex of it. A secondary click that stays within `CLICK_SLOP_POINTS` opens a context
+//! menu on the object under it, locked ones included. Locked primitives and locked pieces are
+//! skipped by primary clicks and by the gizmo.
 //! The gizmo also moves and turns selected pieces, which count as the box of their drawn cloth.
 //!
 //! A primary press is decided in one order: the camera gesture takes it, then the pin tool, then a
 //! grab of running cloth, then a gizmo handle; any other press is a box in waiting. Once the
 //! pointer is `CLICK_SLOP_POINTS` from the press the box is real and a rectangle is drawn over the
 //! picture; its release selects every unlocked primitive and piece whose drawn shape touches the
-//! rectangle, and Shift adds them to the selection. A release before that is a click. While the camera gesture holds the primary button none of the
-//! others starts (no handle drag, grab, direct drag or box), and a press that does not travel is
-//! still a click.
+//! rectangle, and Shift adds them to the selection. A release before that is a click. While the
+//! camera gesture holds the primary button none of the others starts (no handle drag, grab,
+//! direct drag or box), and a press that does not travel is still a click.
 //!
 //! With Move or Transform active and no simulation running, a press on a selected unlocked
 //! primitive or piece that no handle took is a direct drag in waiting, anchored at the hit point.
