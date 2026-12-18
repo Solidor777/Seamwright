@@ -182,9 +182,9 @@ impl PrefsWindow {
     /// `preferences` are the stored preferences. `remote` is
     /// `None` when the program has no remote server, and then the window has no remote-control
     /// page. While a chord is being captured, the first key press that
-    /// makes a chord is taken from the frame's input: Escape cancels the capture, Enter, Space
-    /// and Tab are refused, a chord nothing has is bound at once, and a chord another action has waits for the user's
-    /// answer. Otherwise Escape closes the window when `escape_closes` is true.
+    /// makes a chord is taken from the frame's input: Escape cancels the capture, Enter and
+    /// Tab are refused, a chord nothing has is bound at once (Space included), and a chord another
+    /// action has waits for the user's answer. Otherwise Escape closes the window when `escape_closes` is true.
     pub(crate) fn show(
         &mut self,
         ctx: &egui::Context,
@@ -409,14 +409,15 @@ impl PrefsWindow {
                 let shown = chord.label(env.platform);
                 let args = [("chord", shown.as_str()), ("action", label)];
                 let remove = strings.format(Text::PrefsRemoveShortcut, &args);
-                let button = match &panel {
-                    // A limited chord shows its panel; the face is its name for assistive tools.
+                // A limited chord shows its panel on its face; every chord is named by its removal.
+                let face = match &panel {
                     Some(panel) => {
                         let args = [("chord", shown.as_str()), ("panel", panel.as_str())];
-                        ui.button(strings.format(Text::PrefsShortcutInPanel, &args))
+                        strings.format(Text::PrefsShortcutInPanel, &args)
                     }
-                    None => ui.button(&shown).accessible_name(&remove),
+                    None => shown.clone(),
                 };
+                let button = ui.button(face).accessible_name(&remove);
                 if button.on_hover_text(&remove).clicked() {
                     answer.changes.push(PrefsChange::Unbind {
                         chord,

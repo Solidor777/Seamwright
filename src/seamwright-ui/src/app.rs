@@ -1712,12 +1712,15 @@ impl ShellApp {
     /// Nothing starts while a text field has the focus, while the parameter prompt, the command
     /// palette or the recovery, quit or close dialog is open, or while the preferences window
     /// waits for a key press to give a shortcut to an action. A focused button or other
-    /// non-text widget does not stop it.
+    /// non-text widget does not stop a shortcut, except that a plain Space goes to a widget that
+    /// has the keyboard focus and starts nothing.
     /// While a tool runs, Escape cancels it, unless a drag that Escape cancels is running (a number
     /// field, a ruler strip or the 3D view's drag), which then keeps the press; and Enter confirms
     /// it when its prompt takes a confirmation, and Backspace sends the take-back input when its prompt takes one, even
     /// when a non-text widget has the focus; that widget then does not see the press. Every
-    /// other press is looked up in the keymap. A press that starts something is removed from
+    /// other press is looked up in the keymap, with the panel the pointer is over, or the focused
+    /// panel when the pointer is over no pane, so a shortcut limited to a panel starts only there.
+    /// A press that starts something is removed from
     /// the frame's events. A held key's repeat starts nothing and stays in the events.
     /// A paste event whose text is a pattern fragment becomes the session clipboard before the
     /// keymap runs its chord, or before the command that waits for the text runs (a command that

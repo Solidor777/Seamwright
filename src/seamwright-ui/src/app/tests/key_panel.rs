@@ -82,6 +82,56 @@ fn space_switches_simulate_over_either_view_and_after_a_grid_click() {
     assert!(!simulate_on(&shell));
 }
 
+/// Asserts that the next plain Space switches Simulate, then switches it back.
+fn space_switches_simulate(shell: &mut Shell, after: &str) {
+    let before = simulate_on(shell);
+    shell.press("Space");
+    assert_eq!(
+        simulate_on(shell),
+        !before,
+        "Space did not switch Simulate after {after}; the focus is on {:?}",
+        shell.focused_label()
+    );
+    shell.press("Space");
+    assert_eq!(simulate_on(shell), before);
+}
+
+/// After a click on a check box, a choice in a combo box, a click on an object list row, a drag
+/// on a number field and a click on the 2D canvas, the next plain Space switches Simulate.
+#[test]
+fn space_switches_simulate_after_each_mouse_action_on_a_widget() {
+    let mut shell = square_over_a_cube();
+    let cube = *object_ids(&shell).last().unwrap();
+    shell.select(&[cube]);
+    let snap = shell.is_checked("Snap Moves");
+    assert!(snap.is_some(), "Snap Moves is a check box");
+    shell.click("Snap Moves");
+    assert_ne!(shell.is_checked("Snap Moves"), snap);
+    space_switches_simulate(&mut shell, "a click on a check box");
+    let shown = shell.control_value("Projection");
+    shell.choose("Projection", "Orthographic");
+    assert_ne!(
+        shell.control_value("Projection"),
+        shown,
+        "a choice was made"
+    );
+    space_switches_simulate(&mut shell, "a choice in a combo box");
+    shell.click("Piece 1");
+    space_switches_simulate(&mut shell, "a click on an object list row");
+    shell.select(&[cube]);
+    let width = shell.field_number("Width");
+    shell.drag("Width", 40.0, 4);
+    assert_ne!(
+        shell.field_number("Width"),
+        width,
+        "the drag changed the field"
+    );
+    space_switches_simulate(&mut shell, "a drag on a number field");
+    shell.show_panel("canvas.pattern");
+    shell.canvas_click(dvec2(SQUARE_MM * 0.5, SQUARE_MM * 0.5));
+    space_switches_simulate(&mut shell, "a click on the 2D canvas");
+}
+
 /// Space presses a button that Tab focused, and does not switch Simulate.
 #[test]
 fn space_presses_a_button_focused_by_tab() {
