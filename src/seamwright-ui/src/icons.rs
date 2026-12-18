@@ -109,6 +109,8 @@ impl Icon {
     pub const ROTATE: Icon = Icon('\u{f2f1}');
     /// Two arrows pointing to opposite corners, for the Scale tool and the scale snap toggle.
     pub const UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER: Icon = Icon('\u{f424}');
+    /// Arrows going round a centre, for the Transform tool.
+    pub const ARROWS_SPIN: Icon = Icon('\u{e4bb}');
     /// Four arrows pointing outwards to the corners, for the Focus button.
     pub const EXPAND: Icon = Icon('\u{f065}');
     /// A right-pointing triangle, for the Simulate button.
@@ -123,7 +125,7 @@ impl Icon {
     pub const PERSON_WALKING: Icon = Icon('\u{f554}');
 
     /// Every icon the interface ships.
-    pub const ALL: [Icon; 40] = [
+    pub const ALL: [Icon; 41] = [
         Icon::NEW,
         Icon::OPEN,
         Icon::SAVE,
@@ -158,6 +160,7 @@ impl Icon {
         Icon::ARROWS_UP_DOWN_LEFT_RIGHT,
         Icon::ROTATE,
         Icon::UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER,
+        Icon::ARROWS_SPIN,
         Icon::EXPAND,
         Icon::PLAY,
         Icon::ARROW_ROTATE_LEFT,

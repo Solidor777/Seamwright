@@ -139,6 +139,7 @@
     "command.view3d.gizmo_move": "Move Tool",
     "command.view3d.gizmo_rotate": "Rotate Tool",
     "command.view3d.gizmo_scale": "Scale Tool",
+    "command.view3d.gizmo_transform": "Transform Tool",
     "command.view3d.camera_free": "Free Camera",
     "command.view3d.camera_top": "Top",
     "command.view3d.camera_bottom": "Bottom",

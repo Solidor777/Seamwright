@@ -18,7 +18,7 @@ description: Use before reading, planning, implementing or reviewing code under 
 | The preferences window, themes, the keymap editor | `references/preferences-and-themes.md` |
 | Autosave, crash recovery, recent files, session restore, closing, quitting | `references/lifecycle.md` |
 | Schema editors and the property panel | `references/schema-editors.md` |
-| The 3D view panel, its drawing and picking, the five tools and the gizmo, the object list | `references/view3d.md` |
+| The 3D view panel, its drawing and picking, the six tools and the gizmo, the object list | `references/view3d.md` |
 | The end-to-end exit tests | `references/exit-tests.md` |
 | The control driver: simulated mouse and keys, named controls | `references/control-driver.md` |
 | Literal shapes the comment scan refuses | `references/strings-and-comment-scan.md` |

@@ -87,6 +87,9 @@ pub(crate) const CMD_GIZMO_ROTATE: &str = "view3d.gizmo_rotate";
 /// The id of the command that makes Scale the active tool.
 pub(crate) const CMD_GIZMO_SCALE: &str = "view3d.gizmo_scale";
 
+/// The id of the command that makes Transform the active tool.
+pub(crate) const CMD_GIZMO_TRANSFORM: &str = "view3d.gizmo_transform";
+
 /// The id of the internal command that makes a named view's camera active at the view's pose.
 pub(crate) const CMD_APPLY_VIEW: &str = "view3d.apply_view";
 
@@ -96,7 +99,7 @@ const MSG_NOT_A_VIEW: &str = "view3d.not_a_view";
 /// The name of the parameter of the apply command that holds the named view.
 const PARAM_VIEW: &str = "view";
 
-/// The five tools of the 3D view; exactly one is active.
+/// The six tools of the 3D view; exactly one is active.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum View3dTool {
     /// Selects objects; draws no handles and grabs no cloth.
@@ -107,6 +110,8 @@ pub(crate) enum View3dTool {
     Rotate,
     /// Handles that resize the selection.
     Scale,
+    /// Handles that move and turn the selection.
+    Transform,
     /// Pins cloth to cloth or to a solid.
     Pin,
 }
@@ -247,12 +252,13 @@ impl View3dShared {
         self.inner().tool
     }
 
-    /// What the handles do to the selection: `Some` while Move, Rotate or Scale is active.
+    /// What the handles do to the selection: `Some` while Move, Rotate, Scale or Transform is active.
     pub(crate) fn gizmo_mode(&self) -> Option<GizmoMode> {
         match self.inner().tool {
             View3dTool::Move => Some(GizmoMode::Move),
             View3dTool::Rotate => Some(GizmoMode::Rotate),
             View3dTool::Scale => Some(GizmoMode::Scale),
+            View3dTool::Transform => Some(GizmoMode::Transform),
             View3dTool::Select | View3dTool::Pin => None,
         }
     }
@@ -354,7 +360,7 @@ pub(crate) fn after_click(
     }
 }
 
-/// The engine mod of the namespace `view3d`: the five tool commands, the
+/// The engine mod of the namespace `view3d`: the six tool commands, the
 /// camera, projection, display, pivot, axes and snap commands, the internal command that applies
 /// a named view, and the 3D view panel.
 #[derive(Debug)]
@@ -402,6 +408,12 @@ impl Mod for View3dMod {
             (CMD_GIZMO_MOVE, "Move Tool", "W", View3dTool::Move),
             (CMD_GIZMO_ROTATE, "Rotate Tool", "R", View3dTool::Rotate),
             (CMD_GIZMO_SCALE, "Scale Tool", "E", View3dTool::Scale),
+            (
+                CMD_GIZMO_TRANSFORM,
+                "Transform Tool",
+                "T",
+                View3dTool::Transform,
+            ),
         ];
         for (id, label, chord, tool) in tools {
             registrar.command(self.mode_command(id, label, chord, tool))?;
@@ -530,6 +542,7 @@ impl UiMod for View3dUiMod {
             (CMD_GIZMO_MOVE, Icon::UP_DOWN_LEFT_RIGHT),
             (CMD_GIZMO_ROTATE, Icon::ROTATE),
             (CMD_GIZMO_SCALE, Icon::UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER),
+            (CMD_GIZMO_TRANSFORM, Icon::ARROWS_SPIN),
         ]
         .map(|(id, icon)| (parse(id), icon));
         registrar.panel_toolbar_slot(&panel, &transforms)?;

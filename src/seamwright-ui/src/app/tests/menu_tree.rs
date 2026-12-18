@@ -175,6 +175,7 @@ fn the_tools_menu_is_laid_out_as_designed() {
         "  Move Tool [command view3d.gizmo_move]",
         "  Rotate Tool [command view3d.gizmo_rotate]",
         "  Scale Tool [command view3d.gizmo_scale]",
+        "  Transform Tool [command view3d.gizmo_transform]",
         "  ---",
         "  World Axes [command view3d.axes_world]",
         "  Relative Axes [command view3d.axes_relative]",
