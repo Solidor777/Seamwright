@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { test, expect } from "vitest";
+import { test, expect, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,6 +17,11 @@ import { scrubGitEnv } from "./lib/run-git.mjs";
 // The REMAINING-WORK tests further down drive real git commands against real scratch
 // repositories instead: a hand-written todo/counter file is exactly the shape this module is
 // supposed to distrust, so "remaining work" is asserted against states git itself produced.
+
+// The remaining-work tests start ten or more real `git` processes each. One of them measures
+// 5000 to 11000 ms when this file runs alone on a machine that is doing other work, and passes
+// 30000 ms when the other script tests run beside it, so this file has its own limit of 120000 ms.
+vi.setConfig({ testTimeout: 120000 });
 
 const SHA = "a".repeat(40);
 const OTHER_SHA = "b".repeat(40);
