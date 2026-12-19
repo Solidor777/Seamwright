@@ -51,7 +51,8 @@ pub(crate) fn entry(ui: &mut egui::Ui, look: &EntryLook<'_>) -> bool {
 }
 
 /// Draws the entry `look` describes, as `entry` does, and returns its response, so a caller can
-/// give the entry the keyboard focus.
+/// give the entry the keyboard focus. An entry that has the keyboard focus carries the focus
+/// outline of the theme.
 pub(crate) fn entry_response(ui: &mut egui::Ui, look: &EntryLook<'_>) -> egui::Response {
     let mut atoms = egui::Atoms::new(());
     if look.gutter && look.check.is_none() {
@@ -89,8 +90,24 @@ pub(crate) fn entry_response(ui: &mut egui::Ui, look: &EntryLook<'_>) -> egui::R
         ui.ctx()
             .accesskit_node_builder(response.id, |node| node.set_keyboard_shortcut(shortcut));
     }
+    if response.has_focus() {
+        // The toolkit draws no outline on a checked row, and only brighter text on the others, so
+        // the entry with the keyboard focus gets the shell's focus outline (the stroke of the
+        // `active` widget style) on every row alike. The stroke is read from the context's style
+        // because the toolkit's menu style clears it in the `Ui` of a menu.
+        let active = ui.ctx().global_style().visuals.widgets.active;
+        ui.painter().rect_stroke(
+            response.rect,
+            active.corner_radius,
+            active.bg_stroke,
+            egui::StrokeKind::Inside,
+        );
+    }
     response
 }
+
+#[cfg(test)]
+mod tests;
 
 /// One line of a menu.
 #[derive(Debug, Clone, PartialEq)]
