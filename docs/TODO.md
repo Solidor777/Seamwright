@@ -38,7 +38,6 @@
 - Measure the per-frame cost of the top bars: the sizing pass draws each item twice, a built dropdown rebuilds its entries and `interface_settings` is rebuilt every frame.
 - Confirm on the Windows and macOS CI runners that the shared GPU test device in the render crate's test fixtures finds an adapter.
 - Show the menus in the macOS global menu bar; egui draws them inside the window, and the global bar needs another crate.
-- Decide what stopping Select, Move, Rotate, Scale or Transform through the control layer does: one 3D tool is always active, so the request leaves the tool on.
 
 ## Owner rulings pending
 
