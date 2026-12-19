@@ -31,7 +31,8 @@ pub struct CanvasPalette {
     pub background: Rgba,
     /// The colour of the fill of a piece in the opaque and transparent styles.
     pub piece_fill: Rgba,
-    /// The colour of the fill of a piece in the monochrome style.
+    /// The colour of the fill of a piece in the monochrome style: at least 20 CIE L* units from
+    /// `background`.
     pub mono_fill: Rgba,
     /// The colour of piece outline lines.
     pub outline: Rgba,
@@ -79,7 +80,7 @@ impl CanvasPalette {
         CanvasPalette {
             background: Rgba([250, 250, 248, 255]),
             piece_fill: Rgba([198, 190, 174, 255]),
-            mono_fill: Rgba([214, 214, 214, 255]),
+            mono_fill: Rgba([190, 190, 190, 255]),
             outline: Rgba([28, 28, 32, 255]),
             internal: Rgba([60, 80, 140, 255]),
             hole: Rgba([130, 50, 50, 255]),
@@ -111,7 +112,7 @@ impl CanvasPalette {
         CanvasPalette {
             background: Rgba([28, 28, 32, 255]),
             piece_fill: Rgba([92, 88, 82, 255]),
-            mono_fill: Rgba([70, 70, 74, 255]),
+            mono_fill: Rgba([86, 86, 86, 255]),
             outline: Rgba([238, 238, 232, 255]),
             internal: Rgba([148, 173, 234, 255]),
             hole: Rgba([234, 151, 151, 255]),
@@ -129,6 +130,101 @@ impl CanvasPalette {
             snap: Rgba([255, 139, 139, 255]),
         }
     }
+}
+
+/// The chroma in CIE LCh units that a random piece fill aims for before it is pulled into the sRGB
+/// gamut.
+const RANDOM_FILL_CHROMA: f64 = 30.0;
+
+/// The relative luminance Y of an opaque colour (IEC 61966-2-1 sRGB, Rec. 709 weights).
+fn luminance(colour: Rgba) -> f64 {
+    let lin = |v: u8| {
+        let s = f64::from(v) / 255.0;
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(colour.0[0]) + 0.7152 * lin(colour.0[1]) + 0.0722 * lin(colour.0[2])
+}
+
+/// CIE 1976 L* of an opaque colour, from its relative luminance (CIE 15:2004).
+fn lightness(colour: Rgba) -> f64 {
+    let y = luminance(colour);
+    if y > 216.0 / 24389.0 {
+        116.0 * y.cbrt() - 16.0
+    } else {
+        y * 24389.0 / 27.0
+    }
+}
+
+/// The linear sRGB channels of the CIE LCh colour with lightness `l`, chroma `c` and hue `hue`
+/// in degrees. The white point is the sRGB one (x 0.3127, y 0.3290); Lab follows CIE 15:2004 and
+/// the XYZ to RGB matrix follows IEC 61966-2-1.
+fn lch_to_linear_srgb(l: f64, c: f64, hue: f64) -> [f64; 3] {
+    const WHITE: [f64; 3] = [0.950_47, 1.0, 1.088_83];
+    let (sin, cos) = hue.to_radians().sin_cos();
+    let fy = (l + 16.0) / 116.0;
+    let fx = fy + c * cos / 500.0;
+    let fz = fy - c * sin / 200.0;
+    let inverse = |f: f64| {
+        if f.powi(3) > 216.0 / 24389.0 {
+            f.powi(3)
+        } else {
+            (116.0 * f - 16.0) * 27.0 / 24389.0
+        }
+    };
+    let (x, y, z) = (
+        WHITE[0] * inverse(fx),
+        WHITE[1] * inverse(fy),
+        WHITE[2] * inverse(fz),
+    );
+    [
+        3.240_454_2 * x - 1.537_138_5 * y - 0.498_531_4 * z,
+        -0.969_266 * x + 1.876_010_8 * y + 0.041_556 * z,
+        0.055_643_4 * x - 0.204_025_9 * y + 1.057_225_2 * z,
+    ]
+}
+
+/// The opaque fill of a piece in the random colour style, for a hue of `hue_degrees`.
+///
+/// The fill has the lightness of `palette.piece_fill`, so it keeps the gap from the background and
+/// the contrast with the drawn colours that the default fill keeps, whatever the hue. The chroma is
+/// the largest up to `RANDOM_FILL_CHROMA` that stays inside the sRGB gamut, found by bisection.
+pub(super) fn random_fill(hue_degrees: u32, palette: &CanvasPalette) -> Rgba {
+    let l = lightness(palette.piece_fill);
+    let hue = f64::from(hue_degrees);
+    let in_gamut = |c: f64| {
+        lch_to_linear_srgb(l, c, hue)
+            .iter()
+            .all(|v| (-1e-9..=1.0 + 1e-9).contains(v))
+    };
+    let chroma = if in_gamut(RANDOM_FILL_CHROMA) {
+        RANDOM_FILL_CHROMA
+    } else {
+        let (mut low, mut high) = (0.0, RANDOM_FILL_CHROMA);
+        for _ in 0..24 {
+            let mid = 0.5 * (low + high);
+            if in_gamut(mid) {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        low
+    };
+    let encode = |v: f64| {
+        let v = v.clamp(0.0, 1.0);
+        let s = if v <= 0.003_130_8 {
+            12.92 * v
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        };
+        (s * 255.0).round() as u8
+    };
+    let [r, g, b] = lch_to_linear_srgb(l, chroma, hue);
+    Rgba([encode(r), encode(g), encode(b), 255])
 }
 
 /// How pieces are filled.

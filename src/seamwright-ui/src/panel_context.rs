@@ -114,38 +114,46 @@ pub(crate) fn follow_focus(response: &egui::Response) {
 /// Draws the menu entry of `command` and returns whether it was clicked. A command no mod
 /// registered draws nothing and is never clicked.
 pub(crate) fn command_entry(ui: &mut egui::Ui, env: PanelEnv<'_>, command: &CommandId) -> bool {
+    command_row(ui, env, command).is_some_and(|row| row.clicked())
+}
+
+/// Draws the menu entry of `command` as `command_entry` does and returns its response; `None`
+/// when no mod registered the command.
+pub(crate) fn command_row(
+    ui: &mut egui::Ui,
+    env: PanelEnv<'_>,
+    command: &CommandId,
+) -> Option<egui::Response> {
     let check = env.session.check_state(command);
     entry_of(ui, env, command, check, None)
 }
 
-/// Draws the row of the slot member `member` showing `icon` and returns whether it was clicked.
-/// The row has the text and shortcut that `command_entry` gives and a choice mark that is on
-/// when `active`. A command no mod registered draws nothing and is never clicked.
-pub(crate) fn slot_entry(
+/// Draws the row of the slot member `member` showing `icon` and returns its response. The row has
+/// the text and shortcut that `command_row` gives and a choice mark that is on when `active`; `None`
+/// when no mod registered the command.
+pub(crate) fn slot_row(
     ui: &mut egui::Ui,
     env: PanelEnv<'_>,
     member: &CommandId,
     icon: Icon,
     active: bool,
-) -> bool {
+) -> Option<egui::Response> {
     let check = Some((CheckKind::Choice, active));
     entry_of(ui, env, member, check, Some(icon))
 }
 
 /// Draws the menu row of `command` with the given `check` and `icon`: the command's text,
-/// shortcut, enabled state and the reason it is disabled. Returns whether it was clicked; a
-/// command no mod registered draws nothing.
+/// shortcut, enabled state and the reason it is disabled. Returns the row's response; a command
+/// no mod registered draws nothing and gives `None`.
 fn entry_of(
     ui: &mut egui::Ui,
     env: PanelEnv<'_>,
     command: &CommandId,
     check: Option<(CheckKind, bool)>,
     icon: Option<Icon>,
-) -> bool {
+) -> Option<egui::Response> {
     let registry = env.session.registry();
-    let Some(def) = registry.command(command) else {
-        return false;
-    };
+    let def = registry.command(command)?;
     let text = labels::command_text(env.strings, registry, env.toggles, def);
     let action = Action::Command(command.clone());
     let shortcut = labels::shortcut_text(env.session, &action, env.platform);
@@ -162,7 +170,7 @@ fn entry_of(
         gutter: false,
         icon,
     };
-    menu::entry(ui, &look)
+    Some(menu::entry_response(ui, &look))
 }
 
 /// The focus state of one pane in one frame.

@@ -6,7 +6,7 @@ use egui::vec2;
 use seamwright_cmd::{Action, CheckKind, CommandId, Session};
 
 use crate::icons::ICON_FAMILY;
-use crate::panel_context::{PanelEnv, command_entry, slot_entry};
+use crate::panel_context::{PanelEnv, command_row, slot_row};
 use crate::{Icon, Text, UiRegistry, labels};
 
 /// The seconds a primary press on a button with hold choices lasts before its pop-up opens: the
@@ -150,6 +150,12 @@ fn hold_choices_of<'a>(registry: &'a UiRegistry, action: &Action) -> &'a [(Comma
 /// row is a plain menu entry. The release of the press that opened the pop-up is not a click: the
 /// function returns whether this frame's click is that release, so the caller does not run the
 /// button's command for it.
+///
+/// Alt+Down while the button has the keyboard focus opens the pop-up too, without moving the focus
+/// to another button, and gives the keyboard focus to a row: the row of `active`, else the first.
+/// The arrow keys then move between the rows, Enter or Space chooses one and Escape closes the
+/// pop-up. When the pop-up was opened by that key, closing it gives the keyboard focus back to the
+/// button.
 fn hold_popup(
     ui: &mut egui::Ui,
     env: PanelEnv<'_>,
@@ -182,6 +188,15 @@ fn hold_popup(
     if response.secondary_clicked() {
         open = Some(egui::SetOpenCommand::Bool(true));
     }
+    let keyboard = response.id.with("keyboard_menu");
+    let (mut by_key, mut focus_row, mut shown_before) = ui
+        .data(|data| data.get_temp::<(bool, bool, bool)>(keyboard))
+        .unwrap_or_default();
+    let key = egui::Modifiers::ALT;
+    if response.has_focus() && ui.input_mut(|input| input.consume_key(key, egui::Key::ArrowDown)) {
+        open = Some(egui::SetOpenCommand::Bool(true));
+        (by_key, focus_row, shown_before) = (true, true, false);
+    }
     let releases_the_opening_press = response.clicked() && opened_by_press;
     if !down {
         opened_by_press = false;
@@ -190,21 +205,38 @@ fn hold_popup(
     let label = env
         .strings
         .format(Text::ToolbarChoices, &[("command", name)]);
-    egui::Popup::menu(response)
+    let target = active
+        .and_then(|active| choices.iter().position(|(choice, _)| choice == active))
+        .unwrap_or(0);
+    let shown = egui::Popup::menu(response)
         .open_memory(open)
         .accessible_name(label)
         .show(|ui| {
-            for (choice, icon) in choices {
-                let clicked = match active {
-                    Some(active) => slot_entry(ui, env, choice, *icon, choice == active),
-                    None => command_entry(ui, env, choice),
+            for (index, (choice, icon)) in choices.iter().enumerate() {
+                let row = match active {
+                    Some(active) => slot_row(ui, env, choice, *icon, choice == active),
+                    None => command_row(ui, env, choice),
                 };
-                if clicked {
+                let Some(row) = row else {
+                    continue;
+                };
+                if focus_row && index == target && !ui.is_sizing_pass() {
+                    row.request_focus();
+                    ui.request_repaint();
+                    focus_row = false;
+                }
+                if row.clicked() {
                     chosen.push(Action::Command(choice.clone()));
                     ui.close();
                 }
             }
-        });
+        })
+        .is_some();
+    if by_key && shown_before && !shown {
+        response.request_focus();
+        by_key = false;
+    }
+    ui.data_mut(|data| data.insert_temp(keyboard, (by_key, focus_row, shown)));
     releases_the_opening_press
 }
 

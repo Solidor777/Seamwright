@@ -16,7 +16,7 @@ use crate::prefs::PREFERENCES_FILE;
 
 /// A shell whose 3D view is in front and whose document holds a 500 mm square piece lying level
 /// 400 mm above a cube.
-fn shell_with_square() -> Shell {
+pub(super) fn shell_with_square() -> Shell {
     square_over_cube(shell_with_view())
 }
 
