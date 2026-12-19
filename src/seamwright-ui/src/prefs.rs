@@ -59,16 +59,20 @@ pub enum ThemeChoice {
 pub struct KeymapOverrides {
     /// Each chord the user bound, with its action, in chord order.
     pub bound: Vec<(KeyChord, Action)>,
-    /// Each default chord the user removed, in chord order.
-    pub unbound: Vec<KeyChord>,
+    /// Each default binding the user removed, as a chord and the one action taken off it, in
+    /// chord order.
+    pub unbound: Vec<(KeyChord, Action)>,
+    /// Chords whose every action is removed. Only a file whose removals name a chord alone holds
+    /// any: such an entry does not say which action was meant, so it removes them all.
+    pub unbound_chords: Vec<KeyChord>,
 }
 
 impl KeymapOverrides {
     /// The changes that turn the keymap `defaults` into `current`.
     ///
-    /// For every chord whose set of bound actions differs between the two keymaps, `unbound`
-    /// lists the chord when `defaults` binds it, and `bound` lists every action `current` binds
-    /// on it.
+    /// For every chord, `unbound` lists each action `defaults` binds on it that `current` does
+    /// not, and `bound` lists each action `current` binds on it that `defaults` does not. An
+    /// action both keymaps bind on the chord is in neither list. `unbound_chords` is empty.
     ///
     /// # Examples
     ///
@@ -98,21 +102,20 @@ impl KeymapOverrides {
         let mut overrides = KeymapOverrides::default();
         for chord in chords {
             let now = on(current, &chord);
-            if on(defaults, &chord) == now {
-                continue;
-            }
-            if defaults.bindings().any(|(other, _)| *other == chord) {
-                overrides.unbound.push(chord);
-            }
+            let before = on(defaults, &chord);
+            let removed = before.difference(&now).cloned();
             overrides
-                .bound
-                .extend(now.into_iter().map(|action| (chord, action)));
+                .unbound
+                .extend(removed.map(|action| (chord, action)));
+            let added = now.difference(&before).cloned();
+            overrides.bound.extend(added.map(|action| (chord, action)));
         }
         overrides
     }
 
-    /// Applies the changes to `keymap`: removes every `unbound` chord, then binds every `bound`
-    /// chord whose command or tool `registry` holds.
+    /// Applies the changes to `keymap`: removes each `unbound` action from its chord and every
+    /// action from each `unbound_chords` chord, then binds every `bound` chord whose command or
+    /// tool `registry` holds.
     ///
     /// A chord bound to an action no mod registered is skipped and logged, so the preferences
     /// of a mod that is not loaded do no harm.
@@ -128,12 +131,15 @@ impl KeymapOverrides {
     /// let mut keymap = Keymap::from_registry(&registry, Platform::Linux).0;
     /// let chord = KeyChord::parse("Mod+K").unwrap();
     /// let save = Action::Command(CommandId::parse("seamwright.save").unwrap());
-    /// let overrides = KeymapOverrides { bound: vec![(chord, save.clone())], unbound: Vec::new() };
+    /// let overrides = KeymapOverrides { bound: vec![(chord, save.clone())], unbound: Vec::new(), unbound_chords: Vec::new() };
     /// overrides.apply(&mut keymap, &registry);
     /// assert_eq!(keymap.lookup(&chord, None), Some(&save));
     /// ```
     pub fn apply(&self, keymap: &mut Keymap, registry: &Registry) {
-        for chord in &self.unbound {
+        for (chord, action) in &self.unbound {
+            keymap.unbind(chord, action);
+        }
+        for chord in &self.unbound_chords {
             let on: Vec<Action> = keymap
                 .bindings()
                 .filter(|(other, _)| *other == chord)
@@ -166,7 +172,7 @@ impl KeymapOverrides {
     /// assert!(KeymapOverrides::default().is_empty());
     /// ```
     pub fn is_empty(&self) -> bool {
-        self.bound.is_empty() && self.unbound.is_empty()
+        self.bound.is_empty() && self.unbound.is_empty() && self.unbound_chords.is_empty()
     }
 }
 

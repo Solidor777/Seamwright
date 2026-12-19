@@ -42,7 +42,8 @@ fn preferences_round_trip_through_json() {
         },
         keymap: KeymapOverrides {
             bound: vec![(chord("Mod+K"), command("seamwright.new"))],
-            unbound: vec![chord("Mod+S")],
+            unbound: vec![(chord("Mod+S"), command("seamwright.save"))],
+            unbound_chords: vec![chord("Mod+Q")],
         },
         navigation: NavigationMap {
             zoom: Some(zoom),
@@ -249,7 +250,10 @@ fn keymap_overrides_record_only_differences_and_reapply_them() {
     current.unbind(&chord("Mod+S"), &command("seamwright.save"));
     current.bind(chord("Mod+K"), command("seamwright.save"));
     let overrides = KeymapOverrides::diff(&defaults, &current);
-    assert_eq!(overrides.unbound, [chord("Mod+S")]);
+    assert_eq!(
+        overrides.unbound,
+        [(chord("Mod+S"), command("seamwright.save"))]
+    );
     assert_eq!(
         overrides.bound,
         [(chord("Mod+K"), command("seamwright.save"))]
@@ -270,7 +274,7 @@ fn overrides_for_unregistered_actions_are_skipped() {
     let mut keymap = Keymap::from_registry(&registry, Platform::current()).0;
     let overrides = KeymapOverrides {
         bound: vec![(chord("Mod+K"), command("ghost.wave"))],
-        unbound: vec![],
+        ..KeymapOverrides::default()
     };
     overrides.apply(&mut keymap, &registry);
     assert_eq!(keymap.lookup(&chord("Mod+K"), None), None);
@@ -352,5 +356,122 @@ fn overrides_keep_a_limited_and_an_unlimited_action_on_one_chord() {
     assert_eq!(
         again.lookup(&chord("W"), None),
         Some(&command("shell.quit"))
+    );
+}
+
+/// The bindings of `keymap`, in the order the keymap lists them.
+fn listed(keymap: &Keymap) -> Vec<(KeyChord, Action)> {
+    keymap
+        .bindings()
+        .map(|(chord, action)| (*chord, action.clone()))
+        .collect()
+}
+
+/// Applying the changes from `defaults` to `current` to a copy of `defaults` gives `current`.
+fn assert_changes_rebuild(registry: &Registry, change: impl FnOnce(&mut Keymap)) {
+    let defaults = defaults(registry);
+    let mut current = defaults.clone();
+    change(&mut current);
+    assert_ne!(listed(&current), listed(&defaults));
+    let overrides = KeymapOverrides::diff(&defaults, &current);
+    let mut rebuilt = defaults.clone();
+    overrides.apply(&mut rebuilt, registry);
+    assert_eq!(listed(&rebuilt), listed(&current));
+}
+
+/// Changes computed against defaults without a second action on W, applied to defaults that bind
+/// a panel-limited action on W too, leave that action bound.
+#[test]
+fn a_removal_leaves_an_action_the_saved_defaults_did_not_have() {
+    let saved_against = Shell::start_owned(|c| c).app().session().registry().clone();
+    let before = defaults(&saved_against);
+    let mut after = before.clone();
+    assert!(after.unbind(&chord("W"), &command("canvas.mode_walk")));
+    let overrides = KeymapOverrides::diff(&before, &after);
+    let registry = registry();
+    let mut keymap = defaults(&registry);
+    overrides.apply(&mut keymap, &registry);
+    let view = PanelId::parse("limited.view").unwrap();
+    assert_eq!(
+        keymap.lookup(&chord("W"), Some(&view)),
+        Some(&command("limited.act"))
+    );
+    assert_eq!(keymap.lookup(&chord("W"), None), None);
+}
+
+/// Removing one of the two actions on a chord is rebuilt from the changes.
+#[test]
+fn changes_rebuild_the_removal_of_one_of_two_actions_on_a_chord() {
+    assert_changes_rebuild(&registry(), |keymap| {
+        assert!(keymap.unbind(&chord("W"), &command("limited.act")));
+    });
+}
+
+/// Removing both actions on a chord is rebuilt from the changes.
+#[test]
+fn changes_rebuild_the_removal_of_both_actions_on_a_chord() {
+    assert_changes_rebuild(&registry(), |keymap| {
+        assert!(keymap.unbind(&chord("W"), &command("limited.act")));
+        assert!(keymap.unbind(&chord("W"), &command("canvas.mode_walk")));
+    });
+}
+
+/// Moving a chord from one action to another is rebuilt from the changes.
+#[test]
+fn changes_rebuild_a_chord_moved_to_another_action() {
+    assert_changes_rebuild(&registry(), |keymap| {
+        assert!(keymap.unbind(&chord("Mod+S"), &command("seamwright.save")));
+        keymap.bind(chord("Mod+S"), command("shell.quit"));
+    });
+}
+
+/// Adding a chord is rebuilt from the changes.
+#[test]
+fn changes_rebuild_an_added_chord() {
+    assert_changes_rebuild(&registry(), |keymap| {
+        keymap.bind(chord("Mod+K"), command("seamwright.save"));
+    });
+}
+
+/// A removal is written as a chord and an action, and the changes read back the same.
+#[test]
+fn a_removal_is_written_with_its_action_and_reads_back() {
+    let registry = registry();
+    let defaults = defaults(&registry);
+    let mut current = defaults.clone();
+    assert!(current.unbind(&chord("W"), &command("limited.act")));
+    let prefs = Preferences {
+        keymap: KeymapOverrides::diff(&defaults, &current),
+        ..Preferences::default()
+    };
+    let body = to_json(&prefs);
+    assert_eq!(
+        body["keymap"]["unbound"],
+        serde_json::json!([{ "chord": chord("W").to_string(), "action": "command:limited.act" }])
+    );
+    assert_eq!(from_json(&body), Ok(prefs));
+}
+
+/// A removal that names a chord alone loads as the removal of every action on the chord.
+#[test]
+fn a_removal_naming_a_chord_alone_removes_every_action_on_it() {
+    let mut body = to_json(&Preferences::default());
+    body.insert(
+        "keymap".to_owned(),
+        serde_json::json!({ "bound": [], "unbound": [chord("W").to_string()] }),
+    );
+    let prefs = from_json(&body).unwrap();
+    assert_eq!(prefs.keymap.unbound_chords, [chord("W")]);
+    assert_eq!(
+        to_json(&prefs)["keymap"]["unbound"],
+        body["keymap"]["unbound"]
+    );
+    let registry = registry();
+    let mut keymap = defaults(&registry);
+    assert!(keymap.bindings().filter(|(c, _)| **c == chord("W")).count() > 1);
+    prefs.keymap.apply(&mut keymap, &registry);
+    assert_eq!(
+        keymap.bindings().filter(|(c, _)| **c == chord("W")).count(),
+        0
     );
 }

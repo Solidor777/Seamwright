@@ -162,7 +162,8 @@ fn removing_and_resetting_shortcuts() {
     shell.click(&format!("Remove {} from New", chord_label("Mod+N")));
     let mod_n = KeyChord::parse("Mod+N").unwrap();
     assert_eq!(shell.app().session().keymap().lookup(&mod_n, None), None);
-    assert_eq!(stored_prefs(&shell).keymap.unbound, [mod_n]);
+    let new = Action::Command(CommandId::parse("seamwright.new").unwrap());
+    assert_eq!(stored_prefs(&shell).keymap.unbound, [(mod_n, new)]);
     shell.click("Reset All Shortcuts");
     assert!(
         shell

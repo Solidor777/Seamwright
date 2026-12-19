@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests for what the shell holds and shows when it starts.
 
-use seamwright_cmd::{KeyChord, Keymap, Platform};
+use seamwright_cmd::{Action, CommandId, KeyChord, Keymap, Platform};
 
 use crate::fixtures::{Shell, scratch_dir};
 use crate::prefs::{self, PREFERENCES_FILE, PREFERENCES_TAG};
@@ -50,8 +50,11 @@ fn preferences_on_disk_set_the_keymap_at_start() {
     let root = scratch_dir();
     let prefs = Preferences {
         keymap: KeymapOverrides {
-            bound: vec![],
-            unbound: vec![chord("Mod+N")],
+            unbound: vec![(
+                chord("Mod+N"),
+                Action::Command(CommandId::parse("seamwright.new").unwrap()),
+            )],
+            ..KeymapOverrides::default()
         },
         ..Preferences::default()
     };

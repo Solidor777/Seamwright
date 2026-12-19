@@ -152,7 +152,13 @@ pub(crate) fn to_json(preferences: &Preferences) -> Map<String, Json> {
     let bound = keymap.bound.iter().map(
         |(chord, action)| json!({ "chord": chord.to_string(), "action": action_text(action) }),
     );
-    let unbound = keymap.unbound.iter().map(KeyChord::to_string);
+    let unbound = keymap.unbound.iter().map(
+        |(chord, action)| json!({ "chord": chord.to_string(), "action": action_text(action) }),
+    );
+    let unbound_chords = keymap
+        .unbound_chords
+        .iter()
+        .map(|chord| json!(chord.to_string()));
     let mut body = Map::new();
     body.insert("theme".to_owned(), Json::from(theme_id(*theme)));
     body.insert("language".to_owned(), Json::from(language.as_str()));
@@ -164,7 +170,7 @@ pub(crate) fn to_json(preferences: &Preferences) -> Map<String, Json> {
         "keymap".to_owned(),
         json!({
             "bound": bound.collect::<Vec<_>>(),
-            "unbound": unbound.collect::<Vec<_>>(),
+            "unbound": unbound.chain(unbound_chords).collect::<Vec<_>>(),
         }),
     );
     body.insert(
@@ -217,10 +223,20 @@ fn keymap_from(body: &Map<String, Json>) -> Option<KeymapOverrides> {
         Some((chord(json.get("chord")?)?, action))
     };
     let bound = keymap.get("bound")?.as_array()?.iter().map(pair);
-    let unbound = keymap.get("unbound")?.as_array()?.iter().map(chord);
+    let mut unbound = Vec::new();
+    let mut unbound_chords = Vec::new();
+    // A removal is a chord and an action, or a chord alone that removes every action on it.
+    for entry in keymap.get("unbound")?.as_array()? {
+        if entry.is_string() {
+            unbound_chords.push(chord(entry)?);
+        } else {
+            unbound.push(pair(entry)?);
+        }
+    }
     Some(KeymapOverrides {
         bound: bound.collect::<Option<_>>()?,
-        unbound: unbound.collect::<Option<_>>()?,
+        unbound,
+        unbound_chords,
     })
 }
 
