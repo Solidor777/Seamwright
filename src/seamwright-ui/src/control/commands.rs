@@ -155,7 +155,8 @@ pub(super) fn tools(app: &ShellApp) -> Vec<ToolInfo> {
 /// the options left out, which the tool bar then shows in place of what was typed for the tool
 /// before; turning off a tool that is not the running one does nothing. A tool mode is switched by
 /// running its command only when it is not in the state asked for. Turning off a mode that is still
-/// on afterwards (one of an exclusive group is always on) is refused, and the tool that is on stays on.
+/// on afterwards (one of an exclusive group is always on) is refused, and the tool that is on stays
+/// on.
 pub(super) fn set_tool(
     app: &mut ShellApp,
     tool: &str,
