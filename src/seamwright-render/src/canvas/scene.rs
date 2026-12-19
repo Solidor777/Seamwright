@@ -13,7 +13,7 @@ use seamwright_geom::{ParamCurve, triangulate};
 
 use super::style::{
     CanvasPalette, DisplayOptions, FillVertex, LineInstance, PieceStyle, PointInstance, PointShape,
-    Rgba,
+    Rgba, random_fill,
 };
 use super::viewport::Viewport;
 
@@ -213,24 +213,6 @@ pub(super) fn scaled(colour: Rgba, factor: f64) -> Rgba {
     Rgba(colour.0.map(|c| (f64::from(c) * factor).round() as u8))
 }
 
-/// The colour with hue `hue` (0 to 1), saturation `s` and value `v`, fully opaque.
-fn hsv(hue: f64, s: f64, v: f64) -> Rgba {
-    let h = hue.rem_euclid(1.0) * 6.0;
-    let sector = h.floor();
-    let f = h - sector;
-    let (p, q, t) = (v * (1.0 - s), v * (1.0 - s * f), v * (1.0 - s * (1.0 - f)));
-    let (r, g, b) = match sector as u8 {
-        0 => (v, t, p),
-        1 => (q, v, p),
-        2 => (p, v, t),
-        3 => (p, q, v),
-        4 => (t, p, v),
-        _ => (v, p, q),
-    };
-    let byte = |c: f64| (c * 255.0).round() as u8;
-    Rgba([byte(r), byte(g), byte(b), 255])
-}
-
 /// The FNV-1a hash of the little-endian bytes of the piece id.
 fn fnv1a(id: ObjectId) -> u64 {
     id.raw()
@@ -247,7 +229,7 @@ fn fill_colour(style: PieceStyle, piece: ObjectId, palette: &CanvasPalette) -> R
         PieceStyle::Opaque => palette.piece_fill,
         PieceStyle::Transparent => scaled(palette.piece_fill, TRANSPARENT_ALPHA),
         PieceStyle::Monochrome => palette.mono_fill,
-        PieceStyle::RandomColour => hsv((fnv1a(piece) % 360) as f64 / 360.0, 0.45, 0.95),
+        PieceStyle::RandomColour => random_fill((fnv1a(piece) % 360) as u32, palette),
     }
 }
 
