@@ -534,6 +534,9 @@ define_texts! {
     /// Why a call that names a tool was refused: the program has no such tool or tool mode.
     /// Placeholder: `name`.
     ControlNoTool => "control.no_tool",
+    /// Why a call that turns a tool mode off was refused: the mode is one of a group of which one
+    /// is always on, so it stays on. Placeholder: `name`.
+    ControlToolStaysOn => "control.tool_stays_on",
     /// Why a call that selects objects was refused: the project has no object with these ids.
     /// Placeholder: `ids`, the missing ids joined by commas.
     ControlNoObjects => "control.no_objects",

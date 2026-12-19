@@ -154,7 +154,8 @@ pub(super) fn tools(app: &ShellApp) -> Vec<ToolInfo> {
 /// Turns the tool or tool mode `tool` on or off. A tool starts with `options` and the defaults of
 /// the options left out, which the tool bar then shows in place of what was typed for the tool
 /// before; turning off a tool that is not the running one does nothing. A tool mode is switched by
-/// running its command only when it is not in the state asked for.
+/// running its command only when it is not in the state asked for. Turning off a mode that is still
+/// on afterwards (one of an exclusive group is always on) is refused and changes nothing.
 pub(super) fn set_tool(
     app: &mut ShellApp,
     tool: &str,
@@ -203,6 +204,16 @@ pub(super) fn set_tool(
         .is_some_and(|(_, state)| state);
     if now != on {
         Started::begin(app, &command, &ParamValues::new())?;
+        let still_on = app
+            .session()
+            .check_state(&command)
+            .is_some_and(|(_, state)| state);
+        if !on && still_on {
+            let text = app
+                .strings()
+                .format(Text::ControlToolStaysOn, &[("name", tool)]);
+            return Err(ControlError::Refused(text));
+        }
     }
     Ok(())
 }

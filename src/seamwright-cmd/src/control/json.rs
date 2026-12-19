@@ -121,7 +121,7 @@ pub fn functions() -> Vec<FunctionDef> {
         },
         FunctionDef {
             name: "set_tool",
-            description: "Turns a tool mode on or off.",
+            description: "Turns a tool or tool mode on or off. A mode of which one is always on (Select, Move, Rotate, Scale, Transform) cannot be turned off: the call is refused; turn another tool on instead.",
             input_schema: json!({
                 "type": "object",
                 "properties": {

@@ -174,6 +174,36 @@ fn tools_and_view_modes_are_listed_started_and_stopped() {
     assert_eq!(on(&mut shell), [mover]);
 }
 
+/// Turning off the 3D tool that is on is refused with the reason and leaves that tool on.
+#[test]
+fn turning_off_the_tool_that_must_stay_on_is_refused() {
+    let mut shell = Shell::start();
+    let mover = "view3d.gizmo_move";
+    let request = ControlRequest::SetTool {
+        tool: mover.to_owned(),
+        on: false,
+        options: ParamValues::new(),
+    };
+    let refused = call(&mut shell, request);
+    assert!(
+        matches!(&refused, Err(ControlError::Refused(text))
+            if text.contains(mover) && text.contains("cannot be turned off")
+                && text.contains("another tool")),
+        "{refused:?}"
+    );
+    assert_eq!(on(&mut shell), [mover]);
+}
+
+/// Turning off a mode that can go off, and turning off a tool that is already off, are answered Ok.
+#[test]
+fn turning_off_a_tool_that_can_go_off_or_is_off_is_answered_ok() {
+    let mut shell = Shell::start_owned(|config| config.with_mod(Box::new(ModeMod)));
+    switch(&mut shell, "mode.sketch", true);
+    switch(&mut shell, "mode.sketch", false);
+    switch(&mut shell, "view3d.pin_tool", false);
+    assert_eq!(on(&mut shell), ["view3d.gizmo_move"]);
+}
+
 /// A tool that does not exist is refused by name.
 #[test]
 fn a_tool_that_does_not_exist_is_refused() {
