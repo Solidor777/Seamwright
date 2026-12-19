@@ -49,7 +49,7 @@ pub enum ControlRequest {
     },
     /// Lists the tool modes with whether each is on.
     ListTools,
-    /// Turns a tool mode on or off.
+    /// Turns a tool mode on or off. A request to turn off a tool mode that stays on is refused.
     SetTool {
         /// The tool mode's id.
         tool: String,
