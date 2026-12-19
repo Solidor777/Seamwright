@@ -33,7 +33,9 @@ test("rulesetOf is 8 hex characters", () => {
   expect(rulesetOf()).toMatch(/^[0-9a-f]{8}$/);
 });
 
-test("running the checker prints its ruleset id beside the result", () => {
+// The checker reads every tracking document and every source file. Alone it measures 9000 ms on an
+// idle machine and 28900 ms while another build runs, so this test has its own limit of 120000 ms.
+test("running the checker prints its ruleset id beside the result", { timeout: 120000 }, () => {
   const r = spawnSync(process.execPath, [SCRIPT_PATH], { encoding: "utf8" });
   expect(r.status).not.toBe(2);
   expect(`${r.stdout}${r.stderr}`).toMatch(/ruleset [0-9a-f]{8}/);
