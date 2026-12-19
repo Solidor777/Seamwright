@@ -285,3 +285,11 @@
 - Hidden-handles line: the status bar says why the 3D view shows no handles while a tool with handles is active and something is selected: the simulation runs, Scale has no handles for pieces, or the selection is locked. The two backlog lines about missing messages are removed.
 - Transform tool: a fourth tool in the Move, Rotate and Scale slot of the 3D view's grid, key T and a Tools menu entry, shows the arrows, plane squares and rings together with no scale boxes; Move and Rotate behave as before.
 - The control layer lists the status text of the drag readout and of the hidden-handles line as controls of kind `status`.
+
+## 2026-12-19 — Saved key removals, a key for tool button menus, the tool-off answer and piece fills
+
+- Saved key changes: a removed key binding is saved with its chord and its action, so loading it removes that one binding and every other action on the chord stays, including one added to the defaults later. A preferences file with a removal in the earlier form, a chord alone, still loads with its earlier meaning: every action on that chord is removed. The bug entry is in the closed list.
+- Tool button menus: with keyboard focus on a tool button that has a menu, Alt+Down opens the menu with focus on a row, for a slot the row of its active member. Up and Down move between rows, Enter or Space chooses a row as a click does, and Escape closes the menu and returns focus to the button. A menu row with keyboard focus carries the focus outline. A plain arrow key runs no shortcut while a pop-up is open. The backlog line about a keyboard route is removed.
+- Control layer: a request to turn off a tool mode that is still on afterwards is refused with a text that says the tool cannot be turned off. One of the 3D view's Select, Move, Rotate, Scale and Transform tools is always on, so turning the active one off is such a request.
+- Piece fills: the Monochrome fill is at least 20 lightness units (CIE L*) from the canvas background in both palettes, and the Random Colour fill has the lightness of the default fill for every hue. The backlog line about these fills is removed.
+- Script tests: the test that starts the document checker and the tests that drive real git commands each have a time limit of 120 seconds.
