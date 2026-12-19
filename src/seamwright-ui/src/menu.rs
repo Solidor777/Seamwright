@@ -47,6 +47,12 @@ pub(crate) struct EntryLook<'a> {
 /// alone, and the shortcut is reported as the node's keyboard shortcut, so a screen reader and a
 /// test find the entry by its name.
 pub(crate) fn entry(ui: &mut egui::Ui, look: &EntryLook<'_>) -> bool {
+    entry_response(ui, look).clicked()
+}
+
+/// Draws the entry `look` describes, as `entry` does, and returns its response, so a caller can
+/// give the entry the keyboard focus.
+pub(crate) fn entry_response(ui: &mut egui::Ui, look: &EntryLook<'_>) -> egui::Response {
     let mut atoms = egui::Atoms::new(());
     if look.gutter && look.check.is_none() {
         let width = ui.spacing().icon_width;
@@ -83,7 +89,7 @@ pub(crate) fn entry(ui: &mut egui::Ui, look: &EntryLook<'_>) -> bool {
         ui.ctx()
             .accesskit_node_builder(response.id, |node| node.set_keyboard_shortcut(shortcut));
     }
-    response.clicked()
+    response
 }
 
 /// One line of a menu.

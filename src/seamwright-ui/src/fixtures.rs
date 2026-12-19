@@ -1293,6 +1293,12 @@ impl Shell {
         unnamed_under(&self.harness.root())
     }
 
+    /// Whether the node that has the keyboard focus lies inside an open menu.
+    pub(crate) fn focused_in_menu(&self) -> bool {
+        let mut nodes = self.harness.root().children_recursive();
+        nodes.any(|node| node.accesskit_node().is_focused() && in_menu(&node))
+    }
+
     /// The label of the node that has the keyboard focus, or `None` when no node has it or the
     /// node has no label.
     pub(crate) fn focused_label(&self) -> Option<String> {

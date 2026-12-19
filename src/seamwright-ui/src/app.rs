@@ -1715,7 +1715,8 @@ impl ShellApp {
     /// palette or the recovery, quit or close dialog is open, or while the preferences window
     /// waits for a key press to give a shortcut to an action. A focused button or other
     /// non-text widget does not stop a shortcut, except that a plain Space goes to a widget that
-    /// has the keyboard focus and starts nothing.
+    /// has the keyboard focus and starts nothing, and a plain arrow key starts nothing while a
+    /// pop-up menu is open.
     /// While a tool runs, Escape cancels it, unless a drag that Escape cancels is running (a number
     /// field, a ruler strip or the 3D view's drag), which then keeps the press; and Enter confirms
     /// it when its prompt takes a confirmation, and Backspace sends the take-back input when its prompt takes one, even
@@ -1787,6 +1788,16 @@ impl ShellApp {
             // A plain Space goes to a widget that has the keyboard focus, so a button reached with
             // Tab is pressed with Space.
             if chord == plain(Key::Space) && ctx.memory(|memory| memory.focused().is_some()) {
+                continue;
+            }
+            // A plain arrow key moves the focus inside an open pop-up menu and starts nothing.
+            let arrows = [
+                Key::ArrowUp,
+                Key::ArrowDown,
+                Key::ArrowLeft,
+                Key::ArrowRight,
+            ];
+            if arrows.iter().any(|arrow| chord == plain(*arrow)) && egui::Popup::is_any_open(ctx) {
                 continue;
             }
             let key_panel = self.dock.key_panel(self.pointer);
