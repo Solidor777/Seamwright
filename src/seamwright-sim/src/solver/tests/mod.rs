@@ -14,6 +14,7 @@ mod pull;
 mod sphere;
 mod stepping;
 mod timing;
+mod unchanged;
 
 use glam::{DVec2, DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
