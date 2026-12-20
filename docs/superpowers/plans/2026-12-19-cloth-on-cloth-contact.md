@@ -41,6 +41,7 @@ The design leaves these to the builder. Each is decided here only because a task
 
 Execution method: one at a time
 Plan writer: dispatched sdd-plan-writer-opus
+Dispatcher: mainline (the session that wrote the design runs the loop)
 
 | Task | Agent | Escalation | Review |
 |---|---|---|---|
@@ -63,6 +64,12 @@ Plan writer: dispatched sdd-plan-writer-opus
 - No model or effort is passed on any dispatch. Each agent's file fixes them.
 - Work happens on the existing local branch `cloth-contact`. Each logical unit is committed when `pnpm gate:commit` passes. Nothing is pushed, and no pull request is opened.
 - Every review packet names the task text and `temp/gpu-solver/users-words.md`.
+
+## Buddy-check directives
+
+- Plan buddy check: declined
+- Flagged tasks: none — declined
+- Unflagged tasks showing risk signals: ask
 
 ## Stops
 
