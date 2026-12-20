@@ -6,6 +6,8 @@
 //! `seamwright-doc` and `seamwright-cmd`.
 
 mod cloth;
+#[cfg(test)]
+mod cloth_contact;
 mod contact;
 mod control;
 mod energy;
