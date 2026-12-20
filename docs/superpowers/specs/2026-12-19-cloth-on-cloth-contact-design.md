@@ -185,7 +185,7 @@ Cloth that starts crossed can stay crossed, lock, or jump. Decision 5 accepts th
 
 ### A drape that resumes
 
-- When a step ends, every pair that is not marked is farther apart than C by a small floor.
+- When a step ends, every pair that is not marked is farther apart than C by a small floor. The one exception is a pair that starts a run between C and C plus the floor: the check holds it above C.
 - The start scan marks only pairs at C or closer.
 - Positions travel from metres to millimetres, through the file as 64-bit numbers, and back. That changes them by about one part in 10^16. The floor is far larger: at least a millionth of a millimetre.
 
@@ -209,7 +209,7 @@ Contact with the primitives and the floor, pins, the grab, the worker and its cl
 - Candidates: the cubic barrier, the stiffness rule, the force and matrix blocks of each pair type, the distance functions, the swept check, and friction. They are translated to Rust in 64-bit.
 - Each translated file keeps the original header lines, adds a line saying it is a translation that changes the original, and gets its README line and provenance row in the same commit.
 - A copy of the Apache-2.0 licence text sits beside the translated files, as the licence asks (section 4(a)), with its own provenance row.
-- The swept check of that commit is ported whole: its look-ahead of 1.25 times the move, its stop when a pair's gap is down to 1 percent, and its iteration limit.
+- The swept check of that commit is ported whole: its look-ahead of 1.25 times the move, its stop when a pair's gap is down to 1 percent, and its iteration limit. It is ported for a vertex against a triangle and an edge against an edge, the two checks the reference's search calls; on a mesh of triangles these two bound the vertex-edge and vertex-vertex gaps as well.
 - The reference's main branch later added rules that exist only for 32-bit numbers (rounding allowances in the swept check, gap floors). They are not ported in part 1. They return with part 2.
 - The original headers carry a contact line of the upstream author. The owner ruled that this address is allowed in the identity check; the check rejects it until it carries that allowance. If a gate flags a header line, the builder stops and asks the owner. No agent edits an allowlist.
 
@@ -236,7 +236,7 @@ Every scene test checks, after every step, that no cloth triangle crosses anothe
 - Flat cloth at the finest particle distance, in free fall: no contact pair is active.
 - A scene with no cloth near cloth gives the positions it gives today.
 - The step's result is the same in pools of one, two and seven threads.
-- In the window: set up two pieces by commands, click Simulate and drag the grab through the control layer, and check for crossings.
+- In the window: set up two pieces by commands, click Simulate and drag the grab through the control layer, and check that the upper piece stays above the lower one, which lies flat on the floor (the crossing test is private to the simulation crate).
 
 ## Left to the builder
 

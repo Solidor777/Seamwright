@@ -119,6 +119,7 @@ Every task's requirements include this section.
 - **Cross-platform.** Build paths with `std::path` (`Path::new(env!("CARGO_MANIFEST_DIR")).join(..)`). No drive letters, no OS-specific directories.
 - **Existing tests that bring cloth near cloth.** The session gives each implementer the Task 3 list (test path, keep, change or cut, and the reason). A listed test marked "change" or "cut" is handled as the list says in the first task whose test run it fails. A test marked "keep" keeps passing unchanged. If a test that is not on the list fails, stop and report it; do not edit it.
 - **Documentation claims** follow `.claude/doc-truthfulness-rules.md`. Read it before writing any documentation sentence or doc comment that states a measured or tested fact.
+- Before the last commit of a task that changes Rust code, `node scripts/limited-cargo.mjs cargo clippy -p seamwright-sim --all-targets -- -D warnings` reports nothing. Reason: an unused item fails the push-tier check, and the task that made it is the cheapest place to catch it.
 
 ## Review Focus
 
@@ -233,7 +234,7 @@ The owner asked for cloth-on-cloth contact on the CPU solver. This task delivers
 - Consumes (existing): in `solver/tests/mod.rs`, `rectangle(width_mm, height_mm, particle_mm) -> PieceMesh` and `piece(mesh, place, pinned) -> SimPiece`.
 - Produces (later tasks rely on these exact names):
   - In `cloth_contact/mod.rs`:
-    - `pub(crate) struct ContactPair { pub(crate) vertices: [u32; 4], pub(crate) count: usize, pub(crate) weights: [f64; 4], pub(crate) multiplicity: f64, pub(crate) friction: bool }`. `count` is 2, 3 or 4 (the leading entries used). The gap vector is e = Σ `weights[k]` · x[`vertices[k]`], with the reference's signs: point-face (1, −c0, −c1, −c2), point-edge (1, −c0, −c1), point-point (1, −1), edge-edge (c0, c1, −c2, −c3). `multiplicity` is the reference's `count` argument. `friction` is the reference's `include_friction`.
+    - `pub(crate) struct ContactPair { pub(crate) vertices: [u32; 4], pub(crate) count: usize, pub(crate) weights: [f64; 4], pub(crate) multiplicity: f64 }`. `count` is 2, 3 or 4 (the leading entries used). The gap vector is e = Σ `weights[k]` · x[`vertices[k]`], with the reference's signs: point-face (1, −c0, −c1, −c2), point-edge (1, −c0, −c1), point-point (1, −1), edge-edge (c0, c1, −c2, −c3). `multiplicity` is the reference's `count` argument. The reference's `include_friction` flag joins the struct in Task 8, its first reader.
     - `impl ContactPair { pub(crate) fn gap(&self, x: &[DVec3]) -> DVec3 }`, in metres.
     - `pub(crate) struct ClothContact` with private fields `reach_m: f64` (T), `closest_m: f64` (C), `triangles: Vec<[u32; 3]>`, `edges: Vec<[u32; 2]>`, `vertex_edges: Vec<Vec<u32>>`, `vertex_triangles: Vec<Vec<u32>>`, `edge_triangles: Vec<Vec<u32>>` (each list ascending), `rest: Vec<DVec3>` (rest position of each vertex in metres, pattern x and y, z = 0), `piece_of: Vec<u32>`.
     - `impl ClothContact { pub(crate) fn new(triangles: Vec<[u32; 3]>, edges: Vec<[u32; 2]>, rest: Vec<DVec3>, piece_of: Vec<u32>, thickness_m: f64) -> ClothContact; pub(crate) fn reach_m(&self) -> f64; pub(crate) fn closest_m(&self) -> f64; pub(crate) fn barrier_width_m(&self) -> f64; pub(crate) fn excluded(&self, a: &[u32], b: &[u32]) -> bool }`. `closest_m` = `thickness_m` / 2 and `barrier_width_m` = `reach_m` − `closest_m`. `excluded` takes two elements as their vertex lists (1, 2 or 3 vertices each). It is true when they share a vertex, or when every vertex of both is in one piece and their distance in the pattern (from `rest`, with the unclassified distance functions of `distance.rs` for vertex-triangle, vertex-edge, vertex-vertex and edge-edge) is below `reach_m`.
@@ -287,7 +288,10 @@ In `cloth_contact/grid/tests.rs`:
 
 In `cloth_contact/tests.rs`:
 - `elements_that_share_a_vertex_are_excluded`: a vertex and a triangle that holds it, and two edges with one shared end: `excluded` is true.
-- `elements_of_one_piece_closer_than_the_thickness_in_the_pattern_are_excluded`: one piece with a slot, where two vertices on opposite sides are 1.5 mm apart in the pattern and share no element. The vertex-vertex pair is excluded. The same piece with the vertices 2.5 mm apart is not (thickness 2 mm).
+- `elements_of_one_piece_closer_than_the_thickness_in_the_pattern_are_excluded`: one piece with a slot, where two vertices on opposite sides are 1.5 mm apart in the pattern and share no element. The vertex-vertex pair is excluded (thickness 2 mm).
+- `elements_of_one_piece_farther_than_the_thickness_in_the_pattern_are_not_excluded`: the same piece with the two vertices 2.5 mm apart. The vertex-vertex pair is not excluded.
+- `the_gap_of_a_pair_is_the_weighted_sum_of_its_vertices`: a `ContactPair` of `count` 4 with weights (1, −0.5, −0.25, −0.25) over four fixed points gives `gap` equal to that sum within 1e-15 m, and the entries past `count` of a `count` 2 pair are not read.
+- `the_neighbour_lists_hold_each_element_once_in_ascending_order`: for a 3 by 3 vertex square of 8 triangles, each of `vertex_edges`, `vertex_triangles` and `edge_triangles` is ascending and holds exactly the stored `edges` and `triangles` that contain the vertex or the edge.
 - `elements_of_two_pieces_are_never_excluded_by_the_pattern`: two pieces whose rest positions are equal: a vertex of one and a triangle of the other are not excluded.
 - `closest_is_half_the_thickness_and_the_barrier_fills_the_rest`: `ClothContact::new(.., 0.002)` gives `reach_m` 0.002, `closest_m` 0.001, `barrier_width_m` 0.001.
 
@@ -328,7 +332,7 @@ The owner asked for cloth-on-cloth contact on the CPU solver. This task delivers
 - [ ] **Step 1: Write the proximity tests**
 
 In `cloth_contact/proximity/tests.rs` (offset 1e-3 m, width 1e-3 m):
-- `a_vertex_over_a_triangle_within_reach_is_a_point_face_pair`: a vertex 1.5 mm over the inside of a triangle gives `count` 4, weights (1, −c0, −c1, −c2), a gap of length 1.5e-3 m within 1e-12, `multiplicity` 1, `friction` true.
+- `a_vertex_over_a_triangle_within_reach_is_a_point_face_pair`: a vertex 1.5 mm over the inside of a triangle gives `count` 4, weights (1, −c0, −c1, −c2), a gap of length 1.5e-3 m within 1e-12, `multiplicity` 1.
 - `a_vertex_closer_than_the_offset_gives_no_pair`: the same at 0.9 mm gives `None` without a panic.
 - `a_vertex_beyond_reach_gives_no_pair`: at 2.1 mm, `None`.
 - `two_crossing_edges_within_reach_are_an_edge_edge_pair`: two perpendicular edges 1.5 mm apart at their middles give `count` 4 and weights (c0, c1, −c2, −c3) with every coefficient in (0, 1).
@@ -353,7 +357,7 @@ A candidate is tested only when `excluded` is false. The offset is `closest_m` a
 
 - [ ] **Step 5: Write the flat-cloth test**
 
-In `solver/tests/layers.rs` (first comment: "Scenes where cloth meets cloth"), write `flat_cloth_at_the_finest_particle_distance_finds_no_pair_in_free_fall`. The piece is `rectangle(200.0, 200.0, 5.0)` (5 mm is the smallest particle distance a piece takes) placed `|p| dvec3(p.x, 1000.0, -p.y)`, in Normal, for 60 steps. After each step, `assert_eq!(solver.most_pairs(), 0)`. Then, as a control in the same test, the same mesh twice, the second copy 1.5 mm higher: after its first step `assert!(solver.most_pairs() > 0)`, which shows the search runs in this scene.
+In `solver/tests/layers.rs` (first comment: "Scenes where cloth meets cloth"), write `flat_cloth_at_the_finest_particle_distance_finds_no_pair_in_free_fall`. The piece is `rectangle(200.0, 200.0, 5.0)` (5 mm is the smallest particle distance a piece takes) placed `|p| dvec3(p.x, 1000.0, -p.y)`, in Normal, for 60 steps. After each step, `assert_eq!(solver.most_pairs(), 0)`. A second test, `two_sheets_within_reach_find_pairs_in_their_first_step`, is the control: the same mesh twice, the second copy 1.5 mm higher, built with `Solver::with_settings` over a `SimScene` of the two pieces in `COTTON`. After its first step `assert!(solver.most_pairs() > 0)`, which shows the search runs in such a scene.
 
 Run: `node scripts/limited-cargo.mjs cargo test -p seamwright-sim flat_cloth_at_the_finest`
 Expected: FAIL (no `most_pairs` yet).
@@ -395,10 +399,10 @@ Expected: `test result: ok` with 0 failed, and every commit gate passes. If `lin
 
 The owner asked for cloth-on-cloth contact. Once contact pushes, any existing test that brings cloth within 2 mm of cloth will see a new force. The design asks for a reading of which tests do this, then a keep, change or cut decision for each, reported to the owner. This task delivers the reading. The session then writes the decisions.
 
-**Agent:** `sdd-implementer` for Steps 1 to 4. The session does Steps 5 and 6.
+**Agent:** `sdd-implementer` for Steps 1 to 5. The session does Step 6.
 
 **Files:**
-- Modify for the length of the task only, then restore: `src/seamwright-sim/src/solver/mod.rs`
+- Modify for the length of the task only, then restore: `src/seamwright-sim/src/solver/mod.rs`, `src/seamwright-sim/src/lib.rs`
 - Output, git-ignored: `debug/dumps/near-cloth-sim.txt`, `debug/dumps/near-cloth-ui.txt`
 - The session writes: a section "Existing tests near cloth" appended to the end of this plan file
 
@@ -408,14 +412,14 @@ The owner asked for cloth-on-cloth contact. Once contact pushes, any existing te
 
 - [ ] **Step 1: Load the skills** `seamwright-codebase-core` and `seamwright-codebase-sim`.
 
-- [ ] **Step 2: Add a temporary report.** In `Solver::step`, after the Newton loop, add an `eprintln!` that fires at the first step whose `most_pairs` is above 0, and again at each later step whose `most_pairs` sets a new largest count for that solver. It prints `most_pairs`, the step number (`time_s / time_step_s`, rounded) and `std::thread::current().name()` (the test harness names each test's thread after the test). Keep the state in two temporary `Solver` fields. The crate has no `tracing` subscriber in its tests, so a plain print is the only output a test run shows. It is never committed: Step 4 restores the file.
+- [ ] **Step 2: Add a temporary report.** In `Solver::step`, after the Newton loop, add an `eprintln!` that fires at the first step whose `most_pairs` is above 0, and again at each later step whose `most_pairs` sets a new largest count for that solver. It prints `most_pairs`, the step number (`time_s / time_step_s`, rounded) and `std::thread::current().name()` (the test harness names each test's thread after the test). Keep the state in two temporary `Solver` fields. The crate has no `tracing` subscriber in its tests, so a plain print is the only output a test run shows. It is never committed: Step 4 restores the file. For this reading only, also remove the `#[cfg(test)]` marks of plan decision 18 (on `mod cloth_contact;`, on the solver's `contact` field and its set-up, on the search block and on `most_pairs`): a crate built as a dependency of another crate's tests is built without `cfg(test)`, so the `seamwright-ui` run would otherwise search nothing. Unused-item warnings in this uncommitted state are expected.
 
 - [ ] **Step 3: Run both crates whose tests build solvers**
 
 Run: `node scripts/limited-cargo.mjs cargo test -p seamwright-sim -- --test-threads=1 --nocapture *> debug/dumps/near-cloth-sim.txt` in PowerShell, then the same with `-p seamwright-ui` into `debug/dumps/near-cloth-ui.txt`.
 Expected: both runs end with `test result:` lines and 0 failed. The output holds the report lines. Run the timing tests too, since they build solvers: `node scripts/limited-cargo.mjs cargo test -p seamwright-sim --tests timed_ -- --test-threads=1 --nocapture`, appended to the same file. A timing test that fails on time in this run is noted, not fixed.
 
-- [ ] **Step 4: Restore the source.** Run `git restore src/seamwright-sim/src/solver/mod.rs` (and any manifest you touched). Expected: `git status --porcelain` prints nothing.
+- [ ] **Step 4: Restore the source.** Run `git restore src/seamwright-sim/src/solver/mod.rs src/seamwright-sim/src/lib.rs` (and any manifest you touched). Expected: `git status --porcelain` prints nothing.
 
 - [ ] **Step 5: Report.** For each test with a report line, give the crate, file and test name, the first step with a pair, and the largest pair count. Then list every test whose name contains `pin`, `pull`, `fold`, `drape`, `stack` or `layer` that shows no pair, so the session can see the list is complete. Give no verdict.
 
@@ -431,7 +435,7 @@ The owner asked for cloth-on-cloth contact. This task delivers the push: the ref
 
 **Files:**
 - Create (translated): `src/seamwright-sim/src/cloth_contact/cubic.rs` from `reference-samples/ppf-contact-solver-paper/src/cpp/barrier/cubic.hpp` (whole file); `src/seamwright-sim/src/cloth_contact/barrier.rs` from `reference-samples/ppf-contact-solver-paper/src/cpp/barrier/barrier.cu` (`compute_stiffness`, `compute_edge_gradient`, `compute_edge_hessian`; the cubic barrier only, not the other barrier kinds). Tests in `cloth_contact/cubic/tests.rs` and `cloth_contact/barrier/tests.rs` (own code).
-- Modify: `src/seamwright-sim/src/lib.rs` (remove the `#[cfg(test)]` from `mod cloth_contact;`), `src/seamwright-sim/src/cloth_contact/mod.rs` (`ActivePair`), `cloth_contact/tests.rs`, `src/seamwright-sim/src/linear.rs`, `src/seamwright-sim/src/linear/tests.rs`, `src/seamwright-sim/src/solver/mod.rs`, `src/seamwright-sim/src/solver/tests/layers.rs`, `src/seamwright-sim/src/solver/tests/profile.rs`, `src/seamwright-sim/src/solver/tests/elements.rs` and `src/seamwright-sim/src/solver/tests/parallel.rs` (their calls of `assemble` pass `&mut data`; nothing else in them changes), `README.md`, `docs/PROVENANCE.md`
+- Modify: `src/seamwright-sim/src/lib.rs` (remove the `#[cfg(test)]` from `mod cloth_contact;`), `src/seamwright-sim/src/cloth_contact/mod.rs` (`ActivePair`), `cloth_contact/tests.rs`, `src/seamwright-sim/src/linear.rs`, `src/seamwright-sim/src/linear/tests.rs`, `src/seamwright-sim/src/solver/mod.rs`, `src/seamwright-sim/src/solver/tests/layers.rs`, `src/seamwright-sim/src/solver/tests/profile.rs`, `src/seamwright-sim/src/solver/tests/elements.rs` and `src/seamwright-sim/src/solver/tests/parallel.rs` (their calls of `assemble` pass `&mut data`, from a `let mut data` binding; nothing else in them changes), `README.md`, `docs/PROVENANCE.md`
 - Reference reading: `cubic.hpp` and `barrier.cu` (each a few thousand characters); `contact.cu` lines 300 to 420 (`embed_contact_force_hess`: how a pair's force and matrix blocks spread to its vertices by the weights and the `count`); `temp/gpu-solver/ppf-paper-branch-method.md` section 3.
 
 **Interfaces:**
@@ -548,17 +552,17 @@ assert!(upper_highest_mm <= lower_highest_mm + 5.0, "{upper_highest_mm} against 
 Run: `node scripts/limited-cargo.mjs cargo test -p seamwright-sim a_piece_dropped_on_a_piece_on_the_floor`. Expected: FAIL (no `assert_clean_step` yet, then a crossing).
 
 - [ ] **Step 6: Fit the swept check into the step**, in this order inside `Solver::step` and `step_data`:
-  1. After the prediction (inside the `predict` scope, after `contact.detect`), under `seamwright_prof::scope!(SIM, "contact.sweep")`, take the fraction for the move from `start` to `predicted`. When it is exactly 1.0, the first iterate is `predicted`, bit for bit as today. Otherwise it is `start + fraction · (predicted − start)`. `data.predicted` itself does not change.
+  1. After the prediction (inside the `predict` scope, after `contact.detect`), under `seamwright_prof::scope!(SIM, "contact.sweep")`, take the fraction for the move from `start` to `predicted`. When it is exactly 1.0, the first iterate is `predicted`, bit for bit as today. Otherwise it is `start + fraction · (predicted − start)`. `data.predicted` itself does not change. `StepData` gains the field `first: Vec<DVec3>` for that first iterate, and the Newton loop of `Solver::step` starts from `data.first`.
   2. In each Newton iteration, after the linear solve and before the line search, under the scope `contact.sweep`, take the fraction for `dx` from `x`.
   3. A fraction of 0.0 means no move: positions stay, `tracing::debug!` logs the pair count, `held_iterations` grows, and the Newton loop ends, so the step finishes as usual.
   4. Otherwise `line_search(.., first_alpha: fraction)` starts from the fraction and halves from there, as it halves from 1 today. `cut_iterations` grows when the fraction is below 1.0.
-  5. The Newton limit: an iteration with index i (from 0) runs when i is below today's limit (with its pull rule), or when its pair list is not empty and i is below the largest of today's limit and the contact limit. The contact limit is `NORMAL_CONTACT_MAX_NEWTON_ITERATIONS` when `self.settings == SolverSettings::NORMAL`, and `CONTACT_MAX_NEWTON_ITERATIONS` otherwise. The loop still ends on today's convergence test.
+  5. The Newton limit: an iteration with index i (from 0) runs when i is below today's limit (with its pull rule), or when its pair list is not empty and i is below the largest of today's limit and the contact limit. The contact limit is `NORMAL_CONTACT_MAX_NEWTON_ITERATIONS` when `self.settings == SolverSettings::NORMAL`, and `CONTACT_MAX_NEWTON_ITERATIONS` otherwise. The loop still ends on today's convergence test. The pair list that decides whether iteration i runs beyond today's limit is the list iteration i − 1 found, so the search and every other scope inside `newton` run once for each iteration that runs.
 
   Run the Step 5 command, then `node scripts/limited-cargo.mjs cargo test -p seamwright-sim a_scene_with_no_cloth_near_cloth_steps_as_before`. Expected: both PASS. The guard must pass unchanged. If it does not, the fraction is not exactly 1.0 with no pair near, or the first line-search trial no longer equals today's.
 
 - [ ] **Step 7: Show the first run (the session shows it to the owner; this does not halt).** Run the Step 5 test once more, with a temporary `eprintln!` every 200 steps of the step count, the upper piece's lowest point, the lower piece's highest point (mm), `most_pairs()` and `cut_iterations()`. Use `--nocapture`. Copy the printed lines into the report, then remove the print. The session shows the owner the lines with one plain sentence on what they show, before the scene tests of Tasks 6 and 7 are finished.
 
-- [ ] **Step 8: Keep the profile test current.** `contact.sweep` appears under `predict` (after `contact.detect`) and under `newton` (after `linear.solve` and its children, before `line_search`). Run `node scripts/limited-cargo.mjs cargo test --all --features seamwright/profile a_solver_step_records_its_parts`. Expected: PASS.
+- [ ] **Step 8: Keep the profile test current.** `contact.sweep` appears under `predict` (after `contact.detect`) and under `newton` (after `linear.solve` and its children, before `line_search`). Update the line positions the test asserts to match. Run `node scripts/limited-cargo.mjs cargo test --all --features seamwright/profile a_solver_step_records_its_parts`. Expected: PASS.
 
 - [ ] **Step 9: Credit `accd.rs`** with a row in `docs/PROVENANCE.md` and its name in the README "Cloth contact" line.
 
@@ -655,7 +659,7 @@ The owner asked for cloth-on-cloth contact; the design asks that cloth on cloth 
 **Agent:** `seamwright-coder` (escalation `seamwright-coder-opus`).
 
 **Files:**
-- Modify: `src/seamwright-sim/src/contact.rs`, `src/seamwright-sim/src/contact/tests.rs`, `src/seamwright-sim/src/cloth_contact/mod.rs`, `src/seamwright-sim/src/cloth_contact/tests.rs`, `src/seamwright-sim/src/solver/mod.rs`, `src/seamwright-sim/src/solver/tests/mod.rs` (`mod cloth_friction;`)
+- Modify: `src/seamwright-sim/src/contact.rs`, `src/seamwright-sim/src/contact/tests.rs`, `src/seamwright-sim/src/cloth_contact/mod.rs`, `src/seamwright-sim/src/cloth_contact/tests.rs`, `src/seamwright-sim/src/solver/mod.rs`, `src/seamwright-sim/src/solver/tests/mod.rs` (`mod cloth_friction;`), `src/seamwright-sim/src/cloth_contact/proximity.rs`, `src/seamwright-sim/src/cloth_contact/proximity/tests.rs`
 - Create: `src/seamwright-sim/src/solver/tests/cloth_friction.rs`
 - Create only if Step 6 needs it (translated): `src/seamwright-sim/src/cloth_contact/friction.rs` from `reference-samples/ppf-contact-solver-paper/src/cpp/energy/model/friction.hpp`, with its row in `docs/PROVENANCE.md` and its name in the README "Cloth contact" line
 
@@ -663,6 +667,7 @@ The owner asked for cloth-on-cloth contact; the design asks that cloth on cloth 
 - Consumes: `Friction` in `contact.rs` (fields `normal_force_n`, `tangent`, `start`, `coefficient`, `smoothing_m`; methods `energy(x)`, `gradient(x)`, `hessian(x)` of one point; and `lagged_against`, which builds the tangent basis from the normal); `FRICTION_SMOOTHING_M_S` (1e-3 m/s); `Fabric::friction` (0.41 for `COTTON`); `ActivePair` and the `assemble.pairs` block (Task 4); `cubic::gradient`; `StepData::start`; `CLAMP_N_M`, `with_strength`, `piece`, `rectangle`, `scene_solver`, `assert_clean_step` in `solver/tests/mod.rs`.
 - Produces:
   - `impl Friction { pub(crate) fn new(normal_force_n: f64, normal: DVec3, start: DVec3, coefficient: f64, smoothing_m: f64) -> Friction }`: the tangent basis from `normal`, built as `lagged_against` builds it today. `lagged_against` then calls `new`, so the basis is built in one place.
+  - `ContactPair` gains `pub(crate) friction: bool`, the reference's `include_friction`, set by the four functions of `proximity.rs` where the reference sets it. The test `a_vertex_over_a_triangle_within_reach_is_a_point_face_pair` gains the assertion that it is true.
   - `ActivePair` gains `pub(crate) friction: Option<Friction>`. `ActivePair::energy` and `add_terms` include it, with the gap vector e as the point: energy `friction.energy(e)`; vertex k gets `weights[k] · friction.gradient(e)`; block (k, l) gets `weights[k] · weights[l] · friction.hessian(e)`. The normal force already carries the multiplicity, so the friction is not multiplied by it again.
 
 - [ ] **Step 1: Load the skills** `seamwright-codebase-core` and `seamwright-codebase-sim`.
@@ -706,15 +711,15 @@ The owner said points may jump when a run starts in a bad state, but the run mus
 **Agent:** `seamwright-coder` (escalation `seamwright-coder-opus`).
 
 **Files:**
-- Modify: `src/seamwright-sim/src/cloth_contact/mod.rs`, `cloth_contact/search.rs`, `cloth_contact/search/tests.rs`, `src/seamwright-sim/src/solver/mod.rs`, `src/seamwright-sim/src/solver/tests/mod.rs` (`mod bad_start;`), `src/seamwright-sim/src/solver/tests/profile.rs`, and each scene test file that calls `assert_clean_step` (`layers.rs`, `pull.rs`, `cloth_friction.rs`, `parallel.rs`)
+- Modify: `src/seamwright-sim/src/cloth_contact/mod.rs`, `cloth_contact/search.rs`, `cloth_contact/search/tests.rs`, `src/seamwright-sim/src/solver/mod.rs`, `src/seamwright-sim/src/solver/tests/mod.rs` (`mod bad_start;`), `src/seamwright-sim/src/solver/tests/profile.rs`, and each scene test file that calls `assert_clean_step` (those among `layers.rs`, `pull.rs`, `cloth_friction.rs` and `parallel.rs` that call it)
 - Create: `src/seamwright-sim/src/solver/tests/bad_start.rs`
 
 **Interfaces:**
 - Consumes: `ClothContact::{excluded, find_pairs, sweep_fraction, crossing_count}` and the private `edge_crosses_triangle` (Tasks 2A, 2B and 5); `Solver::with_settings`, which `Worker::start` calls once for each run (a run starts when Simulate turns on and again after each edit, so the scan runs at each).
 - Produces:
-  - `ClothContact` gains a private field `links: Vec<(u32, u32)>` (sorted vertex pairs, smaller index first, no repeats) and `pub(crate) fn scan_start(&mut self, x: &[DVec3])`. It visits the candidates of `find_pairs` with `closest_m` in place of `reach_m` as the reach (so only spots at or closer than C are marked), and every (edge, triangle) element pair that is not excluded and whose edge crosses the triangle, in index order. For each, it links every vertex of one element with every vertex of the other.
+  - `ClothContact` gains a private field `links: Vec<(u32, u32)>` (sorted vertex pairs, smaller index first, no repeats) and `pub(crate) fn scan_start(&mut self, x: &[DVec3])`. It visits every vertex-triangle and edge-edge element pair that is not excluded and whose boxes, grown by `closest_m`, overlap (the grid of Task 2A), in the order of `find_pairs`, and marks each whose distance at `x`, by the unclassified distance functions of `distance.rs`, is at or below `closest_m`. These are the pairs for which `sweep_fraction` gives 0.0. (`find_pairs` cannot serve here: its proximity functions give no pair at or below the offset.) It also marks every (edge, triangle) element pair that is not excluded and whose edge crosses the triangle, in index order. To mark a pair is to link every vertex of one element with every vertex of the other.
   - `excluded(a, b)` is also true when any vertex of `a` is linked with any vertex of `b` (binary search in `links`).
-  - `edge_crosses_triangle` moves from `#[cfg(test)]` into the production build, since `scan_start` uses it. `crossing_count` stays behind `#[cfg(test)]`, since only tests call it.
+  - `edge_crosses_triangle` moves from `#[cfg(test)]` into the production build, since `scan_start` uses it. `crossing_count` stays behind `#[cfg(test)]`, since only tests call it. Both use one private visit of the crossing (edge, triangle) pairs, so that loop is written once.
   - `#[cfg(test)] pub(crate) fn link_count(&self) -> usize` on `ClothContact`, and `#[cfg(test)] pub(crate) fn marked_pairs(&self) -> usize` on `Solver` (the contact's link count).
   - `Solver::with_settings` calls `scan_start` on the start positions under `seamwright_prof::scope!(SIM, "contact.start_scan")`.
   - Each clean scene test asserts `solver.marked_pairs() == 0` once, right after the solver is built. `assert_clean_step` is unchanged.
