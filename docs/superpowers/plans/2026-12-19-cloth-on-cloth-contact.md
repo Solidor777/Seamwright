@@ -68,7 +68,7 @@ Plan writer: dispatched sdd-plan-writer-opus
 
 The session halts and asks the owner at each of these. Where a stop is reached, it finishes any work that does not depend on the answer, and it holds none of the shared locks.
 
-- **S1.** A gate (`lint:identity`, `lint:comments`, `lint:license-headers` or `lint:settings-privacy`) flags a line of an upstream header in a translated file. No allowlist is edited. Inferred: `lint:identity` will flag the header's contact line, since `scripts/check-identity.mjs` flags every email address outside its allowlist, so Task 2A is likely to stop here.
+- **S1.** A gate (`lint:identity`, `lint:comments`, `lint:license-headers` or `lint:settings-privacy`) flags a line of an upstream header in a translated file. No allowlist is edited by an agent. The owner ruled that the upstream author's contact address in those headers is allowed in the identity check. Measured: `lint:identity` rejects that address today, so Task 2A stops here until `scripts/check-identity.mjs` carries the allowance.
 - **S2.** Normal does not settle in the contact scenes of Task 6, even with its limit raised to 40 (the answer may be the reference's fractional clock, which changes the worker and the modes).
 - **S3.** The Task 11 readings show one fast pair holding back the whole cloth often enough to show (the swept check scales the whole move).
 - **S4.** The Task 11 profile numbers go to the owner before part 1 is called finished.
