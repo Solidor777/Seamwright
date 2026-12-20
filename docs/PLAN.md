@@ -10,7 +10,6 @@
 
 ## Milestone 9: GPU solver and cloth self-collision
 
-- Open choice: select the GPU solver method and the self-collision method together, with a written comparison against the reference solver.
 - Weigh the multicolour Gauss-Seidel preconditioner for the CPU solver with the GPU solver method; the threading design's record holds its numbers.
 - Add cloth self-collision with continuous detection and a response that prevents pass-through.
 - Build the wgpu compute solver with GPU collision.
@@ -54,6 +53,7 @@
 - Add conversion of a body scan or dress form into a posable avatar.
 - Add accessories, skin offset, friction and soft-body settings.
 - Add garment animation: record, play back, clean up, keyframes, markers, camera motion.
+- Add shapes and avatars that move during a run, with swept contact against the cloth.
 - Add vertex-cache import and export.
 - Add arrangement points and bounding volumes sized to the parametric avatar.
 - Exit: a dressed parametric avatar plays a walk cycle and exports the garment animation.

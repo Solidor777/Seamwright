@@ -117,9 +117,9 @@ The goal is drape that matches measured fabric closely enough for fit judgement.
 - **Reference solver first.** A CPU solver with implicit time integration (Newton steps with a preconditioned conjugate-gradient linear solve) is the accuracy reference. Every later solver is checked against it.
 - **Energies.** Membrane stretch and shear from the deformation gradient with separate warp, weft and shear values; hinge-based bending; strain limiting.
 - **Seams.** Seams close with stiff zero-length springs so edges of unequal length can be sewn and gathered. A seam whose two sides match can be welded into shared vertices after closing.
-- **Contact.** Body collision uses a signed-distance field of the avatar. Cloth self-collision uses continuous collision detection with a response method that prevents pass-through. Layer order is stated by the user and enforced.
+- **Contact.** Body collision uses a signed-distance field of the avatar. Cloth-on-cloth contact, within a piece and between pieces, uses a cubic barrier with continuous collision checks that prevent pass-through (Ando 2024). Layer order is stated by the user and enforced.
 - **Static drape.** A quasi-static mode settles a garment without simulating time accurately.
-- **GPU solver later.** A wgpu compute solver gives interactive speed and high resolution. No existing open solver fits wgpu directly, so this is a port or a new build; the method is chosen when that milestone starts.
+- **GPU solver later.** A wgpu compute solver gives interactive speed and high resolution. No existing open solver fits wgpu directly, so this is a port of the reference solver's method (Newton steps with a preconditioned conjugate-gradient solve) to wgpu compute, with the same barrier contact.
 - **Fabric values.** Entered from standard fabric tests with units, plus a preset library. No dependence on any vendor's measuring kit.
 
 ## 9. Avatars (Approved)
@@ -189,7 +189,6 @@ Each crate is added at the task that first needs it. No other dependency is adde
 
 ## 16. Open choices
 
-- The GPU solver method.
 - The mod runtime technology.
 
 ## 17. Timing (Approved)
