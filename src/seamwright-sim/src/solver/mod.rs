@@ -26,6 +26,8 @@ use rayon::prelude::*;
 use seamwright_doc::ObjectId;
 use seamwright_geom::Solid;
 
+#[cfg(test)]
+use crate::cloth_contact::ClothContact;
 use crate::contact::{
     Friction, Penalty, deepest_on_edge, deepest_on_triangle, gap, is_deepest_toward, penalty,
     penalty_against, target_against, targets,
@@ -292,6 +294,12 @@ pub struct Solver {
     /// The three edges, as indices into `edges`, of each entry of `membranes`: (0, 1), (1, 2),
     /// (2, 0).
     triangle_edges: Vec<[u32; 3]>,
+    /// The pair search of cloth against cloth.
+    #[cfg(test)]
+    contact: ClothContact,
+    /// The most pairs the search found in any Newton iteration of the last step.
+    #[cfg(test)]
+    most_pairs: usize,
 }
 
 /// The membrane terms of one triangle at one set of positions: what the triangle adds to the
@@ -517,6 +525,28 @@ impl Solver {
                     .collect()
             })
             .collect();
+        #[cfg(test)]
+        let contact = {
+            let rest = scene
+                .pieces
+                .iter()
+                .flat_map(|piece| piece.rest.iter())
+                .map(|r| DVec3::new(r.x, r.y, 0.0) * M_PER_MM)
+                .collect();
+            let piece_of = scene
+                .pieces
+                .iter()
+                .enumerate()
+                .flat_map(|(i, piece)| std::iter::repeat_n(i as u32, piece.positions.len()))
+                .collect();
+            ClothContact::new(
+                membranes.iter().map(|(triangle, _)| *triangle).collect(),
+                edges.clone(),
+                rest,
+                piece_of,
+                scene.fabric.thickness_m,
+            )
+        };
         Solver {
             settings,
             fabric: scene.fabric,
@@ -539,6 +569,10 @@ impl Solver {
             kinetic: 0.0,
             edges,
             triangle_edges,
+            #[cfg(test)]
+            contact,
+            #[cfg(test)]
+            most_pairs: 0,
         }
     }
 
@@ -751,6 +785,10 @@ impl Solver {
         let mut x = data.predicted.clone();
         let mut newton_iterations = 0;
         let mut cg_iterations = 0;
+        #[cfg(test)]
+        {
+            self.most_pairs = 0;
+        }
         let holds_pull = self.pins.iter().any(|pin| pin.pull.is_some());
         let newton_limit = if holds_pull {
             PULL_MAX_NEWTON_ITERATIONS
@@ -768,6 +806,14 @@ impl Solver {
             {
                 seamwright_prof::scope!(SIM, "contact.search");
                 data.elements = self.element_contacts(&x, &data.start);
+            }
+            #[cfg(test)]
+            {
+                let pairs = {
+                    seamwright_prof::scope!(SIM, "contact.pairs");
+                    self.contact.find_pairs(&x)
+                };
+                self.most_pairs = self.most_pairs.max(pairs.len());
             }
             let (gradient, matrix) = self.assemble(&x, &data);
             let rhs: Vec<DVec3> = gradient.iter().map(|g| -*g).collect();
@@ -829,6 +875,12 @@ impl Solver {
 }
 
 impl Solver {
+    /// The most pairs of cloth elements the search found in any Newton iteration of the last step.
+    #[cfg(test)]
+    pub(crate) fn most_pairs(&self) -> usize {
+        self.most_pairs
+    }
+
     /// The values of the step that starts at the current positions and velocities: the inertial
     /// prediction, the contact targets, the lagged friction and the place of each pin.
     fn step_data(&self) -> StepData {

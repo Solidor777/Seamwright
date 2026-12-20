@@ -13,6 +13,8 @@ use glam::DVec3;
 
 mod distance;
 mod grid;
+mod proximity;
+mod search;
 
 use distance::{
     edge_edge_distance_coeff_unclassified, point_edge_distance_coeff_unclassified,

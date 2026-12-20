@@ -6,6 +6,7 @@ mod cube;
 mod elements;
 mod floor;
 mod hanging;
+mod layers;
 mod normal;
 mod parallel;
 mod pins;

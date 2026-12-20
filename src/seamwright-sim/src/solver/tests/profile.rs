@@ -61,7 +61,8 @@ fn a_solver_step_records_its_parts() {
     assert_eq!(lines[3], "      contact.detect sim 5");
     assert_eq!(lines[4], format!("    newton sim {newton}"));
     assert_eq!(lines[5], format!("      contact.search sim {newton}"));
-    assert_eq!(lines[6], format!("      assemble sim {newton}"));
+    assert_eq!(lines[6], format!("      contact.pairs sim {newton}"));
+    assert_eq!(lines[7], format!("      assemble sim {newton}"));
     assert_eq!(
         starting(&lines, "        assemble."),
         [

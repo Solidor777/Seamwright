@@ -16,7 +16,7 @@ Every authored source file starts with the line `// SPDX-License-Identifier: GPL
 
 Icons: Font Awesome Free 7.3.1 by Fonticons, Inc. (https://fontawesome.com). Icons CC BY 4.0, font SIL OFL 1.1.
 
-Cloth contact: src/seamwright-sim/src/cloth_contact/distance.rs is a Rust translation of a file of ppf-contact-solver by Ryoichi Ando (https://github.com/st-tech/ppf-contact-solver, branch sigasia-2024, commit 5708074184c1e3cd206b08982ada63311f32b6c4), Apache-2.0, changed from the original.
+Cloth contact: src/seamwright-sim/src/cloth_contact/distance.rs, proximity.rs (and later files) are Rust translations of files of ppf-contact-solver by Ryoichi Ando (https://github.com/st-tech/ppf-contact-solver, branch sigasia-2024, commit 5708074184c1e3cd206b08982ada63311f32b6c4), Apache-2.0, changed from the original.
 
 - Each ported file keeps its original copyright and licence header, and gets a line in this section and an entry in `docs/PROVENANCE.md` in the same commit.
 - A bundled third-party asset, such as a font or an icon, is listed in `docs/PROVENANCE.md` with its origin and licence.
