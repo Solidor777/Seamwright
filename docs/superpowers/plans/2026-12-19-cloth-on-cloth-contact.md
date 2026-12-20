@@ -940,3 +940,43 @@ The project's rules finish a body of work with the push-tier checks green. This 
 | Every scene test checks crossings after every step | 5 (`assert_clean_step`), 6 to 10 |
 | When to come back to the owner | Stops S1 to S6 |
 | Documents updated | 2A, 2B, 4, 5, 8 (README, provenance), 13 |
+
+## Existing tests near cloth
+
+The reading found these tests bringing cloth within the fabric thickness (2 mm) of cloth in some step. None is cut and none is changed ahead of a failure: in each, contact adds a push that the test's pass criteria do not exclude. A test below that fails in a later task comes back to the session with its failure; the session rules then whether its set-up or bound changes.
+
+- seamwright-sim/src/solver/tests/cube.rs::a_piece_starting_inside_a_cube_is_pushed_out_without_exploding: keep. A piece pushed out of a solid still means the same; folds near the solid bring cloth near cloth.
+- seamwright-sim/src/solver/tests/cube.rs::square_drapes_over_a_cube_and_settles: keep. A drape settling over a solid still means the same; contact only keeps its corner folds apart.
+- seamwright-sim/src/solver/tests/cube.rs::the_fitting_and_animation_modes_drape_the_square_over_the_cube: keep. Same as the drape above.
+- seamwright-sim/src/solver/tests/elements.rs::no_point_of_a_triangle_is_inside_the_cone_after_a_normal_drape: keep. The solid check is unchanged by cloth contact.
+- seamwright-sim/src/solver/tests/elements.rs::no_point_of_a_triangle_is_inside_the_cube_after_a_normal_drape: keep. The solid check is unchanged by cloth contact.
+- seamwright-sim/src/solver/tests/layers.rs::two_sheets_within_reach_find_pairs_in_their_first_step: keep. Written to find pairs.
+- seamwright-sim/src/solver/tests/normal.rs::normal_drape_of_a_10_mm_mesh_over_the_cube_settles_outside_the_solid: keep. Settle and solid checks still mean the same.
+- seamwright-sim/src/solver/tests/normal.rs::normal_drape_over_the_cube_settles_outside_the_solid: keep. Settle and solid checks still mean the same.
+- seamwright-sim/src/solver/tests/normal.rs::normal_drape_over_the_sphere_settles_outside_the_solid: keep. Settle and solid checks still mean the same.
+- seamwright-sim/src/solver/tests/parallel.rs::a_step_gives_the_same_positions_in_pools_of_one_two_and_seven_threads: keep. Bit-equal results in any pool must hold with contact on too.
+- seamwright-sim/src/solver/tests/parallel.rs::two_solvers_sharing_the_pool_match_one_stepping_alone: keep. Same as above.
+- seamwright-sim/src/solver/tests/pins.rs::a_cloth_pin_pulls_what_it_is_pinned_to: keep. A pin place sits one thickness (2 mm) off the target cloth, where the barrier is zero, so the pin still pulls as before.
+- seamwright-sim/src/solver/tests/pins.rs::a_far_pin_brings_its_corner_across_and_the_cloth_settles: keep. The corner still crosses and settles; contact keeps the fold apart.
+- seamwright-sim/src/solver/tests/pins.rs::a_pin_below_the_floor_holds_its_spot_on_the_floor: keep. The floor check is unchanged.
+- seamwright-sim/src/solver/tests/pins.rs::a_pin_on_a_sphere_holds_its_spot_one_thickness_off_the_surface: keep. The solid check is unchanged.
+- seamwright-sim/src/solver/tests/pins.rs::a_spot_pinned_to_its_own_piece_settles: keep. A spot pinned to its own piece still settles; the pin place is one thickness off the cloth.
+- seamwright-sim/src/solver/tests/pins.rs::two_pieces_pinned_to_each_other_settle: keep. Still settles; contact keeps the two pieces from passing through each other.
+- seamwright-sim/src/solver/tests/pull.rs::a_held_strength_of_zero_leaves_the_held_piece_as_if_there_were_no_pin: keep. Both scenes it compares have the same contact, so the comparison still holds.
+- seamwright-sim/src/solver/tests/pull.rs::a_pin_across_a_square_dropped_flat_keeps_it_above_the_floor_in_fitting_mode: keep. The floor check is unchanged.
+- seamwright-sim/src/solver/tests/pull.rs::a_pin_across_a_square_dropped_flat_keeps_it_above_the_floor_in_normal_mode: keep. The floor check is unchanged.
+- seamwright-sim/src/solver/tests/pull.rs::a_pin_across_a_square_in_free_fall_does_not_move_its_centroid_in_normal_mode: keep. Contact forces between pairs sum to zero, so the centroid check still holds.
+- seamwright-sim/src/solver/tests/pull.rs::a_pin_between_two_free_pieces_with_equal_strengths_pulls_both_toward_each_other: keep. The pull is unchanged; contact acts only within 2 mm.
+- seamwright-sim/src/solver/tests/pull.rs::a_pin_to_a_point_in_space_ignores_its_target_strength: keep. Both scenes it compares have the same contact.
+- seamwright-sim/src/solver/tests/pull.rs::a_square_hung_by_its_top_middle_with_its_left_middle_pinned_to_its_right_middle_settles: keep. Still settles; contact keeps the fold apart.
+- seamwright-sim/src/solver/tests/pull.rs::a_square_pinned_centre_to_centre_to_one_below_it_stays_above_the_floor_in_normal_mode: keep. The floor check is unchanged.
+- seamwright-sim/src/solver/tests/pull.rs::a_target_strength_of_zero_leaves_the_target_piece_as_if_there_were_no_pin: keep. Both scenes it compares have the same contact.
+- seamwright-sim/src/solver/tests/pull.rs::a_ten_times_weaker_target_strength_moves_the_target_piece_less: keep. The ordering of the two moves still holds.
+- seamwright-sim/src/solver/tests/pull.rs::two_squares_pinned_edge_to_edge_each_to_the_other_with_one_corner_held_settle: keep. Still settles.
+- seamwright-sim/src/solver/tests/sphere.rs::sheet_drapes_over_a_sphere_and_settles: keep. A drape settling over a solid still means the same.
+- seamwright-sim/src/solver/tests/stepping.rs::a_grab_pulls_its_vertex_toward_the_target: keep. The grab still pulls; one pair near the grabbed vertex.
+- seamwright-ui/src/app/tests/drape.rs::timed_saving_while_simulating_saves_the_drape_and_keeps_running: keep. Saving and running on still mean the same.
+- seamwright-ui/src/app/tests/drape_exit.rs::a_square_piece_at_30_mm_drapes_over_a_cube_in_fitting_mode_through_the_window: keep. A window drape over a solid still means the same.
+- seamwright-ui/src/app/tests/drape_exit.rs::a_square_piece_drapes_over_a_cube_and_settles_through_the_window: keep. Same as above.
+- seamwright-ui/src/control/tests/input.rs::a_button_stays_held_while_a_cloth_wait_is_unanswered: keep. The input check does not depend on the cloth shape.
+- seamwright-ui/src/view3d/tests/pins.rs::a_pin_added_while_simulating_pulls_its_spot_to_the_pin: keep. The pin still pulls; its place is one thickness off the target.
