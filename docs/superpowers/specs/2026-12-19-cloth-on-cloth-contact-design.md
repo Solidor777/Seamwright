@@ -147,6 +147,8 @@ Within one Newton iteration the stiffness and the list of pairs are held fixed, 
 
 ### The swept check and the step
 
+Before the first Newton iteration, the swept check caps the move from the start positions to the predicted positions, where the solver begins its iterations today.
+
 In each Newton iteration:
 
 1. Find the pairs that are near.
@@ -198,7 +200,7 @@ Contact with the primitives and the floor, pins, the grab, the worker and its cl
 - **No panic on scene data** anywhere in the contact code.
 - **Fixed order.** The pair search and every sum run in a fixed order. Work in tasks follows the existing rule: each task writes its own slots, and one thread adds them in order. A step gives the same positions bit for bit in any pool, the pair search included.
 - **Timers.** The pair search, the pairs' assembly, the swept check and the start scan each get a scope.
-- **No cost where nothing touches** beyond the pair search, shown by a profile.
+- **No cost where nothing touches** beyond the search for near pairs and the swept check's own search for pairs the move could bring together, shown by a profile.
 - **Ported and own code in separate files**, so each file has one header.
 
 ### Porting
@@ -206,6 +208,7 @@ Contact with the primitives and the floor, pins, the grab, the worker and its cl
 - Source: `https://github.com/st-tech/ppf-contact-solver`, branch `sigasia-2024`, commit `5708074184c1e3cd206b08982ada63311f32b6c4`, Apache-2.0. Apache-2.0 code may be included in a GPL-3.0 work (`https://www.apache.org/licenses/GPL-compatibility.html`).
 - Candidates: the cubic barrier, the stiffness rule, the force and matrix blocks of each pair type, the distance functions, the swept check, and friction. They are translated to Rust in 64-bit.
 - Each translated file keeps the original header lines, adds a line saying it is a translation that changes the original, and gets its README line and provenance row in the same commit.
+- A copy of the Apache-2.0 licence text sits beside the translated files, as the licence asks (section 4(a)), with its own provenance row.
 - The swept check of that commit is ported whole: its look-ahead of 1.25 times the move, its stop when a pair's gap is down to 1 percent, and its iteration limit.
 - The reference's main branch later added rules that exist only for 32-bit numbers (rounding allowances in the swept check, gap floors). They are not ported in part 1. They return with part 2.
 - The original headers carry a contact line of the upstream author. If a gate flags it, the builder stops and asks the owner. No allowlist is edited.
