@@ -211,7 +211,7 @@ Contact with the primitives and the floor, pins, the grab, the worker and its cl
 - A copy of the Apache-2.0 licence text sits beside the translated files, as the licence asks (section 4(a)), with its own provenance row.
 - The swept check of that commit is ported whole: its look-ahead of 1.25 times the move, its stop when a pair's gap is down to 1 percent, and its iteration limit. It is ported for a vertex against a triangle and an edge against an edge, the two checks the reference's search calls; on a mesh of triangles these two bound the vertex-edge and vertex-vertex gaps as well.
 - The reference's main branch later added rules that exist only for 32-bit numbers (rounding allowances in the swept check, gap floors). They are not ported in part 1. They return with part 2.
-- The original headers carry a contact line of the upstream author. The owner ruled that this address is allowed in the identity check; the check rejects it until it carries that allowance. If a gate flags a header line, the builder stops and asks the owner. No agent edits an allowlist.
+- The original headers carry a contact line of the upstream author. The identity check allows no address in a committed file and is not changed, so a translated file keeps the reviewer's name in that line, leaves the address out and says so; the repository address and commit in the translation line lead to the original header. If a gate flags another header line, the builder stops and asks the owner. No agent edits a check or an allowlist.
 
 ## Readings to take first
 
