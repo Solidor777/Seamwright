@@ -313,3 +313,51 @@ fn crossing_count_finds_a_piece_pushed_through_another() {
     let (contact, x) = two_squares(0.0);
     assert_eq!(contact.crossing_count(&x), 0);
 }
+
+#[test]
+fn two_pieces_in_one_plane_are_linked_where_they_overlap() {
+    // Pass: two 60 mm squares in one plane, overlapping by half, have linked vertices after the
+    // scan, and no pair found afterwards holds two vertices linked with each other.
+    let mesh = rectangle(60.0, 60.0, 10.0);
+    let (mut contact, x) = scene(&[
+        (&mesh, &|p| dvec3(p.x, 0.0, p.y)),
+        (&mesh, &|p| dvec3(p.x + 30.0, 0.0, p.y)),
+    ]);
+    contact.scan_start(&x);
+    assert!(contact.link_count() > 0);
+    for pair in contact.find_pairs(&x) {
+        let vertices = &pair.vertices[..pair.count];
+        for (k, &a) in vertices.iter().enumerate() {
+            for &b in &vertices[k + 1..] {
+                let link = (a.min(b), a.max(b));
+                assert!(contact.links.binary_search(&link).is_err(), "{vertices:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_strip_folded_through_itself_is_linked_where_it_crosses() {
+    // Pass: a strip whose far half runs down through its near half has crossing edges before the
+    // scan and none after it, since the crossing elements are then left out of contact.
+    let strip = rectangle(20.0, 60.0, 10.0);
+    let (mut contact, x) = scene(&[(&strip, &|p| {
+        if p.y > 30.0 {
+            dvec3(p.x, 4.5 - (p.y - 30.0) / 3.0, 60.0 - p.y)
+        } else {
+            dvec3(p.x, 0.0, p.y)
+        }
+    })]);
+    assert!(contact.crossing_count(&x) > 0);
+    contact.scan_start(&x);
+    assert_eq!(contact.crossing_count(&x), 0);
+}
+
+#[test]
+fn pieces_farther_apart_than_closest_are_not_linked() {
+    // Pass: two parallel squares 1.5 mm apart, farther than the barrier's offset of 1 mm, give no
+    // linked vertices.
+    let (mut contact, x) = two_squares(0.0);
+    contact.scan_start(&x);
+    assert_eq!(contact.link_count(), 0);
+}

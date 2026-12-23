@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The search for pairs of mesh elements that lie closer than the collision thickness, the swept
 //! check that gives the share of a move keeping every pair farther apart than the barrier's offset,
-//! and, in test builds, the count of mesh edges that pass through triangles.
+//! the scan that links the vertices of elements that start within that offset or crossed, and, in
+//! test builds, the count of mesh edges that pass through triangles.
 //!
 //! Each vertex, edge and triangle gets a box grown by half the reach, so two elements whose boxes
 //! overlap may lie within the reach of each other. A uniform grid over each kind of box lists the
@@ -55,7 +56,6 @@ fn swept_box(x: &[DVec3], y: &[DVec3], vertices: &[u32], margin_m: f64) -> Aabb 
 /// form of Möller and Trumbore 1997, "Fast, Minimum Storage Ray-Triangle Intersection". A segment
 /// parallel to the triangle's plane, or lying in it, does not cross; a point on the triangle's
 /// boundary or at an end of the segment counts as a crossing.
-#[cfg(test)]
 fn edge_crosses_triangle(a: DVec3, b: DVec3, t: [DVec3; 3]) -> bool {
     let direction = b - a;
     let e1 = t[1] - t[0];
@@ -186,11 +186,77 @@ impl ClothContact {
         (toi / LOOK_AHEAD).min(1.0)
     }
 
-    /// The number of (edge, triangle) element pairs at the positions `x` (metres) that the pair
-    /// rules do not exclude and where the edge's segment passes through the triangle, by
-    /// `edge_crosses_triangle`.
-    #[cfg(test)]
-    pub(crate) fn crossing_count(&self, x: &[DVec3]) -> usize {
+    /// Links, for the life of the contact data, the vertices of every pair of elements that
+    /// starts too close or crossed at the positions `x` (metres, one per vertex): each
+    /// vertex-triangle and edge-edge pair within `closest_m`, for which `sweep_fraction` allows
+    /// no move, and each edge with a triangle it passes through. Pairs the pair rules exclude
+    /// are passed over. Linking joins every vertex of one element with every vertex of the other.
+    pub(crate) fn scan_start(&mut self, x: &[DVec3]) {
+        let closest_m = self.closest_m();
+        let vertex_boxes: Vec<Aabb> = (0..x.len() as u32)
+            .map(|v| element_box(x, &[v], closest_m))
+            .collect();
+        let edge_boxes: Vec<Aabb> = self
+            .edges
+            .iter()
+            .map(|e| element_box(x, e, closest_m))
+            .collect();
+        let triangle_boxes: Vec<Aabb> = self
+            .triangles
+            .iter()
+            .map(|t| element_box(x, t, closest_m))
+            .collect();
+        let edge_grid = BoxGrid::new(&edge_boxes);
+        let triangle_grid = BoxGrid::new(&triangle_boxes);
+        let mut links = Vec::new();
+        let mut link = |a: &[u32], b: &[u32]| {
+            for &u in a {
+                links.extend(b.iter().map(|&v| (u.min(v), u.max(v))));
+            }
+        };
+        let mut candidates = Vec::new();
+        // A finite box means every vertex of the element has a position in `x`.
+        for (v, query) in vertex_boxes.iter().enumerate() {
+            triangle_grid.overlapping(query, &triangle_boxes, &mut candidates);
+            for &t in &candidates {
+                let triangle = self.triangles[t as usize];
+                if self.excluded(&[v as u32], &triangle) {
+                    continue;
+                }
+                let p = x[v];
+                let [t0, t1, t2] = triangle.map(|i| x[i as usize]);
+                let c = point_triangle_distance_coeff_unclassified(p, t0, t1, t2);
+                if p.distance(t0 * c.x + t1 * c.y + t2 * c.z) <= closest_m {
+                    link(&[v as u32], &triangle);
+                }
+            }
+        }
+        for (e, query) in edge_boxes.iter().enumerate() {
+            let edge = self.edges[e];
+            edge_grid.overlapping(query, &edge_boxes, &mut candidates);
+            for &u in candidates.iter().skip_while(|&&u| (u as usize) <= e) {
+                let other = self.edges[u as usize];
+                if self.excluded(&edge, &other) {
+                    continue;
+                }
+                let [a0, a1, b0, b1] =
+                    [edge[0], edge[1], other[0], other[1]].map(|i| x[i as usize]);
+                let c = edge_edge_distance_coeff_unclassified(a0, a1, b0, b1);
+                if (a0 * c.x + a1 * c.y).distance(b0 * c.z + b1 * c.w) <= closest_m {
+                    link(&edge, &other);
+                }
+            }
+        }
+        self.visit_crossings(x, |edge, triangle| link(&edge, &triangle));
+        links.sort_unstable();
+        links.dedup();
+        self.links = links;
+    }
+
+    /// Calls `visit` with each (edge, triangle) element pair at the positions `x` (metres) that
+    /// the pair rules do not exclude and where the edge's segment passes through the triangle, by
+    /// `edge_crosses_triangle`, in index order.
+    fn visit_crossings(&self, x: &[DVec3], mut visit: impl FnMut([u32; 2], [u32; 3])) {
         let edge_boxes: Vec<Aabb> = self.edges.iter().map(|e| element_box(x, e, 0.0)).collect();
         let triangle_boxes: Vec<Aabb> = self
             .triangles
@@ -199,7 +265,6 @@ impl ClothContact {
             .collect();
         let triangle_grid = BoxGrid::new(&triangle_boxes);
         let mut candidates = Vec::new();
-        let mut count = 0;
         for (e, query) in edge_boxes.iter().enumerate() {
             let edge = self.edges[e];
             triangle_grid.overlapping(query, &triangle_boxes, &mut candidates);
@@ -209,10 +274,18 @@ impl ClothContact {
                 if edge_crosses_triangle(x[edge[0] as usize], x[edge[1] as usize], corners)
                     && !self.excluded(&edge, &triangle)
                 {
-                    count += 1;
+                    visit(edge, triangle);
                 }
             }
         }
+    }
+
+    /// The number of (edge, triangle) element pairs `visit_crossings` finds at the positions `x`
+    /// (metres).
+    #[cfg(test)]
+    pub(crate) fn crossing_count(&self, x: &[DVec3]) -> usize {
+        let mut count = 0;
+        self.visit_crossings(x, |_, _| count += 1);
         count
     }
 

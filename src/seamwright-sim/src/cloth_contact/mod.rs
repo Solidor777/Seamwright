@@ -7,7 +7,9 @@
 //! the distance between the two closest points. Distances follow the open reference solver of
 //! Ando 2024, "A Cubic Barrier with Elasticity-Inclusive Dynamic Stiffness" (ACM Transactions on
 //! Graphics 43, 6). Elements that share a vertex, or that lie within the collision thickness of
-//! each other in the flat pattern of one piece, are excluded: they touch in the rest shape.
+//! each other in the flat pattern of one piece, are excluded: they touch in the rest shape. So are
+//! elements with vertices linked by the scan of the start positions: cloth that starts closer than
+//! the barrier's offset, or crossed, is left out of contact for the life of the contact data.
 
 use glam::{DMat3, DVec3};
 
@@ -146,6 +148,9 @@ pub(crate) struct ClothContact {
     rest: Vec<DVec3>,
     /// The piece that each vertex belongs to.
     piece_of: Vec<u32>,
+    /// The pairs of vertices whose elements may never touch because they start too close or
+    /// crossed: the smaller index first, sorted, without repeats.
+    links: Vec<(u32, u32)>,
 }
 
 impl ClothContact {
@@ -198,7 +203,14 @@ impl ClothContact {
             edge_triangles,
             rest,
             piece_of,
+            links: Vec::new(),
         }
+    }
+
+    /// The number of linked vertex pairs.
+    #[cfg(test)]
+    pub(crate) fn link_count(&self) -> usize {
+        self.links.len()
     }
 
     /// The distance below which a pair feels the barrier, metres.
@@ -217,11 +229,18 @@ impl ClothContact {
     }
 
     /// Whether the two elements, each given by its 1, 2 or 3 vertices, may never touch: they share
-    /// a vertex, or every vertex of both is in one piece and the two elements lie closer than
-    /// `reach_m` in the flat pattern. A pair of kinds the search does not form (an edge or a
-    /// triangle against a triangle) is excluded by a shared vertex only.
+    /// a vertex, a vertex of one is linked with a vertex of the other, or every vertex of both is
+    /// in one piece and the two elements lie closer than `reach_m` in the flat pattern. A pair of
+    /// kinds the search does not form (an edge or a triangle against a triangle) is excluded by a
+    /// shared or linked vertex only.
     pub(crate) fn excluded(&self, a: &[u32], b: &[u32]) -> bool {
         if a.iter().any(|v| b.contains(v)) {
+            return true;
+        }
+        if a.iter().any(|&u| {
+            b.iter()
+                .any(|&v| self.links.binary_search(&(u.min(v), u.max(v))).is_ok())
+        }) {
             return true;
         }
         let Some(&first) = a.first() else {

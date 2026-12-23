@@ -454,7 +454,8 @@ impl Solver {
     }
 
     /// A solver for `scene` that steps with `settings`. Every velocity is zero; mass is lumped as in
-    /// `Solver::new`.
+    /// `Solver::new`. Mesh elements that start closer than half the fabric's thickness, or crossed,
+    /// are left out of cloth-on-cloth contact for the life of the solver.
     ///
     /// # Examples
     ///
@@ -607,7 +608,7 @@ impl Solver {
                     .collect()
             })
             .collect();
-        let contact = {
+        let mut contact = {
             let rest = scene
                 .pieces
                 .iter()
@@ -628,6 +629,12 @@ impl Solver {
                 scene.fabric.thickness_m,
             )
         };
+        // Cloth that starts closer than the barrier's offset, or crossed, is left out of
+        // contact, so a run from such a start moves instead of holding every Newton move.
+        {
+            seamwright_prof::scope!(SIM, "contact.start_scan");
+            contact.scan_start(&x);
+        }
         Solver {
             settings,
             fabric: scene.fabric,
@@ -1037,6 +1044,12 @@ impl Solver {
     #[cfg(test)]
     pub(crate) fn cut_iterations(&self) -> usize {
         self.cut_iterations
+    }
+
+    /// The number of vertex pairs the contact data linked when the solver was built.
+    #[cfg(test)]
+    pub(crate) fn marked_pairs(&self) -> usize {
+        self.contact.link_count()
     }
 
     /// The number of mesh edges that pass through a triangle at the current positions, over the

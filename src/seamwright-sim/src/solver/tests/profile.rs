@@ -144,3 +144,24 @@ fn a_solver_step_records_its_parts() {
         .count();
     assert_eq!(frames, 5);
 }
+
+/// Building a solver records the scan of its start positions. A build that does not profile
+/// records nothing.
+#[test]
+fn building_a_solver_records_its_start_scan() {
+    // Pass: a session around the build of one solver, in one frame, gives the frame and one
+    // `contact.start_scan` under it.
+    let mesh = rectangle(200.0, 200.0, 20.0);
+    let session = seamwright_prof::start(seamwright_prof::SessionConfig {
+        groups: Some(vec!["sim".to_owned()]),
+        ..seamwright_prof::SessionConfig::default()
+    });
+    seamwright_prof::frame!();
+    let _solver = cotton_solver(piece(&mesh, |p| dvec3(p.x, p.y + 100.0, 0.0), |_| false));
+    let text = session.finish();
+    assert_eq!(text.is_some(), seamwright_prof::ENABLED);
+    let Some(text) = text else {
+        return;
+    };
+    assert_eq!(summary(&text), ["frame - 1", "  contact.start_scan sim 1"]);
+}
