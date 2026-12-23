@@ -21,7 +21,9 @@ use crate::fixtures::{
     try_run, undo_len,
 };
 use crate::sim_mod::MSG_NO_PIECE;
-use crate::{FlatMeshes, SimControl, SimMode, flat_positions, piece_cloths, pin_places};
+use crate::{
+    FlatMeshes, SimControl, SimMode, Solver, flat_positions, piece_cloths, pin_places, sim_scene,
+};
 
 /// The longest a test waits for the worker, seconds.
 const WAIT_BOUND_S: u64 = 10;
@@ -580,4 +582,82 @@ fn timed_a_restart_after_an_edit_keeps_the_mode() {
     wait_steps(&s.control, s.handle, 10);
     let seen = s.control.snapshot(s.handle).unwrap();
     assert!((seen.time_s - seen.steps as f64 / 480.0).abs() < 1e-9);
+}
+
+/// The longest a test waits for a run to come to rest as set-up for another check, seconds.
+const SETTLE_BOUND_S: u64 = 60;
+
+/// A document with two 100 millimetre square pieces lying level, one over the other, 5 and 15
+/// millimetres above the floor.
+fn two_squares() -> (Session, SimControl) {
+    let control = SimControl::new();
+    let mut session = sim_session(&control);
+    let pieces = [5.0, 15.0].map(|height| (add_rectangle(&mut session, 100.0, 100.0), height));
+    for (piece, height) in pieces {
+        run(
+            &mut session,
+            CMD_TRANSFORM,
+            &[
+                ("objects", Value::RefList(vec![piece])),
+                (
+                    "position",
+                    Value::List(vec![Value::Point3(DVec3::new(-50.0, height, 50.0))]),
+                ),
+                (
+                    "rotation",
+                    Value::List(vec![Value::Rotation(DVec3::new(
+                        -std::f64::consts::FRAC_PI_2,
+                        0.0,
+                        0.0,
+                    ))]),
+                ),
+            ],
+        );
+    }
+    (session, control)
+}
+
+/// Waits until the run of `handle` reports settled.
+fn wait_settled(control: &SimControl, handle: DocumentHandle) {
+    let bound = Instant::now() + Duration::from_secs(SETTLE_BOUND_S);
+    while !control
+        .snapshot(handle)
+        .is_some_and(|snapshot| snapshot.settled)
+    {
+        assert!(Instant::now() < bound, "not settled within the bound");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_drape_saved_and_opened_resumes_with_no_marked_pair_and_stays_settled() {
+    // Pass: the settled drape of the two squares, saved and opened in a new session, builds a
+    // solver that marks no pair, and 60 steps leave it settled with no crossing.
+    let (mut session, control) = two_squares();
+    let folder = scratch();
+    let handle = session.active().unwrap();
+    run(&mut session, CMD_SIMULATE, &[]);
+    wait_settled(&control, handle);
+    run(&mut session, CMD_SIMULATE, &[]);
+    let path = folder.0.join("drape.seamwright");
+    run(
+        &mut session,
+        CMD_SAVE_AS,
+        &[("path", Value::Path(path.clone()))],
+    );
+    let mut other = sim_session(&SimControl::new());
+    run(&mut other, CMD_OPEN, &[("path", Value::Path(path))]);
+    assert_eq!(cloths(&other).len(), 2);
+    let document = document(&other);
+    let geometry = PatternGeometry::build(document);
+    let cloths = piece_cloths(document, &geometry, &mut FlatMeshes::new());
+    let mut solver =
+        Solver::with_settings(sim_scene(document, &cloths), SimMode::Normal.settings());
+    assert_eq!(solver.marked_pairs(), 0);
+    for _ in 0..60 {
+        solver.step();
+        assert_eq!(solver.crossing_count(), 0);
+    }
+    assert_eq!(solver.held_iterations(), 0);
+    assert!(solver.is_settled());
 }

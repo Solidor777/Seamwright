@@ -92,6 +92,7 @@ fn a_piece_dropped_on_a_piece_on_the_floor_settles_on_it_in_fitting() {
     let mut upper = level_piece(200.0, 40.0, 0.0, 0.0, false);
     upper.piece = ObjectId::from_raw(2).unwrap();
     let mut solver = scene_solver(vec![lower, upper], vec![], SolverSettings::FITTING);
+    assert_eq!(solver.marked_pairs(), 0);
     let mut settled_at = None;
     for step in 1..=2400 {
         solver.step();
@@ -134,6 +135,7 @@ fn a_grab_pulling_cloth_through_cloth_has_its_moves_cut_short() {
     let mut upper = level_piece(100.0, 13.0, 0.0, 0.0, false);
     upper.piece = ObjectId::from_raw(2).unwrap();
     let mut solver = scene_solver(vec![lower, upper], vec![], SolverSettings::FITTING);
+    assert_eq!(solver.marked_pairs(), 0);
     let start = solver.positions_mm();
     let centre = (0..start[1].len())
         .min_by(|&a, &b| {

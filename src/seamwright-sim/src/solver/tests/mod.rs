@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Shared scene builders and measurements for the solver tests.
 
+mod bad_start;
 mod cantilever;
 mod cube;
 mod elements;
