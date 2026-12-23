@@ -40,6 +40,7 @@ fn a_vertex_over_a_triangle_within_reach_is_a_point_face_pair() {
     }
     assert!((pair.gap(&x).length() - 1.5e-3).abs() < 1e-12);
     assert_eq!(pair.multiplicity, 1.0);
+    assert!(pair.friction);
 }
 
 #[test]

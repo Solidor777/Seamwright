@@ -3,6 +3,7 @@
 
 mod bad_start;
 mod cantilever;
+mod cloth_friction;
 mod cube;
 mod elements;
 mod floor;

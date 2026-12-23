@@ -84,13 +84,15 @@ fn a_solver_step_records_its_parts() {
         starting(&lines, "      linear.solve"),
         [format!("      linear.solve sim {newton}")]
     );
-    // A solve multiplies and preconditions once before its loop and once in each iteration.
+    // A solve multiplies, preconditions and deflates once before its loop and once in each
+    // iteration.
     assert_eq!(
         starting(&lines, "        linear."),
         [
             format!("        linear.setup sim {newton}"),
             format!("        linear.multiply sim {}", newton + cg),
             format!("        linear.precondition sim {}", newton + cg),
+            format!("        linear.deflate sim {}", newton + cg),
         ]
     );
     assert_eq!(

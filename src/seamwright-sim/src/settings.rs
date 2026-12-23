@@ -24,16 +24,17 @@ pub struct SolverSettings {
 
 impl SolverSettings {
     /// The fastest settings: at most four Newton iterations per step (40 in a scene that holds a
-    /// pin between cloths) and a conjugate gradient tolerance of 3e-2. More short solves bring a
+    /// pin between cloths) and a conjugate gradient tolerance of 5e-3. More short solves bring a
     /// cloth that rests on contacts inside its edges and triangles to rest sooner than fewer long
     /// ones: over twelve start positions of a 10 mm mesh on a cube all settle within 1600 steps,
     /// where two iterations at 1e-2 leave some moving after 2400. Measured in a release build on a
     /// 637-vertex piece: a step takes about half the time of a step at a tolerance of 1e-4 and longer
-    /// than the 1/240 s it simulates.
+    /// than the 1/240 s it simulates. At 3e-2 a spot pinned to its own piece and a square hung by
+    /// one pin with a second pin across it do not come to rest.
     pub const NORMAL: SolverSettings = SolverSettings {
         time_step_s: TIME_STEP_S,
         max_newton_iterations: 4,
-        cg_tolerance: 3e-2,
+        cg_tolerance: 5e-3,
         cg_max_iterations: 400,
     };
 
@@ -43,8 +44,8 @@ impl SolverSettings {
     /// of four ends a step early when an edge or a triangle gains or loses its contact with a
     /// solid, and the error keeps the hanging parts of a sheet on a cube swaying: at tolerances
     /// from 9e-7 to 1.1e-6 it is still moving after 4800 steps, and with 40 it settles within 1313.
-    /// At a tolerance of 1e-4 a 200 mm square in free fall with a pin of 100,000 N/m across it uses
-    /// all 40 iterations in every step and drifts 520 mm in 200 steps; at 1e-6 it drifts 1.4 mm.
+    /// A 200 mm square in free fall with a pin of 100,000 N/m across it uses all 40 iterations in
+    /// every step; in 200 steps it drifts 708 mm at a tolerance of 1e-4 and 1.7 mm at 1e-6.
     pub const FITTING: SolverSettings = SolverSettings {
         time_step_s: TIME_STEP_S,
         max_newton_iterations: 40,

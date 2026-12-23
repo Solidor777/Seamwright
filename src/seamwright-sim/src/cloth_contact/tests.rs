@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use glam::{DVec3, dvec3};
 
-use super::{ActivePair, ClothContact, ContactPair};
+use super::{ActivePair, ClothContact, ContactPair, PairFriction};
 use crate::linear::BlockMatrix;
 
 /// The collision thickness used by the tests, metres.
@@ -82,6 +82,7 @@ fn the_gap_of_a_pair_is_the_weighted_sum_of_its_vertices() {
         count: 4,
         weights: [1.0, -0.5, -0.25, -0.25],
         multiplicity: 1.0,
+        friction: true,
     };
     let want = x[0] - x[1] * 0.5 - x[2] * 0.25 - x[3] * 0.25;
     assert!((pair.gap(&x) - want).abs().max_element() <= 1e-15);
@@ -96,6 +97,7 @@ fn the_gap_of_a_pair_is_the_weighted_sum_of_its_vertices() {
         count: 2,
         weights: [1.0, -1.0, 7.0, 7.0],
         multiplicity: 1.0,
+        friction: true,
     };
     assert!((short.gap(&x) - (x[2] - x[0])).abs().max_element() <= 1e-15);
 }
@@ -207,8 +209,10 @@ fn the_assembled_pair_gradient_matches_a_finite_difference_of_its_energy() {
             count: 4,
             weights: [1.0, -0.5, -0.2, -0.3],
             multiplicity: 2.0,
+            friction: true,
         },
         stiffness: 50.0,
+        friction: None,
     };
     let (offset_m, ghat_m) = (1e-3, 1e-3);
     let mut gradient = vec![DVec3::ZERO; 4];
@@ -219,6 +223,65 @@ fn the_assembled_pair_gradient_matches_a_finite_difference_of_its_energy() {
         .map(|g| g.abs().max_element())
         .fold(0.0, f64::max);
     assert!(largest > 1e-3, "the pair feels the barrier: {largest} N");
+    let delta = 1e-7;
+    for vertex in 0..4 {
+        for axis in 0..3 {
+            let mut shifted = x.clone();
+            shifted[vertex][axis] += delta;
+            let up = active.energy(&shifted, offset_m, ghat_m);
+            shifted[vertex][axis] -= 2.0 * delta;
+            let down = active.energy(&shifted, offset_m, ghat_m);
+            let slope = (up - down) / (2.0 * delta);
+            assert!(
+                (slope - gradient[vertex][axis]).abs() <= 1e-6 * largest,
+                "vertex {vertex} axis {axis}: {slope} against {}",
+                gradient[vertex][axis]
+            );
+        }
+    }
+}
+
+#[test]
+fn a_pair_friction_gradient_matches_a_finite_difference_of_its_energy() {
+    // Pass: a point-face pair with stiffness 50 N/m and friction from a normal force of 0.01 N,
+    // slipped 0.3 mm sideways, gives at each vertex and axis an `add_terms` gradient equal to the
+    // central difference of `energy` over 1e-7 m, within 1e-6 of the largest gradient component.
+    let mut x = vec![
+        dvec3(2.0, 3.0, 1.4) * 1e-3,
+        dvec3(0.0, 0.0, 0.0),
+        dvec3(10.0, 0.0, 0.0) * 1e-3,
+        dvec3(0.0, 10.0, 0.0) * 1e-3,
+    ];
+    let pair = ContactPair {
+        vertices: [0, 1, 2, 3],
+        count: 4,
+        weights: [1.0, -0.5, -0.2, -0.3],
+        multiplicity: 1.0,
+        friction: true,
+    };
+    let start = pair.gap(&x);
+    x[0].x += 0.3e-3;
+    let active = ActivePair {
+        pair,
+        stiffness: 50.0,
+        friction: Some(PairFriction::new(0.01, pair.gap(&x), start, 0.41)),
+    };
+    let (offset_m, ghat_m) = (1e-3, 1e-3);
+    let mut gradient = vec![DVec3::ZERO; 4];
+    let mut matrix = BlockMatrix::new(4, &[]);
+    active.add_terms(&x, offset_m, ghat_m, &mut gradient, &mut matrix);
+    let largest = gradient
+        .iter()
+        .map(|g| g.abs().max_element())
+        .fold(0.0, f64::max);
+    let frictionless = ActivePair {
+        friction: None,
+        ..active
+    };
+    assert!(
+        active.energy(&x, offset_m, ghat_m) > frictionless.energy(&x, offset_m, ghat_m),
+        "the slip costs friction energy"
+    );
     let delta = 1e-7;
     for vertex in 0..4 {
         for axis in 0..3 {

@@ -27,7 +27,7 @@ use seamwright_doc::ObjectId;
 use seamwright_geom::Solid;
 
 use crate::cloth_contact::barrier::compute_stiffness;
-use crate::cloth_contact::{ActivePair, ClothContact};
+use crate::cloth_contact::{ActivePair, ClothContact, PairFriction, cubic};
 use crate::contact::{
     Friction, Penalty, deepest_on_edge, deepest_on_triangle, gap, is_deepest_toward, penalty,
     penalty_against, target_against, targets,
@@ -924,6 +924,7 @@ impl Solver {
                     .map(|pair| ActivePair {
                         pair,
                         stiffness: 0.0,
+                        friction: None,
                     })
                     .collect();
             }
@@ -938,6 +939,7 @@ impl Solver {
                 &matrix,
                 &rhs,
                 &mut dx,
+                &self.ranges,
                 self.settings.cg_tolerance,
                 self.settings.cg_max_iterations,
             );
@@ -1407,14 +1409,27 @@ impl Solver {
                     // cloth, as ppf-contact-solver counts its stitches in the matrix it copies to
                     // `tmp_fixed` before adding contact: a pin left out pulls a pair together
                     // harder than the push can resist.
+                    let e = pair.gap(x);
                     active.stiffness = compute_stiffness(
                         &pair.vertices[..count],
                         &pair.weights[..count],
                         &self.mass,
                         &elastic,
-                        pair.gap(x),
+                        e,
                         offset_m,
                     );
+                    if pair.friction {
+                        // Newtons: the barrier's push along the gap vector.
+                        let push = pair.multiplicity
+                            * active.stiffness
+                            * cubic::gradient(e.length() - offset_m, ghat_m).abs();
+                        active.friction = Some(PairFriction::new(
+                            push,
+                            e,
+                            pair.gap(&data.start),
+                            self.fabric.friction,
+                        ));
+                    }
                 }
                 for active in &data.pairs {
                     active.add_terms(x, offset_m, ghat_m, &mut gradient, &mut matrix);

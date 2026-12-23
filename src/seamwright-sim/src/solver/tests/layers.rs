@@ -209,6 +209,7 @@ fn pair_stiffnesses(solver: &mut Solver) -> Vec<(Vec<u32>, f64)> {
         .map(|pair| ActivePair {
             pair,
             stiffness: 0.0,
+            friction: None,
         })
         .collect();
     solver.assemble(&x, &mut data);

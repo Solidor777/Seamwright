@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the block matrix and the preconditioned conjugate gradient solve.
 
+use std::ops::Range;
+use std::slice::from_ref;
 use std::sync::Arc;
 
 use super::{BlockMatrix, BlockSlot, SymmetricGaussSeidel, pcg, sorted_pairs};
@@ -110,11 +112,14 @@ fn block_matrix_multiply_matches_the_dense_product() {
     }
 }
 
+/// Every vertex of the chain as one body.
+const WHOLE: Range<usize> = 0..N;
+
 #[test]
 fn pcg_solves_a_small_spd_system() {
     let b = rhs();
     let mut x = vec![DVec3::ZERO; N];
-    let report = pcg(&chain(), &b, &mut x, 1e-12, 200);
+    let report = pcg(&chain(), &b, &mut x, from_ref(&WHOLE), 1e-12, 200);
     assert!(report.converged);
     let expected = dense_solve(dense(), &b);
     for (i, v) in x.iter().enumerate() {
@@ -128,7 +133,7 @@ fn pcg_solves_a_small_spd_system() {
 fn pcg_reports_its_iterations_and_convergence() {
     let b = rhs();
     let mut x = vec![DVec3::ZERO; N];
-    let stopped = pcg(&chain(), &b, &mut x, 1e-12, 1);
+    let stopped = pcg(&chain(), &b, &mut x, from_ref(&WHOLE), 1e-12, 1);
     assert_eq!(stopped.iterations, 1);
     assert!(!stopped.converged);
 
@@ -137,9 +142,67 @@ fn pcg_reports_its_iterations_and_convergence() {
         decoupled.add(i as u32, i as u32, diagonal_block(i));
     }
     let mut y = vec![DVec3::ZERO; N];
-    let exact = pcg(&decoupled, &b, &mut y, 1e-10, 50);
+    let exact = pcg(&decoupled, &b, &mut y, from_ref(&WHOLE), 1e-10, 50);
     assert!(exact.converged);
     assert_eq!(exact.iterations, 1);
+}
+
+/// The chain matrix with a pair block between its first and its last vertex, and the same matrix as
+/// a dense array. The pair block and the middle link join the bodies of `HALVES`.
+fn closed_chain() -> (BlockMatrix, Vec<Vec<f64>>) {
+    let (mut matrix, mut a) = (chain(), dense());
+    let block = link_block(2);
+    matrix.add_pair_block(0, N as u32 - 1, block);
+    for (r, c) in (0..3).flat_map(|r| (0..3).map(move |c| (r, c))) {
+        a[r][3 * (N - 1) + c] += block.col(c)[r];
+        a[3 * (N - 1) + c][r] += block.col(c)[r];
+    }
+    (matrix, a)
+}
+
+/// The first and the second half of the chain as two bodies.
+const HALVES: [Range<usize>; 2] = [0..N / 2, N / 2..N];
+
+#[test]
+fn pcg_over_two_joined_bodies_solves_to_the_dense_solution() {
+    // Pass: the solve over two bodies that a pattern block and a pair block join converges at a
+    // tolerance of 1e-12 to the solution of Gaussian elimination, within 1e-8.
+    let (matrix, a) = closed_chain();
+    let b = rhs();
+    let mut x = vec![DVec3::ZERO; N];
+    let report = pcg(&matrix, &b, &mut x, &HALVES, 1e-12, 200);
+    assert!(report.converged);
+    let expected = dense_solve(a, &b);
+    for (i, v) in x.iter().enumerate() {
+        for c in 0..3 {
+            assert!((v[c] - expected[3 * i + c]).abs() < 1e-8);
+        }
+    }
+}
+
+#[test]
+fn a_solve_stopped_early_leaves_no_net_residual_on_any_body() {
+    // Pass: a solve over two joined bodies stopped after 0, 1 and 3 iterations leaves a residual
+    // whose sum over each body is below 1e-12 of the right-hand side's norm, while the residual
+    // itself is above 1e-6 of it.
+    let (matrix, _) = closed_chain();
+    let b = rhs();
+    let size = super::norm(&b);
+    for iterations in [0, 1, 3] {
+        let mut x = vec![DVec3::ZERO; N];
+        pcg(&matrix, &b, &mut x, &HALVES, 1e-12, iterations);
+        let mut product = vec![DVec3::ZERO; N];
+        matrix.multiply(&x, &mut product);
+        let residual: Vec<DVec3> = b.iter().zip(&product).map(|(b, p)| *b - *p).collect();
+        assert!(super::norm(&residual) > 1e-6 * size, "{iterations}: solved");
+        for body in HALVES {
+            let net: DVec3 = residual[body.clone()].iter().sum();
+            assert!(
+                net.length() < 1e-12 * size,
+                "{iterations} iterations: net residual {net} on {body:?}"
+            );
+        }
+    }
 }
 
 /// A 4-vertex matrix with every off-diagonal pair stored and dense blocks, symmetric positive
