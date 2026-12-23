@@ -352,8 +352,6 @@ fn a_pin_across_a_square_in_free_fall_does_not_move_its_centroid_weak_in_normal_
     // right middle on both sides, at 1,000 N/m in Normal mode and at 100,000 N/m in Fitting mode;
     // its centroid ends within 10 mm of the centroid of the same square without a pin in the same
     // mode, in every axis. The pin's forces sum to zero, so it cannot move the cloth as a whole.
-    // The stiff case runs in Fitting because Normal's loose solve drifts with contact active; in
-    // Fitting it is measured 1.7 mm.
     let mesh = mesh();
     let fall = |strength_n_m: f64, settings: SolverSettings| {
         let square = square_pinned_across(&mesh, 5000.0, 1.0, strength_n_m);
@@ -383,10 +381,11 @@ fn mass_centre(solver: &Solver) -> DVec3 {
 
 #[test]
 fn two_squares_lying_on_each_other_and_pinned_together_fall_as_the_free_pair_does() {
-    // Pass: two level 200 mm squares fall 1.8 mm apart from 5,000 mm for 60 Normal steps, a spot of
-    // the upper one pinned at 1,000 N/m on both sides to a spot of the lower one 60 mm away, with
-    // cloth pairs between them; the centre of mass of the two ends within 0.01 mm of where it is
-    // without the pin. The pin, the push and the friction all act between the squares, so their
+    // Pass: two level 200 mm squares fall 1.8 mm apart from 5,000 mm, a spot of the upper one pinned
+    // on both sides to a spot of the lower one 60 mm away, with cloth pairs between them; the centre
+    // of mass of the two ends within 0.01 mm of where it is without the pin after 60 Normal steps at
+    // 1,000 N/m, and within 10 mm after 200 Fitting steps at 100,000 N/m, where the swept check cuts
+    // the Newton moves. The pin, the push and the friction all act between the squares, so their
     // forces sum to zero over the two, though not over either one.
     let mesh = mesh();
     let level = |id: u64, height_mm: f64| {
@@ -394,20 +393,29 @@ fn two_squares_lying_on_each_other_and_pinned_together_fall_as_the_free_pair_doe
         square.piece = ObjectId::from_raw(id).unwrap();
         square
     };
-    let fall = |pins: Vec<SimPin>| {
+    let fall = |pins: Vec<SimPin>, settings: SolverSettings, steps: usize| {
         let mut upper = level(2, 5001.8);
         upper.pins = pins;
-        let mut solver = solver_of(vec![level(1, 5000.0), upper]);
-        for _ in 0..60 {
+        let mut solver = solver_with(vec![level(1, 5000.0), upper], settings);
+        for _ in 0..steps {
             solver.step();
         }
         solver
     };
     let (at, to) = (dvec2(60.0, 100.0), dvec2(120.0, 100.0));
-    let pinned = fall(vec![cloth_pin(&mesh, at, 0, to, 1000.0, 1000.0)]);
-    assert!(pinned.most_pairs() > 0, "no cloth pair formed");
-    let moved = mass_centre(&pinned) - mass_centre(&fall(vec![]));
-    assert!(moved.length() < 0.01, "the centre of mass moved {moved} mm");
+    for (strength_n_m, settings, steps, limit_mm) in [
+        (1000.0, SolverSettings::NORMAL, 60, 0.01),
+        (100_000.0, SolverSettings::FITTING, 200, 10.0),
+    ] {
+        let pin = cloth_pin(&mesh, at, 0, to, strength_n_m, strength_n_m);
+        let pinned = fall(vec![pin], settings, steps);
+        assert!(pinned.most_pairs() > 0, "no cloth pair formed");
+        let moved = mass_centre(&pinned) - mass_centre(&fall(vec![], settings, steps));
+        assert!(
+            moved.length() < limit_mm,
+            "strength {strength_n_m}: the centre of mass moved {moved} mm"
+        );
+    }
 }
 
 /// Drops the square pinned across, flat from 10 mm, in `settings` facing `facing`, and asserts that
