@@ -281,6 +281,7 @@ fn a_snapshot_of_another_mesh_is_not_drawn() {
         settled: false,
         time_s: 0.0,
         steps: 1,
+        pin_sides: vec![],
     };
     let mut layer = ClothLayer::new();
     let shorter = flat.positions()[..flat.positions().len() - 1].to_vec();
@@ -314,6 +315,7 @@ fn a_new_snapshot_changes_only_the_positions_number() {
         settled: false,
         time_s: 0.0,
         steps: 1,
+        pin_sides: vec![],
     };
     let lifted: Vec<DVec3> = flat.positions().iter().map(|p| *p + DVec3::Y).collect();
     let mut layer = ClothLayer::new();

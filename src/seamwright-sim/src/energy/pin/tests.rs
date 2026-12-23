@@ -65,6 +65,7 @@ fn pull(held: u32, held_n_m: f64, target_n_m: f64, thickness_m: f64) -> ClothPul
         held_n_m,
         target_n_m,
         thickness_m,
+        side: 1.0,
     }
 }
 

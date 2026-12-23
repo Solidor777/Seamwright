@@ -114,9 +114,9 @@ impl ClothLayer {
     /// vertices, else the piece's stored or flat cloth. A snapshot of another mesh (a run that
     /// started before an edit changed the mesh) is never drawn or indexed against this mesh. A
     /// cloth is drawn selected when the selection holds its piece and a pin when it holds the
-    /// pin. Each pin is drawn at its place over the cloths drawn, with a line from the cloth spot
-    /// it holds to its place. The lists are kept for [`ClothLayer::pick`] and
-    /// [`ClothLayer::hit`].
+    /// pin. Each pin is drawn at its place over the cloths drawn, on the side of its target that
+    /// `snapshot` keeps for it, with a line from the cloth spot it holds to its place. The lists
+    /// are kept for [`ClothLayer::pick`] and [`ClothLayer::hit`].
     ///
     /// The piece cloths are built once per handle and document revision and no position or
     /// triangle is copied. A mesh keeps its change number while the piece keeps its mesh; the
@@ -209,7 +209,8 @@ impl ClothLayer {
                 .iter()
                 .map(|(_, cloth)| cloth.positions())
                 .collect();
-            let places = pin_places(document, &self.pieces, &drawn);
+            let sides = snapshot.map(|snapshot| snapshot.pin_sides.as_slice());
+            let places = pin_places(document, &self.pieces, &drawn, sides);
             self.pins = places
                 .iter()
                 .filter_map(|placed| {

@@ -329,3 +329,102 @@ fn the_sweeps_match_the_sweeps_over_lists_built_on_each_call() {
     SymmetricGaussSeidel::new(&matrix).apply(&r, &mut z);
     assert_eq!(vector_bits(&z), vector_bits(&sweeps_oracle(&matrix, &r)));
 }
+
+/// A matrix of 5 block rows with pattern pairs (0, 1) and (1, 2): a distinct dominant block on each
+/// diagonal and on each pattern pair.
+fn five() -> BlockMatrix {
+    let mut m = BlockMatrix::new(5, &[(0, 1), (1, 2)]);
+    for i in 0..5 {
+        m.add(i as u32, i as u32, diagonal_block(i));
+    }
+    m.add(0, 1, link_block(0));
+    m.add(1, 2, link_block(1));
+    m
+}
+
+/// A block that is neither symmetric nor equal to another of the pair blocks, from `s`.
+fn pair_block(s: f64) -> DMat3 {
+    DMat3::from_cols(
+        dvec3(0.3 * s, -0.1, 0.2),
+        dvec3(0.4, 0.2 * s, -0.5),
+        dvec3(-0.2, 0.6, 0.1 * s),
+    )
+}
+
+#[test]
+fn a_matrix_with_pair_blocks_multiplies_as_its_dense_form() {
+    // Pass: a 5-vertex matrix with fixed blocks on its pattern and the pair blocks (0, 3), (4, 2),
+    // (1, 1) and (0, 3) again multiplies a fixed vector as the dense symmetric 15 by 15 matrix does,
+    // within 1e-12 relative.
+    let mut m = five();
+    let mut dense = vec![vec![0.0; 15]; 15];
+    let mut put = |row: usize, col: usize, b: DMat3| {
+        for r in 0..3 {
+            for c in 0..3 {
+                dense[3 * row + r][3 * col + c] += b.col(c)[r];
+            }
+        }
+    };
+    for i in 0..5 {
+        put(i, i, diagonal_block(i));
+    }
+    put(0, 1, link_block(0));
+    put(1, 0, link_block(0).transpose());
+    put(1, 2, link_block(1));
+    put(2, 1, link_block(1).transpose());
+    for (row, column, s) in [(0, 3, 1.0), (4, 2, 2.0), (1, 1, 3.0), (0, 3, 4.0)] {
+        m.add_pair_block(row as u32, column as u32, pair_block(s));
+        put(row, column, pair_block(s));
+        if row != column {
+            put(column, row, pair_block(s).transpose());
+        }
+    }
+    let x: Vec<DVec3> = (0..5)
+        .map(|i| dvec3(1.0 + i as f64, 2.0 - 0.5 * i as f64, 0.25 * (i * i) as f64))
+        .collect();
+    let mut out = vec![DVec3::ZERO; 5];
+    m.multiply(&x, &mut out);
+    let flat: Vec<f64> = x.iter().flat_map(|v| [v.x, v.y, v.z]).collect();
+    let want: Vec<f64> = (0..15)
+        .map(|row| (0..15).map(|k| dense[row][k] * flat[k]).sum())
+        .collect();
+    let scale = want.iter().fold(0.0_f64, |a, b| a.max(b.abs()));
+    for row in 0..15 {
+        assert!(
+            (out[row / 3][row % 3] - want[row]).abs() <= 1e-12 * scale,
+            "row {row}"
+        );
+    }
+}
+
+#[test]
+fn pair_blocks_off_the_diagonal_leave_the_preconditioner_unchanged() {
+    // Pass: the preconditioner of a matrix with the off-diagonal pair blocks (0, 3) and (4, 2)
+    // applied to one vector gives bit-equal results to the one of the same matrix without them.
+    let mut without = five();
+    without.add_pair_block(1, 1, pair_block(3.0));
+    let mut with = five();
+    with.add_pair_block(1, 1, pair_block(3.0));
+    with.add_pair_block(0, 3, pair_block(1.0));
+    with.add_pair_block(4, 2, pair_block(2.0));
+    let r: Vec<DVec3> = (0..5)
+        .map(|i| dvec3(1.0 + i as f64, 2.0 - 0.5 * i as f64, 0.25 * (i * i) as f64))
+        .collect();
+    let mut z_without = vec![DVec3::ZERO; 5];
+    let mut z_with = vec![DVec3::ZERO; 5];
+    SymmetricGaussSeidel::new(&without).apply(&r, &mut z_without);
+    SymmetricGaussSeidel::new(&with).apply(&r, &mut z_with);
+    assert_eq!(vector_bits(&z_without), vector_bits(&z_with));
+}
+
+#[test]
+fn block_reads_a_stored_pair_both_ways_and_zero_outside() {
+    // Pass: block(1, 0) is the transpose of block(0, 1), block(0, 4) is zero, find(0, 4) is None and
+    // block(2, 2) is the diagonal block.
+    let m = five();
+    assert_eq!(m.block(0, 1), link_block(0));
+    assert_eq!(m.block(1, 0), m.block(0, 1).transpose());
+    assert_eq!(m.block(0, 4), DMat3::ZERO);
+    assert!(m.pattern.find(0, 4).is_none());
+    assert_eq!(m.block(2, 2), diagonal_block(2));
+}

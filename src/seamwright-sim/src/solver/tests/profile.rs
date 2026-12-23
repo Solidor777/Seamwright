@@ -59,10 +59,11 @@ fn a_solver_step_records_its_parts() {
     assert_eq!(lines[1], "  solver.step sim 5");
     assert_eq!(lines[2], "    predict sim 5");
     assert_eq!(lines[3], "      contact.detect sim 5");
-    assert_eq!(lines[4], format!("    newton sim {newton}"));
-    assert_eq!(lines[5], format!("      contact.search sim {newton}"));
-    assert_eq!(lines[6], format!("      contact.pairs sim {newton}"));
-    assert_eq!(lines[7], format!("      assemble sim {newton}"));
+    assert_eq!(lines[4], "      contact.sweep sim 5");
+    assert_eq!(lines[5], format!("    newton sim {newton}"));
+    assert_eq!(lines[6], format!("      contact.search sim {newton}"));
+    assert_eq!(lines[7], format!("      contact.pairs sim {newton}"));
+    assert_eq!(lines[8], format!("      assemble sim {newton}"));
     assert_eq!(
         starting(&lines, "        assemble."),
         [
@@ -71,6 +72,7 @@ fn a_solver_step_records_its_parts() {
             format!("        assemble.pins sim {newton}"),
             format!("        assemble.membrane sim {newton}"),
             format!("        assemble.bending sim {newton}"),
+            format!("        assemble.pairs sim {newton}"),
         ]
     );
     assert_eq!(
@@ -92,6 +94,34 @@ fn a_solver_step_records_its_parts() {
             format!("          membrane.compute sim {newton}"),
             format!("          membrane.add sim {newton}"),
         ]
+    );
+    // The swept check of each Newton move comes right after the solve and its parts, before the
+    // line search.
+    assert_eq!(
+        starting(&lines, "      contact.sweep"),
+        [
+            "      contact.sweep sim 5".to_owned(),
+            format!("      contact.sweep sim {newton}")
+        ]
+    );
+    let solve = lines
+        .iter()
+        .position(|l| l.starts_with("      linear.solve"));
+    let sweep = lines
+        .iter()
+        .rposition(|l| l.starts_with("      contact.sweep"));
+    let search = lines
+        .iter()
+        .position(|l| l.starts_with("      line_search"));
+    let (Some(solve), Some(sweep), Some(search)) = (solve, sweep, search) else {
+        panic!("a scope is missing: {lines:?}");
+    };
+    assert!(solve < sweep && sweep + 1 == search, "{lines:?}");
+    assert!(
+        lines[solve + 1..sweep]
+            .iter()
+            .all(|l| l.starts_with("        ")),
+        "{lines:?}"
     );
     assert_eq!(
         starting(&lines, "      line_search"),

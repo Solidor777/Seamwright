@@ -9,13 +9,18 @@
 //! Graphics 43, 6). Elements that share a vertex, or that lie within the collision thickness of
 //! each other in the flat pattern of one piece, are excluded: they touch in the rest shape.
 
-use glam::DVec3;
+use glam::{DMat3, DVec3};
 
+mod accd;
+pub(crate) mod barrier;
+mod cubic;
 mod distance;
 mod grid;
 mod proximity;
 mod search;
 
+use crate::linear::BlockMatrix;
+use barrier::{compute_edge_gradient, compute_edge_hessian};
 use distance::{
     edge_edge_distance_coeff_unclassified, point_edge_distance_coeff_unclassified,
     point_triangle_distance_coeff_unclassified,
@@ -23,6 +28,23 @@ use distance::{
 
 #[cfg(test)]
 mod tests;
+
+/// The floor added to the swept check's offset, metres: the check stops pairs short of the
+/// barrier's offset plus this floor, so rounding in the distance of nearly parallel edges does not
+/// carry a pair to the offset. The reference's swept check has no floor of its own.
+pub(crate) const GAP_FLOOR_M: f64 = 1.0e-8;
+
+/// How far past a whole move the swept check looks, in units of the move; a move is then cut to
+/// the time of impact over this value. The reference's default `line_search_max_t` is 1.25.
+pub(crate) const LOOK_AHEAD: f64 = 1.25;
+
+/// The share of a pair's starting gap above the offset that the swept check leaves,
+/// dimensionless. The reference's default `ccd_reduction` is 0.01.
+pub(crate) const GAP_REDUCTION: f64 = 0.01;
+
+/// The most advances the swept check makes for one pair. The reference's default
+/// `ccd_max_iter` is 4096.
+pub(crate) const SWEEP_MAX_ITERATIONS: usize = 4096;
 
 /// A pair of elements that may touch. The gap vector is the sum over the first `count` entries of
 /// `weights[k]` times the position of `vertices[k]`, with the signs of the pair's kind: point and
@@ -48,6 +70,58 @@ impl ContactPair {
             gap += x[self.vertices[k] as usize] * self.weights[k];
         }
         gap
+    }
+}
+
+/// A pair that feels the barrier in the current Newton iteration, with the stiffness worked out for
+/// it in that iteration.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ActivePair {
+    /// The pair.
+    pub(crate) pair: ContactPair,
+    /// The stiffness of the barrier, newtons per metre; held while the iteration's line search runs.
+    pub(crate) stiffness: f64,
+}
+
+impl ActivePair {
+    /// The barrier energy of the pair at positions `x` (metres), joules: multiplicity times
+    /// stiffness times the cubic energy of the gap above `offset_m`, for a barrier of width
+    /// `ghat_m`.
+    pub(crate) fn energy(&self, x: &[DVec3], offset_m: f64, ghat_m: f64) -> f64 {
+        let gap = self.pair.gap(x).length() - offset_m;
+        self.pair.multiplicity * self.stiffness * cubic::energy(gap, ghat_m)
+    }
+
+    /// Adds the pair's gradient (newtons) to `gradient` and its Hessian (newtons per metre) to
+    /// `matrix`, at positions `x` (metres). The gap vector is the weighted sum of the pair's
+    /// vertices, so vertex k takes `weights[k]` times the gradient with respect to the gap vector
+    /// and the block (k, l) takes `weights[k] * weights[l]` times the Hessian with respect to it,
+    /// each times multiplicity and stiffness. A block on the diagonal joins the diagonal and each
+    /// off-diagonal pair is added once, for k < l.
+    pub(crate) fn add_terms(
+        &self,
+        x: &[DVec3],
+        offset_m: f64,
+        ghat_m: f64,
+        gradient: &mut [DVec3],
+        matrix: &mut BlockMatrix,
+    ) {
+        let e = self.pair.gap(x);
+        let scale = self.pair.multiplicity * self.stiffness;
+        let slope = compute_edge_gradient(e, offset_m, ghat_m) * scale;
+        let curve: DMat3 = compute_edge_hessian(e, offset_m, ghat_m) * scale;
+        let count = self.pair.count.min(4);
+        for k in 0..count {
+            let (vertex, weight) = (self.pair.vertices[k], self.pair.weights[k]);
+            gradient[vertex as usize] += weight * slope;
+            for l in k..count {
+                matrix.add_pair_block(
+                    vertex,
+                    self.pair.vertices[l],
+                    curve * (weight * self.pair.weights[l]),
+                );
+            }
+        }
     }
 }
 

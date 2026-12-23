@@ -465,8 +465,8 @@ fn clicking_a_pin_with_the_pin_tool_selects_it() {
     }
 }
 
-/// A pin to cloth is drawn as a marker one cloth thickness off the front of the cloth it pulls
-/// to, joined by a line to the vertex it holds.
+/// A pin to cloth is drawn as a marker one cloth thickness off the cloth it pulls to, on the side
+/// of the vertex it holds, joined by a line to that vertex.
 #[test]
 fn a_pin_is_drawn_at_its_place_joined_to_its_spot() {
     let mut shell = pin_shell();

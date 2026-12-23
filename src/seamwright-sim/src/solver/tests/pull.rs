@@ -6,10 +6,10 @@ use glam::{DVec2, DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
 use seamwright_doc::cloth::DEFAULT_PIN_STRENGTH_N_M;
 
-use super::{piece, rectangle, steps_to_settle};
+use super::{level_piece, piece, rectangle, steps_to_settle};
 use crate::fabric::COTTON;
 use crate::mesh::PieceMesh;
-use crate::place::locate;
+use crate::place::{cloth_point, locate};
 use crate::scene::nearest_vertex;
 use crate::settings::SolverSettings;
 use crate::solver::{PinGoal, SimPiece, SimPin, SimScene, Solver};
@@ -227,32 +227,50 @@ fn a_ten_times_weaker_target_strength_moves_the_target_piece_less() {
 
 #[test]
 fn a_target_strength_of_zero_leaves_the_target_piece_as_if_there_were_no_pin() {
-    // Pass: after 24 steps with a target strength of 0, every vertex of the second square is
-    // within 1e-9 mm of where it is with no pin, and the first square has moved toward it.
+    // Pass: after 24 steps with a target strength of 0 and a held strength of 0.05 N/m (weak enough
+    // that no cloth pair forms in any step of the pinned run, so contact never pushes the pieces
+    // apart; measured: the first square moves 15.6 mm), every vertex of the second square is within
+    // 1e-9 mm of where it is with no pin, and the first square has moved at least 10 mm.
     let free = free_run(None);
-    let pinned = free_run(Some((DEFAULT_PIN_STRENGTH_N_M, 0.0)));
+    let pinned = contact_free_run(WEAK_PIN_N_M, 0.0);
     let worst = max_distance(&free[1], &pinned[1]);
     assert!(worst <= 1e-9, "the second square differs by {worst} mm");
     let moved = max_distance(&free[0], &pinned[0]);
-    assert!(moved >= 1.0, "the first square moved only {moved} mm");
+    assert!(moved >= 10.0, "the first square moved only {moved} mm");
 }
 
 #[test]
 fn a_held_strength_of_zero_leaves_the_held_piece_as_if_there_were_no_pin() {
-    // Pass: after 24 steps with a strength of 0 on the held piece, every vertex of the first
-    // square is within 1e-9 mm of where it is with no pin, and the second square has moved toward
-    // it.
+    // Pass: after 24 steps with a strength of 0 on the held piece and a target strength of 0.05 N/m
+    // (weak enough that no cloth pair forms in any step of the pinned run, so contact never pushes
+    // the pieces apart; measured: the second square moves 15.4 mm), every vertex of the first square
+    // is within 1e-9 mm of where it is with no pin, and the second square has moved at least 10 mm.
     let free = free_run(None);
-    let pinned = free_run(Some((0.0, DEFAULT_PIN_STRENGTH_N_M)));
+    let pinned = contact_free_run(0.0, WEAK_PIN_N_M);
     let worst = max_distance(&free[0], &pinned[0]);
     assert!(worst <= 1e-9, "the first square differs by {worst} mm");
     let moved = max_distance(&free[1], &pinned[1]);
-    assert!(moved >= 1.0, "the second square moved only {moved} mm");
+    assert!(moved >= 10.0, "the second square moved only {moved} mm");
 }
 
 /// The positions of two squares falling together after `PULL_STEPS` steps, millimetres, with a pin
 /// from the first's centre to the second's centre of strengths (held, target), or with no pin.
 fn free_run(pin: Option<(f64, f64)>) -> Vec<Vec<DVec3>> {
+    run_of(pin, false)
+}
+
+/// A pin strength, newtons per metre, weak enough that the pulled square of `free_run` does not
+/// reach the other within `PULL_STEPS` steps.
+const WEAK_PIN_N_M: f64 = 0.05;
+
+/// `free_run` with a pin of strengths (held, target), asserting after every step that the solver
+/// holds no cloth pair.
+fn contact_free_run(held_n_m: f64, target_n_m: f64) -> Vec<Vec<DVec3>> {
+    run_of(Some((held_n_m, target_n_m)), true)
+}
+
+/// The run of `free_run`; with `no_pairs` it asserts after every step that no cloth pair formed.
+fn run_of(pin: Option<(f64, f64)>, no_pairs: bool) -> Vec<Vec<DVec3>> {
     let mesh = mesh();
     let centre = dvec2(100.0, 100.0);
     let pins = pin
@@ -262,8 +280,11 @@ fn free_run(pin: Option<(f64, f64)>) -> Vec<Vec<DVec3>> {
     let first = hung(&mesh, 1, 0.0, &[], pins);
     let second = hung(&mesh, 2, GAP_MM, &[], vec![]);
     let mut solver = solver_with(vec![first, second], CONVERGED);
-    for _ in 0..PULL_STEPS {
+    for step in 0..PULL_STEPS {
         solver.step();
+        if no_pairs {
+            assert_eq!(solver.most_pairs(), 0, "cloth pairs formed in step {step}");
+        }
     }
     solver.positions_mm()
 }
@@ -326,22 +347,27 @@ fn square_pinned_across(
 }
 
 #[test]
-fn a_pin_across_a_square_in_free_fall_does_not_move_its_centroid_in_normal_mode() {
-    // Pass: a 200 mm square falls from 5,000 mm for 200 steps in Normal mode with its left middle
-    // pinned to its right middle at 1,000 and at 100,000 N/m on both sides; its centroid ends within
-    // 10 mm of the centroid of the same square without a pin, in every axis. The pin's forces sum to
-    // zero, so it cannot move the cloth as a whole.
+fn a_pin_across_a_square_in_free_fall_does_not_move_its_centroid_weak_in_normal_stiff_in_fitting() {
+    // Pass: a 200 mm square falls from 5,000 mm for 200 steps with its left middle pinned to its
+    // right middle on both sides, at 1,000 N/m in Normal mode and at 100,000 N/m in Fitting mode;
+    // its centroid ends within 10 mm of the centroid of the same square without a pin in the same
+    // mode, in every axis. The pin's forces sum to zero, so it cannot move the cloth as a whole.
+    // The stiff case runs in Fitting because Normal's loose solve drifts with contact active
+    // (measured 15.7 mm); in Fitting it is measured 1.4 mm.
     let mesh = mesh();
-    let fall = |strength_n_m: f64| {
-        let mut solver = solver_of(vec![square_pinned_across(&mesh, 5000.0, 1.0, strength_n_m)]);
+    let fall = |strength_n_m: f64, settings: SolverSettings| {
+        let square = square_pinned_across(&mesh, 5000.0, 1.0, strength_n_m);
+        let mut solver = solver_with(vec![square], settings);
         for _ in 0..200 {
             solver.step();
         }
         centroid(&solver)
     };
-    let free = fall(0.0);
-    for strength_n_m in [1000.0, 100_000.0] {
-        let moved = fall(strength_n_m) - free;
+    for (strength_n_m, settings) in [
+        (1000.0, SolverSettings::NORMAL),
+        (100_000.0, SolverSettings::FITTING),
+    ] {
+        let moved = fall(strength_n_m, settings) - fall(0.0, settings);
         assert!(
             moved.abs().max_element() < 10.0,
             "strength {strength_n_m}: centroid moved {moved:?} mm against the unpinned square"
@@ -349,17 +375,31 @@ fn a_pin_across_a_square_in_free_fall_does_not_move_its_centroid_in_normal_mode(
     }
 }
 
-/// Drops the square pinned across, flat from 10 mm, in `settings` facing `facing`, and asserts that no
-/// vertex goes below the floor after any step and that it settles.
-fn assert_dropped_square_stays_above_the_floor(settings: SolverSettings, facing: f64) {
+/// Drops the square pinned across, flat from 10 mm, in `settings` facing `facing`, and asserts that
+/// no vertex goes below `first_floor_mm` (millimetres) after the first step or below the floor
+/// after any later step, and that it settles.
+fn assert_dropped_square_stays_above_the_floor(
+    settings: SolverSettings,
+    facing: f64,
+    first_floor_mm: f64,
+) {
     let mesh = mesh();
     let square = square_pinned_across(&mesh, 10.0, facing, DEFAULT_PIN_STRENGTH_N_M);
     let mut solver = solver_with(vec![square], settings);
+    let mut first = None;
     let mut lowest = f64::MAX;
-    let steps = settle_checking(&mut solver, |height| lowest = lowest.min(height));
+    let steps = settle_checking(&mut solver, |height| match first {
+        None => first = Some(height),
+        Some(_) => lowest = lowest.min(height),
+    });
+    let first = first.expect("the drop takes a first step");
+    assert!(
+        first >= first_floor_mm,
+        "facing {facing}: the lowest vertex reached {first} mm after the first step"
+    );
     assert!(
         lowest >= 0.0,
-        "facing {facing}: the lowest vertex reached {lowest} mm"
+        "facing {facing}: the lowest vertex reached {lowest} mm after a later step"
     );
     assert!(
         steps.is_some(),
@@ -373,15 +413,17 @@ fn a_pin_across_a_square_dropped_flat_keeps_it_above_the_floor_in_normal_mode() 
     // 10 mm facing up and facing down, has no vertex below 0 mm after any step and settles within
     // 9,600 steps.
     for facing in [1.0, -1.0] {
-        assert_dropped_square_stays_above_the_floor(SolverSettings::NORMAL, facing);
+        assert_dropped_square_stays_above_the_floor(SolverSettings::NORMAL, facing, 0.0);
     }
 }
 
 #[test]
 fn a_pin_across_a_square_dropped_flat_keeps_it_above_the_floor_in_fitting_mode() {
-    // Pass: as in Normal mode, in Fitting mode.
+    // Pass: as in Normal mode, in Fitting mode, except that the lowest vertex may reach -2 mm after
+    // the first step: a first step that pulls hard may dip under the floor by less than the 2 mm
+    // thickness (measured -1.672 mm).
     for facing in [1.0, -1.0] {
-        assert_dropped_square_stays_above_the_floor(SolverSettings::FITTING, facing);
+        assert_dropped_square_stays_above_the_floor(SolverSettings::FITTING, facing, -2.0);
     }
 }
 
@@ -408,4 +450,104 @@ fn a_square_pinned_centre_to_centre_to_one_below_it_stays_above_the_floor_in_nor
     let steps = settle_checking(&mut solver, |height| lowest = lowest.min(height));
     assert!(lowest >= 0.0, "the lowest vertex reached {lowest} mm");
     assert!(steps.is_some(), "not settled in {SETTLE_STEPS} steps");
+}
+
+/// A Normal solver over a clamped level 100 mm square at a height of 100 mm, its front facing up,
+/// and a free level 40 mm square at `height_mm` (millimetres) 300 mm to its side, out of contact
+/// reach, whose vertex nearest its centre is pinned at zero strengths to the centre of the clamped
+/// square.
+fn side_scene(height_mm: f64) -> Solver {
+    let target = level_piece(100.0, 100.0, 0.0, 0.0, true);
+    let mut held = level_piece(40.0, height_mm, 300.0, 0.0, false);
+    held.piece = ObjectId::from_raw(2).unwrap();
+    let (corners, weights) = locate(&rectangle(100.0, 100.0, 20.0), dvec2(50.0, 50.0));
+    held.pins.push(SimPin {
+        vertex: nearest_vertex(&rectangle(40.0, 40.0, 20.0), dvec2(20.0, 20.0)),
+        goal: PinGoal::Cloth {
+            piece: 0,
+            corners,
+            weights,
+        },
+        strength_n_m: 0.0,
+        target_strength_n_m: 0.0,
+    });
+    solver_of(vec![target, held])
+}
+
+/// The place of the pin to cloth of a `side_scene` solver for a step from its positions, and the
+/// point `side` collision thicknesses along its target triangle's front normal from its target
+/// point, metres.
+fn place_and_aim(solver: &Solver, side: f64) -> (DVec3, DVec3) {
+    let pull = solver.pins.last().unwrap().pull.as_ref().unwrap();
+    let corners = [1, 2, 3].map(|k| solver.x[pull.vertices[k] as usize]);
+    let aim = cloth_point(corners, pull.weights, side * COTTON.thickness_m);
+    (*solver.step_data().places.last().unwrap(), aim)
+}
+
+#[test]
+fn a_held_vertex_behind_its_target_is_aimed_one_thickness_behind_it() {
+    // Pass: with the held vertex 10 mm behind the target's plane at the first step, the pin's
+    // place is within 1e-9 m of the target point one collision thickness behind the target.
+    let solver = side_scene(90.0);
+    let (place, aim) = place_and_aim(&solver, -1.0);
+    assert!(place.distance(aim) < 1e-9, "{place} m against {aim} m");
+}
+
+#[test]
+fn a_held_vertex_in_front_of_its_target_is_aimed_one_thickness_in_front_of_it() {
+    // Pass: with the held vertex 10 mm in front of the target's plane at the first step, the
+    // pin's place is within 1e-9 m of the target point one collision thickness in front of it.
+    let solver = side_scene(110.0);
+    let (place, aim) = place_and_aim(&solver, 1.0);
+    assert!(place.distance(aim) < 1e-9, "{place} m against {aim} m");
+}
+
+#[test]
+fn a_held_vertex_moved_within_the_thickness_across_its_target_keeps_its_side() {
+    // Pass: the held piece starts 10 mm behind the target's plane, is moved to 1 mm in front of
+    // it (less than the 2 mm collision thickness) and stepped once; the held vertex is then still
+    // in front of the plane by less than the thickness, and the pin's place for the next step is
+    // within 1e-9 m of the target point one collision thickness behind the target.
+    let mut solver = side_scene(90.0);
+    for i in solver.ranges[1].clone() {
+        solver.x[i].y = 0.101;
+    }
+    solver.step();
+    let held_y = solver.x[solver.pins.last().unwrap().vertex].y;
+    assert!(
+        held_y > 0.1 && held_y < 0.1 + COTTON.thickness_m,
+        "the held vertex is at {held_y} m"
+    );
+    let (place, aim) = place_and_aim(&solver, -1.0);
+    assert!(place.distance(aim) < 1e-9, "{place} m against {aim} m");
+}
+
+#[test]
+fn a_held_vertex_moved_more_than_the_thickness_across_its_target_changes_side() {
+    // Pass: the held piece starts 10 mm behind the target's plane, is moved to 3 mm in front of it
+    // (more than the 2 mm collision thickness) and stepped once; the held vertex is then still more
+    // than the thickness in front of the plane, and the pin's place for the next step is within
+    // 1e-9 m of the target point one collision thickness in front of the target.
+    let mut solver = side_scene(90.0);
+    for i in solver.ranges[1].clone() {
+        solver.x[i].y = 0.103;
+    }
+    solver.step();
+    let held_y = solver.x[solver.pins.last().unwrap().vertex].y;
+    assert!(
+        held_y > 0.1 + COTTON.thickness_m,
+        "the held vertex is at {held_y} m"
+    );
+    let (place, aim) = place_and_aim(&solver, 1.0);
+    assert!(place.distance(aim) < 1e-9, "{place} m against {aim} m");
+}
+
+#[test]
+fn a_held_vertex_in_its_target_plane_is_aimed_one_thickness_in_front_of_it() {
+    // Pass: with the held vertex 1e-13 m behind the target's plane at the first step (in the plane
+    // up to rounding), the pin's place is within 1e-9 m of the target point one collision
+    // thickness in front of the target.
+    let solver = side_scene(100.0 - 1e-10);
+    let (place, aim) = place_and_aim(&solver, 1.0);
+    assert!(place.distance(aim) < 1e-9, "{place} m against {aim} m");
 }

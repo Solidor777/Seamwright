@@ -3,14 +3,13 @@
 
 use glam::DVec2;
 use seamwright_doc::Document;
-use seamwright_doc::cloth::{ClothKinds, PinView};
 use seamwright_doc::scene::solid_of;
 
 use crate::cloth::PieceCloth;
 use crate::fabric::COTTON;
 use crate::mesh::PieceMesh;
-use crate::place::resolve;
-use crate::solver::{SimPiece, SimPin, SimScene};
+use crate::place::resolve_pins;
+use crate::solver::{SimPiece, SimScene};
 
 #[cfg(test)]
 mod tests;
@@ -63,15 +62,7 @@ pub fn nearest_vertex(mesh: &PieceMesh, anchor: DVec2) -> u32 {
 pub fn sim_scene(document: &Document, cloths: &[PieceCloth]) -> SimScene {
     seamwright_prof::scope!(crate::prof::SIM, "sim.scene");
     let thickness_mm = COTTON.thickness_m * 1000.0;
-    let mut pins: Vec<Vec<SimPin>> = vec![Vec::new(); cloths.len()];
-    for object in document.objects_of_kind(&ClothKinds::new().pin) {
-        let Ok(view) = PinView::read(object) else {
-            continue;
-        };
-        if let Some((held, pin)) = resolve(&view, document, cloths, thickness_mm) {
-            pins[held].push(pin);
-        }
-    }
+    let pins = resolve_pins(document, cloths, thickness_mm);
     let pieces = cloths
         .iter()
         .zip(pins)
@@ -80,7 +71,7 @@ pub fn sim_scene(document: &Document, cloths: &[PieceCloth]) -> SimScene {
             rest: cloth.mesh.vertices.clone(),
             triangles: cloth.mesh.triangles.clone(),
             positions: cloth.positions.clone(),
-            pins,
+            pins: pins.into_iter().map(|(_, pin)| pin).collect(),
         })
         .collect();
     SimScene {

@@ -229,10 +229,10 @@ fn assembly_matches_the_element_loop() {
     // Pass: the gradient and every block of the Newton matrix of the oracle scene, at deformed
     // positions, equal bit for bit those of the plain loop over elements.
     let mut solver = oracle_scene();
-    let data = solver.step_data();
+    let mut data = solver.step_data();
     let x = deformed(&data);
     let (want_gradient, want_matrix) = assemble_oracle(&solver, &x, &data);
-    let (gradient, matrix) = solver.assemble(&x, &data);
+    let (gradient, matrix) = solver.assemble(&x, &mut data);
     assert_eq!(vector_bits(&gradient), vector_bits(&want_gradient));
     assert_eq!(matrix.entry_bits(), want_matrix.entry_bits());
 }
@@ -243,10 +243,10 @@ fn assembly_matches_the_element_loop_when_a_degenerate_triangle_is_dropped() {
     // membrane and one list of block positions, and the assembly equals the plain loop bit for
     // bit.
     let mut solver = degenerate_scene();
-    let data = solver.step_data();
+    let mut data = solver.step_data();
     let x = deformed(&data);
     let (want_gradient, want_matrix) = assemble_oracle(&solver, &x, &data);
-    let (gradient, matrix) = solver.assemble(&x, &data);
+    let (gradient, matrix) = solver.assemble(&x, &mut data);
     assert_eq!(solver.membranes.len(), 1);
     assert_eq!(solver.membrane_slots.len(), 1);
     assert_eq!(vector_bits(&gradient), vector_bits(&want_gradient));
@@ -266,8 +266,8 @@ fn assembly_gives_the_bits_of_the_element_loop_in_pools_of_one_two_and_seven_thr
     };
     let runs = in_pools(|| {
         let mut solver = wide_scene();
-        let data = solver.step_data();
-        let (gradient, matrix) = solver.assemble(&deformed(&data), &data);
+        let mut data = solver.step_data();
+        let (gradient, matrix) = solver.assemble(&deformed(&data), &mut data);
         (vector_bits(&gradient), matrix.entry_bits())
     });
     assert!(runs.iter().all(|run| *run == want));

@@ -279,8 +279,15 @@ fn a_spot_pinned_to_its_own_piece_settles() {
         "not settled in 4800 steps"
     );
     let now = &solver.positions_mm()[0];
+    let side = solver
+        .pins
+        .iter()
+        .find_map(|pin| pin.pull.as_ref())
+        .unwrap()
+        .side;
     let target = goal_place(
         &goal,
+        side,
         1.0,
         |_, v| now[v as usize],
         COTTON.thickness_m * 1000.0,

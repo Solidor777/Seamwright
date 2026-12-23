@@ -103,27 +103,35 @@ impl BlockPattern {
         self.upper_start[row]..self.upper_start[row + 1]
     }
 
-    /// The position of the block at block row `row` and block column `column`. Panics when the
+    /// The position of the block at block row `row` and block column `column`; none when the
     /// off-diagonal pair is not in the pattern.
-    pub(crate) fn slot(&self, row: u32, column: u32) -> BlockSlot {
+    pub(crate) fn find(&self, row: u32, column: u32) -> Option<BlockSlot> {
         if row == column {
-            return BlockSlot::Diagonal(row);
+            return Some(BlockSlot::Diagonal(row));
         }
         let index = self
             .pairs
             .binary_search(&(row.min(column), row.max(column)))
-            .expect("the off-diagonal pair is declared when the matrix is built");
-        if row < column {
+            .ok()?;
+        Some(if row < column {
             BlockSlot::Upper(index)
         } else {
             BlockSlot::Lower(index)
-        }
+        })
+    }
+
+    /// The position of the block at block row `row` and block column `column`. Panics when the
+    /// off-diagonal pair is not in the pattern.
+    pub(crate) fn slot(&self, row: u32, column: u32) -> BlockSlot {
+        self.find(row, column)
+            .expect("the off-diagonal pair is declared when the matrix is built")
     }
 }
 
 /// A symmetric matrix of 3 by 3 blocks with one block row per vertex. The diagonal blocks are
 /// dense; an off-diagonal block is stored once, for the pair with the smaller index first, and
-/// its transpose is implied.
+/// its transpose is implied. Blocks at pairs outside the pattern go into a list kept beside it
+/// (`add_pair_block`).
 pub(crate) struct BlockMatrix {
     /// Where the blocks sit.
     pattern: Arc<BlockPattern>,
@@ -131,6 +139,9 @@ pub(crate) struct BlockMatrix {
     diagonal: Vec<DMat3>,
     /// The block of each pair of the pattern, at the pair's row and column.
     blocks: Vec<DMat3>,
+    /// The blocks added at pairs outside the pattern, in the order added: row, column and the block
+    /// at that row and column, whose transpose is implied at the mirrored position.
+    pair_blocks: Vec<(u32, u32, DMat3)>,
 }
 
 impl BlockMatrix {
@@ -140,6 +151,7 @@ impl BlockMatrix {
             pattern: Arc::clone(pattern),
             diagonal: vec![DMat3::ZERO; pattern.vertices],
             blocks: vec![DMat3::ZERO; pattern.pairs.len()],
+            pair_blocks: Vec::new(),
         }
     }
 
@@ -166,10 +178,35 @@ impl BlockMatrix {
         }
     }
 
+    /// The block at block row `row` and block column `column`: the diagonal block when they are
+    /// equal, the stored block (transposed when stored the other way round) when the pair is in the
+    /// pattern, and zero otherwise. The blocks of `add_pair_block` are not read.
+    pub(crate) fn block(&self, row: u32, column: u32) -> DMat3 {
+        match self.pattern.find(row, column) {
+            Some(BlockSlot::Diagonal(row)) => self.diagonal[row as usize],
+            Some(BlockSlot::Upper(index)) => self.blocks[index],
+            Some(BlockSlot::Lower(index)) => self.blocks[index].transpose(),
+            None => DMat3::ZERO,
+        }
+    }
+
+    /// Adds `block` at block row `row` and block column `column`, whether or not the pair is in
+    /// the pattern; the mirrored block follows by symmetry. A block on the diagonal joins the
+    /// diagonal; any other is appended to the list that `multiply` applies after the pattern's
+    /// blocks. The pattern, and so the preconditioner's off-diagonal blocks, stay as they are.
+    pub(crate) fn add_pair_block(&mut self, row: u32, column: u32, block: DMat3) {
+        if row == column {
+            self.diagonal[row as usize] += block;
+        } else {
+            self.pair_blocks.push((row, column, block));
+        }
+    }
+
     /// Writes the product of the matrix and `x` into `out`, on the calling thread: each row's
     /// diagonal block, then each stored pair's block to its row and its transpose to its column.
     /// Pairs are sorted, so a row's sum takes its neighbours of smaller index and then those of
-    /// larger index, each by ascending column.
+    /// larger index, each by ascending column. The blocks of `add_pair_block` follow in the order
+    /// they were added.
     pub(crate) fn multiply(&self, x: &[DVec3], out: &mut [DVec3]) {
         for ((o, d), v) in out.iter_mut().zip(&self.diagonal).zip(x) {
             *o = *d * *v;
@@ -178,6 +215,11 @@ impl BlockMatrix {
             let (i, j) = (i as usize, j as usize);
             out[i] += *b * x[j];
             out[j] += b.transpose() * x[i];
+        }
+        for &(row, column, block) in &self.pair_blocks {
+            let (row, column) = (row as usize, column as usize);
+            out[row] += block * x[column];
+            out[column] += block.transpose() * x[row];
         }
     }
 

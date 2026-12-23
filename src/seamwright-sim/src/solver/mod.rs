@@ -26,8 +26,8 @@ use rayon::prelude::*;
 use seamwright_doc::ObjectId;
 use seamwright_geom::Solid;
 
-#[cfg(test)]
-use crate::cloth_contact::ClothContact;
+use crate::cloth_contact::barrier::compute_stiffness;
+use crate::cloth_contact::{ActivePair, ClothContact};
 use crate::contact::{
     Friction, Penalty, deepest_on_edge, deepest_on_triangle, gap, is_deepest_toward, penalty,
     penalty_against, target_against, targets,
@@ -35,7 +35,7 @@ use crate::contact::{
 use crate::energy::{ClothPull, Hinge, Membrane, PinSpring, hinges};
 use crate::fabric::Fabric;
 use crate::linear::{BlockMatrix, BlockPattern, BlockSlot, pcg, sorted_pairs};
-use crate::place::goal_place;
+use crate::place::{IN_PLANE_M, goal_place, held_side};
 use crate::prof::SIM;
 use crate::settings::SolverSettings;
 
@@ -74,6 +74,11 @@ const PULL_NORMAL_CONVERGED_M_S: f64 = 0.024;
 
 /// The Armijo sufficient-decrease constant of the line search, dimensionless.
 const ARMIJO: f64 = 1e-4;
+
+/// The most Newton iterations of a Fitting or Animation step while the iteration before found cloth
+/// pairs: the limit of a step with a cloth-to-cloth pin, which also closes gaps against stiff
+/// forces.
+const CONTACT_MAX_NEWTON_ITERATIONS: usize = 40;
 
 /// The most times the line search halves its step.
 const MAX_HALVINGS: usize = 12;
@@ -128,7 +133,7 @@ pub struct SimPin {
 pub enum PinGoal {
     /// A world point, millimetres, before the floor raise.
     Point(DVec3),
-    /// A point of another piece's cloth, one collision thickness off its front.
+    /// A point of another piece's cloth, one collision thickness off it on the held vertex's side.
     Cloth {
         /// The index of the target piece in the scene.
         piece: usize,
@@ -190,6 +195,9 @@ struct StepData {
     start: Vec<DVec3>,
     /// The inertial prediction xn + h vn, metres.
     predicted: Vec<DVec3>,
+    /// The first Newton iterate: the prediction, or the start positions moved toward it by the
+    /// share the swept check allows, metres.
+    first: Vec<DVec3>,
     /// The penalty target distance of each vertex against each solid and then the floor, metres.
     targets: Vec<Vec<f64>>,
     /// The lagged friction terms of each vertex.
@@ -200,6 +208,10 @@ struct StepData {
     /// The contacts at points inside mesh edges and triangles, found again before each Newton
     /// iteration from that iteration's positions; empty at the start of a step.
     elements: Vec<ElementContact>,
+    /// The cloth-on-cloth pairs that feel the barrier, found again before each Newton iteration
+    /// from that iteration's positions, with the stiffness worked out in that iteration; empty at
+    /// the start of a step.
+    pairs: Vec<ActivePair>,
 }
 
 /// A contact against one solid at a point fixed in an edge (two vertices) or a triangle (three):
@@ -242,6 +254,68 @@ impl ElementContact {
             out.hessian += friction.hessian(p);
         }
         out
+    }
+}
+
+/// Sets the side of the target that each pin to cloth among `pins` aims its held vertex at, from
+/// the positions `x` (metres): chosen afresh when `keep` is false, else kept as `held_side` rules.
+fn choose_sides(pins: &mut [SolverPin], x: &[DVec3], thickness_m: f64, keep: bool) {
+    for pull in pins.iter_mut().filter_map(|pin| pin.pull.as_mut()) {
+        let [held, a, b, c] = pull.vertices.map(|v| x[v as usize]);
+        pull.side = held_side(
+            held,
+            [a, b, c],
+            pull.weights,
+            keep.then_some(pull.side),
+            thickness_m,
+            IN_PLANE_M,
+        );
+    }
+}
+
+/// Adds the Newton blocks of one membrane to `matrix`: for each corner of `triangle` in turn, its
+/// diagonal block from `terms`, then its blocks with the later corners through `slots`. The main
+/// assembly and the stiffness of the barrier both place membranes through this.
+fn add_membrane_blocks(
+    matrix: &mut BlockMatrix,
+    triangle: [u32; 3],
+    terms: &MembraneTerms,
+    slots: &[BlockSlot; 3],
+) {
+    for k in 0..3 {
+        matrix.add(triangle[k], triangle[k], terms.diagonal[k]);
+        for l in k + 1..3 {
+            matrix.add_at(slots[k + l - 1], terms.off_diagonal[k + l - 1]);
+        }
+    }
+}
+
+/// Adds the Newton blocks of one bending hinge to `matrix`: for each of its four vertices in turn,
+/// its diagonal block from `Hinge::hessian`, then its blocks with the later vertices through
+/// `slots`. The main assembly and the stiffness of the barrier both place hinges through this.
+fn add_hinge_blocks(matrix: &mut BlockMatrix, hinge: &Hinge, slots: &[BlockSlot; 6]) {
+    let q = hinge.hessian();
+    let mut slot = slots.iter();
+    for (i, row) in q.iter().enumerate() {
+        matrix.add(
+            hinge.vertices[i],
+            hinge.vertices[i],
+            DMat3::from_diagonal(DVec3::splat(row[i])),
+        );
+        for (j, slot) in (i + 1..4).zip(&mut slot) {
+            matrix.add_at(*slot, DMat3::from_diagonal(DVec3::splat(row[j])));
+        }
+    }
+}
+
+/// Adds the blocks of one pin to cloth's `ClothPull::hessian` at the positions `x` (metres) to
+/// `matrix`, in its order through `slots`. The main assembly and the stiffness of the barrier
+/// both place pins to cloth through this.
+fn add_pull_blocks(matrix: &mut BlockMatrix, pull: &ClothPull, x: &[DVec3], slots: &[BlockSlot]) {
+    let blocks = pull.hessian(x);
+    debug_assert_eq!(blocks.len(), slots.len());
+    for ((_, _, block), slot) in blocks.into_iter().zip(slots) {
+        matrix.add_at(*slot, block);
     }
 }
 
@@ -294,12 +368,18 @@ pub struct Solver {
     /// The three edges, as indices into `edges`, of each entry of `membranes`: (0, 1), (1, 2),
     /// (2, 0).
     triangle_edges: Vec<[u32; 3]>,
-    /// The pair search of cloth against cloth.
-    #[cfg(test)]
+    /// The pair search and the barrier distances of cloth against cloth.
     contact: ClothContact,
     /// The most pairs the search found in any Newton iteration of the last step.
     #[cfg(test)]
     most_pairs: usize,
+    /// The Newton iterations, since the solver was built, whose swept check allowed no move.
+    #[cfg(test)]
+    held_iterations: usize,
+    /// The Newton iterations, since the solver was built, whose swept check cut the move to a
+    /// share above 0 and below 1.
+    #[cfg(test)]
+    cut_iterations: usize,
 }
 
 /// The membrane terms of one triangle at one set of positions: what the triangle adds to the
@@ -432,6 +512,7 @@ impl Solver {
                             held_n_m: pin.strength_n_m,
                             target_n_m: pin.target_strength_n_m,
                             thickness_m: scene.fabric.thickness_m,
+                            side: 1.0,
                         })
                     }
                 };
@@ -479,6 +560,7 @@ impl Solver {
                 all_hinges.push(hinge);
             }
         }
+        choose_sides(&mut pins, &x, scene.fabric.thickness_m, false);
         let count = x.len();
         let mut edge_index = BTreeMap::new();
         let mut edges: Vec<[u32; 2]> = Vec::new();
@@ -525,7 +607,6 @@ impl Solver {
                     .collect()
             })
             .collect();
-        #[cfg(test)]
         let contact = {
             let rest = scene
                 .pieces
@@ -569,10 +650,13 @@ impl Solver {
             kinetic: 0.0,
             edges,
             triangle_edges,
-            #[cfg(test)]
             contact,
             #[cfg(test)]
             most_pairs: 0,
+            #[cfg(test)]
+            held_iterations: 0,
+            #[cfg(test)]
+            cut_iterations: 0,
         }
     }
 
@@ -730,6 +814,17 @@ impl Solver {
         self.calm_steps >= window
     }
 
+    /// The side of its target that each pin aims its held vertex at, 1 for the front and -1 for the
+    /// back, in the order the scene lists its pins (each piece in turn, its pins in order). The
+    /// sides are the ones the last step kept, or before the first step the ones chosen when the
+    /// solver was built. A pin to a point has 1, which its place does not read.
+    pub(crate) fn pin_sides(&self) -> Vec<f64> {
+        self.pins
+            .iter()
+            .map(|pin| pin.pull.as_ref().map_or(1.0, |pull| pull.side))
+            .collect()
+    }
+
     /// The time elapsed in the run, seconds.
     ///
     /// # Examples
@@ -754,11 +849,20 @@ impl Solver {
 
     /// Advances the run by the settings' time step.
     ///
-    /// Newton minimises the incremental potential: at most the settings' Newton iterations, each a
-    /// preconditioned conjugate gradient solve (stop at the settings' relative residual or iteration
-    /// limit) and a backtracking
-    /// line search (Armijo constant 1e-4, at most 12 halvings). The step ends when the largest vertex
-    /// update is below 1e-5 metres. Velocity is then (x - xn) / h.
+    /// Newton minimises the incremental potential, starting from the inertial prediction, or from
+    /// the share of the move to it that the swept check allows. Each iteration is a preconditioned
+    /// conjugate gradient solve (stop at the settings' relative residual or iteration limit), the
+    /// swept check of its move, and a backtracking line search (Armijo constant 1e-4, at most 12
+    /// halvings) that starts from the share the check allows. A share of 0 ends the step's Newton
+    /// loop with the positions unchanged. The loop runs at most the settings' Newton iterations, or
+    /// 40 in a scene with a cloth-to-cloth pin; while the iteration before found cloth pairs, it
+    /// runs up to 40 in settings other than Normal, and Normal keeps its own limit. The step ends
+    /// when the largest vertex update is below 1e-5 metres; after an iteration whose move the
+    /// swept check cut, when the longest vertex move of the full Newton direction is below 1e-5
+    /// metres; in a scene with a cloth-to-cloth pin, when the longest vertex move of the full
+    /// Newton direction is below 0.024 m/s times the time step in Normal and below 1e-5 metres in
+    /// the other settings.
+    /// Velocity is then (x - xn) / h.
     ///
     /// # Examples
     ///
@@ -781,8 +885,9 @@ impl Solver {
     pub fn step(&mut self) -> StepReport {
         seamwright_prof::scope!(SIM, "solver.step");
         let h = self.settings.time_step_s;
+        choose_sides(&mut self.pins, &self.x, self.fabric.thickness_m, true);
         let mut data = self.step_data();
-        let mut x = data.predicted.clone();
+        let mut x = data.first.clone();
         let mut newton_iterations = 0;
         let mut cg_iterations = 0;
         #[cfg(test)]
@@ -800,22 +905,37 @@ impl Solver {
         } else {
             UPDATE_TOLERANCE_M
         };
-        for _ in 0..newton_limit {
+        let contact_extends = self.settings != SolverSettings::NORMAL;
+        // `data.pairs` holds the pairs the iteration before found, so an iteration past the plain
+        // limit runs only while that iteration had cloth near cloth.
+        while newton_iterations < newton_limit
+            || (contact_extends
+                && !data.pairs.is_empty()
+                && newton_iterations < CONTACT_MAX_NEWTON_ITERATIONS)
+        {
             seamwright_prof::scope!(SIM, "newton");
             newton_iterations += 1;
             {
                 seamwright_prof::scope!(SIM, "contact.search");
                 data.elements = self.element_contacts(&x, &data.start);
             }
+            {
+                seamwright_prof::scope!(SIM, "contact.pairs");
+                data.pairs = self
+                    .contact
+                    .find_pairs(&x)
+                    .into_iter()
+                    .map(|pair| ActivePair {
+                        pair,
+                        stiffness: 0.0,
+                    })
+                    .collect();
+            }
             #[cfg(test)]
             {
-                let pairs = {
-                    seamwright_prof::scope!(SIM, "contact.pairs");
-                    self.contact.find_pairs(&x)
-                };
-                self.most_pairs = self.most_pairs.max(pairs.len());
+                self.most_pairs = self.most_pairs.max(data.pairs.len());
             }
-            let (gradient, matrix) = self.assemble(&x, &data);
+            let (gradient, matrix) = self.assemble(&x, &mut data);
             let rhs: Vec<DVec3> = gradient.iter().map(|g| -*g).collect();
             let mut dx = vec![DVec3::ZERO; x.len()];
             let report = pcg(
@@ -832,7 +952,28 @@ impl Solver {
                 );
             }
             cg_iterations += report.iterations;
-            let alpha = self.line_search(&x, &dx, &gradient, &data);
+            let fraction = {
+                seamwright_prof::scope!(SIM, "contact.sweep");
+                self.contact.sweep_fraction(&x, &dx)
+            };
+            if fraction == 0.0 {
+                tracing::debug!(
+                    pairs = data.pairs.len(),
+                    "the swept check allows no move, so the Newton loop ends"
+                );
+                #[cfg(test)]
+                {
+                    self.held_iterations += 1;
+                }
+                break;
+            }
+            #[cfg(test)]
+            {
+                if fraction < 1.0 {
+                    self.cut_iterations += 1;
+                }
+            }
+            let alpha = self.line_search(&x, &dx, &gradient, &data, fraction);
             let mut largest = 0.0_f64;
             let mut largest_direction = 0.0_f64;
             {
@@ -843,10 +984,14 @@ impl Solver {
                     largest_direction = largest_direction.max(d.length());
                 }
             }
-            // A step with a cloth pin ends on the full Newton direction, which a short line search
-            // step does not hide (Li et al. 2020, "Incremental Potential Contact", section 4.2).
+            // A step with a cloth pin, and an iteration whose move the swept check cut, end on the
+            // full Newton direction, which a short line search step or a cut move does not hide
+            // (Li et al. 2020, "Incremental Potential Contact", section 4.2). An uncut iteration of
+            // a scene with no cloth pin keeps the test on the move it made.
             let converged = if holds_pull {
                 largest_direction < converged_move_m
+            } else if fraction < 1.0 {
+                largest_direction < UPDATE_TOLERANCE_M
             } else {
                 largest < UPDATE_TOLERANCE_M
             };
@@ -881,8 +1026,29 @@ impl Solver {
         self.most_pairs
     }
 
+    /// The Newton iterations, since the solver was built, whose swept check allowed no move.
+    #[cfg(test)]
+    pub(crate) fn held_iterations(&self) -> usize {
+        self.held_iterations
+    }
+
+    /// The Newton iterations, since the solver was built, whose swept check cut the move to a
+    /// share above 0 and below 1.
+    #[cfg(test)]
+    pub(crate) fn cut_iterations(&self) -> usize {
+        self.cut_iterations
+    }
+
+    /// The number of mesh edges that pass through a triangle at the current positions, over the
+    /// (edge, triangle) pairs the pair rules do not exclude.
+    #[cfg(test)]
+    pub(crate) fn crossing_count(&self) -> usize {
+        self.contact.crossing_count(&self.x)
+    }
+
     /// The values of the step that starts at the current positions and velocities: the inertial
-    /// prediction, the contact targets, the lagged friction and the place of each pin.
+    /// prediction, the first Newton iterate, the contact targets, the lagged friction and the place
+    /// of each pin.
     fn step_data(&self) -> StepData {
         seamwright_prof::scope!(SIM, "predict");
         let h = self.settings.time_step_s;
@@ -898,6 +1064,23 @@ impl Solver {
                 .iter()
                 .map(|p| targets(&self.solids, *p, self.fabric.thickness_m))
                 .collect()
+        };
+        // Algorithm: the move from the start positions to the prediction is capped by the swept
+        // check like a Newton move (Li et al. 2020, "Incremental Potential Contact"); the iterate
+        // starts at the prediction itself, unchanged, when the check allows the whole move.
+        let first = {
+            seamwright_prof::scope!(SIM, "contact.sweep");
+            let moves: Vec<DVec3> = predicted.iter().zip(&start).map(|(p, s)| *p - *s).collect();
+            let fraction = self.contact.sweep_fraction(&start, &moves);
+            if fraction == 1.0 {
+                predicted.clone()
+            } else {
+                start
+                    .iter()
+                    .zip(&moves)
+                    .map(|(s, m)| *s + fraction * *m)
+                    .collect()
+            }
         };
         let friction = (0..self.x.len())
             .map(|i| {
@@ -917,6 +1100,7 @@ impl Solver {
             .map(|pin| {
                 goal_place(
                     &pin.goal,
+                    pin.pull.as_ref().map_or(1.0, |pull| pull.side),
                     M_PER_MM,
                     |piece, vertex| start[self.ranges[piece].start + vertex as usize],
                     self.fabric.thickness_m,
@@ -926,10 +1110,12 @@ impl Solver {
         StepData {
             start,
             predicted,
+            first,
             targets,
             friction,
             places,
             elements: Vec::new(),
+            pairs: Vec::new(),
         }
     }
 
@@ -1084,6 +1270,10 @@ impl Solver {
         for contact in &data.elements {
             energy += contact.terms(&self.solids, x).energy;
         }
+        let (offset_m, ghat_m) = (self.contact.closest_m(), self.contact.barrier_width_m());
+        for active in &data.pairs {
+            energy += active.energy(x, offset_m, ghat_m);
+        }
         for (pin, place) in self.pins.iter().zip(&data.places) {
             energy += match &pin.pull {
                 Some(pull) => pull.energy(x, &pull.step(*place, &data.start)),
@@ -1105,7 +1295,7 @@ impl Solver {
     /// The gradient (newtons) and the Newton matrix (newtons per metre) at `x`: the membrane
     /// blocks are projected positive semi-definite, the other terms are positive semi-definite
     /// as they stand.
-    fn assemble(&mut self, x: &[DVec3], data: &StepData) -> (Vec<DVec3>, BlockMatrix) {
+    fn assemble(&mut self, x: &[DVec3], data: &mut StepData) -> (Vec<DVec3>, BlockMatrix) {
         seamwright_prof::scope!(SIM, "assemble");
         let h = self.settings.time_step_s;
         let mut gradient = vec![DVec3::ZERO; x.len()];
@@ -1159,11 +1349,7 @@ impl Solver {
                 for (vertex, share) in pull.gradient(x, &pull.step(*place, &data.start)) {
                     gradient[vertex as usize] += share;
                 }
-                let blocks = pull.hessian(x);
-                debug_assert_eq!(blocks.len(), slots.len());
-                for ((_, _, block), slot) in blocks.into_iter().zip(slots) {
-                    matrix.add_at(*slot, block);
-                }
+                add_pull_blocks(&mut matrix, pull, x, slots);
             }
         }
         {
@@ -1190,30 +1376,46 @@ impl Solver {
                 {
                     for k in 0..3 {
                         gradient[triangle[k] as usize] += terms.gradient[k];
-                        matrix.add(triangle[k], triangle[k], terms.diagonal[k]);
-                        for l in k + 1..3 {
-                            matrix.add_at(slots[k + l - 1], terms.off_diagonal[k + l - 1]);
-                        }
                     }
+                    add_membrane_blocks(&mut matrix, *triangle, terms, slots);
                 }
             }
         }
         {
             seamwright_prof::scope!(SIM, "assemble.bending");
             for (hinge, slots) in self.hinges.iter().zip(&self.hinge_slots) {
-                let g = hinge.gradient(x);
-                let q = hinge.hessian();
-                let mut slot = slots.iter();
-                for i in 0..4 {
-                    gradient[hinge.vertices[i] as usize] += g[i];
-                    matrix.add(
-                        hinge.vertices[i],
-                        hinge.vertices[i],
-                        DMat3::from_diagonal(DVec3::splat(q[i][i])),
+                for (vertex, g) in hinge.vertices.iter().zip(hinge.gradient(x)) {
+                    gradient[*vertex as usize] += g;
+                }
+                add_hinge_blocks(&mut matrix, hinge, slots);
+            }
+        }
+        {
+            seamwright_prof::scope!(SIM, "assemble.pairs");
+            if !data.pairs.is_empty() {
+                let elastic = self.elastic_matrix();
+                let (offset_m, ghat_m) = (self.contact.closest_m(), self.contact.barrier_width_m());
+                for active in &mut data.pairs {
+                    let pair = active.pair;
+                    let count = pair.count.min(4);
+                    // Algorithm: the stiffness of Ando 2024, "A Cubic Barrier with
+                    // Elasticity-Inclusive Dynamic Stiffness". Its mass-over-gap-squared term
+                    // (kg/m^2) and the cloth's stiffness (N/m) are added as the reference adds
+                    // them, with no consistent unit. The cloth's stiffness counts each pin to
+                    // cloth, as ppf-contact-solver counts its stitches in the matrix it copies to
+                    // `tmp_fixed` before adding contact: a pin left out pulls a pair together
+                    // harder than the push can resist.
+                    active.stiffness = compute_stiffness(
+                        &pair.vertices[..count],
+                        &pair.weights[..count],
+                        &self.mass,
+                        &elastic,
+                        pair.gap(x),
+                        offset_m,
                     );
-                    for (j, slot) in (i + 1..4).zip(&mut slot) {
-                        matrix.add_at(*slot, DMat3::from_diagonal(DVec3::splat(q[i][j])));
-                    }
+                }
+                for active in &data.pairs {
+                    active.add_terms(x, offset_m, ghat_m, &mut gradient, &mut matrix);
                 }
             }
         }
@@ -1229,13 +1431,54 @@ impl Solver {
         (gradient, matrix)
     }
 
+    /// The Newton matrix of the membranes, the bending hinges and the pins to cloth, newtons per
+    /// metre: the cloth's own stiffness, from the membrane terms last computed and the hinge
+    /// Hessians, and each pin to cloth's `ClothPull::hessian`, placed in the same order and
+    /// through the same helpers as the main assembly. Pins to a point, the grab, inertia and
+    /// contact are left out. The pins' blocks are taken at the positions at the start of the step,
+    /// which departs from the reference (it takes them at the Newton iterate): taken at the
+    /// iterate, the stiffness follows a pin through a loosely solved step and the Normal mode
+    /// drifts.
+    ///
+    /// Source: ppf-contact-solver (Ando 2024) reads its barrier stiffness from its elastic and
+    /// stitch blocks, the matrix it copies to `tmp_fixed` before adding contact; a pin to cloth is
+    /// the counterpart of its stitch, and a pin to a fixed place is not counted.
+    fn elastic_matrix(&self) -> BlockMatrix {
+        let mut matrix = BlockMatrix::zeroed(&self.pattern);
+        for (pin, slots) in self.pins.iter().zip(&self.pull_slots) {
+            if let Some(pull) = &pin.pull {
+                add_pull_blocks(&mut matrix, pull, &self.x, slots);
+            }
+        }
+        for ((terms, (triangle, _)), slots) in self
+            .membrane_terms
+            .iter()
+            .zip(&self.membranes)
+            .zip(&self.membrane_slots)
+        {
+            add_membrane_blocks(&mut matrix, *triangle, terms, slots);
+        }
+        for (hinge, slots) in self.hinges.iter().zip(&self.hinge_slots) {
+            add_hinge_blocks(&mut matrix, hinge, slots);
+        }
+        matrix
+    }
+
     /// The step length along `dx` by backtracking on the incremental potential: the first of
-    /// 1, 1/2, ... (at most 12 halvings) that meets the Armijo condition, or 0 when none does.
-    fn line_search(&self, x: &[DVec3], dx: &[DVec3], gradient: &[DVec3], data: &StepData) -> f64 {
+    /// `first_alpha`, `first_alpha` / 2, ... (at most 12 halvings) that meets the Armijo
+    /// condition, or 0 when none does.
+    fn line_search(
+        &self,
+        x: &[DVec3],
+        dx: &[DVec3],
+        gradient: &[DVec3],
+        data: &StepData,
+        first_alpha: f64,
+    ) -> f64 {
         seamwright_prof::scope!(SIM, "line_search");
         let e0 = self.energy(x, data);
         let slope: f64 = gradient.iter().zip(dx).map(|(g, d)| g.dot(*d)).sum();
-        let mut alpha = 1.0;
+        let mut alpha = first_alpha;
         for _ in 0..=MAX_HALVINGS {
             let trial: Vec<DVec3> = x.iter().zip(dx).map(|(p, d)| *p + alpha * *d).collect();
             if self.energy(&trial, data) <= e0 + ARMIJO * alpha * slope {

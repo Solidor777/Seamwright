@@ -5,8 +5,12 @@ use std::collections::BTreeSet;
 
 use glam::{DVec2, DVec3, dvec2, dvec3};
 
+use super::super::distance::{
+    edge_edge_distance_coeff_unclassified, point_triangle_distance_coeff_unclassified,
+};
 use super::super::proximity::{Around, edge_edge, point_edge, point_face, point_point};
 use super::super::{ClothContact, ContactPair};
+use super::edge_crosses_triangle;
 use crate::mesh::{PieceMesh, PieceRings, mesh_rings};
 
 /// The collision thickness used by the tests, metres.
@@ -196,4 +200,116 @@ fn flat_cloth_within_one_piece_finds_no_pair() {
     let mesh = rectangle(60.0, 60.0, 5.0);
     let (contact, x) = scene(&[(&mesh, &|p| dvec3(p.x, p.y, 0.0))]);
     assert!(contact.find_pairs(&x).is_empty());
+}
+
+/// The smallest vertex-triangle and edge-edge distance at `x` (metres) between elements of
+/// different pieces, by a loop over every such pair, metres.
+fn smallest_gap_between_pieces(contact: &ClothContact, x: &[DVec3]) -> f64 {
+    let piece = |v: u32| contact.piece_of[v as usize];
+    let mut smallest = f64::INFINITY;
+    for (v, &p) in x.iter().enumerate() {
+        for t in &contact.triangles {
+            if piece(v as u32) != piece(t[0]) {
+                let [t0, t1, t2] = t.map(|i| x[i as usize]);
+                let c = point_triangle_distance_coeff_unclassified(p, t0, t1, t2);
+                smallest = smallest.min(p.distance(t0 * c.x + t1 * c.y + t2 * c.z));
+            }
+        }
+    }
+    for (e, a) in contact.edges.iter().enumerate() {
+        for b in &contact.edges[e + 1..] {
+            if piece(a[0]) != piece(b[0]) {
+                let [a0, a1, b0, b1] = [a[0], a[1], b[0], b[1]].map(|i| x[i as usize]);
+                let c = edge_edge_distance_coeff_unclassified(a0, a1, b0, b1);
+                smallest = smallest.min((a0 * c.x + a1 * c.y).distance(b0 * c.z + b1 * c.w));
+            }
+        }
+    }
+    smallest
+}
+
+/// Two 60 mm squares meshed at 10 mm, the lower flat at height 0 and the upper `gap_mm` above
+/// it, with the move `upper_move_mm` of every upper vertex (the lower ones stay); metres.
+fn stacked_squares(gap_mm: f64, upper_move_mm: DVec3) -> (ClothContact, Vec<DVec3>, Vec<DVec3>) {
+    let mesh = rectangle(60.0, 60.0, 10.0);
+    let (contact, x) = scene(&[
+        (&mesh, &|p| dvec3(p.x, 0.0, p.y)),
+        (&mesh, &move |p| dvec3(p.x, gap_mm, p.y)),
+    ]);
+    let dx = (0..x.len())
+        .map(|v| {
+            if v < mesh.vertices.len() {
+                DVec3::ZERO
+            } else {
+                upper_move_mm * 1e-3
+            }
+        })
+        .collect();
+    (contact, x, dx)
+}
+
+#[test]
+fn the_fraction_keeps_every_pair_farther_than_closest() {
+    // Pass: two 60 mm squares 5 mm apart, the upper moving 12 mm down, give a fraction above 0;
+    // after moving by it, every vertex-triangle and edge-edge distance between the squares is
+    // above `closest_m`.
+    let (contact, x, dx) = stacked_squares(5.0, dvec3(0.0, -12.0, 0.0));
+    let fraction = contact.sweep_fraction(&x, &dx);
+    assert!(fraction > 0.0, "fraction {fraction}");
+    let moved: Vec<DVec3> = x.iter().zip(&dx).map(|(p, d)| *p + fraction * *d).collect();
+    let gap = smallest_gap_between_pieces(&contact, &moved);
+    assert!(
+        gap > contact.closest_m(),
+        "fraction {fraction}, gap {gap} m"
+    );
+}
+
+#[test]
+fn a_move_with_no_pair_nearby_gives_exactly_one() {
+    // Pass: the two squares 100 mm apart, the upper moving 12 mm down, give exactly 1.0.
+    let (contact, x, dx) = stacked_squares(100.0, dvec3(0.0, -12.0, 0.0));
+    assert_eq!(contact.sweep_fraction(&x, &dx), 1.0);
+}
+
+#[test]
+fn a_pair_already_within_closest_gives_zero() {
+    // Pass: the two squares 0.8 mm apart, the upper moving 0.1 mm sideways, give 0.0.
+    let (contact, x, dx) = stacked_squares(0.8, dvec3(0.1, 0.0, 0.0));
+    assert_eq!(contact.sweep_fraction(&x, &dx), 0.0);
+}
+
+#[test]
+fn a_segment_through_a_triangle_crosses_and_one_beside_it_does_not() {
+    // Pass: a segment through the inside of a triangle crosses it; a parallel segment beside the
+    // triangle does not; a segment lying in the triangle's plane, from its inside to past an edge,
+    // does not.
+    let triangle = [
+        dvec3(0.0, 0.0, 0.0),
+        dvec3(0.01, 0.0, 0.0),
+        dvec3(0.0, 0.0, 0.01),
+    ];
+    let through = (dvec3(0.002, 0.001, 0.002), dvec3(0.002, -0.001, 0.002));
+    let beside = (dvec3(0.02, 0.001, 0.002), dvec3(0.02, -0.001, 0.002));
+    let in_plane = (dvec3(0.002, 0.0, 0.002), dvec3(0.02, 0.0, 0.002));
+    assert!(edge_crosses_triangle(through.0, through.1, triangle));
+    assert!(!edge_crosses_triangle(beside.0, beside.1, triangle));
+    assert!(!edge_crosses_triangle(in_plane.0, in_plane.1, triangle));
+}
+
+#[test]
+fn crossing_count_finds_a_piece_pushed_through_another() {
+    // Pass: the upper square moved to 5 mm below the lower one, with its far corner pulled up
+    // through the lower one to 5.3 mm above it, gives a count above 0; the two flat squares 1.5 mm
+    // apart give 0.
+    let mesh = rectangle(60.0, 60.0, 10.0);
+    let (contact, x) = scene(&[
+        (&mesh, &|p| dvec3(p.x, 0.0, p.y)),
+        (&mesh, &|p| {
+            let rise = (p.x + p.y - 80.0).max(0.0) * 0.26;
+            dvec3(p.x, -5.1 + rise, p.y)
+        }),
+    ]);
+    assert!(contact.crossing_count(&x) > 0);
+    let (contact, x) = two_squares(0.0);
+    assert_eq!(contact.crossing_count(&x), 0);
 }

@@ -83,6 +83,53 @@ pub(super) fn with_strength(mut piece: SimPiece, strength_n_m: f64) -> SimPiece 
     piece
 }
 
+/// A square piece of side `side_mm` meshed at 20 mm, level at `height_mm` above the floor, its centre
+/// at (`centre_x_mm`, `centre_z_mm`) in the ground plane, millimetres. Pattern (x, y) maps to world
+/// (x - side/2 + centre_x, height, -(y - side/2) + centre_z). When `clamped`, every vertex is pinned
+/// where it starts with the strength `CLAMP_N_M`.
+pub(super) fn level_piece(
+    side_mm: f64,
+    height_mm: f64,
+    centre_x_mm: f64,
+    centre_z_mm: f64,
+    clamped: bool,
+) -> SimPiece {
+    let mesh = rectangle(side_mm, side_mm, 20.0);
+    let half = side_mm / 2.0;
+    let piece = piece(
+        &mesh,
+        |p| {
+            dvec3(
+                p.x - half + centre_x_mm,
+                height_mm,
+                -(p.y - half) + centre_z_mm,
+            )
+        },
+        |_| clamped,
+    );
+    if clamped {
+        with_strength(piece, CLAMP_N_M)
+    } else {
+        piece
+    }
+}
+
+/// A solver over `pieces` and `solids` in the default fabric, stepping with `settings`.
+pub(super) fn scene_solver(
+    pieces: Vec<SimPiece>,
+    solids: Vec<Solid>,
+    settings: SolverSettings,
+) -> Solver {
+    Solver::with_settings(
+        SimScene {
+            pieces,
+            solids,
+            fabric: COTTON,
+        },
+        settings,
+    )
+}
+
 /// A Fitting solver over one piece of `fabric` with no solids.
 pub(super) fn solver(piece: SimPiece, fabric: Fabric) -> Solver {
     Solver::with_settings(
@@ -187,6 +234,25 @@ pub(super) fn steps_to_settle(solver: &mut Solver, limit: usize) -> Option<usize
         solver.step();
         solver.is_settled()
     })
+}
+
+/// Asserts that every position of `solver` is finite, that no mesh edge passes through a
+/// triangle, and that no Newton iteration since the solver was built found no safe move.
+pub(super) fn assert_clean_step(solver: &Solver) {
+    assert!(
+        solver
+            .positions_mm()
+            .iter()
+            .flatten()
+            .all(|p| p.is_finite()),
+        "a position is not finite"
+    );
+    assert_eq!(solver.crossing_count(), 0, "edges pass through triangles");
+    assert_eq!(
+        solver.held_iterations(),
+        0,
+        "a Newton iteration found no safe move"
+    );
 }
 
 /// The mean of the y coordinates of `positions`, millimetres.

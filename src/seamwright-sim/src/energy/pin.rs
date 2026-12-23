@@ -11,16 +11,18 @@
 //! A pin to another spot of cloth, another piece or the same one, is [`ClothPull`]: it pulls the
 //! held vertex toward the target triangle and the triangle's corners toward the held vertex, each
 //! side with its own strength. With m the smaller strength, the pull is the sum of two parts.
-//! The shared part is m |x_h - c(x) - t n(x)|^2 / 2 at the step's own positions, with c the corners
-//! weighted by the barycentric weights, n the triangle's unit front normal and t the collision
-//! thickness in metres. A rigid motion of the whole cloth leaves it unchanged (the normal turns
-//! with the triangle), so its forces sum to zero and so do their moments. Its gradient is exact (the normal's derivative included); its matrix is the Gauss-Newton
-//! form m J^T J (Nocedal and Wright 2006, "Numerical Optimization", section 10.3), which is
-//! symmetric and positive semi-definite. The excess of the stronger side is a spring whose goal is
-//! frozen at the start of the step (the held side: the place; the target side: the carried point
-//! and the held vertex at the start), so the whole step stays one minimisation with a symmetric
-//! matrix. Chosen over a force applied to the target alone, which has no energy and so no
-//! symmetric matrix.
+//! The shared part is m |x_h - c(x) - s t n(x)|^2 / 2 at the step's own positions, with c the
+//! corners weighted by the barycentric weights, n the triangle's unit front normal, t the collision
+//! thickness in metres and s the side of the target the held vertex is aimed at (1 in front, -1
+//! behind; the solver keeps it between steps). A rigid motion of the whole cloth leaves it
+//! unchanged (the normal turns with the triangle), so its forces sum to zero and so do their
+//! moments. Its gradient is exact (the normal's derivative included); its matrix is the
+//! Gauss-Newton form m J^T J (Nocedal and Wright 2006, "Numerical Optimization", section 10.3),
+//! which is symmetric and positive semi-definite. The excess of the stronger side is a spring
+//! whose goal is frozen at the start of the step (the held side: the place; the target side: the
+//! carried point and the held vertex at the start), so the whole step stays one minimisation with
+//! a symmetric matrix. Chosen over a force applied to the target alone, which has no energy and so
+//! no symmetric matrix.
 
 use glam::{DMat3, DVec3};
 
@@ -50,8 +52,8 @@ impl PinSpring {
 
 /// The goals of one step of a [`ClothPull`], frozen at the start of the step.
 pub(crate) struct PullStep {
-    /// Where the held side is pulled to by the stronger side's excess, metres: the pin's place, off
-    /// the target's front by the thickness and above the floor.
+    /// Where the held side is pulled to by the stronger side's excess, metres: the pin's place, the
+    /// thickness off the target on the held vertex's side and above the floor.
     pub(crate) place: DVec3,
     /// The place less the target point carried by the weights at the start of the step, metres.
     pub(crate) offset: DVec3,
@@ -70,8 +72,11 @@ pub(crate) struct ClothPull {
     pub(crate) held_n_m: f64,
     /// The strength on the target side, newtons per metre.
     pub(crate) target_n_m: f64,
-    /// The distance of the held side from the target's front, metres.
+    /// The distance of the held side from the target, metres: the collision thickness.
     pub(crate) thickness_m: f64,
+    /// The side of the target the held vertex is aimed at: 1 along the target triangle's front
+    /// normal, -1 against it.
+    pub(crate) side: f64,
 }
 
 /// The cross product matrix of `a`: `skew(a) * b == a.cross(b)`.
@@ -95,6 +100,12 @@ impl ClothPull {
     /// The smaller of the two strengths, newtons per metre: the part both sides share.
     fn shared(&self) -> f64 {
         self.held_n_m.min(self.target_n_m)
+    }
+
+    /// The distance of the held side's aim along the target's front normal, metres: the thickness
+    /// times the side.
+    fn offset_m(&self) -> f64 {
+        self.side * self.thickness_m
     }
 
     /// The target triangle at the positions `x`.
@@ -124,7 +135,7 @@ impl ClothPull {
         let m = self.shared();
         let held = x[self.vertices[0] as usize];
         let triangle = self.triangle(x);
-        let gap = held - triangle.point - self.thickness_m * triangle.normal;
+        let gap = held - triangle.point - self.offset_m() * triangle.normal;
         0.5 * m * gap.length_squared()
             + 0.5 * (self.held_n_m - m) * (held - step.place).length_squared()
             + 0.5
@@ -137,7 +148,7 @@ impl ClothPull {
     fn gap_rows(&self, x: &[DVec3]) -> (DVec3, Vec<(u32, DMat3)>) {
         let triangle = self.triangle(x);
         let held = x[self.vertices[0] as usize];
-        let gap = held - triangle.point - self.thickness_m * triangle.normal;
+        let gap = held - triangle.point - self.offset_m() * triangle.normal;
         let [e1, e2] = triangle.edges;
         let project = DMat3::IDENTITY
             - DMat3::from_cols(
@@ -146,7 +157,7 @@ impl ClothPull {
                 triangle.normal * triangle.normal.z,
             );
         let turn = if triangle.area2 > 0.0 {
-            self.thickness_m / triangle.area2
+            self.offset_m() / triangle.area2
         } else {
             0.0
         };

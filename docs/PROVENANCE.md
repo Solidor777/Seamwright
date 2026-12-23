@@ -10,4 +10,7 @@
 | src/seamwright-ui/assets/noto-sans-symbols-2/OFL.txt | Noto Sans Symbols 2, file OFL.txt | licence text |
 | src/seamwright-sim/src/cloth_contact/distance.rs | ppf-contact-solver, branch sigasia-2024, commit 5708074184c1e3cd206b08982ada63311f32b6c4, file src/cpp/contact/distance.hpp, translated to Rust | Apache-2.0 |
 | src/seamwright-sim/src/cloth_contact/proximity.rs | ppf-contact-solver, branch sigasia-2024, commit 5708074184c1e3cd206b08982ada63311f32b6c4, file src/cpp/contact/contact.cu, translated to Rust | Apache-2.0 |
+| src/seamwright-sim/src/cloth_contact/cubic.rs | ppf-contact-solver, branch sigasia-2024, commit 5708074184c1e3cd206b08982ada63311f32b6c4, file src/cpp/barrier/cubic.hpp, translated to Rust | Apache-2.0 |
+| src/seamwright-sim/src/cloth_contact/barrier.rs | ppf-contact-solver, branch sigasia-2024, commit 5708074184c1e3cd206b08982ada63311f32b6c4, file src/cpp/barrier/barrier.cu, translated to Rust | Apache-2.0 |
+| src/seamwright-sim/src/cloth_contact/accd.rs | ppf-contact-solver, branch sigasia-2024, commit 5708074184c1e3cd206b08982ada63311f32b6c4, file src/cpp/contact/accd.hpp, translated to Rust | Apache-2.0 |
 | src/seamwright-sim/src/cloth_contact/LICENSE-APACHE-2.0.txt | ppf-contact-solver, file LICENSE | licence text |

@@ -29,6 +29,11 @@ pub struct Snapshot {
     pub time_s: f64,
     /// The steps taken since the run began.
     pub steps: u64,
+    /// The side of its target that each pin aims its held vertex at, 1 for the front and -1 for
+    /// the back, in the order the run's scene lists its pins (each piece in turn, its pins in
+    /// order); a pin to a point has 1, which its place does not read. `pin_places` takes these to
+    /// draw each pin on the side the solver keeps.
+    pub pin_sides: Vec<f64>,
 }
 
 /// What the interface side sets for the thread to read.
@@ -265,6 +270,7 @@ fn snapshot_of(solver: &Solver, ids: &[ObjectId], steps: u64) -> Snapshot {
         settled: solver.is_settled(),
         time_s: solver.time_s(),
         steps,
+        pin_sides: solver.pin_sides(),
     }
 }
 

@@ -2,8 +2,8 @@
 //! The numerical settings of one solver run: the time step and the limits of the Newton and
 //! conjugate gradient loops.
 //!
-//! Normal stops the conjugate gradient earlier, so a step costs less wall time; Fitting keeps the
-//! values the drape scenes were tuned with; Animation is Fitting at half the time step.
+//! Normal stops the conjugate gradient earlier, so a step costs less wall time; Fitting solves
+//! closely enough for stiff pins between cloths; Animation is Fitting at half the time step.
 
 use crate::solver::TIME_STEP_S;
 
@@ -12,7 +12,9 @@ use crate::solver::TIME_STEP_S;
 pub struct SolverSettings {
     /// The time step, seconds.
     pub time_step_s: f64,
-    /// The most Newton iterations of one step.
+    /// The most Newton iterations of one step. The solver runs up to 40 in a step of a scene that
+    /// holds a pin between cloths, and up to 40 in a step of settings other than `NORMAL` while
+    /// the iteration before found cloth near cloth.
     pub max_newton_iterations: usize,
     /// The conjugate gradient stops when the free-row residual norm is at most this times the
     /// free-row right-hand-side norm, dimensionless.
@@ -22,12 +24,13 @@ pub struct SolverSettings {
 }
 
 impl SolverSettings {
-    /// The fastest settings: at most four Newton iterations per step and a conjugate gradient
-    /// tolerance of 3e-2. More short solves bring a cloth that rests on contacts inside its edges
-    /// and triangles to rest sooner than fewer long ones: over twelve start positions of a 10 mm
-    /// mesh on a cube all settle within 1600 steps, where two iterations at 1e-2 leave some moving
-    /// after 2400. Measured in a release build on a 637-vertex piece: a step takes about half the
-    /// time of a `FITTING` step and longer than the 1/240 s it simulates.
+    /// The fastest settings: at most four Newton iterations per step (40 in a scene that holds a
+    /// pin between cloths) and a conjugate gradient tolerance of 3e-2. More short solves bring a
+    /// cloth that rests on contacts inside its edges and triangles to rest sooner than fewer long
+    /// ones: over twelve start positions of a 10 mm mesh on a cube all settle within 1600 steps,
+    /// where two iterations at 1e-2 leave some moving after 2400. Measured in a release build on a
+    /// 637-vertex piece: a step takes about half the time of a step at a tolerance of 1e-4 and longer
+    /// than the 1/240 s it simulates.
     pub const NORMAL: SolverSettings = SolverSettings {
         time_step_s: TIME_STEP_S,
         max_newton_iterations: 4,
@@ -35,12 +38,16 @@ impl SolverSettings {
         cg_max_iterations: 400,
     };
 
-    /// The settings every drape-shape test was tuned with: four Newton iterations, a conjugate
-    /// gradient tolerance of 1e-4 and at most 400 conjugate gradient iterations.
+    /// The settings of the drape-shape tests: four Newton iterations (up to 40 in a scene that
+    /// holds a pin between cloths, or while cloth lies near cloth), a conjugate gradient tolerance
+    /// of 1e-6 and at most 400 conjugate gradient iterations. At 1e-4 a 200 mm square in free fall
+    /// with a pin of 100,000 N/m across it uses all 40 iterations in every step and drifts 520 mm
+    /// in 200 steps; at 1e-6 it drifts 1.4 mm, uses 5 iterations in a mean step and runs five times
+    /// faster.
     pub const FITTING: SolverSettings = SolverSettings {
         time_step_s: TIME_STEP_S,
         max_newton_iterations: 4,
-        cg_tolerance: 1e-4,
+        cg_tolerance: 1e-6,
         cg_max_iterations: 400,
     };
 

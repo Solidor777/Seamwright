@@ -5,7 +5,8 @@ use std::collections::BTreeSet;
 
 use glam::{DVec3, dvec3};
 
-use super::{ClothContact, ContactPair};
+use super::{ActivePair, ClothContact, ContactPair};
+use crate::linear::BlockMatrix;
 
 /// The collision thickness used by the tests, metres.
 const THICKNESS_M: f64 = 0.002;
@@ -187,4 +188,51 @@ fn closest_is_half_the_thickness_and_the_barrier_fills_the_rest() {
     assert_eq!(contact.reach_m(), 0.002);
     assert_eq!(contact.closest_m(), 0.001);
     assert_eq!(contact.barrier_width_m(), 0.001);
+}
+
+#[test]
+fn the_assembled_pair_gradient_matches_a_finite_difference_of_its_energy() {
+    // Pass: a point-face pair 1.4 mm apart with stiffness 50 N/m and multiplicity 2 gives, at each
+    // vertex and axis, an `add_terms` gradient equal to the central difference of `energy` over
+    // 1e-7 m, within 1e-6 of the largest gradient component.
+    let x = vec![
+        dvec3(2.0, 3.0, 1.4) * 1e-3,
+        dvec3(0.0, 0.0, 0.0),
+        dvec3(10.0, 0.0, 0.0) * 1e-3,
+        dvec3(0.0, 10.0, 0.0) * 1e-3,
+    ];
+    let active = ActivePair {
+        pair: ContactPair {
+            vertices: [0, 1, 2, 3],
+            count: 4,
+            weights: [1.0, -0.5, -0.2, -0.3],
+            multiplicity: 2.0,
+        },
+        stiffness: 50.0,
+    };
+    let (offset_m, ghat_m) = (1e-3, 1e-3);
+    let mut gradient = vec![DVec3::ZERO; 4];
+    let mut matrix = BlockMatrix::new(4, &[]);
+    active.add_terms(&x, offset_m, ghat_m, &mut gradient, &mut matrix);
+    let largest = gradient
+        .iter()
+        .map(|g| g.abs().max_element())
+        .fold(0.0, f64::max);
+    assert!(largest > 1e-3, "the pair feels the barrier: {largest} N");
+    let delta = 1e-7;
+    for vertex in 0..4 {
+        for axis in 0..3 {
+            let mut shifted = x.clone();
+            shifted[vertex][axis] += delta;
+            let up = active.energy(&shifted, offset_m, ghat_m);
+            shifted[vertex][axis] -= 2.0 * delta;
+            let down = active.energy(&shifted, offset_m, ghat_m);
+            let slope = (up - down) / (2.0 * delta);
+            assert!(
+                (slope - gradient[vertex][axis]).abs() <= 1e-6 * largest,
+                "vertex {vertex} axis {axis}: {slope} against {}",
+                gradient[vertex][axis]
+            );
+        }
+    }
 }

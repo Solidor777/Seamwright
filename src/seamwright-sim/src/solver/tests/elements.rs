@@ -94,9 +94,9 @@ fn the_matrix_of_the_element_contacts_holds_the_weighted_blocks_of_the_points() 
         data.elements.iter().any(|c| c.count == 3),
         "no contact inside the triangle"
     );
-    let (gradient_with, matrix_with) = solver.assemble(&x, &data);
+    let (gradient_with, matrix_with) = solver.assemble(&x, &mut data);
     let contacts = std::mem::take(&mut data.elements);
-    let (gradient_without, matrix_without) = solver.assemble(&x, &data);
+    let (gradient_without, matrix_without) = solver.assemble(&x, &mut data);
     let terms: Vec<_> = contacts
         .iter()
         .map(|c| c.terms(&solver.solids, &x))
