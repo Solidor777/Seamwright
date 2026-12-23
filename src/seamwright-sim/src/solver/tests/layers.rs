@@ -4,10 +4,13 @@
 //! it does not, the barrier holding one piece above another, the swept check cutting Newton moves
 //! short and the steps that run on while it does, and the barrier stiffness next to a pin to cloth.
 
-use glam::{dvec2, dvec3};
+use glam::{DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
 
-use super::{CLAMP_N_M, assert_clean_step, level_piece, piece, rectangle, scene_solver};
+use super::{
+    CLAMP_N_M, assert_clean_step, cube_on_the_ground, level_piece, min_signed_distance, piece,
+    rectangle, scene_solver,
+};
 use crate::cloth_contact::ActivePair;
 use crate::fabric::COTTON;
 use crate::place::locate;
@@ -125,7 +128,7 @@ fn a_piece_dropped_on_a_piece_on_the_floor_settles_on_it_in_fitting() {
 #[test]
 fn a_grab_pulling_cloth_through_cloth_has_its_moves_cut_short() {
     // Pass: a 100 mm piece 3 mm above a clamped 300 mm piece, its vertex nearest the centre grabbed
-    // toward a point 10 mm below the lower piece, has no crossing and no Newton iteration without a
+    // toward the floor point below it, has no crossing and no Newton iteration without a
     // safe move after any of 20 Fitting steps, and the swept check cuts at least one Newton move.
     let lower = level_piece(300.0, 10.0, 0.0, 0.0, true);
     let mut upper = level_piece(100.0, 13.0, 0.0, 0.0, false);
@@ -261,4 +264,169 @@ fn a_pair_next_to_a_stiff_cloth_pin_gets_a_larger_stiffness_than_without_the_pin
         }
     }
     assert!(compared > 0, "no pair holds the pinned vertex");
+}
+
+/// Steps `solver` until it reports settled, at most `limit` steps, asserting after each step that
+/// it is clean. Gives the step count at which it settled and the most pairs of cloth elements any
+/// step found.
+fn clean_steps_to_settle(solver: &mut Solver, limit: usize) -> (Option<usize>, usize) {
+    let mut most_pairs = 0;
+    for step in 1..=limit {
+        solver.step();
+        assert_clean_step(solver);
+        most_pairs = most_pairs.max(solver.most_pairs());
+        if solver.is_settled() {
+            return (Some(step), most_pairs);
+        }
+    }
+    (None, most_pairs)
+}
+
+/// The distance, seen from above, from `p` to the outline that `edges` (vertex pairs of
+/// `positions`) make, millimetres, positive inside the outline and negative outside it.
+fn depth_inside(p: DVec3, positions: &[DVec3], edges: &[(u32, u32)]) -> f64 {
+    let q = dvec2(p.x, p.z);
+    let mut inside = false;
+    let mut nearest = f64::INFINITY;
+    for &(i, j) in edges {
+        let (a, b) = (positions[i as usize], positions[j as usize]);
+        let (a, b) = (dvec2(a.x, a.z), dvec2(b.x, b.z));
+        let along = ((q - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+        nearest = nearest.min(q.distance(a + (b - a) * along));
+        if (a.y > q.y) != (b.y > q.y) && q.x < a.x + (q.y - a.y) / (b.y - a.y) * (b.x - a.x) {
+            inside = !inside;
+        }
+    }
+    if inside { nearest } else { -nearest }
+}
+
+#[test]
+fn a_stack_of_five_pieces_keeps_its_order() {
+    // Pass: no crossing and no iteration without a safe move at any step; settles within 3600
+    // Fitting steps; then each vertex of a piece that lies over the piece below it (more than 20 mm
+    // inside that piece's edges, seen from above) is at least 0.9 mm above the vertex of that piece
+    // nearest to it seen from above.
+    let pieces: Vec<_> = (0u32..5)
+        .map(|k| {
+            let at = f64::from(k);
+            let mut piece = level_piece(200.0, 10.0 + 20.0 * at, 7.0 * at, 5.0 * at, false);
+            piece.piece = ObjectId::from_raw(u64::from(k) + 1).unwrap();
+            piece
+        })
+        .collect();
+    // The pieces share one mesh, so the edges of one triangle only are the outline of each.
+    let mut edges: Vec<(u32, u32)> = pieces[0]
+        .triangles
+        .iter()
+        .flat_map(|&[a, b, c]| [(a, b), (b, c), (c, a)])
+        .map(|(a, b)| (a.min(b), a.max(b)))
+        .collect();
+    edges.sort_unstable();
+    let outline: Vec<(u32, u32)> = edges
+        .chunk_by(|a, b| a == b)
+        .filter(|same| same.len() == 1)
+        .map(|same| same[0])
+        .collect();
+    let mut solver = scene_solver(pieces, vec![], SolverSettings::FITTING);
+    let (settled, _) = clean_steps_to_settle(&mut solver, 3600);
+    assert!(settled.is_some(), "not settled within 3600 steps");
+    let positions = solver.positions_mm();
+    for k in 1..5 {
+        let below = &positions[k - 1];
+        let mut over = 0;
+        for (i, &p) in positions[k].iter().enumerate() {
+            if depth_inside(p, below, &outline) <= 20.0 {
+                continue;
+            }
+            over += 1;
+            let seen = |q: &DVec3| (q.x - p.x).hypot(q.z - p.z);
+            let nearest = below
+                .iter()
+                .min_by(|a, b| seen(a).total_cmp(&seen(b)))
+                .unwrap();
+            let above_mm = p.y - nearest.y;
+            assert!(
+                above_mm >= 0.9,
+                "piece {k} vertex {i} is {above_mm} mm above piece {}",
+                k - 1
+            );
+        }
+        assert!(over > 0, "no vertex of piece {k} lies over the piece below");
+    }
+}
+
+/// A solver stepping with `settings` over a free 600 mm square 300 mm up whose centre is over the
+/// top corner of the cube on the ground at x = 100 mm, z = 100 mm.
+fn sheet_over_a_cube_corner(settings: SolverSettings) -> Solver {
+    let sheet = level_piece(600.0, 300.0, 100.0, 100.0, false);
+    scene_solver(vec![sheet], vec![cube_on_the_ground()], settings)
+}
+
+/// Asserts that the sheet over the cube corner, stepped with `settings`, folds onto itself
+/// cleanly, settles and stays out of the cube.
+fn assert_sheet_folds_over_a_cube_corner(settings: SolverSettings) {
+    let mut solver = sheet_over_a_cube_corner(settings);
+    let (settled, most_pairs) = clean_steps_to_settle(&mut solver, 4800);
+    assert!(
+        most_pairs > 0,
+        "no step brought cloth near cloth, so the scene does not test contact"
+    );
+    assert!(settled.is_some(), "not settled in 4800 steps");
+    let positions = solver.positions_mm();
+    assert!(min_signed_distance(&cube_on_the_ground(), &positions[0]) >= -0.5);
+}
+
+#[test]
+fn a_sheet_over_a_cube_corner_folds_without_crossing_in_fitting() {
+    // Pass: no crossing and no iteration without a safe move at any step; some step finds cloth
+    // pairs; settles within 4800 steps; no vertex ends more than 0.5 mm inside the cube.
+    assert_sheet_folds_over_a_cube_corner(SolverSettings::FITTING);
+}
+
+#[test]
+fn a_sheet_over_a_cube_corner_folds_without_crossing_in_normal() {
+    // Pass: no crossing and no iteration without a safe move at any step; some step finds cloth
+    // pairs; settles within 4800 steps; no vertex ends more than 0.5 mm inside the cube.
+    assert_sheet_folds_over_a_cube_corner(SolverSettings::NORMAL);
+}
+
+#[test]
+fn two_layers_dropped_on_a_cube_settle_without_crossing() {
+    // Pass: no crossing and no iteration without a safe move at any step; settles within 4800
+    // Fitting steps; no vertex more than 0.5 mm inside the cube.
+    let lower = level_piece(500.0, 260.0, 0.0, 0.0, false);
+    let mut upper = level_piece(500.0, 290.0, 20.0, 10.0, false);
+    upper.piece = ObjectId::from_raw(2).unwrap();
+    let mut solver = scene_solver(
+        vec![lower, upper],
+        vec![cube_on_the_ground()],
+        SolverSettings::FITTING,
+    );
+    let (settled, _) = clean_steps_to_settle(&mut solver, 4800);
+    assert!(settled.is_some(), "not settled within 4800 steps");
+    let cube = cube_on_the_ground();
+    for positions in solver.positions_mm() {
+        assert!(min_signed_distance(&cube, &positions) >= -0.5);
+    }
+}
+
+#[test]
+fn changing_the_mode_while_cloth_lies_on_cloth_keeps_it_apart() {
+    // Pass: no crossing and no iteration without a safe move in 240 Fitting steps, then 240 Normal
+    // steps, then 240 Fitting steps of a piece resting on another.
+    let lower = level_piece(300.0, 10.0, 0.0, 0.0, false);
+    let mut upper = level_piece(200.0, 40.0, 0.0, 0.0, false);
+    upper.piece = ObjectId::from_raw(2).unwrap();
+    let mut solver = scene_solver(vec![lower, upper], vec![], SolverSettings::FITTING);
+    for settings in [
+        SolverSettings::FITTING,
+        SolverSettings::NORMAL,
+        SolverSettings::FITTING,
+    ] {
+        solver.set_settings(settings);
+        for _ in 0..240 {
+            solver.step();
+            assert_clean_step(&solver);
+        }
+    }
 }
