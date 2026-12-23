@@ -13,9 +13,7 @@
 //! of a sliding pair, and the matrix resists the slip in every tangent direction. Chosen over the
 //! smoothed Coulomb potential that the solids and the floor use (`Friction` in `contact`), whose
 //! matrix is stiff below a slip of 4 micrometres in a step and has no stiffness along the slip
-//! above it. With that potential, 200 Fitting steps move a 200 mm square in free fall with a pin of
-//! 100,000 N/m across it 1,002 mm up: the swept check cuts every move to a small share, and the cut
-//! holds back the fall as well. With this quadratic it ends 1.3 mm from the square with no pin.
+//! above it.
 
 use glam::{DMat3, DVec3};
 

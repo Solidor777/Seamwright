@@ -45,7 +45,7 @@ impl SolverSettings {
     /// solid, and the error keeps the hanging parts of a sheet on a cube swaying: at tolerances
     /// from 9e-7 to 1.1e-6 it is still moving after 4800 steps, and with 40 it settles within 1313.
     /// A 200 mm square in free fall with a pin of 100,000 N/m across it uses all 40 iterations in
-    /// every step; in 200 steps it drifts 708 mm at a tolerance of 1e-4 and 1.7 mm at 1e-6.
+    /// every step; in 200 steps it drifts 2.3 mm at a tolerance of 1e-4 and 1.8 mm at 1e-6.
     pub const FITTING: SolverSettings = SolverSettings {
         time_step_s: TIME_STEP_S,
         max_newton_iterations: 40,

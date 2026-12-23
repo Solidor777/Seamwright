@@ -12,6 +12,15 @@
 //! membrane block to positive semi-definite, so a step is always a descent direction, and the
 //! linear solve is the preconditioned conjugate gradient of `linear`.
 //!
+//! Algorithm: a step whose Newton moves are cut covers only part of its time, and the clock advances
+//! by that part. Source: the step-size reduction of Ando 2024, "A Cubic Barrier with
+//! Elasticity-Inclusive Dynamic Stiffness" (ACM Transactions on Graphics 43, 6): a move cut to the
+//! share a leaves the share 1 - a of the way to the step's end, so moves cut to a1, a2, ... cover
+//! 1 - (1 - a1)(1 - a2)... of the step's time. The swept check cuts the move of every vertex alike,
+//! so without this a pin that keeps two layers in contact slows the fall of both. Two departures
+//! from the source: the next step also covers the time this one missed, and its last iteration at
+//! the reduced time is left out.
+//!
 //! Units: the scene arrives in millimetres, the solver works in metres, kilograms and seconds, and
 //! positions leave in millimetres. Nothing inside a step is random. A loop that runs in tasks writes
 //! one slot per item, and one thread adds the slots in item order, so equal scenes give bit-equal
@@ -191,6 +200,9 @@ struct StepData {
     start: Vec<DVec3>,
     /// The inertial prediction xn + h vn, metres.
     predicted: Vec<DVec3>,
+    /// The share of the move from the start positions to the prediction that `first` leaves,
+    /// dimensionless: 0 when `first` is the prediction.
+    first_left: f64,
     /// The first Newton iterate: the prediction, or the start positions moved toward it by the
     /// share the swept check allows, metres.
     first: Vec<DVec3>,
@@ -355,6 +367,8 @@ pub struct Solver {
     grab: Option<(usize, DVec3)>,
     /// The time elapsed in the run, seconds.
     time_s: f64,
+    /// The time the last step was to cover and did not, at most one time step, seconds.
+    missed_s: f64,
     /// The consecutive steps, ending with the last, whose kinetic energy per kilogram was below the settle threshold.
     calm_steps: usize,
     /// The kinetic energy per kilogram now, joules per kilogram.
@@ -649,6 +663,7 @@ impl Solver {
             pull_slots,
             grab: None,
             time_s: 0.0,
+            missed_s: 0.0,
             calm_steps: 0,
             kinetic: 0.0,
             edges,
@@ -851,7 +866,7 @@ impl Solver {
         self.time_s
     }
 
-    /// Advances the run by the settings' time step.
+    /// Advances the run by the settings' time step and the time the last step missed.
     ///
     /// Newton minimises the incremental potential, starting from the inertial prediction, or from
     /// the share of the move to it that the swept check allows. Each iteration is a preconditioned
@@ -865,7 +880,12 @@ impl Solver {
     /// metres; in a scene with a cloth-to-cloth pin, when the longest vertex move of the full
     /// Newton direction is below 0.024 m/s times the time step in Normal and below 1e-5 metres in
     /// the other settings.
-    /// Velocity is then (x - xn) / h.
+    ///
+    /// A step that converges covers its whole time. One that ends sooner covers the share its
+    /// shortened moves add up to, and the time advances by that share; the next step also covers what is
+    /// missed, up to one time step, and time missed beyond that is dropped. A step in which no move
+    /// was possible leaves the cloth at rest for its whole time. Velocity is then (x - xn) over the
+    /// time covered.
     ///
     /// # Examples
     ///
@@ -887,10 +907,13 @@ impl Solver {
     /// ```
     pub fn step(&mut self) -> StepReport {
         seamwright_prof::scope!(SIM, "solver.step");
-        let h = self.settings.time_step_s;
+        let h = self.step_time_s();
         choose_sides(&mut self.pins, &self.x, self.fabric.thickness_m, true);
         let mut data = self.step_data();
         let mut x = data.first.clone();
+        // The share of the step's time the moves so far leave uncovered; a move that the swept check
+        // or the line search shortens leaves part of it.
+        let mut left = data.first_left;
         let mut newton_iterations = 0;
         let mut cg_iterations = 0;
         #[cfg(test)]
@@ -903,7 +926,7 @@ impl Solver {
         } else {
             self.settings.max_newton_iterations
         };
-        let converged_move_m = if self.settings == SolverSettings::NORMAL {
+        let converged_move_m = if holds_pull && self.settings == SolverSettings::NORMAL {
             PULL_NORMAL_CONVERGED_M_S * h
         } else {
             UPDATE_TOLERANCE_M
@@ -972,6 +995,7 @@ impl Solver {
                 }
             }
             let alpha = self.line_search(&x, &dx, &gradient, &data, fraction);
+            left *= 1.0 - alpha;
             let mut largest = 0.0_f64;
             let mut largest_direction = 0.0_f64;
             {
@@ -986,23 +1010,27 @@ impl Solver {
             // full Newton direction, which a short line search step or a cut move does not hide
             // (Li et al. 2020, "Incremental Potential Contact", section 4.2). An uncut iteration of
             // a scene with no cloth pin keeps the test on the move it made.
-            let converged = if holds_pull {
-                largest_direction < converged_move_m
-            } else if fraction < 1.0 {
-                largest_direction < UPDATE_TOLERANCE_M
+            let longest = if holds_pull || fraction < 1.0 {
+                largest_direction
             } else {
-                largest < UPDATE_TOLERANCE_M
+                largest
             };
-            if converged {
+            if longest < converged_move_m {
+                if largest_direction < converged_move_m {
+                    left = 0.0;
+                }
                 break;
             }
         }
         seamwright_prof::scope!(SIM, "finish_step");
+        // A step that made no move has a share of 1 left: it counts as cloth at rest for the time.
+        let covered_s = if left < 1.0 { (1.0 - left) * h } else { h };
         for (i, &xi) in x.iter().enumerate() {
-            self.v[i] = (xi - data.start[i]) / h;
+            self.v[i] = (xi - data.start[i]) / covered_s;
         }
         self.x = x;
-        self.time_s += h;
+        self.time_s += covered_s;
+        self.missed_s = (h - covered_s).min(self.settings.time_step_s);
         self.kinetic = self.kinetic_energy();
         self.calm_steps = if self.kinetic < SETTLE_J_PER_KG {
             self.calm_steps + 1
@@ -1050,12 +1078,18 @@ impl Solver {
         self.contact.crossing_count(&self.x)
     }
 
+    /// The time the next step is to cover, seconds: the settings' time step and what the last step
+    /// missed.
+    fn step_time_s(&self) -> f64 {
+        self.settings.time_step_s + self.missed_s
+    }
+
     /// The values of the step that starts at the current positions and velocities: the inertial
     /// prediction, the first Newton iterate, the contact targets, the lagged friction and the place
     /// of each pin.
     fn step_data(&self) -> StepData {
         seamwright_prof::scope!(SIM, "predict");
-        let h = self.settings.time_step_s;
+        let h = self.step_time_s();
         let start = self.x.clone();
         let predicted: Vec<DVec3> = start
             .iter()
@@ -1072,18 +1106,15 @@ impl Solver {
         // Algorithm: the move from the start positions to the prediction is capped by the swept
         // check like a Newton move (Li et al. 2020, "Incremental Potential Contact"); the iterate
         // starts at the prediction itself, unchanged, when the check allows the whole move.
-        let first = {
+        let (first, first_left) = {
             seamwright_prof::scope!(SIM, "contact.sweep");
             let moves: Vec<DVec3> = predicted.iter().zip(&start).map(|(p, s)| *p - *s).collect();
             let fraction = self.contact.sweep_fraction(&start, &moves);
             if fraction == 1.0 {
-                predicted.clone()
+                (predicted.clone(), 0.0)
             } else {
-                start
-                    .iter()
-                    .zip(&moves)
-                    .map(|(s, m)| *s + fraction * *m)
-                    .collect()
+                let cut = start.iter().zip(&moves).map(|(s, m)| *s + fraction * *m);
+                (cut.collect(), 1.0 - fraction)
             }
         };
         let friction = (0..self.x.len())
@@ -1114,6 +1145,7 @@ impl Solver {
         StepData {
             start,
             predicted,
+            first_left,
             first,
             targets,
             friction,
@@ -1232,7 +1264,7 @@ impl Solver {
             at_start,
             mass,
             &self.fabric,
-            self.settings.time_step_s,
+            self.step_time_s(),
             target,
         );
         ElementContact {
@@ -1261,7 +1293,7 @@ impl Solver {
     /// The incremental potential at `x` (metres), joules.
     fn energy(&self, x: &[DVec3], data: &StepData) -> f64 {
         seamwright_prof::scope!(SIM, "energy");
-        let h = self.settings.time_step_s;
+        let h = self.step_time_s();
         let mut energy = 0.0;
         for (i, &xi) in x.iter().enumerate() {
             let m = self.mass[i];
@@ -1301,7 +1333,7 @@ impl Solver {
     /// as they stand.
     fn assemble(&mut self, x: &[DVec3], data: &mut StepData) -> (Vec<DVec3>, BlockMatrix) {
         seamwright_prof::scope!(SIM, "assemble");
-        let h = self.settings.time_step_s;
+        let h = self.step_time_s();
         let mut gradient = vec![DVec3::ZERO; x.len()];
         let mut matrix = BlockMatrix::zeroed(&self.pattern);
         {
