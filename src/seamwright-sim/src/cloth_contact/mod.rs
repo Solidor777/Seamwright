@@ -13,8 +13,9 @@ use glam::{DMat3, DVec3};
 
 mod accd;
 pub(crate) mod barrier;
-mod cubic;
+pub(crate) mod cubic;
 mod distance;
+mod friction;
 mod grid;
 mod proximity;
 mod search;
@@ -25,6 +26,7 @@ use distance::{
     edge_edge_distance_coeff_unclassified, point_edge_distance_coeff_unclassified,
     point_triangle_distance_coeff_unclassified,
 };
+pub(crate) use friction::PairFriction;
 
 #[cfg(test)]
 mod tests;
@@ -60,6 +62,9 @@ pub(crate) struct ContactPair {
     pub(crate) weights: [f64; 4],
     /// How many identical pairs this one stands for, dimensionless.
     pub(crate) multiplicity: f64,
+    /// Whether the pair has friction: a vertex has none against a vertex or an edge that a mesh
+    /// element of its own connects it to.
+    pub(crate) friction: bool,
 }
 
 impl ContactPair {
@@ -81,23 +86,28 @@ pub(crate) struct ActivePair {
     pub(crate) pair: ContactPair,
     /// The stiffness of the barrier, newtons per metre; held while the iteration's line search runs.
     pub(crate) stiffness: f64,
+    /// The pair's friction, held with the stiffness: its normal force is the pair's push.
+    pub(crate) friction: Option<PairFriction>,
 }
 
 impl ActivePair {
-    /// The barrier energy of the pair at positions `x` (metres), joules: multiplicity times
-    /// stiffness times the cubic energy of the gap above `offset_m`, for a barrier of width
-    /// `ghat_m`.
+    /// The energy of the pair at positions `x` (metres), joules: multiplicity times stiffness
+    /// times the cubic energy of the gap above `offset_m`, for a barrier of width `ghat_m`, plus
+    /// the friction energy of the gap vector.
     pub(crate) fn energy(&self, x: &[DVec3], offset_m: f64, ghat_m: f64) -> f64 {
-        let gap = self.pair.gap(x).length() - offset_m;
-        self.pair.multiplicity * self.stiffness * cubic::energy(gap, ghat_m)
+        let e = self.pair.gap(x);
+        let barrier =
+            self.pair.multiplicity * self.stiffness * cubic::energy(e.length() - offset_m, ghat_m);
+        barrier + self.friction.as_ref().map_or(0.0, |f| f.energy(e))
     }
 
     /// Adds the pair's gradient (newtons) to `gradient` and its Hessian (newtons per metre) to
     /// `matrix`, at positions `x` (metres). The gap vector is the weighted sum of the pair's
     /// vertices, so vertex k takes `weights[k]` times the gradient with respect to the gap vector
-    /// and the block (k, l) takes `weights[k] * weights[l]` times the Hessian with respect to it,
-    /// each times multiplicity and stiffness. A block on the diagonal joins the diagonal and each
-    /// off-diagonal pair is added once, for k < l.
+    /// and the block (k, l) takes `weights[k] * weights[l]` times the Hessian with respect to it.
+    /// The barrier's terms are times multiplicity and stiffness; the friction's are not, as its
+    /// normal force holds both. A block on the diagonal joins the diagonal and each off-diagonal
+    /// pair is added once, for k < l.
     pub(crate) fn add_terms(
         &self,
         x: &[DVec3],
@@ -108,8 +118,12 @@ impl ActivePair {
     ) {
         let e = self.pair.gap(x);
         let scale = self.pair.multiplicity * self.stiffness;
-        let slope = compute_edge_gradient(e, offset_m, ghat_m) * scale;
-        let curve: DMat3 = compute_edge_hessian(e, offset_m, ghat_m) * scale;
+        let mut slope = compute_edge_gradient(e, offset_m, ghat_m) * scale;
+        let mut curve: DMat3 = compute_edge_hessian(e, offset_m, ghat_m) * scale;
+        if let Some(friction) = &self.friction {
+            slope += friction.gradient(e);
+            curve += friction.hessian();
+        }
         let count = self.pair.count.min(4);
         for k in 0..count {
             let (vertex, weight) = (self.pair.vertices[k], self.pair.weights[k]);

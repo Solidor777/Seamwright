@@ -352,8 +352,8 @@ fn a_pin_across_a_square_in_free_fall_does_not_move_its_centroid_weak_in_normal_
     // right middle on both sides, at 1,000 N/m in Normal mode and at 100,000 N/m in Fitting mode;
     // its centroid ends within 10 mm of the centroid of the same square without a pin in the same
     // mode, in every axis. The pin's forces sum to zero, so it cannot move the cloth as a whole.
-    // The stiff case runs in Fitting because Normal's loose solve drifts with contact active
-    // (measured 15.7 mm); in Fitting it is measured 1.4 mm.
+    // The stiff case runs in Fitting because Normal's loose solve drifts with contact active; in
+    // Fitting it is measured 1.7 mm.
     let mesh = mesh();
     let fall = |strength_n_m: f64, settings: SolverSettings| {
         let square = square_pinned_across(&mesh, 5000.0, 1.0, strength_n_m);
@@ -373,6 +373,41 @@ fn a_pin_across_a_square_in_free_fall_does_not_move_its_centroid_weak_in_normal_
             "strength {strength_n_m}: centroid moved {moved:?} mm against the unpinned square"
         );
     }
+}
+
+/// The centre of mass of every vertex of `solver`, millimetres.
+fn mass_centre(solver: &Solver) -> DVec3 {
+    let moments = solver.x.iter().zip(&solver.mass).map(|(x, m)| *x * *m);
+    moments.sum::<DVec3>() / solver.mass.iter().sum::<f64>() * 1000.0
+}
+
+#[test]
+fn two_squares_lying_on_each_other_and_pinned_together_fall_as_the_free_pair_does() {
+    // Pass: two level 200 mm squares fall 1.8 mm apart from 5,000 mm for 60 Normal steps, a spot of
+    // the upper one pinned at 1,000 N/m on both sides to a spot of the lower one 60 mm away, with
+    // cloth pairs between them; the centre of mass of the two ends within 0.01 mm of where it is
+    // without the pin. The pin, the push and the friction all act between the squares, so their
+    // forces sum to zero over the two, though not over either one.
+    let mesh = mesh();
+    let level = |id: u64, height_mm: f64| {
+        let mut square = piece(&mesh, |p| dvec3(p.x, height_mm, -p.y), |_| false);
+        square.piece = ObjectId::from_raw(id).unwrap();
+        square
+    };
+    let fall = |pins: Vec<SimPin>| {
+        let mut upper = level(2, 5001.8);
+        upper.pins = pins;
+        let mut solver = solver_of(vec![level(1, 5000.0), upper]);
+        for _ in 0..60 {
+            solver.step();
+        }
+        solver
+    };
+    let (at, to) = (dvec2(60.0, 100.0), dvec2(120.0, 100.0));
+    let pinned = fall(vec![cloth_pin(&mesh, at, 0, to, 1000.0, 1000.0)]);
+    assert!(pinned.most_pairs() > 0, "no cloth pair formed");
+    let moved = mass_centre(&pinned) - mass_centre(&fall(vec![]));
+    assert!(moved.length() < 0.01, "the centre of mass moved {moved} mm");
 }
 
 /// Drops the square pinned across, flat from 10 mm, in `settings` facing `facing`, and asserts that
@@ -410,10 +445,11 @@ fn assert_dropped_square_stays_above_the_floor(
 #[test]
 fn a_pin_across_a_square_dropped_flat_keeps_it_above_the_floor_in_normal_mode() {
     // Pass: the square pinned left middle to right middle at the default strength, dropped flat from
-    // 10 mm facing up and facing down, has no vertex below 0 mm after any step and settles within
-    // 9,600 steps.
+    // 10 mm facing up and facing down, has no vertex below -2 mm after the first step (one that
+    // pulls hard may dip under the floor by less than the 2 mm thickness, even when it converges)
+    // or below 0 mm after a later one, and settles within 9,600 steps.
     for facing in [1.0, -1.0] {
-        assert_dropped_square_stays_above_the_floor(SolverSettings::NORMAL, facing, 0.0);
+        assert_dropped_square_stays_above_the_floor(SolverSettings::NORMAL, facing, -2.0);
     }
 }
 

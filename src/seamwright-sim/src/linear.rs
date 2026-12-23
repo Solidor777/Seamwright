@@ -8,7 +8,17 @@
 //! 2nd edition, section 10.2, SSOR with omega = 1): symmetric positive definite whenever the
 //! matrix is, so conjugate gradients stay valid; it needs only the inverses of the diagonal
 //! blocks, cannot break down as an incomplete factorisation can, and is deterministic.
+//!
+//! The solve is deflated: the translations of each whole body (one constant vector per axis and
+//! body) are solved directly, and the iteration runs in the space conjugate to them. Sources:
+//! Nicolaides 1987, "Deflation of Conjugate Gradients with Applications to Boundary Value Problems";
+//! Saad, Yeung, Erhel and Guyomarc'h 2000, "A Deflated Version of the Conjugate Gradient
+//! Algorithm". The residual's net force on each body is then zero at every iteration up to
+//! rounding, whatever the tolerance. Without it a residual that meets a tolerance relative to a
+//! stiff pin's force can hold a net force as large as the weight of the cloth, which moves the
+//! cloth as a whole although every internal force sums to zero.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use glam::{DMat3, DVec3};
@@ -317,6 +327,140 @@ impl SymmetricGaussSeidel {
     }
 }
 
+/// The whole-body translations W of a deflated solve with matrix A: one constant vector per axis
+/// and body. It holds A W and the Cholesky factor of W^T A W, which is positive definite because A
+/// is and because no two bodies share a vertex.
+struct BodyMoves<'a> {
+    /// The vertices of each body; together they cover every vertex once.
+    bodies: &'a [Range<usize>],
+    /// The block of A W at each vertex and the body the vertex is in.
+    own: Vec<DMat3>,
+    /// The blocks of A W at a vertex and another body, one for each matrix block that joins two
+    /// bodies: the vertex, the body and the block.
+    across: Vec<(usize, usize, DMat3)>,
+    /// The lower Cholesky factor of W^T A W, row by row, three rows per body.
+    factor: Vec<f64>,
+}
+
+impl<'a> BodyMoves<'a> {
+    /// The translations of `bodies` for `matrix`. `bodies` must cover every vertex of the matrix
+    /// once and hold at least one vertex each.
+    fn new(matrix: &BlockMatrix, bodies: &'a [Range<usize>]) -> BodyMoves<'a> {
+        let mut body_of = vec![0; matrix.diagonal.len()];
+        for (body, range) in bodies.iter().enumerate() {
+            body_of[range.clone()].fill(body);
+        }
+        let mut own = matrix.diagonal.clone();
+        let mut across = Vec::new();
+        let mut join = |i: u32, j: u32, block: DMat3| {
+            let (i, j) = (i as usize, j as usize);
+            if body_of[i] == body_of[j] {
+                own[i] += block;
+                own[j] += block.transpose();
+            } else {
+                across.push((i, body_of[j], block));
+                across.push((j, body_of[i], block.transpose()));
+            }
+        };
+        for (&(i, j), block) in matrix.pattern.pairs.iter().zip(&matrix.blocks) {
+            join(i, j, *block);
+        }
+        for &(i, j, block) in &matrix.pair_blocks {
+            join(i, j, block);
+        }
+        let n = 3 * bodies.len();
+        let mut factor = vec![0.0; n * n];
+        let mut put = |row: usize, column: usize, block: DMat3| {
+            for r in 0..3 {
+                for c in 0..3 {
+                    factor[(3 * row + r) * n + 3 * column + c] += block.col(c)[r];
+                }
+            }
+        };
+        for (body, range) in bodies.iter().enumerate() {
+            put(body, body, own[range.clone()].iter().sum());
+        }
+        for &(vertex, body, block) in &across {
+            put(body_of[vertex], body, block);
+        }
+        for row in 0..n {
+            for column in 0..=row {
+                let known: f64 = (0..column)
+                    .map(|k| factor[row * n + k] * factor[column * n + k])
+                    .sum();
+                let rest = factor[row * n + column] - known;
+                factor[row * n + column] = if row == column {
+                    rest.sqrt()
+                } else {
+                    rest / factor[column * n + column]
+                };
+            }
+        }
+        BodyMoves {
+            bodies,
+            own,
+            across,
+            factor,
+        }
+    }
+
+    /// The translation m of each body with W^T A W m = `sums`, by forward then backward
+    /// substitution.
+    fn solve(&self, sums: &[DVec3]) -> Vec<DVec3> {
+        let n = 3 * sums.len();
+        let mut m: Vec<f64> = sums.iter().flat_map(|s| s.to_array()).collect();
+        for row in 0..n {
+            let known: f64 = (0..row).map(|k| self.factor[row * n + k] * m[k]).sum();
+            m[row] = (m[row] - known) / self.factor[row * n + row];
+        }
+        for row in (0..n).rev() {
+            let known: f64 = (row + 1..n).map(|k| self.factor[k * n + row] * m[k]).sum();
+            m[row] = (m[row] - known) / self.factor[row * n + row];
+        }
+        (0..sums.len())
+            .map(|body| DVec3::from_slice(&m[3 * body..]))
+            .collect()
+    }
+
+    /// Moves `x` by the translations that take the net of the residual `r` on every body to zero,
+    /// and `r` with it.
+    fn correct(&self, x: &mut [DVec3], r: &mut [DVec3]) {
+        let sums: Vec<DVec3> = self
+            .bodies
+            .iter()
+            .map(|range| r[range.clone()].iter().sum())
+            .collect();
+        let moves = self.solve(&sums);
+        for (range, m) in self.bodies.iter().zip(&moves) {
+            for i in range.clone() {
+                x[i] += *m;
+                r[i] -= self.own[i] * *m;
+            }
+        }
+        for &(vertex, body, block) in &self.across {
+            r[vertex] -= block * moves[body];
+        }
+    }
+
+    /// Takes from the search direction `p` the translations that make it conjugate to every
+    /// whole-body translation: W (W^T A W)^-1 (A W)^T p.
+    fn deflate(&self, p: &mut [DVec3]) {
+        let mut sums: Vec<DVec3> = self
+            .bodies
+            .iter()
+            .map(|range| range.clone().map(|i| self.own[i].transpose() * p[i]).sum())
+            .collect();
+        for &(vertex, body, block) in &self.across {
+            sums[body] += block.transpose() * p[vertex];
+        }
+        for (range, m) in self.bodies.iter().zip(self.solve(&sums)) {
+            for p in &mut p[range.clone()] {
+                *p -= m;
+            }
+        }
+    }
+}
+
 /// How a conjugate gradient solve ended.
 pub(crate) struct PcgReport {
     /// The number of iterations that ran.
@@ -335,21 +479,32 @@ fn dot(a: &[DVec3], b: &[DVec3]) -> f64 {
     a.iter().zip(b).map(|(x, y)| x.dot(*y)).sum()
 }
 
-/// Solves `matrix * x = rhs` by preconditioned conjugate gradients, starting from the values in
-/// `x`. The solve stops when the residual norm is at most `tolerance` times the norm of `rhs`, or
-/// after `max_iterations` iterations.
+/// Solves `matrix * x = rhs` by deflated preconditioned conjugate gradients, starting from the
+/// values in `x`. The solve stops when the residual norm is at most `tolerance` times the norm of
+/// `rhs`, or after `max_iterations` iterations; either way the residual sums to zero over each of
+/// `bodies` up to rounding. `bodies` must cover every vertex once and hold at least one vertex
+/// each. Bodies joined by a stiff block need no set of vectors of their own: the translation of the
+/// two together is the sum of theirs.
 pub(crate) fn pcg(
     matrix: &BlockMatrix,
     rhs: &[DVec3],
     x: &mut [DVec3],
+    bodies: &[Range<usize>],
     tolerance: f64,
     max_iterations: usize,
 ) -> PcgReport {
     seamwright_prof::scope!(crate::prof::SIM, "linear.solve");
     let n = rhs.len();
-    let preconditioner = {
+    let (preconditioner, moves) = {
         seamwright_prof::scope!(crate::prof::SIM, "linear.setup");
-        SymmetricGaussSeidel::new(matrix)
+        (
+            SymmetricGaussSeidel::new(matrix),
+            BodyMoves::new(matrix, bodies),
+        )
+    };
+    let deflate = |p: &mut [DVec3]| {
+        seamwright_prof::scope!(crate::prof::SIM, "linear.deflate");
+        moves.deflate(p);
     };
     let precondition = |r: &[DVec3], z: &mut [DVec3]| {
         seamwright_prof::scope!(crate::prof::SIM, "linear.precondition");
@@ -366,9 +521,11 @@ pub(crate) fn pcg(
     for (r, b) in r.iter_mut().zip(rhs) {
         *r = *b - *r;
     }
+    moves.correct(x, &mut r);
     let mut z = vec![DVec3::ZERO; n];
     precondition(&r, &mut z);
     let mut p = z.clone();
+    deflate(&mut p);
     let mut rz = dot(&r, &z);
     let mut q = vec![DVec3::ZERO; n];
     for iteration in 0..max_iterations {
@@ -391,6 +548,7 @@ pub(crate) fn pcg(
         for i in 0..n {
             p[i] = z[i] + beta * p[i];
         }
+        deflate(&mut p);
     }
     PcgReport {
         iterations: max_iterations,

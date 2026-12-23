@@ -24,7 +24,7 @@ fn normal_is_four_newton_solves_with_a_loose_conjugate_gradient_stop() {
         SolverSettings {
             time_step_s: TIME_STEP_S,
             max_newton_iterations: 4,
-            cg_tolerance: 3e-2,
+            cg_tolerance: 5e-3,
             cg_max_iterations: 400,
         }
     );

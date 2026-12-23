@@ -2,6 +2,7 @@
 //! Shared scene builders and measurements for the solver tests.
 
 mod cantilever;
+mod cloth_friction;
 mod cube;
 mod elements;
 mod floor;

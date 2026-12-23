@@ -14,7 +14,9 @@
 //! is between the offset and the offset plus the barrier width. A vertex near an edge or a vertex
 //! has a multiplicity, the number of neighbouring triangles (and, for a vertex, edges) that count
 //! it; a neighbour whose closest point to the vertex lies strictly inside it takes the vertex and
-//! is not counted, so each region of the neighbourhood is pushed once. All lengths are metres.
+//! is not counted, so each region of the neighbourhood is pushed once. A vertex pair or a vertex
+//! and edge pair has no friction when a neighbouring edge or triangle holds both sides. All lengths
+//! are metres.
 
 use glam::DVec3;
 
@@ -73,6 +75,7 @@ pub(crate) fn point_face(
         count: 4,
         weights: [1.0, -c.x, -c.y, -c.z],
         multiplicity: 1.0,
+        friction: true,
     })
 }
 
@@ -105,8 +108,8 @@ pub(crate) fn point_edge(
     if !within_barrier(gap, offset_m, ghat_m) {
         return None;
     }
-    let count = if edge_faces.is_empty() {
-        1
+    let (count, connected) = if edge_faces.is_empty() {
+        (1, false)
     } else {
         face_count(vertex, p, edge_faces, faces, x)?
     };
@@ -118,24 +121,27 @@ pub(crate) fn point_edge(
         count: 3,
         weights: [1.0, -c.x, -c.y, 0.0],
         multiplicity: count as f64,
+        friction: !connected,
     })
 }
 
 /// How many of the triangles `face_ids` (indices into `faces`) the point `p` of vertex `vertex`
-/// counts: a triangle that holds the vertex, or whose closest point to `p` is on its boundary. None
-/// when a position is missing.
+/// counts: a triangle that holds the vertex, or whose closest point to `p` is on its boundary; and
+/// whether any of them holds the vertex. None when a position is missing.
 fn face_count(
     vertex: u32,
     p: DVec3,
     face_ids: &[u32],
     faces: &[[u32; 3]],
     x: &[DVec3],
-) -> Option<u32> {
+) -> Option<(u32, bool)> {
     let mut count = 0;
+    let mut connected = false;
     for &id in face_ids {
         let f = *faces.get(id as usize)?;
         if f.contains(&vertex) {
             count += 1;
+            connected = true;
         } else {
             let c = point_triangle_distance_coeff(p, at(x, f[0])?, at(x, f[1])?, at(x, f[2])?);
             if !strictly_inside(&c.to_array()) {
@@ -143,7 +149,7 @@ fn face_count(
             }
         }
     }
-    Some(count)
+    Some((count, connected))
 }
 
 /// The mesh elements around the second vertex of a point and point pair.
@@ -176,14 +182,16 @@ pub(crate) fn point_point(
     if !within_barrier(gap, offset_m, ghat_m) {
         return None;
     }
-    let count = if around.edges.is_empty() {
-        1
+    let (count, connected) = if around.edges.is_empty() {
+        (1, false)
     } else {
         let mut count = 0;
+        let mut connected = false;
         for &id in around.edges {
             let f = *around.all_edges.get(id as usize)?;
             if f.contains(&vertex) {
                 count += 1;
+                connected = true;
             } else {
                 let c = point_edge_distance_coeff(p, at(x, f[0])?, at(x, f[1])?);
                 if !strictly_inside(&c.to_array()) {
@@ -192,9 +200,11 @@ pub(crate) fn point_point(
             }
         }
         if !around.faces.is_empty() {
-            count += face_count(vertex, p, around.faces, around.all_faces, x)?;
+            let (faces, held) = face_count(vertex, p, around.faces, around.all_faces, x)?;
+            count += faces;
+            connected |= held;
         }
-        count
+        (count, connected)
     };
     if count == 0 {
         return None;
@@ -204,6 +214,7 @@ pub(crate) fn point_point(
         count: 2,
         weights: [1.0, -1.0, 0.0, 0.0],
         multiplicity: count as f64,
+        friction: !connected,
     })
 }
 
@@ -240,5 +251,6 @@ pub(crate) fn edge_edge(
         count: 4,
         weights: [c.x, c.y, -c.z, -c.w],
         multiplicity: 1.0,
+        friction: true,
     })
 }
