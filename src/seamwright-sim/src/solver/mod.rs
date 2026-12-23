@@ -1404,7 +1404,7 @@ impl Solver {
                 let (offset_m, ghat_m) = (self.contact.closest_m(), self.contact.barrier_width_m());
                 for active in &mut data.pairs {
                     let pair = active.pair;
-                    let count = pair.count.min(4);
+                    let count = pair.count;
                     // Algorithm: the stiffness of Ando 2024, "A Cubic Barrier with
                     // Elasticity-Inclusive Dynamic Stiffness". Its mass-over-gap-squared term
                     // (kg/m^2) and the cloth's stiffness (N/m) are added as the reference adds

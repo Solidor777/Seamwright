@@ -273,12 +273,16 @@ fn assembly_gives_the_bits_of_the_element_loop_in_pools_of_one_two_and_seven_thr
     assert!(runs.iter().all(|run| *run == want));
 }
 
-/// The positions of the wide scene after 10 steps, as bits, piece by piece.
+/// The positions of the wide scene after 10 steps, as bits, piece by piece. Asserts that some
+/// step finds cloth pairs.
 fn positions_after_ten_steps() -> Vec<Vec<u64>> {
     let mut solver = wide_scene();
+    let mut pairs = 0;
     for _ in 0..10 {
         solver.step();
+        pairs = pairs.max(solver.most_pairs());
     }
+    assert!(pairs > 0, "no cloth pair formed");
     solver
         .positions_mm()
         .iter()
@@ -288,8 +292,8 @@ fn positions_after_ten_steps() -> Vec<Vec<u64>> {
 
 #[test]
 fn a_step_gives_the_same_positions_in_pools_of_one_two_and_seven_threads() {
-    // Pass: 10 steps of the wide scene end at positions equal bit for bit whether the step's
-    // tasks run in a pool of one, two or seven threads.
+    // Pass: 10 steps of the wide scene, with cloth pairs active, end at positions equal bit for
+    // bit whether the step's tasks run in a pool of one, two or seven threads.
     let runs = in_pools(positions_after_ten_steps);
     assert!(runs.iter().all(|run| *run == runs[0]));
 }

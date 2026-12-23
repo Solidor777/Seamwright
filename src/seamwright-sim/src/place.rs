@@ -5,10 +5,10 @@
 //! of another piece's cloth carried by that cloth's triangle. The solver and the drawing of pins
 //! both compute the place of a point goal, and of the stronger side's excess of a cloth pull,
 //! through [`goal_place`]. A cloth goal lies one collision thickness off the target on a side of
-//! it. The solver keeps each pin's side between steps; the drawing takes the side of the held
-//! vertex as drawn. So while the held vertex is within the thickness of the target's plane on the
-//! other side from the solver's kept side, the drawn place is on the other side of the target
-//! from the solved place. The shared part of a cloth pull is not that place: the solver evaluates
+//! it, given by [`held_side`]. The solver keeps each pin's side between steps, and [`pin_places`]
+//! takes the side from those kept sides when a run gives them, so for a run's own positions the
+//! drawn place is the solved place; with no run it takes the side of the held vertex as drawn. The
+//! shared part of a cloth pull is not that place: the solver evaluates
 //! it at each Newton iterate, aimed one collision thickness off the target on the pin's side, with
 //! no floor raise, so the drawing shows only the stronger side's goal.
 

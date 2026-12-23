@@ -24,13 +24,8 @@ pub struct SolverSettings {
 
 impl SolverSettings {
     /// The fastest settings: at most four Newton iterations per step (40 in a scene that holds a
-    /// pin between cloths) and a conjugate gradient tolerance of 5e-3. More short solves bring a
-    /// cloth that rests on contacts inside its edges and triangles to rest sooner than fewer long
-    /// ones: over twelve start positions of a 10 mm mesh on a cube all settle within 1600 steps,
-    /// where two iterations at 1e-2 leave some moving after 2400. Measured in a release build on a
-    /// 637-vertex piece: a step takes about half the time of a step at a tolerance of 1e-4 and longer
-    /// than the 1/240 s it simulates. At 3e-2 a spot pinned to its own piece and a square hung by
-    /// one pin with a second pin across it do not come to rest.
+    /// pin between cloths) and a conjugate gradient tolerance of 5e-3. At 3e-2 a 200 mm square
+    /// hung by one pin, with a second pin across it, does not come to rest within 9600 steps.
     pub const NORMAL: SolverSettings = SolverSettings {
         time_step_s: TIME_STEP_S,
         max_newton_iterations: 4,

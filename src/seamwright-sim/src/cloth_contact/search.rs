@@ -15,14 +15,14 @@
 //! index), then each edge against the edges after it.
 
 use std::ops::Range;
-use std::sync::{MutexGuard, PoisonError};
+use std::sync::PoisonError;
 
 use glam::DVec3;
 use rayon::prelude::*;
 
-use super::accd::{CcdParams, edge_edge_ccd, point_triangle_ccd};
-use super::distance::{
-    edge_edge_distance_coeff_unclassified, point_triangle_distance_coeff_unclassified,
+use super::accd::{
+    CcdParams, edge_edge_ccd, edge_edge_squared_dist, point_triangle_ccd,
+    point_triangle_squared_dist,
 };
 use super::grid::{Aabb, BoxGrid};
 use super::proximity::{Around, edge_edge, point_edge, point_face, point_point};
@@ -219,16 +219,28 @@ fn edge_crosses_triangle(a: DVec3, b: DVec3, t: [DVec3; 3]) -> bool {
 }
 
 impl ClothContact {
-    /// The candidate set for `boxes`: the one at hand while it covers them, else a new one.
-    fn candidates(&self, boxes: &Boxes) -> MutexGuard<'_, Option<Candidates>> {
-        let mut set = self
+    /// The boxes of `vertex_count` vertices, of every edge and of every triangle, each as
+    /// `box_of` gives it for the element's vertices.
+    fn boxes(&self, vertex_count: usize, box_of: impl Fn(&[u32]) -> Aabb) -> Boxes {
+        Boxes {
+            vertices: (0..vertex_count as u32).map(|v| box_of(&[v])).collect(),
+            edges: self.edges.iter().map(|e| box_of(e)).collect(),
+            triangles: self.triangles.iter().map(|t| box_of(t)).collect(),
+        }
+    }
+
+    /// What `read` gives for the candidate set for `boxes`: the one at hand while it covers them,
+    /// else a new one, which is kept.
+    fn with_candidates<R>(&self, boxes: &Boxes, read: impl FnOnce(&Candidates) -> R) -> R {
+        let mut slot = self
             .candidates
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if !set.as_ref().is_some_and(|set| set.covers(boxes)) {
-            *set = Some(self.build_candidates(boxes));
-        }
-        set
+        let set = match slot.take() {
+            Some(set) if set.covers(boxes) => set,
+            _ => self.build_candidates(boxes),
+        };
+        read(slot.insert(set))
     }
 
     /// The candidate set built from `boxes`.
@@ -334,25 +346,7 @@ impl ClothContact {
             .map(|(p, d)| *p + LOOK_AHEAD * *d)
             .collect();
         let next: Vec<DVec3> = x.iter().zip(dx).map(|(p, d)| *p + *d).collect();
-        let boxes = Boxes {
-            vertices: (0..x.len() as u32)
-                .map(|v| swept_box(x, &ahead, &[v], margin_m))
-                .collect(),
-            edges: self
-                .edges
-                .iter()
-                .map(|e| swept_box(x, &ahead, e, margin_m))
-                .collect(),
-            triangles: self
-                .triangles
-                .iter()
-                .map(|t| swept_box(x, &ahead, t, margin_m))
-                .collect(),
-        };
-        let set = self.candidates(&boxes);
-        let Some(set) = set.as_ref() else {
-            return 0.0;
-        };
+        let boxes = self.boxes(x.len(), |element| swept_box(x, &ahead, element, margin_m));
         let params = CcdParams {
             line_search_max_t: LOOK_AHEAD,
             ccd_reduction: GAP_REDUCTION,
@@ -371,58 +365,60 @@ impl ClothContact {
         // A finite swept box means every vertex of the element has a position in `x`, `ahead`
         // and `next`, so the indexing below cannot go out of range. A task gives the smallest
         // time of impact of its pairs, or none when a pair lies within `closest_m`.
-        let from_vertices = in_tasks(x.len(), ELEMENTS_PER_TASK, |vertices| {
-            let mut toi = LOOK_AHEAD;
-            for v in vertices {
-                let query = &boxes.vertices[v];
-                for &t in set.vertex_triangles.row(v) {
-                    if !query.overlaps(&boxes.triangles[t as usize]) {
-                        continue;
+        let sweep = |set: &Candidates| {
+            let from_vertices = in_tasks(x.len(), ELEMENTS_PER_TASK, |vertices| {
+                let mut toi = LOOK_AHEAD;
+                for v in vertices {
+                    let query = &boxes.vertices[v];
+                    for &t in set.vertex_triangles.row(v) {
+                        if !query.overlaps(&boxes.triangles[t as usize]) {
+                            continue;
+                        }
+                        let triangle = self.triangles[t as usize];
+                        let p = x[v];
+                        let [t0, t1, t2] = triangle.map(|i| x[i as usize]);
+                        let distance = point_triangle_squared_dist(&[p, t0, t1, t2]).sqrt();
+                        let offset_m = offset_of(distance)?;
+                        toi = toi.min(point_triangle_ccd(
+                            [p, next[v]],
+                            [t0, t1, t2],
+                            triangle.map(|i| next[i as usize]),
+                            offset_m,
+                            &params,
+                        ));
                     }
-                    let triangle = self.triangles[t as usize];
-                    let p = x[v];
-                    let [t0, t1, t2] = triangle.map(|i| x[i as usize]);
-                    let c = point_triangle_distance_coeff_unclassified(p, t0, t1, t2);
-                    let offset_m = offset_of(p.distance(t0 * c.x + t1 * c.y + t2 * c.z))?;
-                    toi = toi.min(point_triangle_ccd(
-                        [p, next[v]],
-                        [t0, t1, t2],
-                        triangle.map(|i| next[i as usize]),
-                        offset_m,
-                        &params,
-                    ));
                 }
-            }
-            Some(toi)
-        });
-        let from_edges = in_tasks(self.edges.len(), ELEMENTS_PER_TASK, |edges| {
-            let mut toi = LOOK_AHEAD;
-            for e in edges {
-                let edge = self.edges[e];
-                for &u in set.edge_edges.row(e) {
-                    if !boxes.edges[e].overlaps(&boxes.edges[u as usize]) {
-                        continue;
+                Some(toi)
+            });
+            let from_edges = in_tasks(self.edges.len(), ELEMENTS_PER_TASK, |edges| {
+                let mut toi = LOOK_AHEAD;
+                for e in edges {
+                    let edge = self.edges[e];
+                    for &u in set.edge_edges.row(e) {
+                        if !boxes.edges[e].overlaps(&boxes.edges[u as usize]) {
+                            continue;
+                        }
+                        let other = self.edges[u as usize];
+                        let ends = [edge[0], edge[1], other[0], other[1]];
+                        let [a0, a1, b0, b1] = ends.map(|i| x[i as usize]);
+                        let distance = edge_edge_squared_dist(&[a0, a1, b0, b1]).sqrt();
+                        let offset_m = offset_of(distance)?;
+                        toi = toi.min(edge_edge_ccd(
+                            [a0, a1, b0, b1],
+                            ends.map(|i| next[i as usize]),
+                            offset_m,
+                            &params,
+                        ));
                     }
-                    let other = self.edges[u as usize];
-                    let ends = [edge[0], edge[1], other[0], other[1]];
-                    let [a0, a1, b0, b1] = ends.map(|i| x[i as usize]);
-                    let c = edge_edge_distance_coeff_unclassified(a0, a1, b0, b1);
-                    let distance = (a0 * c.x + a1 * c.y).distance(b0 * c.z + b1 * c.w);
-                    let offset_m = offset_of(distance)?;
-                    toi = toi.min(edge_edge_ccd(
-                        [a0, a1, b0, b1],
-                        ends.map(|i| next[i as usize]),
-                        offset_m,
-                        &params,
-                    ));
                 }
-            }
-            Some(toi)
-        });
-        let toi = from_vertices
-            .into_iter()
-            .chain(from_edges)
-            .try_fold(LOOK_AHEAD, |smallest, task| Some(smallest.min(task?)));
+                Some(toi)
+            });
+            from_vertices
+                .into_iter()
+                .chain(from_edges)
+                .try_fold(LOOK_AHEAD, |smallest, task| Some(smallest.min(task?)))
+        };
+        let toi = self.with_candidates(&boxes, sweep);
         toi.map_or(0.0, |toi| (toi / LOOK_AHEAD).min(1.0))
     }
 
@@ -433,19 +429,11 @@ impl ClothContact {
     /// are passed over. Linking joins every vertex of one element with every vertex of the other.
     pub(crate) fn scan_start(&mut self, x: &[DVec3]) {
         let closest_m = self.closest_m();
-        let vertex_boxes: Vec<Aabb> = (0..x.len() as u32)
-            .map(|v| element_box(x, &[v], closest_m))
-            .collect();
-        let edge_boxes: Vec<Aabb> = self
-            .edges
-            .iter()
-            .map(|e| element_box(x, e, closest_m))
-            .collect();
-        let triangle_boxes: Vec<Aabb> = self
-            .triangles
-            .iter()
-            .map(|t| element_box(x, t, closest_m))
-            .collect();
+        let Boxes {
+            vertices: vertex_boxes,
+            edges: edge_boxes,
+            triangles: triangle_boxes,
+        } = self.boxes(x.len(), |element| element_box(x, element, closest_m));
         let edge_grid = BoxGrid::new(&edge_boxes);
         let triangle_grid = BoxGrid::new(&triangle_boxes);
         let mut links = Vec::new();
@@ -465,8 +453,7 @@ impl ClothContact {
                 }
                 let p = x[v];
                 let [t0, t1, t2] = triangle.map(|i| x[i as usize]);
-                let c = point_triangle_distance_coeff_unclassified(p, t0, t1, t2);
-                if p.distance(t0 * c.x + t1 * c.y + t2 * c.z) <= closest_m {
+                if point_triangle_squared_dist(&[p, t0, t1, t2]).sqrt() <= closest_m {
                     link(&[v as u32], &triangle);
                 }
             }
@@ -481,8 +468,7 @@ impl ClothContact {
                 }
                 let [a0, a1, b0, b1] =
                     [edge[0], edge[1], other[0], other[1]].map(|i| x[i as usize]);
-                let c = edge_edge_distance_coeff_unclassified(a0, a1, b0, b1);
-                if (a0 * c.x + a1 * c.y).distance(b0 * c.z + b1 * c.w) <= closest_m {
+                if edge_edge_squared_dist(&[a0, a1, b0, b1]).sqrt() <= closest_m {
                     link(&edge, &other);
                 }
             }
@@ -498,12 +484,11 @@ impl ClothContact {
     /// the pair rules do not exclude and where the edge's segment passes through the triangle, by
     /// `edge_crosses_triangle`, in index order.
     fn visit_crossings(&self, x: &[DVec3], mut visit: impl FnMut([u32; 2], [u32; 3])) {
-        let edge_boxes: Vec<Aabb> = self.edges.iter().map(|e| element_box(x, e, 0.0)).collect();
-        let triangle_boxes: Vec<Aabb> = self
-            .triangles
-            .iter()
-            .map(|t| element_box(x, t, 0.0))
-            .collect();
+        let Boxes {
+            edges: edge_boxes,
+            triangles: triangle_boxes,
+            ..
+        } = self.boxes(0, |element| element_box(x, element, 0.0));
         let triangle_grid = BoxGrid::new(&triangle_boxes);
         let mut candidates = Vec::new();
         for (e, query) in edge_boxes.iter().enumerate() {
@@ -536,81 +521,66 @@ impl ClothContact {
     pub(crate) fn find_pairs(&self, x: &[DVec3]) -> Vec<ContactPair> {
         let margin_m = self.reach_m() / 2.0;
         let (offset_m, width_m) = (self.closest_m(), self.barrier_width_m());
-        let boxes = Boxes {
-            vertices: (0..x.len() as u32)
-                .map(|v| element_box(x, &[v], margin_m))
-                .collect(),
-            edges: self
-                .edges
-                .iter()
-                .map(|e| element_box(x, e, margin_m))
-                .collect(),
-            triangles: self
-                .triangles
-                .iter()
-                .map(|t| element_box(x, t, margin_m))
-                .collect(),
-        };
-        let set = self.candidates(&boxes);
-        let Some(set) = set.as_ref() else {
-            return Vec::new();
-        };
+        let boxes = self.boxes(x.len(), |element| element_box(x, element, margin_m));
         let none: &[u32] = &[];
-        let from_vertices = in_tasks(x.len(), ELEMENTS_PER_TASK, |vertices| {
-            let mut pairs = Vec::new();
-            for i in vertices {
-                let query = &boxes.vertices[i];
-                let v = i as u32;
-                for &t in set.vertex_triangles.row(i) {
-                    if query.overlaps(&boxes.triangles[t as usize]) {
-                        let triangle = self.triangles[t as usize];
-                        pairs.extend(point_face(v, triangle, x, offset_m, width_m));
+        let search = |set: &Candidates| {
+            let from_vertices = in_tasks(x.len(), ELEMENTS_PER_TASK, |vertices| {
+                let mut pairs = Vec::new();
+                for i in vertices {
+                    let query = &boxes.vertices[i];
+                    let v = i as u32;
+                    for &t in set.vertex_triangles.row(i) {
+                        if query.overlaps(&boxes.triangles[t as usize]) {
+                            let triangle = self.triangles[t as usize];
+                            pairs.extend(point_face(v, triangle, x, offset_m, width_m));
+                        }
+                    }
+                    for &e in set.vertex_edges.row(i) {
+                        if query.overlaps(&boxes.edges[e as usize]) {
+                            pairs.extend(point_edge(
+                                v,
+                                self.edges[e as usize],
+                                &self.edge_triangles[e as usize],
+                                &self.triangles,
+                                x,
+                                offset_m,
+                                width_m,
+                            ));
+                        }
+                    }
+                    for &u in set.vertex_vertices.row(i) {
+                        if query.overlaps(&boxes.vertices[u as usize]) {
+                            let around = Around {
+                                edges: self.vertex_edges.get(u as usize).map_or(none, |l| l),
+                                faces: self.vertex_triangles.get(u as usize).map_or(none, |l| l),
+                                all_edges: &self.edges,
+                                all_faces: &self.triangles,
+                            };
+                            pairs.extend(point_point(v, u, &around, x, offset_m, width_m));
+                        }
                     }
                 }
-                for &e in set.vertex_edges.row(i) {
-                    if query.overlaps(&boxes.edges[e as usize]) {
-                        pairs.extend(point_edge(
-                            v,
-                            self.edges[e as usize],
-                            &self.edge_triangles[e as usize],
-                            &self.triangles,
-                            x,
-                            offset_m,
-                            width_m,
-                        ));
+                pairs
+            });
+            let from_edges = in_tasks(self.edges.len(), ELEMENTS_PER_TASK, |edges| {
+                let mut pairs = Vec::new();
+                for e in edges {
+                    let edge = self.edges[e];
+                    for &u in set.edge_edges.row(e) {
+                        if boxes.edges[e].overlaps(&boxes.edges[u as usize]) {
+                            let other = self.edges[u as usize];
+                            pairs.extend(edge_edge(edge, other, x, offset_m, width_m));
+                        }
                     }
                 }
-                for &u in set.vertex_vertices.row(i) {
-                    if query.overlaps(&boxes.vertices[u as usize]) {
-                        let around = Around {
-                            edges: self.vertex_edges.get(u as usize).map_or(none, |l| l),
-                            faces: self.vertex_triangles.get(u as usize).map_or(none, |l| l),
-                            all_edges: &self.edges,
-                            all_faces: &self.triangles,
-                        };
-                        pairs.extend(point_point(v, u, &around, x, offset_m, width_m));
-                    }
-                }
-            }
-            pairs
-        });
-        let from_edges = in_tasks(self.edges.len(), ELEMENTS_PER_TASK, |edges| {
-            let mut pairs = Vec::new();
-            for e in edges {
-                let edge = self.edges[e];
-                for &u in set.edge_edges.row(e) {
-                    if boxes.edges[e].overlaps(&boxes.edges[u as usize]) {
-                        let other = self.edges[u as usize];
-                        pairs.extend(edge_edge(edge, other, x, offset_m, width_m));
-                    }
-                }
-            }
-            pairs
-        });
-        from_vertices
-            .into_iter()
-            .chain(from_edges)
-            .flatten()
-            .collect()
+                pairs
+            });
+            from_vertices
+                .into_iter()
+                .chain(from_edges)
+                .flatten()
+                .collect()
+        };
+        self.with_candidates(&boxes, search)
     }
 }

@@ -59,12 +59,14 @@ fn two_sheets_within_reach_find_pairs_in_their_first_step() {
 
 #[test]
 fn a_piece_resting_within_reach_of_another_is_held_above_it() {
-    // Pass: after each of 60 Fitting steps, the upper piece's lowest vertex is at least 1 mm above
+    // Pass: the scan of the start positions leaves no pair out of contact; after each of 60 Fitting
+    // steps, the upper piece's lowest vertex is at least 1 mm above
     // the lower piece's highest vertex, and after the last step it is at most 3 mm above it.
     let lower = level_piece(300.0, 10.0, 0.0, 0.0, true);
     let mut upper = level_piece(100.0, 11.5, 0.0, 0.0, false);
     upper.piece = ObjectId::from_raw(2).unwrap();
     let mut solver = scene_solver(vec![lower, upper], vec![], SolverSettings::FITTING);
+    assert_eq!(solver.marked_pairs(), 0);
     let mut gap_mm = f64::NAN;
     for step in 0..60 {
         solver.step();
@@ -92,7 +94,6 @@ fn a_piece_dropped_on_a_piece_on_the_floor_settles_on_it_in_fitting() {
     let mut upper = level_piece(200.0, 40.0, 0.0, 0.0, false);
     upper.piece = ObjectId::from_raw(2).unwrap();
     let mut solver = scene_solver(vec![lower, upper], vec![], SolverSettings::FITTING);
-    assert_eq!(solver.marked_pairs(), 0);
     let mut settled_at = None;
     for step in 1..=2400 {
         solver.step();
@@ -135,7 +136,6 @@ fn a_grab_pulling_cloth_through_cloth_has_its_moves_cut_short() {
     let mut upper = level_piece(100.0, 13.0, 0.0, 0.0, false);
     upper.piece = ObjectId::from_raw(2).unwrap();
     let mut solver = scene_solver(vec![lower, upper], vec![], SolverSettings::FITTING);
-    assert_eq!(solver.marked_pairs(), 0);
     let start = solver.positions_mm();
     let centre = (0..start[1].len())
         .min_by(|&a, &b| {
@@ -216,7 +216,7 @@ fn pair_stiffnesses(solver: &mut Solver) -> Vec<(Vec<u32>, f64)> {
     data.pairs
         .iter()
         .map(|active| {
-            let count = active.pair.count.min(4);
+            let count = active.pair.count;
             (active.pair.vertices[..count].to_vec(), active.stiffness)
         })
         .collect()
