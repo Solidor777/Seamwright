@@ -35,7 +35,7 @@ use crate::contact::{
 use crate::energy::{ClothPull, Hinge, Membrane, PinSpring, hinges};
 use crate::fabric::Fabric;
 use crate::linear::{BlockMatrix, BlockPattern, BlockSlot, pcg, sorted_pairs};
-use crate::place::{IN_PLANE_M, goal_place, held_side};
+use crate::place::{IN_PLANE_M, above_floor, goal_place, held_side};
 use crate::prof::SIM;
 use crate::settings::SolverSettings;
 
@@ -707,7 +707,8 @@ impl Solver {
     }
 
     /// Sets or clears the grab. A grabbed vertex is pulled toward its target by a spring of
-    /// `GRAB_STIFFNESS_N_M`; it is not fixed.
+    /// `GRAB_STIFFNESS_N_M`; it is not fixed. A target below the collision thickness above the
+    /// floor is raised to it, as a pin's place is, so a grab does not pull cloth through the floor.
     ///
     /// # Examples
     ///
@@ -730,7 +731,7 @@ impl Solver {
         self.grab = grab.map(|g| {
             (
                 self.ranges[g.piece].start + g.vertex as usize,
-                g.target * M_PER_MM,
+                above_floor(g.target * M_PER_MM, self.fabric.thickness_m),
             )
         });
     }

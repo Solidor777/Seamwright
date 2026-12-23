@@ -89,6 +89,28 @@ fn a_grab_pulls_its_vertex_toward_the_target() {
 }
 
 #[test]
+fn a_grab_toward_a_point_below_the_floor_leaves_its_vertex_above_it() {
+    // Pass: the corner of a 100 mm square lying 10 mm above the floor, grabbed toward a point
+    // 400 mm below the floor, is above the floor after 240 steps.
+    let mesh = rectangle(100.0, 100.0, 20.0);
+    let mut solver = cotton_solver(piece(&mesh, |p| dvec3(p.x, 10.0, -p.y), |_| false));
+    let start = solver.positions_mm();
+    let corner = (0..start[0].len())
+        .find(|&i| start[0][i].x < 1.0 && start[0][i].z > -1.0)
+        .unwrap();
+    solver.set_grab(Some(Grab {
+        piece: 0,
+        vertex: corner as u32,
+        target: start[0][corner] - dvec3(0.0, 410.0, 0.0),
+    }));
+    for _ in 0..240 {
+        solver.step();
+    }
+    let height = solver.positions_mm()[0][corner].y;
+    assert!(height >= 0.0, "the grabbed vertex is at {height} mm");
+}
+
+#[test]
 fn a_settled_scene_reports_settled() {
     let mut solver = sheet(|_| true);
     assert!(!solver.is_settled());
