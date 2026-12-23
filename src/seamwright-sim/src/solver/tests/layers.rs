@@ -16,7 +16,7 @@ use crate::fabric::COTTON;
 use crate::place::locate;
 use crate::scene::nearest_vertex;
 use crate::settings::SolverSettings;
-use crate::solver::{CONTACT_MAX_NEWTON_ITERATIONS, Grab, PinGoal, SimPin, SimScene, Solver};
+use crate::solver::{Grab, PinGoal, SimPin, SimScene, Solver};
 
 #[test]
 fn flat_cloth_at_the_finest_particle_distance_finds_no_pair_in_free_fall() {
@@ -160,7 +160,7 @@ fn a_grab_pulling_cloth_through_cloth_has_its_moves_cut_short() {
 fn a_step_pressing_cloth_through_cloth_runs_on_while_its_moves_are_cut_short() {
     // Pass: a 100 mm piece 3 mm above a clamped 300 mm piece, every vertex of it pinned at
     // 100,000 N/m to the floor point below it, has at least one Newton move cut by the swept check
-    // in each of its first two Fitting steps, and each of those steps runs to the contact limit of
+    // in each of its first two Fitting steps, and each of those steps runs to the Fitting limit of
     // 40 Newton iterations or ends on an iteration whose move the check does not allow at all.
     let lower = level_piece(300.0, 10.0, 0.0, 0.0, true);
     let mut upper = level_piece(100.0, 13.0, 0.0, 0.0, false);
@@ -185,7 +185,7 @@ fn a_step_pressing_cloth_through_cloth_runs_on_while_its_moves_are_cut_short() {
             "no Newton move of step {step} was cut"
         );
         assert!(
-            report.newton_iterations == CONTACT_MAX_NEWTON_ITERATIONS
+            report.newton_iterations == SolverSettings::FITTING.max_newton_iterations
                 || solver.held_iterations() > held,
             "step {step} ended after {} Newton iterations, {} of them cut",
             report.newton_iterations,

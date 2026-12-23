@@ -5,12 +5,12 @@ use super::{SimMode, SolverSettings};
 use crate::solver::TIME_STEP_S;
 
 #[test]
-fn fitting_is_four_newton_solves_with_a_tight_conjugate_gradient_stop() {
+fn fitting_runs_newton_to_convergence_with_a_tight_conjugate_gradient_stop() {
     assert_eq!(
         SolverSettings::FITTING,
         SolverSettings {
             time_step_s: 1.0 / 240.0,
-            max_newton_iterations: 4,
+            max_newton_iterations: 40,
             cg_tolerance: 1e-6,
             cg_max_iterations: 400,
         }

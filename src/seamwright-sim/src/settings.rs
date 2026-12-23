@@ -13,8 +13,7 @@ pub struct SolverSettings {
     /// The time step, seconds.
     pub time_step_s: f64,
     /// The most Newton iterations of one step. The solver runs up to 40 in a step of a scene that
-    /// holds a pin between cloths, and up to 40 in a step of settings other than `NORMAL` while
-    /// the iteration before found cloth near cloth.
+    /// holds a pin between cloths, whatever this limit is.
     pub max_newton_iterations: usize,
     /// The conjugate gradient stops when the free-row residual norm is at most this times the
     /// free-row right-hand-side norm, dimensionless.
@@ -38,15 +37,17 @@ impl SolverSettings {
         cg_max_iterations: 400,
     };
 
-    /// The settings of the drape-shape tests: four Newton iterations (up to 40 in a scene that
-    /// holds a pin between cloths, or while cloth lies near cloth), a conjugate gradient tolerance
-    /// of 1e-6 and at most 400 conjugate gradient iterations. At 1e-4 a 200 mm square in free fall
-    /// with a pin of 100,000 N/m across it uses all 40 iterations in every step and drifts 520 mm
-    /// in 200 steps; at 1e-6 it drifts 1.4 mm, uses 5 iterations in a mean step and runs five times
-    /// faster.
+    /// The settings of the drape-shape tests: at most 40 Newton iterations, a conjugate gradient
+    /// tolerance of 1e-6 and at most 400 conjugate gradient iterations. A step stops as soon as it
+    /// has converged, which takes 2 to 8 iterations in a mean step of the measured drapes. A limit
+    /// of four ends a step early when an edge or a triangle gains or loses its contact with a
+    /// solid, and the error keeps the hanging parts of a sheet on a cube swaying: at tolerances
+    /// from 9e-7 to 1.1e-6 it is still moving after 4800 steps, and with 40 it settles within 1313.
+    /// At a tolerance of 1e-4 a 200 mm square in free fall with a pin of 100,000 N/m across it uses
+    /// all 40 iterations in every step and drifts 520 mm in 200 steps; at 1e-6 it drifts 1.4 mm.
     pub const FITTING: SolverSettings = SolverSettings {
         time_step_s: TIME_STEP_S,
-        max_newton_iterations: 4,
+        max_newton_iterations: 40,
         cg_tolerance: 1e-6,
         cg_max_iterations: 400,
     };

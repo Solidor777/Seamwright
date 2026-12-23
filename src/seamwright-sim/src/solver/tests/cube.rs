@@ -9,12 +9,17 @@ use super::{
 };
 use crate::settings::SolverSettings;
 
+/// The farthest a vertex over the cube's top face may lie from the resting height, millimetres.
+/// The folds at the cube's corners lift the cloth near the edges of the top face by an amount that
+/// changes with the way it lands: over five drop heights from 298 to 302 mm at three solver
+/// accuracies the highest vertex lies 6 to 10.2 mm above the resting height.
+const TOP_BAND_MM: f64 = 12.0;
+
 #[test]
 fn square_drapes_over_a_cube_and_settles() {
     // Pass: settled within 2400 steps (10 s); every vertex has signed distance >= -0.5 mm; every
-    // vertex with |x| <= 80 mm and |z| <= 80 mm has y within 8 mm of 202 mm (top face plus the
-    // 2 mm collision thickness). Measured: the cube-top vertices lie up to about 6 mm above 202 mm,
-    // so 8 mm bounds that measurement.
+    // vertex with |x| <= 80 mm and |z| <= 80 mm has y within `TOP_BAND_MM` of 202 mm (top face plus
+    // the 2 mm collision thickness).
     let cube = cube_on_the_ground();
     let (_, mut solver) = horizontal_square_over(vec![cube], 500.0, 300.0);
     let steps = steps_to_settle(&mut solver, 2400);
@@ -28,7 +33,11 @@ fn square_drapes_over_a_cube_and_settles() {
         .collect();
     assert!(!top.is_empty(), "no vertex over the top face");
     for p in top {
-        assert!((p.y - 202.0).abs() <= 8.0, "top vertex y {} mm", p.y);
+        assert!(
+            (p.y - 202.0).abs() <= TOP_BAND_MM,
+            "top vertex y {} mm",
+            p.y
+        );
     }
 }
 
@@ -79,7 +88,11 @@ fn the_fitting_and_animation_modes_drape_the_square_over_the_cube() {
             .iter()
             .filter(|p| p.x.abs() <= 80.0 && p.z.abs() <= 80.0)
         {
-            assert!((p.y - 202.0).abs() <= 8.0, "top vertex y {} mm", p.y);
+            assert!(
+                (p.y - 202.0).abs() <= TOP_BAND_MM,
+                "top vertex y {} mm",
+                p.y
+            );
         }
     }
 }

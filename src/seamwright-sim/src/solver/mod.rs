@@ -61,7 +61,8 @@ pub const GRAB_STIFFNESS_N_M: f64 = 50.0;
 /// A step ends when no vertex moves farther than this in one Newton iteration, metres.
 const UPDATE_TOLERANCE_M: f64 = 1e-5;
 
-/// The most Newton iterations of a step of a scene that holds a pin between two cloths.
+/// The most Newton iterations of a step of a scene that holds a pin between two cloths, in every
+/// mode.
 ///
 /// A pin between cloths closes a gap of the cloth's own size; the linearised model of a nearly rigid
 /// cloth rotates it far past the answer, so the iteration needs many more steps than a scene of
@@ -74,11 +75,6 @@ const PULL_NORMAL_CONVERGED_M_S: f64 = 0.024;
 
 /// The Armijo sufficient-decrease constant of the line search, dimensionless.
 const ARMIJO: f64 = 1e-4;
-
-/// The most Newton iterations of a Fitting or Animation step while the iteration before found cloth
-/// pairs: the limit of a step with a cloth-to-cloth pin, which also closes gaps against stiff
-/// forces.
-const CONTACT_MAX_NEWTON_ITERATIONS: usize = 40;
 
 /// The most times the line search halves its step.
 const MAX_HALVINGS: usize = 12;
@@ -856,8 +852,7 @@ impl Solver {
     /// swept check of its move, and a backtracking line search (Armijo constant 1e-4, at most 12
     /// halvings) that starts from the share the check allows. A share of 0 ends the step's Newton
     /// loop with the positions unchanged. The loop runs at most the settings' Newton iterations, or
-    /// 40 in a scene with a cloth-to-cloth pin; while the iteration before found cloth pairs, it
-    /// runs up to 40 in settings other than Normal, and Normal keeps its own limit. The step ends
+    /// 40 in a scene with a cloth-to-cloth pin. The step ends
     /// when the largest vertex update is below 1e-5 metres; after an iteration whose move the
     /// swept check cut, when the longest vertex move of the full Newton direction is below 1e-5
     /// metres; in a scene with a cloth-to-cloth pin, when the longest vertex move of the full
@@ -906,14 +901,7 @@ impl Solver {
         } else {
             UPDATE_TOLERANCE_M
         };
-        let contact_extends = self.settings != SolverSettings::NORMAL;
-        // `data.pairs` holds the pairs the iteration before found, so an iteration past the plain
-        // limit runs only while that iteration had cloth near cloth.
-        while newton_iterations < newton_limit
-            || (contact_extends
-                && !data.pairs.is_empty()
-                && newton_iterations < CONTACT_MAX_NEWTON_ITERATIONS)
-        {
+        while newton_iterations < newton_limit {
             seamwright_prof::scope!(SIM, "newton");
             newton_iterations += 1;
             {
