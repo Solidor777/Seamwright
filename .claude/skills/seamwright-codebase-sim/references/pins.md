@@ -1,0 +1,24 @@
+# Pins
+
+## Places
+
+`place::resolve(pin, document, cloths, thickness_mm)` turns a `PinView` into a `SimPin`: no target gives `PinGoal::Point(at)`; a primitive gives `Point(to_world(at) + normal * thickness)` (fixed for a run); a piece gives `PinGoal::Cloth` (the triangle and barycentric weights of `at`'s pattern point from `locate`, Ericson 5.1.5 nearest point when outside).
+
+A pin to cloth aims one thickness off its target triangle's plane, on the side where the held vertex is, then above the floor (`goal_place`). `held_side` keeps the side: it changes only when the held vertex is more than the thickness from the plane on the other side; at the first step the vertex's own side is taken, and within 1e-9 m of the plane the front. `goal_place` computes the place in the solver's metres and in `pin_places`' millimetres, so the drawn place is the solved place. `pin_places(document, cloths, positions, sides)` gives each pin's `place` and `spot` for drawing, read from `positions[i]`, the drawn positions of `cloths[i]`; the positions a cloth holds itself are not read. `sides` are the run's kept sides (`Snapshot::pin_sides`, per scene pin in scene order, 1 front and -1 back); without them the side follows from the positions.
+
+## Pins to cloth pull both sides
+
+`ClothPull` pulls the held vertex with `strength` and the target triangle's corners with `target_strength`, as one shared energy of the step's own positions on the smaller strength (m |x_held - c(x) - s t n(x)|^2 / 2, with c the target point, n the triangle's front normal, t the thickness and s the side; Gauss-Newton matrix), plus a frozen-goal spring for the stronger side's excess. The held vertex may be a corner of its own target. The matrix declares the four vertices' pairs when it is built. The contact stiffness of a cloth pair counts the cloth pins' blocks, so a pin does not pull cloth through cloth (`references/cloth-contact.md`).
+
+`SimPin::target_strength_n_m` is read only for `PinGoal::Cloth`; a pin to a point never reads it. A strength of 0 leaves that side unpulled. A step is still one minimisation, so a loose conjugate gradient tolerance and few Newton iterations couple pieces that share no force; tests that compare such scenes use the `CONVERGED` settings in `solver/tests/pull.rs`.
+
+## The iteration rule of a scene with a cloth pin
+
+Such a scene runs up to `PULL_MAX_NEWTON_ITERATIONS` (40) Newton iterations in every mode, and its convergence test reads the longest vertex move of the full Newton direction, before the line search shortens it. With the Normal settings the limit for that move is `PULL_NORMAL_CONVERGED_M_S` (24 mm/s) times the step (0.1 mm per 1/240 s), else `UPDATE_TOLERANCE_M` (1e-5 m). The reason: a few Newton iterations leave the linearised model of a nearly rigid cloth that closes a gap of its own size far from converged. Measured before cloth contact at 2 Newton iterations and a CG tolerance of 1e-2: a centroid drift in free fall and a 12 mm floor penetration.
+
+## Pin gotchas
+
+- **A pin pulls one way, so a pin onto its own piece or a pair of cloths pinned to each other can be a net force on the cloth**, and the one-step lag of the place can feed a drift. Pin tests choose scenes that settle.
+- **A weak or slow scene needs a longer settle bound**: a weak pin's spring rings longer (the test of a 5 N/m pin allows 4800 steps).
+- **A clamp is a pin of `CLAMP_N_M` (100,000 N/m) in tests**; at the default 1,000 N/m the cantilever tip sags 14 percent more than beam theory.
+- **Many pins of 100,000 N/m between cloths make a run fall behind the clock**: the open bugs hold the readings.

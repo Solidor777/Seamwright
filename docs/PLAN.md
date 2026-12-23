@@ -11,7 +11,6 @@
 ## Milestone 9: GPU solver and cloth self-collision
 
 - Weigh the multicolour Gauss-Seidel preconditioner for the CPU solver with the GPU solver method; the threading design's record holds its numbers.
-- Add cloth self-collision with continuous detection and a response that prevents pass-through.
 - Build the wgpu compute solver with GPU collision.
 - Reach a Normal-mode step of 4.2 ms on a piece of 637 vertices; the CPU solver measures about 5 ms.
 - Add solver selection and a fallback to the CPU solver when no suitable GPU exists.

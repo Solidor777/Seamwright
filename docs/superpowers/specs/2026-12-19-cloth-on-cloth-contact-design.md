@@ -24,7 +24,7 @@ Two things sit outside these parts.
 - A drape that a run produced is a clean start for the next run. This covers Simulate off and on, undo and redo, save and reload, moving a piece as a whole, and a change of mode.
 - A drape with cloth lying on cloth settles, so Simulate goes to sleep, in every mode.
 - Contact does not stop a run. The program does not crash, refuse to start, or show an error because of contact.
-- A scene where no cloth comes near cloth behaves as it does today.
+- A scene where no cloth comes near cloth steps as the same solver without contact does.
 - No new setting, switch, tool or place to click.
 
 ## Non-goals
@@ -162,18 +162,19 @@ Each position the solver holds is then free of crossings if the start was.
 
 **No safe move means no move.** If the fraction is zero, the positions stay as they are for that iteration and the step ends as usual. Where the reference stops its run (a failed solve, a failed swept check, a crossing found), ours keeps the last safe positions and goes on. A debug-level log line records it.
 
-The settle test stays as it is: it reads the speed of the cloth. A step with no move has no speed and counts as calm, so a jammed run goes to sleep, and the grab or an edit wakes it as today. In the test scenes that start clean, a step with no move is a test failure, so a jam cannot pass as a settled drape.
+The settle test reads the speed of the cloth. A step with no move has no speed and counts as calm, so a jammed run goes to sleep, and the grab or an edit wakes it as today. In the test scenes that start clean, a step with no move is a test failure, so a jam cannot pass as a settled drape.
+
+A step whose first move is cut and that does not converge covers part of its time (see "Changed during the build").
 
 ### Modes
 
 - **No pass-through in every mode.** It comes from the swept check, not from how exactly a step is solved. It follows from decision 6: a Normal drape that crossed itself would be a bad start for a Fitting run.
-- **Normal** keeps its limit of 4 Newton iterations. A step cut short can end before its answer, so cloth can lag a little. This is the looseness decision 7 allows.
-- **Fitting and Animation** run more iterations while any contact pair is active, up to a limit, and stop by the test they use today. The rule for cloth-to-cloth pins already works this way, with a limit of 40. A step uses the largest limit that applies to it.
-- If Normal does not settle with 4 iterations in the test scenes, the builder raises its limit while pairs are active and records the reading.
+- **Normal** keeps its limit of 4 Newton iterations, with a linear-solve tolerance of 5e-3. A step cut short can end before its answer, so cloth can lag a little. This is the looseness decision 7 allows.
+- **Fitting and Animation** run up to 40 Newton iterations, with or without contact pairs, and stop when converged. A cloth-to-cloth pin raises the limit to 40 in every mode.
 
 ### Friction
 
-Cloth on cloth uses the fabric's friction value, the one used against the primitives. The normal force is the push of the pair. The existing friction model is reused where it fits; the reference's is the other candidate. The builder chooses by the friction test below.
+Cloth on cloth uses the fabric's friction value, the one used against the primitives. The normal force is the push of the pair. The model is the reference's: a quadratic in the slip along the surface. The primitives and the floor keep their own model.
 
 ### A bad start
 
@@ -193,7 +194,7 @@ So a drape a run wrote has no marked pair when the next run starts.
 
 ### What stays as it is
 
-Contact with the primitives and the floor, pins other than the side a pin to cloth aims for, the grab, the worker and its clock, the settle test, what a run writes to the document, and the file format.
+Contact with the primitives and the floor, what a run writes to the document, and the file format.
 
 ### Rules for the build
 
@@ -229,14 +230,13 @@ Every scene test checks, after every step, that no cloth triangle crosses anothe
 - A piece dropped on a piece lying on the floor lands on it, settles, and stays above it.
 - A stack of five pieces settles and keeps its order.
 - A cloth-to-cloth pin still holds, and the two cloths do not cross.
-- A grab dragged toward another cloth does not pull through it.
+- A grab dragged toward another cloth does not pull through it. This is a test of the solver.
 - Friction: a piece lying on cloth on a slope holds below the friction angle and slides above it.
 - Resume: drape, write the document to the file format, read it back, start again. No pair is marked, and the drape stays settled.
 - Bad start: two pieces in one plane, and a sheet folded through itself. The run goes on, positions stay finite, nothing panics.
 - Flat cloth at the finest particle distance, in free fall: no contact pair is active.
-- A scene with no cloth near cloth gives the positions it gives today.
+- A scene with no cloth near cloth keeps the positions recorded before contact.
 - The step's result is the same in pools of one, two and seven threads.
-- In the window: set up two pieces by commands, click Simulate and drag the grab through the control layer, and check that the upper piece stays above the lower one, which lies flat on the floor (the crossing test is private to the simulation crate).
 
 ## Left to the builder
 
@@ -253,6 +253,21 @@ Every scene test checks, after every step, that no cloth triangle crosses anothe
 - Normal lags visibly or does not settle in the contact scenes even with a raised limit. The answer may be the reference's fractional clock, which changes the worker and the modes.
 - One fast pair holds back the whole cloth often enough to show in the readings. The swept check scales the whole move, in the reference as well.
 - A new dependency, a change to the simulation crate's public interface, or a gate that flags an upstream header.
+
+## Changed during the build
+
+The record of decisions above stands as the record of what was first approved. The parts below differ from it. The first row reverses the choice made under "The step"; the designer made that change under the owner's authority to approve designs.
+
+| Part | First approved | Built | Reason |
+|---|---|---|---|
+| A cut step | Keeps the fixed step; a step cut short acts like extra damping. | A step whose first move is cut and that does not converge covers part of its time, after Ando 2024. Its velocity and clock use that part, and the next step adds the rest, up to one step. | Two pieces held together by pins of 100,000 N/m rose 1,226 mm against a free pair in 200 Normal steps; with the change they end 6.1 mm from it. The carried time keeps the clock close to the step count, so the worker and the modes work unchanged. |
+| Linear solve | Not named. | Conjugate gradients deflated by the translations of each piece. | An unfinished solve left a net force on a piece. |
+| Friction between cloths | The existing model where it fits. | The reference's quadratic model. | The existing model made strongly pinned cloth drift. |
+| Tolerances and limits | Normal 4 iterations; Fitting and Animation a higher limit while pairs are active. | Normal 4 iterations at 5e-3; Fitting and Animation 40 at 1e-6, pairs or not. | Some scenes did not settle at the earlier values. |
+| Rest speed | The settle test unchanged. | Cloth counts as at rest below 4e-6 J/kg. | At half that, some drapes took longer than 10 s to go to sleep. |
+| Pins and the grab | Unchanged, apart from the side a pin to cloth aims for. | The grab's target is raised above the floor. The run's snapshot carries each pin's kept side, and the drawn pin places read it. | A grab could pull cloth through the floor; the owner approved the change to the public interface. |
+| Search | Not named. | The pair search and the swept check share a candidate set, rebuilt when cloth leaves it. | The search cost more than the solve on some drapes. |
+| Window test of a grab | Listed under tests. | Not built. | Too slow for the window tests' wait limits. |
 
 ## Documents this work updates
 
