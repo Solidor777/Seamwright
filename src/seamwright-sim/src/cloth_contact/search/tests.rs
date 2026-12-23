@@ -5,12 +5,17 @@ use std::collections::BTreeSet;
 
 use glam::{DVec2, DVec3, dvec2, dvec3};
 
+use super::super::accd::{CcdParams, edge_edge_ccd, point_triangle_ccd};
 use super::super::distance::{
     edge_edge_distance_coeff_unclassified, point_triangle_distance_coeff_unclassified,
 };
+use super::super::grid::Aabb;
 use super::super::proximity::{Around, edge_edge, point_edge, point_face, point_point};
-use super::super::{ClothContact, ContactPair};
-use super::edge_crosses_triangle;
+use super::super::{
+    ClothContact, ContactPair, GAP_FLOOR_M, GAP_REDUCTION, LOOK_AHEAD, SWEEP_MAX_ITERATIONS,
+};
+use super::{ELEMENTS_PER_TASK, edge_crosses_triangle};
+use crate::fixtures::in_pools;
 use crate::mesh::{PieceMesh, PieceRings, mesh_rings};
 
 /// The collision thickness used by the tests, metres.
@@ -360,4 +365,166 @@ fn pieces_farther_apart_than_closest_are_not_linked() {
     let (mut contact, x) = two_squares(0.0);
     contact.scan_start(&x);
     assert_eq!(contact.link_count(), 0);
+}
+
+/// The swept check's share of the move `dx` from `x` (metres) by a loop over every
+/// vertex-triangle and edge-edge pair the pair rules keep, taking those whose boxes over the move,
+/// grown by half the floored offset on each side, overlap.
+fn every_sweep(contact: &ClothContact, x: &[DVec3], dx: &[DVec3]) -> f64 {
+    let closest = contact.closest_m();
+    let margin = closest + GAP_FLOOR_M;
+    let next: Vec<DVec3> = x.iter().zip(dx).map(|(p, d)| *p + *d).collect();
+    let bounds = |element: &[u32]| {
+        let points: Vec<DVec3> = element
+            .iter()
+            .map(|&v| v as usize)
+            .flat_map(|v| [x[v], x[v] + LOOK_AHEAD * dx[v]])
+            .collect();
+        Aabb::around(&points, margin)
+    };
+    let params = CcdParams {
+        line_search_max_t: LOOK_AHEAD,
+        ccd_reduction: GAP_REDUCTION,
+        ccd_max_iter: SWEEP_MAX_ITERATIONS,
+    };
+    // None for a pair within the offset, which allows no move.
+    let offset = |d0: f64| (d0 > closest).then_some(if d0 <= margin { closest } else { margin });
+    let mut toi = LOOK_AHEAD;
+    for v in 0..x.len() {
+        for t in &contact.triangles {
+            if contact.excluded(&[v as u32], t) || !bounds(&[v as u32]).overlaps(&bounds(t)) {
+                continue;
+            }
+            let [t0, t1, t2] = t.map(|i| x[i as usize]);
+            let c = point_triangle_distance_coeff_unclassified(x[v], t0, t1, t2);
+            toi = toi.min(point_triangle_ccd(
+                [x[v], next[v]],
+                [t0, t1, t2],
+                t.map(|i| next[i as usize]),
+                match offset(x[v].distance(t0 * c.x + t1 * c.y + t2 * c.z)) {
+                    Some(offset) => offset,
+                    None => return 0.0,
+                },
+                &params,
+            ));
+        }
+    }
+    for (e, a) in contact.edges.iter().enumerate() {
+        for b in &contact.edges[e + 1..] {
+            if contact.excluded(a, b) || !bounds(a).overlaps(&bounds(b)) {
+                continue;
+            }
+            let ends = [a[0], a[1], b[0], b[1]];
+            let [a0, a1, b0, b1] = ends.map(|i| x[i as usize]);
+            let c = edge_edge_distance_coeff_unclassified(a0, a1, b0, b1);
+            toi = toi.min(edge_edge_ccd(
+                [a0, a1, b0, b1],
+                ends.map(|i| next[i as usize]),
+                match offset((a0 * c.x + a1 * c.y).distance(b0 * c.z + b1 * c.w)) {
+                    Some(offset) => offset,
+                    None => return 0.0,
+                },
+                &params,
+            ));
+        }
+    }
+    (toi / LOOK_AHEAD).min(1.0)
+}
+
+/// The lower corner of the first vertex's box in the candidate set at hand, which changes only
+/// when a set is built from other positions.
+fn built_from(contact: &ClothContact) -> DVec3 {
+    let set = contact.candidates.lock().unwrap();
+    set.as_ref().unwrap().reach.vertices[0].min
+}
+
+#[test]
+fn a_candidate_set_in_use_gives_the_results_of_a_search_of_every_pair() {
+    // Pass: on a folded strip with a square 1.5 mm above it, the pairs found and the swept share
+    // of a downward move of the square equal, bit for bit, those of loops over every element pair:
+    // at the start, after one vertex moves 1 mm and after all move 200 mm together (both with the
+    // candidate set built at the start), and after one vertex moves 30 mm up (with a new one). At
+    // each of them pairs are found and the move is cut.
+    let strip = rectangle(40.0, 120.0, 10.0);
+    let square = rectangle(40.0, 40.0, 10.0);
+    let (mut contact, start) = scene(&[
+        (&strip, &|p| {
+            if p.y > 60.0 {
+                dvec3(p.x, 1.5, 120.0 - p.y)
+            } else {
+                dvec3(p.x, 0.0, p.y)
+            }
+        }),
+        (&square, &|p| dvec3(p.x + 3.0, 3.0, p.y + 3.0)),
+    ]);
+    // The fold brings elements within the offset at its crease; the scan leaves them out.
+    contact.scan_start(&start);
+    let dx: Vec<DVec3> = (0..start.len())
+        .map(|v| {
+            if v < strip.vertices.len() {
+                DVec3::ZERO
+            } else {
+                dvec3(0.0, -0.001, 0.0)
+            }
+        })
+        .collect();
+    let mut x = start.clone();
+    let check = |x: &[DVec3], call: &str| {
+        let found: Vec<Key> = contact.find_pairs(x).iter().map(key).collect();
+        let want: Vec<Key> = every_pair(&contact, x).iter().map(key).collect();
+        assert_eq!(found, want, "{call}");
+        assert!(!found.is_empty(), "{call}");
+        let fraction = contact.sweep_fraction(x, &dx);
+        assert_eq!(
+            fraction.to_bits(),
+            every_sweep(&contact, x, &dx).to_bits(),
+            "{call}"
+        );
+        assert!(
+            fraction > 0.0 && fraction < 1.0,
+            "{call}: fraction {fraction}"
+        );
+    };
+    check(&x, "start");
+    let first = built_from(&contact);
+    let last = x.len() - 1;
+    x[last] += dvec3(0.001, 0.0, 0.0);
+    check(&x, "one vertex 1 mm");
+    for p in &mut x {
+        *p += dvec3(0.1, 0.2, 0.0);
+    }
+    check(&x, "all 200 mm");
+    assert_eq!(built_from(&contact), first);
+    x[last] += dvec3(0.0, 0.03, 0.0);
+    check(&x, "one vertex 30 mm");
+    assert_ne!(built_from(&contact), first);
+}
+
+#[test]
+fn the_search_and_the_swept_check_do_not_depend_on_the_worker_count() {
+    // Pass: two squares 1.5 mm apart with vertices for two tasks and more, the upper moving 1 mm
+    // down, give the same pairs and the same share, bit for bit, in pools of one, two and seven
+    // threads; there are pairs and the move is cut.
+    let runs = in_pools(|| {
+        let mesh = rectangle(460.0, 460.0, 10.0);
+        let (contact, x) = scene(&[
+            (&mesh, &|p| dvec3(p.x, 0.0, p.y)),
+            (&mesh, &|p| dvec3(p.x + 3.0, 1.5, p.y)),
+        ]);
+        assert!(x.len() >= 2 * ELEMENTS_PER_TASK, "{} vertices", x.len());
+        let dx: Vec<DVec3> = (0..x.len())
+            .map(|v| {
+                if v < mesh.vertices.len() {
+                    DVec3::ZERO
+                } else {
+                    dvec3(0.0, -0.001, 0.0)
+                }
+            })
+            .collect();
+        let pairs: Vec<Key> = contact.find_pairs(&x).iter().map(key).collect();
+        (pairs, contact.sweep_fraction(&x, &dx).to_bits())
+    });
+    assert!(!runs[0].0.is_empty());
+    assert!(f64::from_bits(runs[0].1) < 1.0);
+    assert!(runs.iter().all(|run| *run == runs[0]));
 }

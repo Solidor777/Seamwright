@@ -2,8 +2,10 @@
 //! A uniform grid over axis-aligned boxes for finding the boxes that overlap a query box.
 //!
 //! The cell side is the largest box extent, so each box touches at most two cells on an axis.
-//! The entries are sorted by cell and box index, so the result of a query is a function of the
-//! boxes alone. All lengths are metres.
+//! The entries are grouped into buckets by a hash of their cell (Teschner et al. 2003, "Optimized
+//! Spatial Hashing for Collision Detection of Deformable Objects"), so a query finds a cell's
+//! entries without a search. A box is taken only in the first cell that it shares with the query,
+//! and the result is sorted, so it is a function of the boxes alone. All lengths are metres.
 
 use glam::DVec3;
 
@@ -52,12 +54,23 @@ impl Aabb {
 /// A cell of the grid: the floor of each coordinate over the cell side.
 type Cell = [i64; 3];
 
-/// The grid: the cell side and the sorted (cell, box index) entries.
+/// The bucket of `cell` in a table of `mask + 1` buckets, a power of two: the hash of Teschner et
+/// al. 2003.
+fn bucket(cell: Cell, mask: usize) -> usize {
+    let [x, y, z] = cell;
+    let hash = x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663) ^ z.wrapping_mul(83_492_791);
+    hash as usize & mask
+}
+
+/// The grid: the cell side and the (cell, box index) entries, grouped by bucket.
 #[derive(Debug)]
 pub(crate) struct BoxGrid {
     /// The cell side, metres.
     cell_m: f64,
-    /// One entry per cell that a finite box touches, sorted.
+    /// The entries of bucket `b` are `entries[starts[b]..starts[b + 1]]`; the bucket count is a
+    /// power of two.
+    starts: Vec<usize>,
+    /// One entry per cell that a finite box touches.
     entries: Vec<(Cell, u32)>,
 }
 
@@ -73,8 +86,10 @@ impl BoxGrid {
         }
         let mut grid = BoxGrid {
             cell_m,
+            starts: Vec::new(),
             entries: Vec::new(),
         };
+        let mut unsorted = Vec::with_capacity(8 * boxes.len());
         for (i, b) in boxes.iter().enumerate() {
             if !b.is_finite() {
                 continue;
@@ -83,12 +98,29 @@ impl BoxGrid {
             for x in lo[0]..=hi[0] {
                 for y in lo[1]..=hi[1] {
                     for z in lo[2]..=hi[2] {
-                        grid.entries.push(([x, y, z], i as u32));
+                        unsorted.push(([x, y, z], i as u32));
                     }
                 }
             }
         }
-        grid.entries.sort_unstable();
+        // Counting sort by bucket.
+        let buckets = unsorted.len().next_power_of_two();
+        let mut starts = vec![0; buckets + 1];
+        for &(cell, _) in &unsorted {
+            starts[bucket(cell, buckets - 1)] += 1;
+        }
+        let mut end = 0;
+        for start in &mut starts {
+            end += *start;
+            *start = end;
+        }
+        grid.entries = vec![([0; 3], 0); unsorted.len()];
+        for &(cell, i) in unsorted.iter().rev() {
+            let start = &mut starts[bucket(cell, buckets - 1)];
+            *start -= 1;
+            grid.entries[*start] = (cell, i);
+        }
+        grid.starts = starts;
         grid
     }
 
@@ -122,20 +154,30 @@ impl BoxGrid {
             }
             return;
         }
+        let mask = self.starts.len().saturating_sub(2);
         for x in lo[0]..=hi[0] {
             for y in lo[1]..=hi[1] {
                 for z in lo[2]..=hi[2] {
                     let cell = [x, y, z];
-                    let start = self.entries.partition_point(|e| e.0 < cell);
-                    for entry in self.entries[start..].iter().take_while(|e| e.0 == cell) {
-                        out.push(entry.1);
+                    let b = bucket(cell, mask);
+                    for &(at, i) in &self.entries[self.starts[b]..self.starts[b + 1]] {
+                        let Some(found) = boxes.get(i as usize) else {
+                            continue;
+                        };
+                        if at != cell || !found.overlaps(query) {
+                            continue;
+                        }
+                        // Overlapping boxes share the cell whose coordinates are the larger of
+                        // their two smallest cells, and only that one takes the box.
+                        let first = self.cell_of(found.min);
+                        if (0..3).all(|k| first[k].max(lo[k]) == cell[k]) {
+                            out.push(i);
+                        }
                     }
                 }
             }
         }
         out.sort_unstable();
-        out.dedup();
-        out.retain(|&i| boxes.get(i as usize).is_some_and(|b| b.overlaps(query)));
     }
 }
 

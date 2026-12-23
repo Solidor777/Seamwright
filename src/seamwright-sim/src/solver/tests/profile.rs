@@ -54,7 +54,12 @@ fn a_solver_step_records_its_parts() {
     let Some(text) = text else {
         return;
     };
-    let lines = summary(&text);
+    let mut lines = summary(&text);
+    // A contact candidate set is built inside the search or swept check that finds the set at
+    // hand too narrow, so which steps hold that scope depends on the motion.
+    let built = lines.len();
+    lines.retain(|l| !l.trim_start().starts_with("contact.candidates "));
+    assert!(lines.len() < built, "no candidate set was built");
     assert_eq!(lines[0], "frame - 5");
     assert_eq!(lines[1], "  solver.step sim 5");
     assert_eq!(lines[2], "    predict sim 5");

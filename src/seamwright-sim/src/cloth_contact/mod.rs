@@ -11,6 +11,8 @@
 //! elements with vertices linked by the scan of the start positions: cloth that starts closer than
 //! the barrier's offset, or crossed, is left out of contact for the life of the contact data.
 
+use std::sync::Mutex;
+
 use glam::{DMat3, DVec3};
 
 mod accd;
@@ -27,6 +29,7 @@ use distance::{
     edge_edge_distance_coeff_unclassified, point_edge_distance_coeff_unclassified,
     point_triangle_distance_coeff_unclassified,
 };
+use search::Candidates;
 
 #[cfg(test)]
 mod tests;
@@ -151,6 +154,9 @@ pub(crate) struct ClothContact {
     /// The pairs of vertices whose elements may never touch because they start too close or
     /// crossed: the smaller index first, sorted, without repeats.
     links: Vec<(u32, u32)>,
+    /// The candidate pairs of the last search or swept check that had to find them; none before
+    /// the first and after the links change.
+    candidates: Mutex<Option<Candidates>>,
 }
 
 impl ClothContact {
@@ -204,6 +210,7 @@ impl ClothContact {
             rest,
             piece_of,
             links: Vec::new(),
+            candidates: Mutex::new(None),
         }
     }
 
