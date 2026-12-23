@@ -49,8 +49,11 @@ pub const GRAVITY_M_S2: f64 = 9.81;
 pub const DAMPING_PER_S: f64 = 1.0;
 
 /// The kinetic energy per kilogram of cloth below which a scene is settled, joules per kilogram
-/// (a root-mean-square speed of 2 millimetres per second).
-pub const SETTLE_J_PER_KG: f64 = 2.0e-6;
+/// (a root-mean-square speed of 2.8 millimetres per second). The hanging edges of a draped sheet can
+/// sway just below this speed for tens of seconds: at half this energy, 5 of 25 drapes over a cube
+/// from heights 1 mm apart take 10 to 17 s of simulated time to settle; at this energy none takes
+/// longer than 9.8 s.
+pub const SETTLE_J_PER_KG: f64 = 4.0e-6;
 
 /// The simulated time over which the kinetic energy must stay below `SETTLE_J_PER_KG`, seconds.
 const SETTLE_WINDOW_S: f64 = 0.25;
