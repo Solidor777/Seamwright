@@ -127,7 +127,7 @@ The fabric's collision thickness T is 2 mm today, one value for every piece.
 - **The closest distance C is half of T**, 1 mm. No step brings two cloth surfaces closer than C.
 - Between T and C the push grows as the surfaces close.
 
-A pin from cloth to cloth holds its vertex T off the front of the target. That is where contact starts, so a pin at its place feels no push. The pinned vertex and its target are a contact pair like any other.
+A pin from cloth to cloth holds its vertex T off the target, on the side of the target where the pinned vertex is. The side is chosen at the pin's first step and changes only when the pinned vertex is more than T from the target's plane on the other side, so rounding near the plane cannot flip it; a vertex in the plane at the first step takes the front. The pinned vertex and its target are a contact pair like any other. A pin pulls harder than the push can resist unless the push counts it, so the pair stiffness counts each cloth pin's spring as the reference counts its stitches (the springs that join two cloth points); its pins to a fixed place are not counted.
 
 ### Which pairs
 
@@ -193,7 +193,7 @@ So a drape a run wrote has no marked pair when the next run starts.
 
 ### What stays as it is
 
-Contact with the primitives and the floor, pins, the grab, the worker and its clock, the settle test, what a run writes to the document, and the file format.
+Contact with the primitives and the floor, pins other than the side a pin to cloth aims for, the grab, the worker and its clock, the settle test, what a run writes to the document, and the file format.
 
 ### Rules for the build
 
