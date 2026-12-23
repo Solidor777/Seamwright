@@ -105,7 +105,7 @@ fn ccd_helper<const C: usize>(
 }
 
 /// The squared distance between the edges `x[0]`, `x[1]` and `x[2]`, `x[3]`, square metres.
-fn edge_edge_squared_dist(x: &[DVec3; 4]) -> f64 {
+pub(super) fn edge_edge_squared_dist(x: &[DVec3; 4]) -> f64 {
     let [p0, p1, q0, q1] = *x;
     let c = edge_edge_distance_coeff_unclassified(p0, p1, q0, q1);
     let x0 = c.x * p0 + c.y * p1;
@@ -115,7 +115,7 @@ fn edge_edge_squared_dist(x: &[DVec3; 4]) -> f64 {
 
 /// The squared distance between the point `x[0]` and the triangle `x[1]`, `x[2]`, `x[3]`,
 /// square metres.
-fn point_triangle_squared_dist(x: &[DVec3; 4]) -> f64 {
+pub(super) fn point_triangle_squared_dist(x: &[DVec3; 4]) -> f64 {
     let [p, t0, t1, t2] = *x;
     let c = point_triangle_distance_coeff_unclassified(p, t0, t1, t2);
     let y = c.x * (t0 - p) + c.y * (t1 - p) + c.z * (t2 - p);

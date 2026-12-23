@@ -238,8 +238,9 @@ pub(super) fn steps_to_settle(solver: &mut Solver, limit: usize) -> Option<usize
     })
 }
 
-/// Asserts that every position of `solver` is finite, that no mesh edge passes through a
-/// triangle, and that no Newton iteration since the solver was built found no safe move.
+/// Asserts that every position of `solver` is finite, that the scan of the start positions left no
+/// pair of vertices out of contact, that no mesh edge passes through a triangle, and that no Newton
+/// iteration since the solver was built found no safe move.
 pub(super) fn assert_clean_step(solver: &Solver) {
     assert!(
         solver
@@ -249,6 +250,7 @@ pub(super) fn assert_clean_step(solver: &Solver) {
             .all(|p| p.is_finite()),
         "a position is not finite"
     );
+    assert_eq!(solver.marked_pairs(), 0, "cloth was left out of contact");
     assert_eq!(solver.crossing_count(), 0, "edges pass through triangles");
     assert_eq!(
         solver.held_iterations(),

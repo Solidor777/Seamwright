@@ -6,7 +6,7 @@ use glam::{DVec2, DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
 use seamwright_doc::cloth::DEFAULT_PIN_STRENGTH_N_M;
 
-use super::{level_piece, piece, rectangle, steps_to_settle};
+use super::{assert_clean_step, level_piece, piece, rectangle, steps_to_settle};
 use crate::fabric::COTTON;
 use crate::mesh::PieceMesh;
 use crate::place::{cloth_point, locate};
@@ -99,9 +99,9 @@ const CONVERGED: SolverSettings = SolverSettings {
     cg_max_iterations: 6000,
 };
 
-/// Steps `solver` up to `SETTLE_STEPS` steps with the lowest vertex height after each step
-/// passed to `check`; the step count when it settled.
-fn settle_checking(solver: &mut Solver, mut check: impl FnMut(f64)) -> Option<usize> {
+/// Steps `solver` up to `SETTLE_STEPS` steps with the solver and its lowest vertex height after
+/// each step passed to `check`; the step count when it settled.
+fn settle_checking(solver: &mut Solver, mut check: impl FnMut(&Solver, f64)) -> Option<usize> {
     (1..=SETTLE_STEPS).find(|_| {
         solver.step();
         let lowest = solver
@@ -110,7 +110,7 @@ fn settle_checking(solver: &mut Solver, mut check: impl FnMut(f64)) -> Option<us
             .flatten()
             .map(|p| p.y)
             .fold(f64::MAX, f64::min);
-        check(lowest);
+        check(solver, lowest);
         solver.is_settled()
     })
 }
@@ -152,7 +152,7 @@ fn a_square_dropped_flat_with_its_centre_pinned_to_itself_settles_on_the_floor()
     square.pins = vec![pin];
     let mut solver = solver_of(vec![square]);
     let mut lowest = f64::MAX;
-    let steps = settle_checking(&mut solver, |height| lowest = lowest.min(height));
+    let steps = settle_checking(&mut solver, |_, height| lowest = lowest.min(height));
     assert!(steps.is_some(), "not settled in {SETTLE_STEPS} steps");
     assert!(lowest >= LOWEST_MM, "a vertex went down to {lowest} mm");
 }
@@ -423,7 +423,7 @@ fn assert_dropped_square_stays_above_the_floor(
     let mut solver = solver_with(vec![square], settings);
     let mut first = None;
     let mut lowest = f64::MAX;
-    let steps = settle_checking(&mut solver, |height| match first {
+    let steps = settle_checking(&mut solver, |_, height| match first {
         None => first = Some(height),
         Some(_) => lowest = lowest.min(height),
     });
@@ -466,8 +466,9 @@ fn a_pin_across_a_square_dropped_flat_keeps_it_above_the_floor_in_fitting_mode()
 #[test]
 fn a_square_pinned_centre_to_centre_to_one_below_it_stays_above_the_floor_in_normal_mode() {
     // Pass: two squares face down, the upper 30 mm above the lower and pinned centre to centre to it
-    // at the default strength on both sides; no vertex goes below 0 mm after any step and they settle
-    // within 9,600 steps.
+    // at the default strength on both sides; no vertex goes below 0 mm after any step, no edge
+    // passes through a triangle and no Newton iteration lacks a safe move after any step, some step
+    // finds cloth pairs, and they settle within 9,600 steps.
     let mesh = mesh();
     let centre = dvec2(SIDE_MM / 2.0, SIDE_MM / 2.0);
     let mut upper = piece(&mesh, |p| dvec3(p.x, 40.0, p.y), |_| false);
@@ -483,7 +484,13 @@ fn a_square_pinned_centre_to_centre_to_one_below_it_stays_above_the_floor_in_nor
     let lower = piece(&mesh, |p| dvec3(p.x, 10.0, p.y), |_| false);
     let mut solver = solver_of(vec![upper, lower]);
     let mut lowest = f64::MAX;
-    let steps = settle_checking(&mut solver, |height| lowest = lowest.min(height));
+    let mut most_pairs = 0;
+    let steps = settle_checking(&mut solver, |solver, height| {
+        assert_clean_step(solver);
+        most_pairs = most_pairs.max(solver.most_pairs());
+        lowest = lowest.min(height);
+    });
+    assert!(most_pairs > 0, "the pin brought no cloth near cloth");
     assert!(lowest >= 0.0, "the lowest vertex reached {lowest} mm");
     assert!(steps.is_some(), "not settled in {SETTLE_STEPS} steps");
 }

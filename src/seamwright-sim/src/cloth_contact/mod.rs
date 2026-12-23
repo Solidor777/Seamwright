@@ -25,11 +25,9 @@ mod proximity;
 mod search;
 
 use crate::linear::BlockMatrix;
+use accd::{edge_edge_squared_dist, point_triangle_squared_dist};
 use barrier::{compute_edge_gradient, compute_edge_hessian};
-use distance::{
-    edge_edge_distance_coeff_unclassified, point_edge_distance_coeff_unclassified,
-    point_triangle_distance_coeff_unclassified,
-};
+use distance::point_edge_distance_coeff_unclassified;
 pub(crate) use friction::PairFriction;
 use search::Candidates;
 
@@ -76,7 +74,7 @@ impl ContactPair {
     /// The gap vector of the pair for the vertex positions `x`, metres.
     pub(crate) fn gap(&self, x: &[DVec3]) -> DVec3 {
         let mut gap = DVec3::ZERO;
-        for k in 0..self.count.min(4) {
+        for k in 0..self.count {
             gap += x[self.vertices[k] as usize] * self.weights[k];
         }
         gap
@@ -129,7 +127,7 @@ impl ActivePair {
             slope += friction.gradient(e);
             curve += friction.hessian();
         }
-        let count = self.pair.count.min(4);
+        let count = self.pair.count;
         for k in 0..count {
             let (vertex, weight) = (self.pair.vertices[k], self.pair.weights[k]);
             gradient[vertex as usize] += weight * slope;
@@ -294,13 +292,11 @@ impl ClothContact {
             }
             (&[p], &[t0, t1, t2]) => {
                 let (p, t0, t1, t2) = (at(p)?, at(t0)?, at(t1)?, at(t2)?);
-                let c = point_triangle_distance_coeff_unclassified(p, t0, t1, t2);
-                Some(p.distance(t0 * c.x + t1 * c.y + t2 * c.z))
+                Some(point_triangle_squared_dist(&[p, t0, t1, t2]).sqrt())
             }
             (&[a0, a1], &[b0, b1]) => {
                 let (a0, a1, b0, b1) = (at(a0)?, at(a1)?, at(b0)?, at(b1)?);
-                let c = edge_edge_distance_coeff_unclassified(a0, a1, b0, b1);
-                Some((a0 * c.x + a1 * c.y).distance(b0 * c.z + b1 * c.w))
+                Some(edge_edge_squared_dist(&[a0, a1, b0, b1]).sqrt())
             }
             _ => None,
         }
