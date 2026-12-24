@@ -251,7 +251,7 @@ impl SimControl {
     /// ```
     /// use seamwright_sim::SimControl;
     ///
-    /// assert_eq!(SimControl::new().solvers().solvers().count(), 1);
+    /// assert_eq!(SimControl::new().solvers().solvers().count(), 2);
     /// ```
     pub fn solvers(&self) -> Arc<ClothSolverRegistry> {
         self.lock().solvers.clone()
