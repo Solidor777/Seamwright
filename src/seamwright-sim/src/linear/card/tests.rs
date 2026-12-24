@@ -137,6 +137,23 @@ fn a_solve_stops_at_its_iteration_limit() {
 }
 
 #[test]
+fn solves_on_one_device_from_several_threads_all_read_their_answer() {
+    // Each thread's wait on the device runs the mapping callbacks of the others too.
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                let rows = chain(200, 2.0);
+                let rhs = load(200);
+                for _ in 0..100 {
+                    let solved = solve(&rows, &rhs, 0.1, 1000);
+                    assert!(matches!(solved.end, InnerEnd::Met));
+                }
+            });
+        }
+    });
+}
+
+#[test]
 fn a_matrix_larger_than_a_buffer_binding_is_refused() {
     // 3,728,271 blocks of 36 bytes, with the inverse of the one diagonal block, pass the default
     // binding size of 134,217,728 bytes.

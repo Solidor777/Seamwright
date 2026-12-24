@@ -185,6 +185,12 @@ impl CardDevice {
         }
     }
 
+    /// Destroys the device.
+    #[cfg(test)]
+    pub(crate) fn destroy(&self) {
+        self.device.destroy();
+    }
+
     /// The buffers for the matrix whose row `i` owns the blocks
     /// `starts[i]..starts[i + 1]`, each in the column that `columns` gives.
     pub(crate) fn system(&self, starts: &[u32], columns: &[u32]) -> Result<CardSystem, CardError> {
@@ -363,8 +369,10 @@ impl CardDevice {
             .poll(wgpu::PollType::wait_indefinitely())
             .map_err(|error| CardError::Failed(error.to_string()))?;
         self.healthy()?;
+        // Another thread's poll of this device can take the callback and still be running it when
+        // this poll returns, so the answer is waited for.
         receive
-            .try_recv()
+            .recv()
             .map_err(|error| CardError::Failed(error.to_string()))?
             .map_err(|error| CardError::Failed(error.to_string()))?;
         let words = from
