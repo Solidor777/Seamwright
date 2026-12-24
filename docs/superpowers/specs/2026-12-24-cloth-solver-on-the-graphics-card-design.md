@@ -37,7 +37,7 @@ Fine-detail drape (part 3), shapes that move during a run (animation milestone),
 Designed in its own document after stage A is measured in whole runs. It must settle where the 64-bit residual comes from when the matrix is built on the card, and the rounding rules of the reference's main branch that part 1 left out.
 
 ## A registry of cloth solvers
-ARCHITECTURE.md section 2 rule 1 says every solver registers through the same public registries a mod uses. With one solver there was nothing to choose between; the second one brings the registry.
+ARCHITECTURE.md section 2 rule 1 says every solver registers through the same public registries a mod uses. With one solver there was nothing to choose between; the second one brings the registry. It lives in the simulation crate, because the command crate sits below that crate and cannot name a scene or a solver. A mod adds a solver through the configuration of the shell, as it adds other interface parts.
 - An entry holds an id, a label, a test that says whether the solver can run on this machine (with the reason if not), the scene size per mode from which Automatic prefers it, and the function that starts it for a scene.
 - What starts is a whole cloth solver behind one interface (step, positions, settled, grab, settings), because stage B moves the whole step to the card and a mod may bring a different method. In stage A both built-in entries start the shared solver with a different linear solve inside.
 - The worker holds that interface. The preference's list is drawn from the registry.
@@ -46,7 +46,7 @@ ARCHITECTURE.md section 2 rule 1 says every solver registers through the same pu
 - Preference "Cloth solver": Automatic (default), then the registered solvers: Processor, Graphics card.
 - Automatic uses the card for a scene above the measured size for its mode on a discrete card, else the processor. The choice is made when a run starts and does not change during it, except for the fallback.
 - While Simulate is on, the status bar names the solver in use. A fallback is said there once, with the reason.
-- The preference is read by the control layer like any other, so tests and remote programs can set it.
+- The preference's list is a named control, so tests and remote programs set it with simulated clicks.
 
 ## Many pins
 A pin adds blocks to the matrix and entries to the right-hand side like any other term, so the card needs nothing of its own for pins, and this design holds whichever way pins close and however their two strengths are combined.
