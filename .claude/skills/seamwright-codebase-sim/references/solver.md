@@ -2,7 +2,7 @@
 
 ## Mode settings
 
-`SolverSettings` is a time step, a Newton iteration limit, a CG tolerance and a CG iteration limit. The doc comments of `SolverSettings::NORMAL` and `FITTING` hold the measurements behind the values. There is no iteration limit of its own for cloth contact: Fitting's 40 and Normal's 4 apply with or without pairs, and a cloth pin raises the limit to 40. A step stops early when its longest move is below the converged size (`references/pins.md` for a scene with a cloth pin, else 1e-5 m), and at once when the swept check allows no move. A step that the check cuts is not converged until the full direction is that short.
+`SolverSettings` is a time step, a Newton iteration limit, a CG tolerance and a CG iteration limit. The doc comment of `SolverSettings::FITTING` holds measurements of its iterations and of its tolerance with a stiff pin. There is no iteration limit of its own for cloth contact: Fitting's 40 and Normal's 4 apply with or without pairs, and a cloth pin raises the limit to 40. A step stops early when its longest move is below the converged size (`references/pins.md` for a scene with a cloth pin, else 1e-5 m), and at once when the swept check allows no move. A step that the check cuts is not converged until the full direction is that short.
 
 ## Linear solve
 
@@ -19,7 +19,7 @@ The membrane terms of the assembly are computed in tasks into the buffer `Membra
 The groups `sim` and `mesh` are declared in the `prof` module. The worker wraps a step in `physics`; meshing a piece is `mesh.piece`; building a solver records `contact.start_scan`. A step is `solver.step`, holding:
 
 - `predict`: `contact.detect` (solids), `contact.sweep`;
-- `newton`: `contact.search` (element contacts with solids), `contact.pairs` (cloth pairs), `assemble` (`assemble.inertia_contact`, `.elements`, `.pins`, `.membrane` with `membrane.compute` and `membrane.add`, `.bending`, `.pairs`), `linear.solve` (`linear.setup`, `.multiply`, `.precondition`, `.deflate`), `contact.sweep`, `line_search` (`energy`), `update`;
+- `newton`: `contact.search` (element contacts with solids), `contact.pairs` (cloth pairs), `assemble` (`assemble.inertia_contact`, `.elements`, `.pins`, `.grab`, `.membrane` with `membrane.compute` and `membrane.add`, `.bending`, `.pairs`), `linear.solve` (`linear.setup`, `.multiply`, `.precondition`, `.deflate`), `contact.sweep`, `line_search` (`energy`), `update`;
 - `finish_step`.
 
 `contact.candidates` appears inside the search or sweep that rebuilds the candidate set. Code inside a task opens no scope. New solver work gets a `seamwright_prof::scope!` of its own; `solver/tests/profile.rs` checks the tree. Taking and reading a profile: prof skill.

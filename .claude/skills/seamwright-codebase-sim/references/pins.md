@@ -4,7 +4,7 @@
 
 `place::resolve(pin, document, cloths, thickness_mm)` turns a `PinView` into a `SimPin`: no target gives `PinGoal::Point(at)`; a primitive gives `Point(to_world(at) + normal * thickness)` (fixed for a run); a piece gives `PinGoal::Cloth` (the triangle and barycentric weights of `at`'s pattern point from `locate`, Ericson 5.1.5 nearest point when outside).
 
-A pin to cloth aims one thickness off its target triangle's plane, on the side where the held vertex is, then above the floor (`goal_place`). `held_side` keeps the side: it changes only when the held vertex is more than the thickness from the plane on the other side; at the first step the vertex's own side is taken, and within 1e-9 m of the plane the front. `goal_place` computes the place in the solver's metres and in `pin_places`' millimetres, so the drawn place is the solved place. `pin_places(document, cloths, positions, sides)` gives each pin's `place` and `spot` for drawing, read from `positions[i]`, the drawn positions of `cloths[i]`; the positions a cloth holds itself are not read. `sides` are the run's kept sides (`Snapshot::pin_sides`, per scene pin in scene order, 1 front and -1 back); without them the side follows from the positions.
+A pin to cloth aims one thickness off its target triangle's plane, on the side where the held vertex is, then above the floor (`goal_place`). `held_side` keeps the side: it changes only when the held vertex is more than the thickness from the plane on the other side; at the first step the vertex's own side is taken, and within 1e-9 m of the plane the front. `goal_place` computes the place in the solver's metres and in `pin_places`' millimetres, so the drawn place is the solved place of a point goal and of the stronger side's excess. The shared part of a cloth pull has no floor raise and is not drawn. `pin_places(document, cloths, positions, sides)` gives each pin's `place` and `spot` for drawing, read from `positions[i]`, the drawn positions of `cloths[i]`; the positions a cloth holds itself are not read. `sides` are the run's kept sides (`Snapshot::pin_sides`, per scene pin in scene order, 1 front and -1 back); without them the side follows from the positions.
 
 ## Pins to cloth pull both sides
 
@@ -18,7 +18,7 @@ Such a scene runs up to `PULL_MAX_NEWTON_ITERATIONS` (40) Newton iterations in e
 
 ## Pin gotchas
 
-- **A pin pulls one way, so a pin onto its own piece or a pair of cloths pinned to each other can be a net force on the cloth**, and the one-step lag of the place can feed a drift. Pin tests choose scenes that settle.
+- **The excess of a cloth pin's stronger side pulls one way, so a pin with unequal strengths is a net force on the cloth**, and the one-step lag of its place can feed a drift. The shared part pulls both sides alike and its forces sum to zero. Pin tests choose scenes that settle.
 - **A weak or slow scene needs a longer settle bound**: a weak pin's spring rings longer (the test of a 5 N/m pin allows 4800 steps).
 - **A clamp is a pin of `CLAMP_N_M` (100,000 N/m) in tests**; at the default 1,000 N/m the cantilever tip sags 14 percent more than beam theory.
 - **Many pins of 100,000 N/m between cloths make a run fall behind the clock**: the open bugs hold the readings.

@@ -260,12 +260,14 @@ The record of decisions above stands as the record of what was first approved. T
 
 | Part | First approved | Built | Reason |
 |---|---|---|---|
-| A cut step | Keeps the fixed step; a step cut short acts like extra damping. | A step whose first move is cut and that does not converge covers part of its time, after Ando 2024. Its velocity and clock use that part, and the next step adds the rest, up to one step. | Two pieces held together by pins of 100,000 N/m rose 1,226 mm against a free pair in 200 Normal steps; with the change they end 6.1 mm from it. The carried time keeps the clock close to the step count, so the worker and the modes work unchanged. |
+| A cut step | Keeps the fixed step; a step cut short acts like extra damping. | A step whose first move is cut and that does not converge covers part of its time, after Ando 2024. Its velocity and clock use that part, and the next step adds the rest, up to one step. | Two pieces held together by one pin of 100,000 N/m rose 1,226 mm against a free pair in 200 Normal steps; with the change they end 6.1 mm from it. With 30 such pins they still end 49 mm from it after 60 steps (open bugs). The carried time keeps the clock close to the step count, so the worker and the modes work unchanged. |
 | Linear solve | Not named. | Conjugate gradients deflated by the translations of each piece. | An unfinished solve left a net force on a piece. |
 | Friction between cloths | The existing model where it fits. | The reference's quadratic model. | The existing model made strongly pinned cloth drift. |
 | Tolerances and limits | Normal 4 iterations; Fitting and Animation a higher limit while pairs are active. | Normal 4 iterations at 5e-3; Fitting and Animation 40 at 1e-6, pairs or not. | Some scenes did not settle at the earlier values. |
 | Rest speed | The settle test unchanged. | Cloth counts as at rest below 4e-6 J/kg. | At half that, some drapes took longer than 10 s to go to sleep. |
 | Pins and the grab | Unchanged, apart from the side a pin to cloth aims for. | The grab's target is raised above the floor. The run's snapshot carries each pin's kept side, and the drawn pin places read it. | A grab could pull cloth through the floor; the owner approved the change to the public interface. |
+| A scene with no cloth near cloth | Behaves as before this work. | Steps as the same solver without contact does. | The tolerances, Fitting's iteration limit and the rest speed changed for every scene. |
+| Nearest point on a triangle | The reference's rule. | The exact nearest point (Ericson, section 5.1.5). | The reference's rule gives a point too far away in some cases; the owner agreed. |
 | Search | Not named. | The pair search and the swept check share a candidate set, rebuilt when cloth leaves it. | The search cost more than the solve on some drapes. |
 | Window test of a grab | Listed under tests. | Not built. | Too slow for the window tests' wait limits. |
 

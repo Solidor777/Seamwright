@@ -71,9 +71,9 @@ Test-only counters on `Solver`: `most_pairs` (last step), `held_iterations` (no 
 
 - **Smoothed Coulomb friction between cloths does not work with a pin that pulls hard.** Its Hessian reaches far above the membrane's stiffness and the pinned pair drifts; the pair friction above is bounded by the minimum slip.
 - **An unfinished linear solve leaves a net force on a piece**, which shows as drift when cloth lies on cloth; the deflation removes it.
-- **Cut moves lose time, not only speed.** Without the carried time a pinned pair pressed together falls too slowly or rises. With it, after 200 steps at 100,000 N/m the pinned pair's mass centre was 1.1 mm (Fitting) and 6.1 mm (Normal) from a free pair's (dev-profile test build, before the rest-speed threshold was raised to 4e-6 J/kg).
+- **Cut moves lose time, not only speed.** Without the carried time a pinned pair pressed together falls too slowly or rises. With it, after 200 steps with one pin of 100,000 N/m the pinned pair's mass centre was 1.1 mm (Fitting) and 6.1 mm (Normal) from a free pair's (dev-profile test build, before the rest-speed threshold was raised to 4e-6 J/kg).
 - **The covered share of a cut step is an estimate.** With 30 pins of 100,000 N/m between two 300 mm squares the pinned pair falls faster than a free one (2.46 against 2.17 m/s after 60 Normal steps); with 30 pins at the default 1,000 N/m the two end within 0.01 mm of each other (open bugs).
 - **A piece pressed into another by clamps was still moving after 600 steps**: each step ran close to the iteration limit with cut moves (open bugs).
 - **A start exactly at the scan threshold marks pairs**: two sheets exactly C apart link all their near elements.
 - **The candidate set can be large after a very large move** of many vertices in one call, and its memory grows with the move; not measured.
-- **Scenes of layered cloth are slow in the dev profile** (the two cube-corner tests, the stack and the two-layer test each ran over 60 s on a shared machine); keep scene sizes small.
+- **Scenes of layered cloth are slow in the dev profile** (the two cube-corner tests, the stack and the two-layer test each ran over 60 s on a shared machine, before the search and the swept check shared a candidate set); keep scene sizes small.

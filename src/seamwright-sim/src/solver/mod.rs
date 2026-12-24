@@ -13,7 +13,7 @@
 //! membrane block to positive semi-definite, so a step is always a descent direction, and the
 //! linear solve is the preconditioned conjugate gradient of `linear`.
 //!
-//! Algorithm: a step that the swept check or the line search holds back covers only part of its
+//! Algorithm: a step that the swept check or the line search holds back can cover only part of its
 //! time, and the clock and the velocity use that part. Source: the step-size reduction of Ando 2024,
 //! "A Cubic Barrier with Elasticity-Inclusive Dynamic Stiffness" (ACM Transactions on Graphics 43,
 //! 6): a move cut to the share a leaves the share 1 - a of the way to the step's end, so moves cut to
