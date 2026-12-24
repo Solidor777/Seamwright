@@ -1340,7 +1340,9 @@ test("the option tables behind the Immutable History rules are registered for th
 // End-to-end through the real entry point, over every tool that executes a command string. The
 // allowed commands are chosen so none reaches the armed check, which reads the hooks
 // configuration of whatever repository the suite happens to run in.
-test("the entry point denies each Immutable History route and allows a concluding rebase, for every command-executing tool", () => {
+// The test starts 48 Node processes one after another. That measures 20500 ms when the test runs
+// alone and passes 30000 ms while another build runs, so it has its own limit of 120000 ms.
+test("the entry point denies each Immutable History route and allows a concluding rebase, for every command-executing tool", { timeout: 120000 }, () => {
   const run = (toolName, command) =>
     spawnSync(execPath, [HOOK_PATH], {
       input: JSON.stringify({ tool_name: toolName, tool_input: { command } }),
