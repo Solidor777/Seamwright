@@ -69,7 +69,7 @@ pub enum RegistryError {
     /// An id is registered twice in one table.
     #[error("the {what} `{id}` is registered twice")]
     Duplicate {
-        /// One of `command`, `tool`, `panel`, `format`, `message`, `delete rule`.
+        /// One of `command`, `tool`, `panel`, `format`, `message`, `delete rule`, `cloth solver`.
         what: &'static str,
         /// The repeated id.
         id: String,

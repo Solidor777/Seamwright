@@ -24,7 +24,7 @@ Out of scope (Approved):
 5. **Cross-platform.** Every crate builds and passes tests on Windows, macOS and Linux in CI.
 6. **Clean provenance.** Every ported file keeps its original copyright and licence header and has an entry in the provenance list. The commercial reference program is studied only through its public manual and its file format; none of its code, text, icons or layouts enter the repository.
 7. **Units.** Lengths are stored in millimetres as 64-bit floats. Angles are stored in radians. Simulation uses SI units (metres, kilograms, seconds) and converts at its boundary. Every physical value in a file or panel states its unit.
-8. **Parallel loops do not change results.** A parallel loop's result does not depend on the number of workers: each task writes only slots that belong to its own items, and whatever is added together is added afterwards by one thread in the order of the items. Each parallel loop has a test that runs it in pools of one, two and seven threads and compares the results bit for bit.
+8. **Parallel loops do not change results.** A parallel loop's result does not depend on the number of workers: each task writes only slots that belong to its own items, and whatever is added together is added afterwards by one thread in the order of the items. Each parallel loop has a test that runs it in pools of one, two and seven threads and compares the results bit for bit. Bit-equal results for equal inputs hold for the processor's cloth solver only: the graphics card's solver gives results that differ slightly from it, and its results may differ between graphics cards (section 8).
 
 ## 3. Licence and provenance (Approved)
 
@@ -119,7 +119,12 @@ The goal is drape that matches measured fabric closely enough for fit judgement.
 - **Seams.** Seams close with stiff zero-length springs so edges of unequal length can be sewn and gathered. A seam whose two sides match can be welded into shared vertices after closing.
 - **Contact.** Body collision uses a signed-distance field of the avatar. Cloth-on-cloth contact, within a piece and between pieces, uses a cubic barrier with continuous collision checks that prevent pass-through (Ando 2024). Layer order is stated by the user and enforced.
 - **Static drape.** A quasi-static mode settles a garment without simulating time accurately.
-- **GPU solver later.** A wgpu compute solver gives interactive speed and high resolution. No existing open solver fits wgpu directly, so this is a port of the reference solver's method (Newton steps with a preconditioned conjugate-gradient solve) to wgpu compute, with the same barrier contact.
+- **Solver registry.** `ClothSolverRegistry` in the simulation crate holds the cloth solvers: the built-in processor and graphics card ones, and any a mod adds through the shell's configuration (`ShellConfig::with_cloth_solver`). An entry is a whole solver behind the `ClothSolver` interface (step, positions, settled, grab, settings), a test of the machine, and the scene size from which Automatic prefers it in each mode.
+- **Linear-solve interface.** Each Newton iteration of the built-in solver asks a `LinearSolver` for its linear solve. The processor's conjugate gradient and the card's are the two implementations; assembly, contact, line search and clock are shared and run on the processor.
+- **Solve on the graphics card.** A 32-bit conjugate gradient with a block Jacobi preconditioner runs in wgpu compute. The processor takes the residual in 64-bit, takes the net force off each piece, and asks the card for a correction until the residual meets the tolerance (iterative refinement, Higham 2002). Where a pin joins two cloths the card's tolerance is at most 1e-5.
+- **Choice.** The preference names a solver or leaves the choice to Automatic. Automatic takes the card only on a discrete card, for a scene of at least 2,500 cloth vertices in Normal, 2,000 in Fitting and 2,500 in Animation, else the processor. The pick is made when a run starts and the run keeps it.
+- **Fallback.** A solve the card does not finish is done again by the processor. When the card's device fails, or none can be opened, the run goes on with the processor's solve from the step it is in, and the status bar says why. A chosen solver that cannot run on the machine gives the processor's.
+- **GPU solver later.** Contact, the swept check, assembly and the energy test move to the card after the linear solve, with the same barrier contact. No existing open solver fits wgpu directly, so this is a port of the reference solver's method to wgpu compute.
 - **Fabric values.** Entered from standard fabric tests with units, plus a preset library. No dependence on any vendor's measuring kit.
 
 ## 9. Avatars (Approved)
@@ -148,7 +153,7 @@ Seamwright has its own renderer: a line and fill renderer for the 2D canvas, and
 |---|---|---|
 | Interface | egui and eframe | 0.37 |
 | Docking | egui_tiles | 0.18 |
-| GPU | wgpu, through eframe | 30 |
+| GPU | wgpu, through eframe; the render and simulation crates depend on it directly | 30 |
 | Maths | glam, with 64-bit types for pattern geometry | 0.34 |
 | Serialisation | serde, serde_json | 1 |
 | Errors | thiserror | current major |
@@ -179,7 +184,7 @@ Each crate is added at the task that first needs it. No other dependency is adde
 
 ## 15. Testing rules
 
-- Engine crates are tested without a window or GPU.
+- Engine crates are tested without a window. The card tests of the simulation crate and the GPU tests of the render crate need a graphics adapter, and a software adapter is enough; every other engine test runs without a GPU.
 - Geometry is tested against golden data. The seam-allowance fixtures from the open drafting programs are reused where their licence allows.
 - Every command has a test that runs it, undoes it and compares the document with the original.
 - File formats have round-trip tests and malformed-input tests.
@@ -205,10 +210,12 @@ Each crate is added at the task that first needs it. No other dependency is adde
 
 - The threads the program starts:
   - The window thread: the operating system's events, the interface pass, every document edit and the painting.
-  - `seamwright-sim`, one for each document with a run on, started by `Worker::start`. It owns its `Solver` and never touches a document.
+  - `seamwright-sim`, one for each document with a run on, started by `Worker::start`. It owns its `ClothSolver` and never touches a document.
+  - `seamwright-solver-probe`, started by the shell's `run`. It runs the machine test of every registered cloth solver (`ClothSolverRegistry::probe_all`) and ends. A pick that needs a test's result before the thread has it runs or waits for the test on the window thread.
   - `seamwright-mcp`, started by the MCP server's `start_limited` while remote control is on. It serves the control layer to other programs.
   - `file-picker`, started by the executable's `run_on_thread` for as long as a native file dialog is open.
   - `seamwright-render`, one while the window has a GPU, started by `RenderThread::start` from the shell's `run` and ended when the window exits. It turns each 3D scene the window thread hands over into GPU buffers of its own, through clones of the toolkit's device and queue, and publishes the newest set. A set is drawn only for the document it was made from. It reads no document. A set of buffers is written again only when nothing else holds it.
+- The simulation crate opens a graphics device of its own, apart from the window's, so that a long solve does not wait in the window's queue. A worker thread opens it at the first solve that needs the card, and the runs share it.
 - Work is split into tasks on `rayon`'s global pool, with its default number of threads (the machine's logical processors). The program has one pool. A loop is split with `rayon`'s parallel iterators or `join`.
 - A task never takes a lock that the thread waiting for it holds, never reads a file, and waits for another task only through `rayon`'s `join` and scopes.
 - A parallel loop is one scope timer on the thread that asked for it. Code that runs in a task opens no scope timer.

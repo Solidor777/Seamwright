@@ -6,6 +6,8 @@
 
 ## Linear solve
 
+`Solver::step` asks its `LinearSolver` (`solver/linear_solve.rs`) for each Newton solve, passing a `SolveRequest` (matrix, right-hand side, each piece's vertex range, tolerance, iteration limit, whether a pin joins two cloths). `ProcessorCg`, the default, is the conjugate gradient below; `CardCg` is the graphics card's (`card-solver.md`).
+
 `linear`: a block-sparse 3 by 3 matrix over a `BlockPattern`, with a list of pair blocks for blocks outside the pattern (contact). `pcg(matrix, rhs, dx, bodies, tolerance, max)` is conjugate gradients with a block symmetric Gauss-Seidel preconditioner, deflated by one constant translation per axis and body (Nicolaides 1987; Saad et al. 2000), where a body is one piece's vertex range. The net residual force on each body is zero up to rounding, so a loose tolerance leaves no push on a piece as a whole. `linear/tests.rs` pins blocks added below the diagonal against a dense matrix, the row lists and the sweeps against lists built on each call.
 
 The preconditioner is block symmetric Gauss-Seidel, not block Jacobi: measured 6 percent faster in Fitting and 3 percent in Normal (before deflation). Its sweeps, the matrix product and the line-search energies stay on one thread. Each was built in tasks, measured and taken out: the product row by row (slower at 798 vertices, no gain at 6,780), the sweeps over a multicolour ordering with the rows of a colour in tasks (about twice as slow at 6,780 vertices), the membrane and hinge energies (no gain at either size). A loop goes into tasks only when a profile shows a gain (numbers: the record of `docs/superpowers/specs/2026-12-14-threading-design.md`).
