@@ -95,7 +95,7 @@ impl ClothSolverRegistry {
     pub fn register(&mut self, def: ClothSolverDef) -> Result<(), RegistryError>;
     pub fn solvers(&self) -> impl Iterator<Item = &ClothSolverDef>;
     pub fn test(&self, id: &QualifiedName) -> Option<&MachineTest>;
-    pub fn test_all(&self);
+    pub fn probe_all(&self);
     pub fn pick(&self, choice: &SolverChoice, mode: SimMode, vertices: usize) -> PickedSolver;
 }
 // src/seamwright-sim/src/control.rs (Task 3)
@@ -304,7 +304,7 @@ In `control/tests.rs`: `a_new_control_chooses_the_solver_by_itself` asserts `Sol
 - [ ] **Step 3: Implement.**
   - `impl ClothSolver for Solver` forwards to the methods `Solver` has.
   - `builtin()` registers the processor through `register`: label `Processor`, always `Suited`, preferred from 0 vertices in every mode. `Default` for the registry is `builtin()`.
-  - `test`, `test_all` and `pick` keep each entry's result in a `OnceLock`, so a machine is asked once.
+  - `test`, `probe_all` and `pick` keep each entry's result in a `OnceLock`, so a machine is asked once.
   - `pick` for Automatic looks at the entries whose `prefer_from(mode)` is at most `vertices`, largest first, and takes the first that is `Suited`; it tests only those. For a chosen id it takes that entry unless it is `Unusable`, which gives the processor and the reason. An id no entry has, as after a mod is removed, is read as Automatic.
   - `SimControl::new()` holds the built-in registry. `set_solver_choice` changes later runs only.
 - [ ] **Step 4:** Run `node scripts/limited-cargo.mjs cargo test -p seamwright-sim solver` and `node scripts/limited-cargo.mjs cargo test -p seamwright-sim --doc`. Expected: all pass.
@@ -410,14 +410,14 @@ and the line `solver.sim.processor`, "Processor". The two status texts are used 
 - Create: `src/seamwright-ui/src/app/tests/cloth_solver.rs`, declared in `app/tests/mod.rs`
 
 **Interfaces:**
-- Consumes: `Snapshot::solver`, `SimControl::{take_fallback, solvers, snapshot}`, `ClothSolverRegistry::test_all`, `Strings::{cloth_solver_label, message}`, `Text::{StatusClothSolver, StatusClothSolverFallback}`
+- Consumes: `Snapshot::solver`, `SimControl::{take_fallback, solvers, snapshot}`, `ClothSolverRegistry::probe_all`, `Strings::{cloth_solver_label, message}`, `Text::{StatusClothSolver, StatusClothSolverFallback}`
 - Produces: nothing for another task
 
 - [ ] **Step 1: Write the failing tests.** Commands may set the scene up.
   - `the_status_bar_names_the_solver_only_while_simulate_is_on`: no `Cloth solver: Processor` before Simulate is clicked, one while it is on, none after it is clicked again.
   - `a_fallback_is_said_once_with_its_reason`: a shell with an added solver that wraps `seamwright_sim::Solver` and falls back at its third step with the message `test.card_failed`, and `set_solver_choice` of it. Simulate, and run frames until the bar holds `test.card_failed The simulation goes on with: Processor.` (an unregistered message shows its key). `Cloth solver: Processor` is shown too. Then make the shell report something else, by asking for a layout that was never saved, and run frames until 5 more steps are taken: the fallback text does not come back.
 - [ ] **Step 2:** Run `node scripts/limited-cargo.mjs cargo test -p seamwright-ui app::tests::cloth_solver`. Expected: both fail, the text is not found.
-- [ ] **Step 3: Implement.** `status::show` takes the solver text beside the canvas, 3D view and remote texts, and marks its label with `crate::control::mark_status`, so the control layer lists it. `frame` calls `take_fallback` for the active document after `sync` and puts the text in `self.status`. `run` starts one named thread that calls `solvers().test_all()`, so that a run started later does not wait for the graphics driver. The thread is not started in `ShellApp::new`: hundreds of tests build a shell.
+- [ ] **Step 3: Implement.** `status::show` takes the solver text beside the canvas, 3D view and remote texts, and marks its label with `crate::control::mark_status`, so the control layer lists it. `frame` calls `take_fallback` for the active document after `sync` and puts the text in `self.status`. `run` starts one named thread that calls `solvers().probe_all()`, so that a run started later does not wait for the graphics driver. The thread is not started in `ShellApp::new`: hundreds of tests build a shell.
 - [ ] **Step 4:** Run Step 2's command and `node scripts/limited-cargo.mjs cargo test -p seamwright-ui status`. Expected: all pass.
 - [ ] **Step 5: Commit** `Name the cloth solver in the status bar while Simulate is on`.
 
