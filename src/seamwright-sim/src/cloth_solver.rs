@@ -215,6 +215,19 @@ pub struct PickedSolver {
     pub fallback: Option<Message>,
 }
 
+/// The fewest cloth vertices of a scene from which the graphics card steps it faster than the
+/// processor, by mode. Each is the size at which whole steps on a fast discrete card (Vulkan) take
+/// as long as the processor's, the larger of two scenes (a square draped over a cube and a stack of
+/// five squares), rounded up to a multiple of 500 vertices: 2,198 in Normal, 1,937 in Fitting and
+/// 2,110 in Animation.
+fn card_prefer_from(mode: SimMode) -> Option<usize> {
+    Some(match mode {
+        SimMode::Normal => 2500,
+        SimMode::Fitting => 2000,
+        SimMode::Animation => 2500,
+    })
+}
+
 /// One registered solver.
 struct Entry {
     /// The definition as registered.
@@ -286,7 +299,7 @@ impl ClothSolverRegistry {
                     .expect("the graphics card solver's id is a qualified name"),
                 label: "Graphics card".to_owned(),
                 test: Arc::new(move || tested.machine_test()),
-                prefer_from: |_| None,
+                prefer_from: card_prefer_from,
                 start: Arc::new(move |scene, settings| {
                     let linear = Box::new(CardCg::new(Arc::clone(&card)));
                     Box::new(Solver::with_linear(scene, settings, linear))

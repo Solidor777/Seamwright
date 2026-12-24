@@ -19,23 +19,26 @@ use crate::prof::SIM;
 use crate::solver::{LinearSolver, ProcessorCg, SolveRequest};
 
 /// The most card iterations of one solve, over all its inner solves. The processor's limit of 400
-/// is too low for the card's block Jacobi preconditioner: a system of 24,543 vertices needs up to
-/// 2,127 iterations at a tolerance of 1e-6.
-const MAX_ITERATIONS: u32 = 20_000;
+/// is too low for the card's block Jacobi preconditioner: on a fast discrete card (Vulkan), a solve
+/// of 24,543 vertices at a tolerance of 1e-6 needs up to 3,512 iterations to meet it. The limit is
+/// twice that, rounded up to a multiple of 32.
+const MAX_ITERATIONS: u32 = 7040;
 
-/// The most inner solves of one solve. Each lowers the residual about tenfold, and a system of
-/// 24,543 vertices needs up to 2,127 iterations in all at a tolerance of 1e-6, so a solve that
-/// reaches this count is not converging.
-const MAX_INNER_SOLVES: u32 = 40;
+/// The most inner solves of one solve. Each lowers the residual about tenfold, and on a fast
+/// discrete card (Vulkan) a solve that meets its tolerance needs at most 8, at 650 to 24,543
+/// vertices. The limit is twice that.
+const MAX_INNER_SOLVES: u32 = 16;
 
 /// The factor by which an inner solve lowers the residual it is given.
 const REDUCTION: f32 = 0.1;
 
 /// The residual norm over the right-hand-side norm that the card's solve of `request` reaches: at
-/// most 1e-4 where a pin joins two cloths, else the request's own.
+/// most 1e-5 where a pin joins two cloths, else the request's own. A 200 mm square pinned across
+/// itself at 100,000 N/m, falling freely for 200 Normal steps from five heights on a fast discrete
+/// card (Vulkan), drifts from the unpinned square by up to 39.6 mm at 1e-4 and 2.4 mm at 1e-5.
 pub(crate) fn card_tolerance(request: &SolveRequest<'_>) -> f64 {
     if request.cloth_pins {
-        request.tolerance.min(1e-4)
+        request.tolerance.min(1e-5)
     } else {
         request.tolerance
     }

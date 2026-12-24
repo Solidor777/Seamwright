@@ -63,9 +63,18 @@ fn the_built_in_solvers_are_the_processor_and_the_graphics_card() {
     let registry = ClothSolverRegistry::builtin();
     let ids: Vec<String> = registry.solvers().map(|def| def.id.to_string()).collect();
     assert_eq!(ids, [SOLVER_PROCESSOR, SOLVER_GRAPHICS_CARD]);
-    for mode in [SimMode::Normal, SimMode::Fitting, SimMode::Animation] {
-        assert_eq!(automatic(&registry, mode, 1_000_000), SOLVER_PROCESSOR);
-    }
+}
+
+#[test]
+fn the_card_is_preferred_from_its_measured_size() {
+    let registry = ClothSolverRegistry::builtin();
+    let card = registry
+        .solvers()
+        .find(|def| def.id.to_string() == SOLVER_GRAPHICS_CARD)
+        .unwrap();
+    assert_eq!((card.prefer_from)(SimMode::Normal), Some(2500));
+    assert_eq!((card.prefer_from)(SimMode::Fitting), Some(2000));
+    assert_eq!((card.prefer_from)(SimMode::Animation), Some(2500));
 }
 
 #[test]

@@ -9,7 +9,7 @@ use seamwright_doc::ObjectId;
 
 use super::{
     CLAMP_N_M, assert_clean_step, cube_on_the_ground, level_piece, nearest_vertex, piece,
-    rectangle, vertex_pin,
+    rectangle, steps_to_settle, vertex_pin,
 };
 use crate::cloth_solver::ClothSolver;
 use crate::fabric::COTTON;
@@ -133,12 +133,24 @@ fn square_over_the_cube(height_mm: f64) -> SimScene {
     }
 }
 
-/// Five squares of side 200 mm stacked 20 mm apart, each shifted 7 mm and 5 mm from the one below.
-fn stack_of_five() -> SimScene {
+/// Five squares of side 200 mm and `particle_mm` particles stacked 20 mm apart, each shifted 7 mm
+/// and 5 mm from the one below.
+fn stack_of_five(particle_mm: f64) -> SimScene {
+    let mesh = rectangle(200.0, 200.0, particle_mm);
     let pieces = (0u32..5)
         .map(|k| {
             let at = f64::from(k);
-            let mut piece = level_piece(200.0, 10.0 + 20.0 * at, 7.0 * at, 5.0 * at, false);
+            let mut piece = piece(
+                &mesh,
+                |p| {
+                    dvec3(
+                        p.x - 100.0 + 7.0 * at,
+                        10.0 + 20.0 * at,
+                        -(p.y - 100.0) + 5.0 * at,
+                    )
+                },
+                |_| false,
+            );
             piece.piece = ObjectId::from_raw(u64::from(k) + 1).unwrap();
             piece
         })
@@ -176,8 +188,47 @@ fn two_hung_squares() -> SimScene {
 #[test]
 fn the_card_solves_each_kind_of_scene_to_the_asked_residual() {
     assert_card_solves(square_over_the_cube(210.0), 41, 41);
-    assert_card_solves(stack_of_five(), 61, 63);
+    assert_card_solves(stack_of_five(20.0), 61, 63);
     assert_card_solves(two_hung_squares(), 21, 21);
+}
+
+/// The most a vertex of the card's drape may lie from the processor's, millimetres. At 30 mm
+/// particles the processor's runs at solve tolerances of 5e-7, 1e-6 and 2e-6 end within 0.000003 mm
+/// of each other, and the card's runs at 1e-6, on a discrete card and on a software adapter, within
+/// 0.000002 mm of the processor's; at 20 to 50 mm the largest such difference is 0.005 mm. This is
+/// the smallest whole millimetre above that.
+const DRAPE_TOLERANCE_MM: f64 = 1.0;
+
+/// The scene is the stack of five because its shape at rest does not hang on the solve's last
+/// digits. A square draped over a cube ends 40 to 108 mm apart between processor runs that differ
+/// only in their solve tolerance, as its folds land differently, so positions there say nothing
+/// about the card; on a software adapter it also takes over 120 s.
+#[test]
+fn the_card_drapes_as_the_processor_does() {
+    // The stack comes to rest in about 100 steps.
+    let limit = 1000;
+    let mut processor = Solver::with_settings(stack_of_five(30.0), SolverSettings::FITTING);
+    steps_to_settle(&mut processor, limit).expect("the processor's run settles");
+    let linear = Box::new(card_cg());
+    let mut card = Solver::with_linear(stack_of_five(30.0), SolverSettings::FITTING, linear);
+    for _ in 0..limit {
+        card.step();
+        assert_clean_step(&card);
+        if card.is_settled() {
+            break;
+        }
+    }
+    assert!(card.is_settled(), "the card's run does not settle");
+    let positions = card.positions_mm();
+    for (card, processor) in positions
+        .iter()
+        .flatten()
+        .zip(processor.positions_mm().iter().flatten())
+    {
+        let apart = card.distance(*processor);
+        assert!(apart <= DRAPE_TOLERANCE_MM, "{apart} mm apart");
+    }
+    assert_eq!(ClothSolver::fallback(&card), None);
 }
 
 #[test]
@@ -273,7 +324,7 @@ fn a_pin_between_cloths_is_solved_more_closely_in_normal_only() {
     let mut pinned = recorded(two_hung_squares());
     for _ in 0..3 {
         let step = targets_of_a_step(&mut pinned, &targets);
-        assert!(step.iter().all(|&t| t == 1e-4), "{step:?}");
+        assert!(step.iter().all(|&t| t == 1e-5), "{step:?}");
         assert_eq!(pinned.settings(), SolverSettings::NORMAL);
     }
     pinned.set_settings(SolverSettings::FITTING);
