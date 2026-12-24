@@ -50,7 +50,7 @@ const FLAT_BELOW_MM: f64 = 1.5;
 /// piece's particle distance: 13 mm at 20 mm and 19.5 mm at 30 mm. The cube's edge may not cut
 /// through a triangle, so the stiff triangles across the edge lift the cloth just inside it, by an
 /// amount that changes with the way the cloth lands. Measured tops above the resting height over
-/// nine drop heights 1 mm apart: up to 10.4 mm in Normal mode at 20 mm and 12.1 to 18.1 mm in
+/// nine drop heights 1 mm apart: up to 10.4 mm in Normal mode at 20 mm and 12.1 to 18.0 mm in
 /// Fitting mode at 30 mm.
 const FLAT_ABOVE_PER_PARTICLE: f64 = 0.65;
 

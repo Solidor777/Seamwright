@@ -24,8 +24,7 @@ pub struct SolverSettings {
 
 impl SolverSettings {
     /// The fastest settings: at most four Newton iterations per step (40 in a scene that holds a
-    /// pin between cloths) and a conjugate gradient tolerance of 5e-3. At 3e-2 a 200 mm square
-    /// hung by one pin, with a second pin across it, does not come to rest within 9600 steps.
+    /// pin between cloths) and a conjugate gradient tolerance of 5e-3.
     pub const NORMAL: SolverSettings = SolverSettings {
         time_step_s: TIME_STEP_S,
         max_newton_iterations: 4,
@@ -35,12 +34,10 @@ impl SolverSettings {
 
     /// The settings of the drape-shape tests: at most 40 Newton iterations, a conjugate gradient
     /// tolerance of 1e-6 and at most 400 conjugate gradient iterations. A step stops as soon as it
-    /// has converged, which takes 2 to 8 iterations in a mean step of the measured drapes. A limit
-    /// of four ends a step early when an edge or a triangle gains or loses its contact with a
-    /// solid, and the error keeps the hanging parts of a sheet on a cube swaying: at tolerances
-    /// from 9e-7 to 1.1e-6 it is still moving after 4800 steps, and with 40 it settles within 1313.
-    /// A 200 mm square in free fall with a pin of 100,000 N/m across it uses all 40 iterations in
-    /// every step; in 200 steps it drifts 2.3 mm at a tolerance of 1e-4 and 1.8 mm at 1e-6.
+    /// has converged: a 500 mm square draped over a 200 mm cube takes 4.1 to 6.3 iterations in its
+    /// mean step at tolerances from 9e-7 to 1.1e-6. A 200 mm square in free fall with a pin of
+    /// 100,000 N/m across it uses all 40 iterations in every step; in 200 steps it drifts 2.3 mm at
+    /// a tolerance of 1e-4 and 1.8 mm at 1e-6.
     pub const FITTING: SolverSettings = SolverSettings {
         time_step_s: TIME_STEP_S,
         max_newton_iterations: 40,
