@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use glam::{DVec2, DVec3};
@@ -21,9 +22,10 @@ use crate::fixtures::{
     try_run, undo_len,
 };
 use crate::sim_mod::MSG_NO_PIECE;
+use crate::worker::tests::{FAILING, failing, failing_reason};
 use crate::{
-    FlatMeshes, SOLVER_PROCESSOR, SimControl, SimMode, Solver, SolverChoice, flat_positions,
-    piece_cloths, pin_places, sim_scene,
+    FlatMeshes, SOLVER_PROCESSOR, SimControl, SimMode, Snapshot, Solver, SolverChoice,
+    flat_positions, piece_cloths, pin_places, sim_scene,
 };
 
 /// The longest a test waits for the worker, seconds.
@@ -80,7 +82,11 @@ struct Scene {
 
 /// Builds the scene.
 fn scene() -> Scene {
-    let control = SimControl::new();
+    scene_with(SimControl::new())
+}
+
+/// Builds the scene in a session of the mod of `control`.
+fn scene_with(control: SimControl) -> Scene {
     let mut session = sim_session(&control);
     let piece = add_rectangle(&mut session, 500.0, 500.0);
     run(&mut session, "scene.add_cube", &[]);
@@ -627,15 +633,15 @@ fn two_squares() -> (Session, SimControl) {
     (session, control)
 }
 
-/// Waits until the run of `handle` reports settled.
-fn wait_settled(control: &SimControl, handle: DocumentHandle) {
+/// Waits, as set-up for another check, until `done` accepts a snapshot of the run of `handle`.
+fn wait_until(control: &SimControl, handle: DocumentHandle, done: impl Fn(&Snapshot) -> bool) {
     let bound = Instant::now() + Duration::from_secs(SETTLE_BOUND_S);
     while !control
         .snapshot(handle)
-        .is_some_and(|snapshot| snapshot.settled)
+        .is_some_and(|snapshot| done(&snapshot))
     {
-        assert!(Instant::now() < bound, "not settled within the bound");
-        std::thread::sleep(Duration::from_millis(10));
+        assert!(Instant::now() < bound, "not reached within the bound");
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -647,7 +653,7 @@ fn a_drape_saved_and_opened_resumes_with_no_marked_pair_and_stays_settled() {
     let folder = scratch();
     let handle = session.active().unwrap();
     run(&mut session, CMD_SIMULATE, &[]);
-    wait_settled(&control, handle);
+    wait_until(&control, handle, |snapshot| snapshot.settled);
     run(&mut session, CMD_SIMULATE, &[]);
     let path = folder.0.join("drape.seamwright");
     run(
@@ -670,4 +676,69 @@ fn a_drape_saved_and_opened_resumes_with_no_marked_pair_and_stays_settled() {
     }
     assert_eq!(solver.held_iterations(), 0);
     assert!(solver.is_settled());
+}
+
+/// The choice of the solver that falls back.
+fn failing_choice() -> SolverChoice {
+    SolverChoice::Solver(QualifiedName::parse(FAILING).unwrap())
+}
+
+/// The scene with a run on the solver that falls back, waited until it has fallen back.
+fn fallen_run() -> Scene {
+    let control = SimControl::with_solvers(failing(&Arc::default()));
+    control.set_solver_choice(failing_choice());
+    let mut s = scene_with(control);
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_until(&s.control, s.handle, |snapshot| snapshot.fallback.is_some());
+    s
+}
+
+#[test]
+fn an_edit_during_a_run_keeps_its_solver_and_tells_a_fallback_once() {
+    let mut s = fallen_run();
+    assert_eq!(s.control.take_fallback(s.handle), Some(failing_reason()));
+    assert_eq!(s.control.take_fallback(s.handle), None);
+    move_cube(&mut s.session, s.cube, 900.0, None);
+    s.control.sync(&mut s.session, false);
+    wait_until(&s.control, s.handle, |snapshot| snapshot.steps >= 5);
+    let seen = s.control.snapshot(s.handle).unwrap();
+    assert_eq!(seen.solver.to_string(), SOLVER_PROCESSOR);
+    assert_eq!(s.control.take_fallback(s.handle), None);
+}
+
+#[test]
+fn a_cancelled_drag_after_a_fallback_keeps_the_processor() {
+    let gate = Arc::new(Mutex::new(()));
+    let mut s = scene_with(SimControl::with_solvers(failing(&gate)));
+    s.control.set_solver_choice(failing_choice());
+    // Held, so the first edit of the drag stops a worker that has not fallen back.
+    let held = gate.lock().unwrap();
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    let drag = GestureId::fresh();
+    move_cube(&mut s.session, s.cube, 100.0, Some(drag));
+    s.control.sync(&mut s.session, false);
+    drop(held);
+    wait_until(&s.control, s.handle, |snapshot| snapshot.fallback.is_some());
+    // No edit stops this worker: cancelling the gesture only moves the document's revision.
+    assert!(s.session.cancel_gesture(drag));
+    s.control.sync(&mut s.session, false);
+    let seen = s.control.snapshot(s.handle).unwrap();
+    assert_eq!(seen.solver.to_string(), SOLVER_PROCESSOR);
+}
+
+#[test]
+fn a_new_choice_applies_to_the_next_run() {
+    let gate = Arc::new(Mutex::new(()));
+    let mut s = scene_with(SimControl::with_solvers(failing(&gate)));
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    s.control.set_solver_choice(failing_choice());
+    let seen = s.control.snapshot(s.handle).unwrap();
+    assert_eq!(seen.solver.to_string(), SOLVER_PROCESSOR);
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    // Held, so the new run takes no step and cannot fall back before it is read.
+    let held = gate.lock().unwrap();
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    let seen = s.control.snapshot(s.handle).unwrap();
+    assert_eq!(seen.solver.to_string(), FAILING);
+    drop(held);
 }
