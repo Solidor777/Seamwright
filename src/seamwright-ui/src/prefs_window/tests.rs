@@ -298,6 +298,7 @@ fn the_cloth_solver_list_holds_automatic_and_the_registered_solvers() {
     let start = || Shell::start_at(&root, |c| c.with_cloth_solver(test_solver()));
     let mut shell = start();
     open_page(&mut shell, "Simulation");
+    assert!(!shell.has("Automatic"), "the closed list shows no entry");
     shell.click("Cloth solver");
     for solver in ["Automatic", "Processor", "Test solver"] {
         assert!(shell.has(solver), "{solver}");
