@@ -8,14 +8,17 @@ use glam::{DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
 
 use super::{
-    CLAMP_N_M, cube_on_the_ground, level_piece, nearest_vertex, piece, rectangle, vertex_pin,
+    CLAMP_N_M, assert_clean_step, cube_on_the_ground, level_piece, nearest_vertex, piece,
+    rectangle, vertex_pin,
 };
+use crate::cloth_solver::ClothSolver;
 use crate::fabric::COTTON;
 use crate::linear::PcgReport;
 use crate::linear::card::tests::open_device;
-use crate::linear::card::{CardCg, GraphicsCard, card_tolerance};
+use crate::linear::card::{CardCg, GraphicsCard, MSG_CARD_FAILED, card_tolerance};
 use crate::place::locate;
 use crate::settings::SolverSettings;
+use crate::sim_mod::qn;
 use crate::solver::{LinearSolver, PinGoal, ProcessorCg, SimPiece, SimScene, SolveRequest, Solver};
 
 /// A card solver over a device of its own.
@@ -215,6 +218,29 @@ fn the_rows_are_built_once_while_the_pairs_stay_the_same() {
         solver.step();
     }
     assert!(card.lock().unwrap().rows_built() > 1);
+}
+
+#[test]
+fn a_card_lost_during_a_run_leaves_the_run_on_the_processor() {
+    let card = Arc::new(GraphicsCard::of(open_device()));
+    let mut solver = Solver::with_linear(
+        square_over_the_cube(210.0),
+        SolverSettings::NORMAL,
+        Box::new(CardCg::new(Arc::clone(&card))),
+    );
+    for _ in 0..45 {
+        solver.step();
+    }
+    assert_eq!(ClothSolver::fallback(&solver), None);
+    card.lose_device();
+    let time_at_loss = solver.time_s();
+    for _ in 0..10 {
+        solver.step();
+        assert_clean_step(&solver);
+    }
+    let fallback = ClothSolver::fallback(&solver).expect("the loss is reported");
+    assert_eq!(*fallback.key(), qn(MSG_CARD_FAILED));
+    assert!(solver.time_s() > time_at_loss);
 }
 
 /// Answers every request with `ProcessorCg` and records the card's target for it.

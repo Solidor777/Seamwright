@@ -185,6 +185,12 @@ impl CardDevice {
         }
     }
 
+    /// Destroys the device.
+    #[cfg(test)]
+    pub(crate) fn destroy(&self) {
+        self.device.destroy();
+    }
+
     /// The buffers for the matrix whose row `i` owns the blocks
     /// `starts[i]..starts[i + 1]`, each in the column that `columns` gives.
     pub(crate) fn system(&self, starts: &[u32], columns: &[u32]) -> Result<CardSystem, CardError> {

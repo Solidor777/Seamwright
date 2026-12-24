@@ -92,6 +92,15 @@ impl GraphicsCard {
         }
     }
 
+    /// Destroys the shared device, if one is open.
+    #[cfg(test)]
+    pub(crate) fn lose_device(&self) {
+        let shared = self.device.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(device) = shared.as_ref() {
+            device.destroy();
+        }
+    }
+
     /// The shared device, opened at the first call.
     fn device(&self) -> Result<Arc<CardDevice>, Message> {
         let mut shared = self.device.lock().unwrap_or_else(PoisonError::into_inner);
