@@ -1,21 +1,106 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the worker thread: pace, settling, wake on input, stop and drop.
 
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use glam::{DVec2, DVec3, dvec2, dvec3};
-use seamwright_doc::ObjectId;
 use seamwright_doc::cloth::DEFAULT_PIN_STRENGTH_N_M;
+use seamwright_doc::{Message, ObjectId, QualifiedName};
 
 use super::{Snapshot, Worker};
+use crate::cloth_solver::{
+    ClothSolver, ClothSolverDef, ClothSolverRegistry, MachineTest, PickedSolver, SOLVER_PROCESSOR,
+    SolverChoice,
+};
 use crate::fabric::COTTON;
 use crate::mesh::{PieceRings, mesh_rings};
 use crate::place::locate;
-use crate::settings::SolverSettings;
-use crate::solver::{Grab, PinGoal, SimPiece, SimPin, SimScene, TIME_STEP_S};
+use crate::settings::{SimMode, SolverSettings};
+use crate::solver::{Grab, PinGoal, SimPiece, SimPin, SimScene, Solver, StepReport, TIME_STEP_S};
 
 /// The longest any test waits for the worker, seconds.
 const BOUND_S: u64 = 30;
+
+/// The id of the solver that [`failing`] registers.
+pub(crate) const FAILING: &str = "test.failing";
+
+/// The processor's solver, which reports that it fell back from its third step on.
+struct Failing {
+    /// The solver that does the work.
+    solver: Solver,
+    /// The steps taken.
+    steps: u64,
+    /// While a test holds this, a step is not counted, so the solver does not fall back.
+    gate: Arc<Mutex<()>>,
+}
+
+impl ClothSolver for Failing {
+    fn step(&mut self) -> StepReport {
+        self.steps += u64::from(self.gate.try_lock().is_ok());
+        self.solver.step()
+    }
+
+    fn positions_mm(&self) -> Vec<Vec<DVec3>> {
+        self.solver.positions_mm()
+    }
+
+    fn is_settled(&self) -> bool {
+        self.solver.is_settled()
+    }
+
+    fn time_s(&self) -> f64 {
+        self.solver.time_s()
+    }
+
+    fn pin_sides(&self) -> Vec<f64> {
+        self.solver.pin_sides()
+    }
+
+    fn set_grab(&mut self, grab: Option<Grab>) {
+        self.solver.set_grab(grab);
+    }
+
+    fn set_settings(&mut self, settings: SolverSettings) {
+        self.solver.set_settings(settings);
+    }
+
+    fn fallback(&self) -> Option<Message> {
+        (self.steps >= 3).then(failing_reason)
+    }
+}
+
+/// The reason a [`failing`] solver gives.
+pub(crate) fn failing_reason() -> Message {
+    Message::new(QualifiedName::parse("test.lost").unwrap())
+}
+
+/// The built-in solvers and [`FAILING`], which counts no step while `gate` is held.
+pub(crate) fn failing(gate: &Arc<Mutex<()>>) -> ClothSolverRegistry {
+    let gate = Arc::clone(gate);
+    let mut registry = ClothSolverRegistry::builtin();
+    registry
+        .register(ClothSolverDef {
+            id: QualifiedName::parse(FAILING).unwrap(),
+            label: "Failing".to_owned(),
+            test: Arc::new(|| MachineTest::Usable),
+            prefer_from: |_| None,
+            start: Arc::new(move |scene, settings| {
+                Box::new(Failing {
+                    solver: Solver::with_settings(scene, settings),
+                    steps: 0,
+                    gate: Arc::clone(&gate),
+                })
+            }),
+        })
+        .unwrap();
+    registry
+}
+
+/// The processor's solver, picked for the three vertices or more of a test scene.
+fn processor() -> PickedSolver {
+    ClothSolverRegistry::builtin().pick(&SolverChoice::Automatic, SimMode::Normal, 3)
+}
 
 /// A 100 mm square meshed at 20 mm, hung in the XY plane with its top edge at y = 100 mm; the
 /// vertices chosen by `pinned` (pattern millimetres) are held.
@@ -87,7 +172,7 @@ fn wait_for(worker: &Worker, done: impl Fn(&Snapshot) -> bool) -> std::sync::Arc
 fn the_first_snapshot_holds_the_start_positions() {
     let (scene, _) = square(|_| true);
     let start = scene.pieces[0].positions.clone();
-    let worker = Worker::start(scene, SolverSettings::NORMAL);
+    let worker = Worker::start(scene, SolverSettings::NORMAL, processor());
     let snapshot = worker.snapshot();
     assert_eq!(snapshot.pieces.len(), 1);
     assert_eq!(snapshot.pieces[0].0, ObjectId::from_raw(1).unwrap());
@@ -103,7 +188,7 @@ fn the_first_snapshot_holds_the_start_positions() {
 fn timed_the_worker_steps_at_real_time_pace() {
     let (scene, _) = square(|p| p.y == 0.0);
     let begun = Instant::now();
-    let worker = Worker::start(scene, SolverSettings::NORMAL);
+    let worker = Worker::start(scene, SolverSettings::NORMAL, processor());
     std::thread::sleep(Duration::from_millis(600));
     let snapshot = worker.snapshot();
     let elapsed = begun.elapsed().as_secs_f64();
@@ -120,7 +205,7 @@ fn timed_the_worker_steps_at_real_time_pace() {
 #[test]
 fn timed_a_settled_run_stops_stepping() {
     let (scene, _) = square(|_| true);
-    let worker = Worker::start(scene, SolverSettings::NORMAL);
+    let worker = Worker::start(scene, SolverSettings::NORMAL, processor());
     let settled = wait_for(&worker, |s| s.settled);
     std::thread::sleep(Duration::from_millis(200));
     let later = worker.snapshot();
@@ -138,7 +223,7 @@ fn a_grab_wakes_a_settled_run() {
         .position(|p| p.x == 0.0 && p.y == 100.0)
         .unwrap() as u32;
     let start = scene.pieces[0].positions[bottom as usize];
-    let worker = Worker::start(scene, SolverSettings::NORMAL);
+    let worker = Worker::start(scene, SolverSettings::NORMAL, processor());
     let settled = wait_for(&worker, |s| s.settled);
     worker.set_grab(Some(Grab {
         piece: 0,
@@ -152,7 +237,7 @@ fn a_grab_wakes_a_settled_run() {
 #[test]
 fn stop_joins_the_thread_and_returns_the_last_snapshot() {
     let (scene, _) = square(|p| p.y == 0.0);
-    let worker = Worker::start(scene, SolverSettings::NORMAL);
+    let worker = Worker::start(scene, SolverSettings::NORMAL, processor());
     let seen = wait_for(&worker, |s| s.steps > 0);
     let last = worker.stop();
     assert!(last.steps >= seen.steps);
@@ -161,7 +246,7 @@ fn stop_joins_the_thread_and_returns_the_last_snapshot() {
 #[test]
 fn dropping_a_worker_stops_it() {
     let (scene, _) = square(|p| p.y == 0.0);
-    let worker = Worker::start(scene, SolverSettings::NORMAL);
+    let worker = Worker::start(scene, SolverSettings::NORMAL, processor());
     wait_for(&worker, |s| s.steps > 0);
     let begun = Instant::now();
     drop(worker);
@@ -171,7 +256,7 @@ fn dropping_a_worker_stops_it() {
 #[test]
 fn a_worker_steps_at_its_settings_time_step() {
     let (scene, _) = square(|p| p.y == 0.0);
-    let worker = Worker::start(scene, SolverSettings::ANIMATION);
+    let worker = Worker::start(scene, SolverSettings::ANIMATION, processor());
     let snapshot = wait_for(&worker, |s| s.steps >= 10);
     assert!((snapshot.time_s - snapshot.steps as f64 / 480.0).abs() < 1e-9);
 }
@@ -179,7 +264,7 @@ fn a_worker_steps_at_its_settings_time_step() {
 #[test]
 fn set_settings_reaches_a_running_worker() {
     let (scene, _) = square(|p| p.y == 0.0);
-    let worker = Worker::start(scene, SolverSettings::NORMAL);
+    let worker = Worker::start(scene, SolverSettings::NORMAL, processor());
     wait_for(&worker, |s| s.steps >= 3);
     worker.set_settings(SolverSettings::ANIMATION);
     let changed_at = worker.snapshot().steps;
@@ -193,4 +278,22 @@ fn set_settings_reaches_a_running_worker() {
         "advanced {advanced} s over {} steps",
         later.steps - first.steps
     );
+}
+
+#[test]
+fn a_solver_that_falls_back_is_named_as_the_processor_with_the_reason() {
+    let (scene, _) = square(|p| p.y == 0.0);
+    let gate = Arc::new(Mutex::new(()));
+    let choice = SolverChoice::Solver(QualifiedName::parse(FAILING).unwrap());
+    let picked = failing(&gate).pick(&choice, SimMode::Normal, 3);
+    let held = gate.lock().unwrap();
+    let worker = Worker::start(scene, SolverSettings::NORMAL, picked);
+    let first = worker.snapshot();
+    assert_eq!(first.solver.to_string(), FAILING);
+    assert_eq!(first.fallback, None);
+    drop(held);
+    let fallen = wait_for(&worker, |s| s.fallback.is_some());
+    assert_eq!(fallen.solver.to_string(), SOLVER_PROCESSOR);
+    assert_eq!(fallen.fallback, Some(failing_reason()));
+    wait_for(&worker, |s| s.steps >= fallen.steps + 3);
 }

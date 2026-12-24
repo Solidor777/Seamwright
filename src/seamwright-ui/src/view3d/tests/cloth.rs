@@ -9,9 +9,9 @@ use egui::Pos2;
 use glam::{DVec2, DVec3, dvec2, dvec3};
 use seamwright_cmd::Selection;
 use seamwright_doc::view::ViewCamera;
-use seamwright_doc::{KindId, ObjectId, ParamValues, Value};
+use seamwright_doc::{KindId, ObjectId, ParamValues, QualifiedName, Value};
 use seamwright_render::view3d::{Camera, SceneCloth};
-use seamwright_sim::{CMD_SIMULATE, Snapshot};
+use seamwright_sim::{CMD_SIMULATE, SOLVER_PROCESSOR, Snapshot};
 
 use super::picking::{add, selected, shell_with_view};
 use crate::fixtures::Shell;
@@ -282,6 +282,8 @@ fn a_snapshot_of_another_mesh_is_not_drawn() {
         time_s: 0.0,
         steps: 1,
         pin_sides: vec![],
+        solver: QualifiedName::parse(SOLVER_PROCESSOR).unwrap(),
+        fallback: None,
     };
     let mut layer = ClothLayer::new();
     let shorter = flat.positions()[..flat.positions().len() - 1].to_vec();
@@ -316,6 +318,8 @@ fn a_new_snapshot_changes_only_the_positions_number() {
         time_s: 0.0,
         steps: 1,
         pin_sides: vec![],
+        solver: QualifiedName::parse(SOLVER_PROCESSOR).unwrap(),
+        fallback: None,
     };
     let lifted: Vec<DVec3> = flat.positions().iter().map(|p| *p + DVec3::Y).collect();
     let mut layer = ClothLayer::new();

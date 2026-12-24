@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The worker thread that runs a `Solver` beside the interface.
+//! The worker thread that runs a `ClothSolver` beside the interface.
 //!
 //! The thread owns the solver. The interface side only locks to swap an `Arc` or to set an input,
 //! never across a step, so it never waits on a step.
@@ -9,10 +9,11 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use glam::DVec3;
-use seamwright_doc::ObjectId;
+use seamwright_doc::{Message, ObjectId, QualifiedName};
 
+use crate::cloth_solver::{ClothSolver, PickedSolver, SOLVER_PROCESSOR};
 use crate::settings::SolverSettings;
-use crate::solver::{Grab, SimScene, Solver};
+use crate::solver::{Grab, SimScene};
 
 /// The most simulated time the run may fall behind the wall clock before the backlog is dropped,
 /// seconds. Dropping it makes a slow machine run in slow motion instead of never catching up.
@@ -34,6 +35,11 @@ pub struct Snapshot {
     /// order); a pin to a point has 1, which its place does not read. `pin_places` takes these to
     /// draw each pin on the side the solver keeps.
     pub pin_sides: Vec<f64>,
+    /// The id of the solver whose method steps the cloth: the picked one, or
+    /// [`SOLVER_PROCESSOR`] once there is a `fallback`.
+    pub solver: QualifiedName,
+    /// Why the run steps with the processor's method and not the picked solver's, when it does.
+    pub fallback: Option<Message>,
 }
 
 /// What the interface side sets for the thread to read.
@@ -76,7 +82,8 @@ pub struct Worker {
 }
 
 impl Worker {
-    /// Starts a thread named `seamwright-sim` that steps a solver over `scene` with `settings`.
+    /// Starts a thread named `seamwright-sim` that steps the `picked` solver over `scene` with
+    /// `settings`. The solver is built on the calling thread.
     ///
     /// The thread keeps simulated time equal to the time since this call: it steps while simulated
     /// time is behind and sleeps until the next step is due. When it falls more than
@@ -88,7 +95,8 @@ impl Worker {
     /// ```
     /// # use glam::{dvec2, dvec3};
     /// # use seamwright_doc::ObjectId;
-    /// # use seamwright_sim::{COTTON, SimPiece, SimScene, SolverSettings, Worker};
+    /// # use seamwright_sim::{COTTON, ClothSolverRegistry, SimMode, SimPiece, SimScene};
+    /// # use seamwright_sim::{SolverChoice, SolverSettings, Worker};
     /// # let piece = SimPiece {
     /// #     piece: ObjectId::from_raw(1).unwrap(),
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
@@ -97,13 +105,19 @@ impl Worker {
     /// #     pins: vec![],
     /// # };
     /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
-    /// let worker = Worker::start(scene, SolverSettings::NORMAL);
+    /// # let picked = ClothSolverRegistry::builtin().pick(&SolverChoice::Automatic, SimMode::Normal, 3);
+    /// let worker = Worker::start(scene, SolverSettings::NORMAL, picked);
     /// assert_eq!(worker.snapshot().pieces.len(), 1);
     /// worker.stop();
     /// ```
-    pub fn start(scene: SimScene, settings: SolverSettings) -> Worker {
+    pub fn start(scene: SimScene, settings: SolverSettings, picked: PickedSolver) -> Worker {
         let ids: Vec<ObjectId> = scene.pieces.iter().map(|p| p.piece).collect();
-        let solver = Solver::with_settings(scene, settings);
+        let solver = (picked.def.start)(scene, settings);
+        let source = Source {
+            ids,
+            picked: picked.def.id.clone(),
+            fallback: picked.fallback,
+        };
         let shared = Arc::new(Shared {
             input: Mutex::new(Input {
                 grab: None,
@@ -112,14 +126,14 @@ impl Worker {
                 stop: false,
             }),
             wake: Condvar::new(),
-            snapshot: Mutex::new(Arc::new(snapshot_of(&solver, &ids, 0))),
+            snapshot: Mutex::new(Arc::new(snapshot_of(&*solver, &source, 0))),
         });
         let begun = Instant::now();
         let thread = {
             let shared = Arc::clone(&shared);
             std::thread::Builder::new()
                 .name("seamwright-sim".to_owned())
-                .spawn(move || run(&shared, solver, &ids, begun))
+                .spawn(move || run(&shared, solver, &source, begun))
                 .expect("the operating system starts the simulation thread")
         };
         Worker {
@@ -135,7 +149,8 @@ impl Worker {
     /// ```
     /// # use glam::{dvec2, dvec3};
     /// # use seamwright_doc::ObjectId;
-    /// # use seamwright_sim::{COTTON, SimPiece, SimScene, SolverSettings, Worker};
+    /// # use seamwright_sim::{COTTON, ClothSolverRegistry, SimMode, SimPiece, SimScene};
+    /// # use seamwright_sim::{SolverChoice, SolverSettings, Worker};
     /// # let piece = SimPiece {
     /// #     piece: ObjectId::from_raw(1).unwrap(),
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
@@ -144,7 +159,8 @@ impl Worker {
     /// #     pins: vec![],
     /// # };
     /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
-    /// let worker = Worker::start(scene, SolverSettings::NORMAL);
+    /// # let picked = ClothSolverRegistry::builtin().pick(&SolverChoice::Automatic, SimMode::Normal, 3);
+    /// let worker = Worker::start(scene, SolverSettings::NORMAL, picked);
     /// let snapshot = worker.snapshot();
     /// assert_eq!(snapshot.pieces[0].1.len(), 3);
     /// worker.stop();
@@ -166,7 +182,8 @@ impl Worker {
     /// ```
     /// # use glam::{dvec2, dvec3};
     /// # use seamwright_doc::ObjectId;
-    /// # use seamwright_sim::{COTTON, SimPiece, SimScene, SolverSettings, Worker};
+    /// # use seamwright_sim::{COTTON, ClothSolverRegistry, SimMode, SimPiece, SimScene};
+    /// # use seamwright_sim::{SolverChoice, SolverSettings, Worker};
     /// # let piece = SimPiece {
     /// #     piece: ObjectId::from_raw(1).unwrap(),
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
@@ -176,7 +193,8 @@ impl Worker {
     /// # };
     /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
     /// # use seamwright_sim::Grab;
-    /// let worker = Worker::start(scene, SolverSettings::NORMAL);
+    /// # let picked = ClothSolverRegistry::builtin().pick(&SolverChoice::Automatic, SimMode::Normal, 3);
+    /// let worker = Worker::start(scene, SolverSettings::NORMAL, picked);
     /// worker.set_grab(Some(Grab { piece: 0, vertex: 1, target: dvec3(100.0, 50.0, 0.0) }));
     /// worker.set_grab(None);
     /// worker.stop();
@@ -196,7 +214,8 @@ impl Worker {
     /// ```
     /// # use glam::{dvec2, dvec3};
     /// # use seamwright_doc::ObjectId;
-    /// # use seamwright_sim::{COTTON, SimPiece, SimScene, SolverSettings, Worker};
+    /// # use seamwright_sim::{COTTON, ClothSolverRegistry, SimMode, SimPiece, SimScene};
+    /// # use seamwright_sim::{SolverChoice, SolverSettings, Worker};
     /// # let piece = SimPiece {
     /// #     piece: ObjectId::from_raw(1).unwrap(),
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
@@ -205,7 +224,8 @@ impl Worker {
     /// #     pins: vec![],
     /// # };
     /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
-    /// let worker = Worker::start(scene, SolverSettings::NORMAL);
+    /// # let picked = ClothSolverRegistry::builtin().pick(&SolverChoice::Automatic, SimMode::Normal, 3);
+    /// let worker = Worker::start(scene, SolverSettings::NORMAL, picked);
     /// worker.set_settings(SolverSettings::ANIMATION);
     /// worker.stop();
     /// ```
@@ -222,7 +242,8 @@ impl Worker {
     /// ```
     /// # use glam::{dvec2, dvec3};
     /// # use seamwright_doc::ObjectId;
-    /// # use seamwright_sim::{COTTON, SimPiece, SimScene, SolverSettings, Worker};
+    /// # use seamwright_sim::{COTTON, ClothSolverRegistry, SimMode, SimPiece, SimScene};
+    /// # use seamwright_sim::{SolverChoice, SolverSettings, Worker};
     /// # let piece = SimPiece {
     /// #     piece: ObjectId::from_raw(1).unwrap(),
     /// #     rest: vec![dvec2(0.0, 0.0), dvec2(100.0, 0.0), dvec2(0.0, 100.0)],
@@ -231,7 +252,8 @@ impl Worker {
     /// #     pins: vec![],
     /// # };
     /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
-    /// let worker = Worker::start(scene, SolverSettings::NORMAL);
+    /// # let picked = ClothSolverRegistry::builtin().pick(&SolverChoice::Automatic, SimMode::Normal, 3);
+    /// let worker = Worker::start(scene, SolverSettings::NORMAL, picked);
     /// let before = worker.snapshot();
     /// let last = worker.stop();
     /// assert!(last.steps >= before.steps);
@@ -263,20 +285,44 @@ impl Drop for Worker {
     }
 }
 
+/// What a snapshot takes from the start of the run and not from the solver's state.
+struct Source {
+    /// The piece of each of the solver's position lists, in scene order.
+    ids: Vec<ObjectId>,
+    /// The id of the picked solver.
+    picked: QualifiedName,
+    /// Why the pick was the processor's solver and not the chosen one.
+    fallback: Option<Message>,
+}
+
 /// The snapshot of `solver` after `steps` steps.
-fn snapshot_of(solver: &Solver, ids: &[ObjectId], steps: u64) -> Snapshot {
+fn snapshot_of(solver: &dyn ClothSolver, source: &Source, steps: u64) -> Snapshot {
+    let fallback = source.fallback.clone().or_else(|| solver.fallback());
+    let id = if fallback.is_some() {
+        QualifiedName::parse(SOLVER_PROCESSOR)
+            .expect("the processor solver's id is a qualified name")
+    } else {
+        source.picked.clone()
+    };
     Snapshot {
-        pieces: ids.iter().copied().zip(solver.positions_mm()).collect(),
+        pieces: source
+            .ids
+            .iter()
+            .copied()
+            .zip(solver.positions_mm())
+            .collect(),
         settled: solver.is_settled(),
         time_s: solver.time_s(),
         steps,
         pin_sides: solver.pin_sides(),
+        solver: id,
+        fallback,
     }
 }
 
 /// The thread body. The wall clock is kept as a base instant paired with the simulated time at that
 /// instant, so re-basing never subtracts from an `Instant`.
-fn run(shared: &Shared, mut solver: Solver, ids: &[ObjectId], begun: Instant) {
+fn run(shared: &Shared, mut solver: Box<dyn ClothSolver>, source: &Source, begun: Instant) {
     let mut base_wall = begun;
     let mut base_sim_s = 0.0;
     let mut steps = 0_u64;
@@ -330,7 +376,7 @@ fn run(shared: &Shared, mut solver: Solver, ids: &[ObjectId], begun: Instant) {
         fresh = false;
         steps += 1;
         seamwright_prof::scope!(crate::prof::SIM, "snapshot");
-        let snapshot = Arc::new(snapshot_of(&solver, ids, steps));
+        let snapshot = Arc::new(snapshot_of(&*solver, source, steps));
         *shared
             .snapshot
             .lock()
@@ -339,4 +385,4 @@ fn run(shared: &Shared, mut solver: Solver, ids: &[ObjectId], begun: Instant) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

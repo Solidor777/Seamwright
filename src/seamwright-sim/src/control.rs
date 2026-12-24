@@ -61,6 +61,11 @@ struct Run {
     revision: u64,
     /// The grab last sent to the worker.
     grab: Option<Grab>,
+    /// The choice the next worker of the run picks with: the solver the last stopped worker
+    /// stepped with, so a run keeps its solver, and the processor's after a fallback.
+    choice: SolverChoice,
+    /// Whether [`SimControl::take_fallback`] has given the reason of the run's fallback.
+    fallback_told: bool,
 }
 
 /// The runs of every document, by handle.
@@ -96,11 +101,23 @@ pub struct SimControl {
     state: Arc<Mutex<State>>,
 }
 
-/// The cloth of `document` as a worker scene, or `None` when no piece has a cloth.
-fn worker_for(document: &Document, geometry: &PatternGeometry, mode: SimMode) -> Option<Worker> {
+/// A worker on the cloth of `document`, with the solver `solvers` picks for `choice`, or `None`
+/// when no piece has a cloth.
+fn worker_for(
+    document: &Document,
+    geometry: &PatternGeometry,
+    mode: SimMode,
+    solvers: &ClothSolverRegistry,
+    choice: &SolverChoice,
+) -> Option<Worker> {
     seamwright_prof::scope!(crate::prof::SIM, "sim.start");
     let cloths = piece_cloths(document, geometry, &mut FlatMeshes::new());
-    (!cloths.is_empty()).then(|| Worker::start(sim_scene(document, &cloths), mode.settings()))
+    (!cloths.is_empty()).then(|| {
+        let scene = sim_scene(document, &cloths);
+        let vertices = scene.pieces.iter().map(|piece| piece.positions.len()).sum();
+        let picked = solvers.pick(choice, mode, vertices);
+        Worker::start(scene, mode.settings(), picked)
+    })
 }
 
 /// The particle distance in millimetres and the sampled boundary of every piece of `geometry`.
@@ -335,6 +352,32 @@ impl SimControl {
             .map(Worker::snapshot)
     }
 
+    /// The reason the run of `document` stepped with the processor's method and not the chosen
+    /// solver's, given once per run; `None` with no fallback, with no worker stepping the
+    /// document, and after it was given.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use seamwright_cmd::{RegistryBuilder, Session};
+    /// use seamwright_sim::SimControl;
+    ///
+    /// let mut session = Session::new(Arc::new(RegistryBuilder::new().build().unwrap()));
+    /// let handle = session.add_document(session.new_editor(), None, Vec::new());
+    /// assert!(SimControl::new().take_fallback(handle).is_none());
+    /// ```
+    pub fn take_fallback(&self, document: DocumentHandle) -> Option<Message> {
+        let mut state = self.lock();
+        let run = state.runs.get_mut(&document)?;
+        if run.fallback_told {
+            return None;
+        }
+        let reason = run.worker.as_ref()?.snapshot().fallback.clone()?;
+        run.fallback_told = true;
+        Some(reason)
+    }
+
     /// Sets or clears the grab of the run of `document`. A grab equal to the one last sent, and a
     /// call while no worker steps the document, change nothing: the worker treats every call as a
     /// new input and would take a step for it.
@@ -389,6 +432,7 @@ impl SimControl {
     pub fn sync(&self, session: &mut Session, resume_after_2d_edit: bool) {
         let mut state = self.lock();
         let mode = state.mode;
+        let solvers = state.solvers.clone();
         state.runs.retain(|handle, _| {
             session
                 .document(*handle)
@@ -414,12 +458,16 @@ impl SimControl {
                 .runs
                 .get_mut(&handle)
                 .expect("a handle read from the runs names a run");
+            // A document that changed without the pending edit leaves the worker running.
+            if let Some(worker) = run.worker.take() {
+                run.choice = SolverChoice::Solver(worker.stop().solver.clone());
+            }
             let restarted = if editor.history().undo_len() < run.undo_len {
                 None
             } else {
                 let geometry = PatternGeometry::build(editor.document());
                 if resume_after_2d_edit || same_shape(&run.rings, editor.document(), &geometry) {
-                    worker_for(editor.document(), &geometry, mode)
+                    worker_for(editor.document(), &geometry, mode, &solvers, &run.choice)
                         .map(|worker| (worker, rings_of(editor.document(), &geometry)))
                 } else {
                     None
@@ -457,6 +505,7 @@ impl SimControl {
         let joins = editor.open_gesture() == Some(gesture);
         if let Some(worker) = run.worker.take() {
             let snapshot = worker.stop();
+            run.choice = SolverChoice::Solver(snapshot.solver.clone());
             // A different revision means the document changed without this edit, as a cancelled
             // gesture does; the worker's positions belong to the earlier document.
             let writes = if editor.document().revision() == run.revision {
@@ -496,8 +545,11 @@ impl SimControl {
         }
         let editor = open.editor();
         let geometry = PatternGeometry::build(editor.document());
-        let mode = self.lock().mode;
-        let Some(worker) = worker_for(editor.document(), &geometry, mode) else {
+        let (mode, solvers, choice) = {
+            let state = self.lock();
+            (state.mode, state.solvers.clone(), state.choice.clone())
+        };
+        let Some(worker) = worker_for(editor.document(), &geometry, mode, &solvers, &choice) else {
             return Ok(());
         };
         let run = Run {
@@ -507,6 +559,8 @@ impl SimControl {
             written: false,
             revision: editor.document().revision(),
             grab: None,
+            choice,
+            fallback_told: false,
         };
         self.lock().runs.insert(handle, run);
         let control = self.clone();
