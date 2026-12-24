@@ -16,3 +16,4 @@ rayon = { workspace = true }
 spade = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
+wgpu = { workspace = true }
