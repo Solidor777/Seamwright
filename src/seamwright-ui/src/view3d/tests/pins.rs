@@ -178,9 +178,9 @@ fn a_started_pin_follows_the_moved_cloth() {
 /// The longest a test waits for the worker, in seconds of wall time.
 const WAIT_BOUND_S: u64 = 60;
 
-/// The largest distance from a clicked cloth point to the vertex a pin holds, in millimetres: the
-/// mesh vertices lie about one particle distance (20 mm) apart.
-const VERTEX_REACH_MM: f64 = 30.0;
+/// The largest distance from a clicked cloth point to the point a started pin's line begins at, or
+/// to the anchor a pin stores, in millimetres: the pixel of a click places it to well within this.
+const CLICK_REACH_MM: f64 = 0.01;
 
 /// The distance a settled spot may keep from its pin's place, in millimetres.
 const PULL_REACH_MM: f64 = 1.0;
@@ -315,23 +315,24 @@ fn the_pin(shell: &Shell) -> PinView {
 }
 
 /// The first click starts a pin on the cloth and adds nothing: no pin, no undo step, the
-/// selection as it was, and a line from the held vertex follows the pointer.
+/// selection as it was, and a line from the held point follows the pointer.
 #[test]
 fn the_first_click_on_cloth_starts_a_pin_and_adds_nothing() {
     let mut shell = pin_shell();
     shell.run_command(CMD_PIN_TOOL);
     let (steps, chosen) = (undo_len(&shell), selected(&shell));
-    let middle = click_cloth(&mut shell, 0);
-    shell.move_view3d(shell.view3d_point(middle));
+    let clicked = centre_of(&drawn_cloths(&shell)[0]) + dvec3(7.0, 9.0, 0.0);
+    click_world(&mut shell, clicked);
+    shell.move_view3d(shell.view3d_point(clicked));
     assert!(pins_of(&shell).is_empty());
     assert_eq!(undo_len(&shell), steps);
     assert_eq!(selected(&shell), chosen);
     let lines = drawn_lines(&shell);
     assert_eq!(lines.len(), 1);
-    assert!(lines[0].from.distance(middle) <= VERTEX_REACH_MM);
+    assert!(lines[0].from.distance(clicked) < CLICK_REACH_MM);
 }
 
-/// A second click on a sphere pins the held vertex to the sphere at the clicked point of its
+/// A second click on a sphere pins the held point to the sphere at the clicked point of its
 /// surface, held in the sphere's own frame, with the default strengths and in one undo step.
 #[test]
 fn a_second_click_on_a_sphere_pins_the_spot_to_the_sphere() {
@@ -354,7 +355,7 @@ fn a_second_click_on_a_sphere_pins_the_spot_to_the_sphere() {
     assert!(pins_of(&shell).is_empty());
 }
 
-/// A second click on another piece pins the held vertex to the pattern point of that piece under
+/// A second click on another piece pins the held point to the pattern point of that piece under
 /// the pointer.
 #[test]
 fn a_second_click_on_another_piece_pins_to_its_pattern_point() {
@@ -377,7 +378,10 @@ fn a_second_click_on_another_piece_pins_to_its_pattern_point() {
 /// A second click on the piece the pin holds pins it to a pattern point of the same piece.
 #[test]
 fn a_second_click_on_the_same_piece_pins_it_to_itself() {
-    let (mut shell, middle) = started_shell();
+    let mut shell = pin_shell();
+    shell.run_command(CMD_PIN_TOOL);
+    let middle = centre_of(&drawn_cloths(&shell)[0]) + dvec3(7.0, 9.0, 0.0);
+    click_world(&mut shell, middle);
     let piece = the_piece(&shell);
     let clicked = middle + dvec3(150.0, -100.0, 0.0);
     click_world(&mut shell, clicked);
@@ -387,6 +391,12 @@ fn a_second_click_on_the_same_piece_pins_it_to_itself() {
     assert_eq!(pin.at.z, 0.0);
     let expected = pattern_of(&shell, piece, 0, clicked);
     assert!(pin.at.truncate().distance(expected) < 1.0);
+    let first = pattern_of(&shell, piece, 0, middle);
+    assert!(
+        pin.anchor.distance(first) < CLICK_REACH_MM,
+        "{} against {first}",
+        pin.anchor
+    );
 }
 
 /// A second click on empty space pins to a point of the plane through the held spot that faces
@@ -494,7 +504,7 @@ fn a_pin_is_drawn_at_its_place_joined_to_its_spot() {
     assert!(lines[0].from.distance(held) < 1e-6);
 }
 
-/// While a pin is started, a line from the held vertex ends at the point a second click would
+/// While a pin is started, a line from the held point ends at the point a second click would
 /// pin to: on the plane through the vertex under the pointer over empty space, and on the
 /// surface under the pointer over a sphere.
 #[test]
@@ -559,7 +569,7 @@ fn hanging_shell() -> Shell {
     shell
 }
 
-/// A pin added in the middle of a run pulls the held vertex to its place: within the bound the
+/// A pin added in the middle of a run pulls the held point to its place: within the bound the
 /// run settles with the vertex within `PULL_REACH_MM` of the place, from 190 mm away. The place
 /// lies beside the cloth and no farther from the two top pins than the cloth reaches flat, so
 /// nothing has to stretch.

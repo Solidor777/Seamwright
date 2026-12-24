@@ -51,7 +51,7 @@ use crate::contact::{
     Friction, Penalty, deepest_on_edge, deepest_on_triangle, gap, is_deepest_toward, penalty,
     penalty_against, target_against, targets,
 };
-use crate::energy::{ClothPull, Hinge, Membrane, PinSpring, hinges};
+use crate::energy::{ClothPull, ClothSpot, Hinge, Membrane, PinSpring, hinges};
 use crate::fabric::Fabric;
 use crate::linear::{BlockMatrix, BlockPattern, BlockSlot, pcg, sorted_pairs};
 use crate::place::{IN_PLANE_M, above_floor, goal_place, held_side};
@@ -125,34 +125,37 @@ pub struct SimPiece {
     pub triangles: Vec<[u32; 3]>,
     /// The world position of each vertex at the start of the run, millimetres.
     pub positions: Vec<DVec3>,
-    /// The pins that pull vertices of this piece toward their places.
+    /// The pins that pull points of this piece toward their places.
     pub pins: Vec<SimPin>,
 }
 
-/// A pin from one cloth vertex to a place. Two pins on one vertex both pull.
+/// A pin from one point of a piece's cloth to a place. Two pins on one point both pull.
 ///
-/// A pin whose goal is a point pulls the vertex toward it with `strength_n_m`. A pin whose goal is
-/// cloth pulls the vertex toward the target point with `strength_n_m` and the target triangle's
-/// corners toward the vertex with `target_strength_n_m`; a strength of 0 leaves that side unpulled.
+/// The held point is the sum of three vertices of the piece times their barycentric weights. A pin
+/// whose goal is a point pulls the held point toward it with `strength_n_m`. A pin whose goal is
+/// cloth pulls the held point toward the target point with `strength_n_m` and the target point
+/// toward the held point with `target_strength_n_m`; a strength of 0 leaves that side unpulled.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SimPin {
-    /// The held vertex of the piece.
-    pub vertex: u32,
-    /// Where the pin pulls the vertex.
+    /// The vertices of the held triangle of the piece, counter-clockwise in the pattern plane.
+    pub corners: [u32; 3],
+    /// The barycentric weights of the held point in those corners.
+    pub weights: DVec3,
+    /// Where the pin pulls the held point.
     pub goal: PinGoal,
-    /// The stiffness with which the vertex is pulled toward the goal, newtons per metre.
+    /// The stiffness with which the held point is pulled toward the goal, newtons per metre.
     pub strength_n_m: f64,
-    /// The stiffness with which a cloth goal is pulled toward the vertex, newtons per metre. A point
+    /// The stiffness with which a cloth goal is pulled toward the held point, newtons per metre. A point
     /// goal never reads it.
     pub target_strength_n_m: f64,
 }
 
-/// Where a pin pulls its vertex.
+/// Where a pin pulls the point it holds.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PinGoal {
     /// A world point, millimetres, before the floor raise.
     Point(DVec3),
-    /// A point of another piece's cloth, one collision thickness off it on the held vertex's side.
+    /// A point of another piece's cloth, one collision thickness off it on the held point's side.
     Cloth {
         /// The index of the target piece in the scene.
         piece: usize,
@@ -163,13 +166,11 @@ pub enum PinGoal {
     },
 }
 
-/// A pin with its vertex as a global index and its goal as scene piece indices.
+/// A pin with its held triangle as global indices and its goal as scene piece indices.
 struct SolverPin {
-    /// The held vertex, as an index into the positions of all pieces.
-    vertex: usize,
-    /// Where the pin pulls the vertex.
+    /// Where the pin pulls the held point.
     goal: PinGoal,
-    /// The spring of the pin to a point goal; a cloth goal does not use it.
+    /// The held point, and the spring of the pin to a point goal; a cloth goal reads only the point.
     spring: PinSpring,
     /// The two-sided pull of a pin to a cloth goal; `None` for a point goal.
     pull: Option<ClothPull>,
@@ -279,15 +280,14 @@ impl ElementContact {
     }
 }
 
-/// Sets the side of the target that each pin to cloth among `pins` aims its held vertex at, from
+/// Sets the side of the target that each pin to cloth among `pins` aims its held point at, from
 /// the positions `x` (metres): chosen afresh when `keep` is false, else kept as `held_side` rules.
 fn choose_sides(pins: &mut [SolverPin], x: &[DVec3], thickness_m: f64, keep: bool) {
     for pull in pins.iter_mut().filter_map(|pin| pin.pull.as_mut()) {
-        let [held, a, b, c] = pull.vertices.map(|v| x[v as usize]);
         pull.side = held_side(
-            held,
-            [a, b, c],
-            pull.weights,
+            pull.held.point(x),
+            pull.target.vertices.map(|v| x[v as usize]),
+            pull.target.weights,
             keep.then_some(pull.side),
             thickness_m,
             IN_PLANE_M,
@@ -330,11 +330,10 @@ fn add_hinge_blocks(matrix: &mut BlockMatrix, hinge: &Hinge, slots: &[BlockSlot;
     }
 }
 
-/// Adds the blocks of one pin to cloth's `ClothPull::hessian` at the positions `x` (metres) to
-/// `matrix`, in its order through `slots`. The main assembly and the stiffness of the barrier
-/// both place pins to cloth through this.
-fn add_pull_blocks(matrix: &mut BlockMatrix, pull: &ClothPull, x: &[DVec3], slots: &[BlockSlot]) {
-    let blocks = pull.hessian(x);
+/// Adds the blocks of one pin (`PinSpring::hessian` or `ClothPull::hessian`) to `matrix`, in their
+/// order through `slots`. The main assembly and the stiffness of the barrier both place pins to
+/// cloth through this.
+fn add_pin_blocks(matrix: &mut BlockMatrix, blocks: Vec<(u32, u32, DMat3)>, slots: &[BlockSlot]) {
     debug_assert_eq!(blocks.len(), slots.len());
     for ((_, _, block), slot) in blocks.into_iter().zip(slots) {
         matrix.add_at(*slot, block);
@@ -374,9 +373,9 @@ pub struct Solver {
     /// The positions of each hinge's blocks for the vertex pairs (0, 1), (0, 2), (0, 3), (1, 2),
     /// (1, 3) and (2, 3), one entry per entry of `hinges`.
     hinge_slots: Vec<[BlockSlot; 6]>,
-    /// The positions of the blocks of each pin's `ClothPull::hessian`, in its order; empty for a
-    /// pin to a point.
-    pull_slots: Vec<Vec<BlockSlot>>,
+    /// The positions of the blocks of each pin's `PinSpring::hessian`, or `ClothPull::hessian` for
+    /// a pin to cloth, in its order.
+    pin_slots: Vec<Vec<BlockSlot>>,
     /// The grabbed global vertex and its target, metres.
     grab: Option<(usize, DVec3)>,
     /// The time elapsed in the run, seconds.
@@ -522,7 +521,10 @@ impl Solver {
             x.extend(piece.positions.iter().map(|p| *p * M_PER_MM));
             mass.extend(std::iter::repeat_n(0.0, piece.positions.len()));
             for pin in &piece.pins {
-                let vertex = offset + pin.vertex as usize;
+                let held = ClothSpot {
+                    vertices: pin.corners.map(|corner| shift + corner),
+                    weights: pin.weights,
+                };
                 let pull = match pin.goal {
                     PinGoal::Point(_) => None,
                     PinGoal::Cloth {
@@ -532,8 +534,11 @@ impl Solver {
                     } => {
                         let [a, b, c] = corners.map(|corner| (starts[target] as u32) + corner);
                         Some(ClothPull {
-                            vertices: [vertex as u32, a, b, c],
-                            weights,
+                            held,
+                            target: ClothSpot {
+                                vertices: [a, b, c],
+                                weights,
+                            },
                             held_n_m: pin.strength_n_m,
                             target_n_m: pin.target_strength_n_m,
                             thickness_m: scene.fabric.thickness_m,
@@ -541,15 +546,17 @@ impl Solver {
                         })
                     }
                 };
+                let mut vertices = held.vertices.to_vec();
                 if let Some(pull) = &pull {
-                    for (i, &a) in pull.vertices.iter().enumerate() {
-                        pairs.extend(pull.vertices[i + 1..].iter().map(|&b| (a, b)));
-                    }
+                    vertices.extend(pull.target.vertices);
+                }
+                for (i, &a) in vertices.iter().enumerate() {
+                    pairs.extend(vertices[i + 1..].iter().map(|&b| (a, b)));
                 }
                 pins.push(SolverPin {
-                    vertex,
                     goal: pin.goal,
                     spring: PinSpring {
+                        held,
                         strength_n_m: pin.strength_n_m,
                     },
                     pull,
@@ -620,14 +627,15 @@ impl Solver {
                     .map(|(row, column)| pattern.slot(row, column))
             })
             .collect();
-        // The rows and columns a pull's blocks go to depend only on its vertices, so they are read
+        // The rows and columns a pin's blocks go to depend only on its vertices, so they are read
         // here from the start positions, once every piece's vertices exist.
-        let pull_slots = pins
+        let pin_slots = pins
             .iter()
             .map(|pin: &SolverPin| {
                 pin.pull
-                    .iter()
-                    .flat_map(|pull| pull.hessian(&x))
+                    .as_ref()
+                    .map_or_else(|| pin.spring.hessian(), |pull| pull.hessian(&x))
+                    .into_iter()
                     .map(|(row, column, _)| pattern.slot(row, column))
                     .collect()
             })
@@ -674,7 +682,7 @@ impl Solver {
             pattern,
             membrane_slots,
             hinge_slots,
-            pull_slots,
+            pin_slots,
             grab: None,
             time_s: 0.0,
             missed_s: 0.0,
@@ -848,7 +856,7 @@ impl Solver {
         self.calm_steps >= window
     }
 
-    /// The side of its target that each pin aims its held vertex at, 1 for the front and -1 for the
+    /// The side of its target that each pin aims its held point at, 1 for the front and -1 for the
     /// back, in the order the scene lists its pins (each piece in turn, its pins in order). The
     /// sides are the ones the last step kept, or before the first step the ones chosen when the
     /// solver was built. A pin to a point has 1, which its place does not read.
@@ -1331,7 +1339,7 @@ impl Solver {
         for (pin, place) in self.pins.iter().zip(&data.places) {
             energy += match &pin.pull {
                 Some(pull) => pull.energy(x, &pull.step(*place, &data.start)),
-                None => pin.spring.energy(x[pin.vertex], *place),
+                None => pin.spring.energy(x, *place),
             };
         }
         for (triangle, membrane) in &self.membranes {
@@ -1394,16 +1402,18 @@ impl Solver {
         }
         {
             seamwright_prof::scope!(SIM, "assemble.pins");
-            for ((pin, place), slots) in self.pins.iter().zip(&data.places).zip(&self.pull_slots) {
+            for ((pin, place), slots) in self.pins.iter().zip(&data.places).zip(&self.pin_slots) {
                 let Some(pull) = &pin.pull else {
-                    gradient[pin.vertex] += pin.spring.gradient(x[pin.vertex], *place);
-                    matrix.add(pin.vertex as u32, pin.vertex as u32, pin.spring.hessian());
+                    for (vertex, share) in pin.spring.gradient(x, *place) {
+                        gradient[vertex as usize] += share;
+                    }
+                    add_pin_blocks(&mut matrix, pin.spring.hessian(), slots);
                     continue;
                 };
                 for (vertex, share) in pull.gradient(x, &pull.step(*place, &data.start)) {
                     gradient[vertex as usize] += share;
                 }
-                add_pull_blocks(&mut matrix, pull, x, slots);
+                add_pin_blocks(&mut matrix, pull.hessian(x), slots);
             }
         }
         {
@@ -1512,9 +1522,9 @@ impl Solver {
     /// the counterpart of its stitch, and a pin to a fixed place is not counted.
     fn elastic_matrix(&self) -> BlockMatrix {
         let mut matrix = BlockMatrix::zeroed(&self.pattern);
-        for (pin, slots) in self.pins.iter().zip(&self.pull_slots) {
+        for (pin, slots) in self.pins.iter().zip(&self.pin_slots) {
             if let Some(pull) = &pin.pull {
-                add_pull_blocks(&mut matrix, pull, &self.x, slots);
+                add_pin_blocks(&mut matrix, pull.hessian(&self.x), slots);
             }
         }
         for ((terms, (triangle, _)), slots) in self

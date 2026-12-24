@@ -6,11 +6,12 @@ use glam::{DVec2, DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
 use seamwright_doc::cloth::DEFAULT_PIN_STRENGTH_N_M;
 
-use super::{assert_clean_step, level_piece, piece, rectangle, steps_to_settle};
+use super::{
+    assert_clean_step, level_piece, nearest_vertex, piece, rectangle, steps_to_settle, vertex_pin,
+};
 use crate::fabric::COTTON;
 use crate::mesh::PieceMesh;
 use crate::place::{cloth_point, locate};
-use crate::scene::nearest_vertex;
 use crate::settings::SolverSettings;
 use crate::solver::{PinGoal, SimPiece, SimPin, SimScene, Solver};
 
@@ -46,16 +47,12 @@ fn cloth_pin(
     target_n_m: f64,
 ) -> SimPin {
     let (corners, weights) = locate(mesh, to);
-    SimPin {
-        vertex: nearest_vertex(mesh, at),
-        goal: PinGoal::Cloth {
-            piece: target,
-            corners,
-            weights,
-        },
-        strength_n_m: held_n_m,
-        target_strength_n_m: target_n_m,
-    }
+    let goal = PinGoal::Cloth {
+        piece: target,
+        corners,
+        weights,
+    };
+    vertex_pin(mesh, nearest_vertex(mesh, at), goal, held_n_m, target_n_m)
 }
 
 /// A square with the object id `id`, hung in the XY plane at the depth `z_mm` with its bottom edge
@@ -305,12 +302,13 @@ fn a_pin_to_a_point_in_space_ignores_its_target_strength() {
     let run = |target_n_m: f64| {
         let mesh = mesh();
         let mut square = hung(&mesh, 1, 0.0, &[dvec2(100.0, 200.0)], vec![]);
-        square.pins.push(SimPin {
-            vertex: nearest_vertex(&mesh, dvec2(200.0, 0.0)),
-            goal: PinGoal::Point(dvec3(400.0, LIFT_MM, 0.0)),
-            strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
-            target_strength_n_m: target_n_m,
-        });
+        square.pins.push(vertex_pin(
+            &mesh,
+            nearest_vertex(&mesh, dvec2(200.0, 0.0)),
+            PinGoal::Point(dvec3(400.0, LIFT_MM, 0.0)),
+            DEFAULT_PIN_STRENGTH_N_M,
+            target_n_m,
+        ));
         for pin in &mut square.pins {
             pin.target_strength_n_m = target_n_m;
         }
@@ -520,16 +518,14 @@ fn side_scene(height_mm: f64) -> Solver {
     let mut held = level_piece(40.0, height_mm, 300.0, 0.0, false);
     held.piece = ObjectId::from_raw(2).unwrap();
     let (corners, weights) = locate(&rectangle(100.0, 100.0, 20.0), dvec2(50.0, 50.0));
-    held.pins.push(SimPin {
-        vertex: nearest_vertex(&rectangle(40.0, 40.0, 20.0), dvec2(20.0, 20.0)),
-        goal: PinGoal::Cloth {
-            piece: 0,
-            corners,
-            weights,
-        },
-        strength_n_m: 0.0,
-        target_strength_n_m: 0.0,
-    });
+    let mesh = rectangle(40.0, 40.0, 20.0);
+    let goal = PinGoal::Cloth {
+        piece: 0,
+        corners,
+        weights,
+    };
+    let middle = nearest_vertex(&mesh, dvec2(20.0, 20.0));
+    held.pins.push(vertex_pin(&mesh, middle, goal, 0.0, 0.0));
     solver_of(vec![target, held])
 }
 
@@ -538,8 +534,8 @@ fn side_scene(height_mm: f64) -> Solver {
 /// point, metres.
 fn place_and_aim(solver: &Solver, side: f64) -> (DVec3, DVec3) {
     let pull = solver.pins.last().unwrap().pull.as_ref().unwrap();
-    let corners = [1, 2, 3].map(|k| solver.x[pull.vertices[k] as usize]);
-    let aim = cloth_point(corners, pull.weights, side * COTTON.thickness_m);
+    let corners = pull.target.vertices.map(|v| solver.x[v as usize]);
+    let aim = cloth_point(corners, pull.target.weights, side * COTTON.thickness_m);
     (*solver.step_data().places.last().unwrap(), aim)
 }
 
@@ -572,7 +568,7 @@ fn a_held_vertex_moved_within_the_thickness_across_its_target_keeps_its_side() {
         solver.x[i].y = 0.101;
     }
     solver.step();
-    let held_y = solver.x[solver.pins.last().unwrap().vertex].y;
+    let held_y = solver.pins.last().unwrap().spring.held.point(&solver.x).y;
     assert!(
         held_y > 0.1 && held_y < 0.1 + COTTON.thickness_m,
         "the held vertex is at {held_y} m"
@@ -592,7 +588,7 @@ fn a_held_vertex_moved_more_than_the_thickness_across_its_target_changes_side() 
         solver.x[i].y = 0.103;
     }
     solver.step();
-    let held_y = solver.x[solver.pins.last().unwrap().vertex].y;
+    let held_y = solver.pins.last().unwrap().spring.held.point(&solver.x).y;
     assert!(
         held_y > 0.1 + COTTON.thickness_m,
         "the held vertex is at {held_y} m"

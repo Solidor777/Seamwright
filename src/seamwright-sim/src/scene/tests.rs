@@ -6,9 +6,10 @@ use seamwright_doc::cloth::{DEFAULT_PIN_STRENGTH_N_M, KIND_PIN, PinView};
 use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::scene::solid_of;
 
-use super::{nearest_vertex, sim_scene};
+use super::sim_scene;
 use crate::cloth::{FlatMeshes, piece_cloths};
 use crate::fixtures::{add_rectangle, document, insert_sim, run, session};
+use crate::place::{cloth_point, locate};
 use crate::solver::{PinGoal, SimPin};
 
 #[test]
@@ -44,7 +45,7 @@ fn space_pin(
 }
 
 #[test]
-fn sim_scene_binds_each_pin_to_the_vertex_nearest_its_anchor_with_its_strength() {
+fn sim_scene_binds_each_pin_to_the_cloth_at_its_anchor_with_its_strength() {
     let mut session = session();
     let piece = add_rectangle(&mut session, 100.0, 60.0);
     let cloths = {
@@ -53,42 +54,50 @@ fn sim_scene_binds_each_pin_to_the_vertex_nearest_its_anchor_with_its_strength()
         piece_cloths(document, &geometry, &mut FlatMeshes::new())
     };
     let mesh = &cloths[0].mesh;
-    let (first, second) = (3, mesh.vertices.len() - 1);
+    let first = 3;
     let at_a = DVec3::new(1.0, 2.0, 3.0);
     let at_b = DVec3::new(4.0, 5.0, 6.0);
-    for (vertex, shift, at, strength) in [
-        (first, DVec2::new(0.1, 0.1), at_a, 100.0),
-        (second, DVec2::new(-0.1, 0.0), at_b, 5000.0),
-    ] {
-        let pin = space_pin(piece, mesh.vertices[vertex] + shift, at, strength);
+    // One anchor on a mesh vertex and one inside a triangle.
+    let inside = mesh.triangles[0].map(|v| mesh.vertices[v as usize]);
+    let inside = inside[0] * 0.2 + inside[1] * 0.3 + inside[2] * 0.5;
+    let anchors = [mesh.vertices[first], inside];
+    for (anchor, at, strength) in [(anchors[0], at_a, 100.0), (anchors[1], at_b, 5000.0)] {
+        let pin = space_pin(piece, anchor, at, strength);
         insert_sim(&mut session, KIND_PIN, &pin.values());
     }
     let scene = sim_scene(document(&session), &cloths);
-    assert_eq!(nearest_vertex(mesh, mesh.vertices[first]), first as u32);
+    let [a, b] = anchors.map(|anchor| locate(mesh, anchor));
     assert_eq!(
         scene.pieces[0].pins,
         vec![
             SimPin {
-                vertex: first as u32,
+                corners: a.0,
+                weights: a.1,
                 goal: PinGoal::Point(at_a),
                 strength_n_m: 100.0,
                 target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
             },
             SimPin {
-                vertex: second as u32,
+                corners: b.0,
+                weights: b.1,
                 goal: PinGoal::Point(at_b),
                 strength_n_m: 5000.0,
                 target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
             },
         ]
     );
+    for (pin, anchor) in scene.pieces[0].pins.iter().zip(anchors) {
+        let rest = pin.corners.map(|v| mesh.vertices[v as usize].extend(0.0));
+        let held = cloth_point(rest, pin.weights, 0.0);
+        assert!(held.truncate().distance(anchor) < 1e-9, "{held} mm");
+    }
     assert_eq!(scene.pieces[0].rest, mesh.vertices);
     assert_eq!(scene.pieces[0].triangles, mesh.triangles);
     assert_eq!(scene.pieces[0].positions, cloths[0].positions);
 }
 
 #[test]
-fn two_pins_on_one_vertex_both_pull() {
+fn two_pins_on_one_point_both_pull() {
     let mut session = session();
     let piece = add_rectangle(&mut session, 100.0, 60.0);
     let cloths = {
@@ -103,6 +112,11 @@ fn two_pins_on_one_vertex_both_pull() {
     }
     let pins = &sim_scene(document(&session), &cloths).pieces[0].pins;
     assert_eq!(pins.len(), 2);
-    assert!(pins.iter().all(|pin| pin.vertex == 3));
+    let spot = locate(&cloths[0].mesh, anchor);
+    assert!(pins.iter().all(|pin| (pin.corners, pin.weights) == spot));
+    let rest = spot
+        .0
+        .map(|v| cloths[0].mesh.vertices[v as usize].extend(0.0));
+    assert_eq!(cloth_point(rest, spot.1, 0.0).truncate(), anchor);
     assert_ne!(pins[0].goal, pins[1].goal);
 }

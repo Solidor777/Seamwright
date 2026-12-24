@@ -29,9 +29,9 @@ mod fixtures;
 pub use cloth::{FlatMeshes, PieceCloth, flat_positions, piece_cloths};
 pub use control::{CMD_SIMULATE, SimControl};
 pub use fabric::{COTTON, Fabric};
-pub use place::{PlacedPin, pin_places};
+pub use place::{PlacedPin, cloth_point, locate, pin_places};
 pub use rigid::{RIGID_TOLERANCE_MM, Rigid2d, rigid_motion};
-pub use scene::{nearest_vertex, sim_scene};
+pub use scene::sim_scene;
 pub use settings::{SimMode, SolverSettings};
 pub use sim_mod::{
     CMD_ADD_PIN, CMD_MODE_ANIMATION, CMD_MODE_FITTING, CMD_MODE_NORMAL, CMD_RESET, MSG_NO_PIECE,

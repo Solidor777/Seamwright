@@ -5,14 +5,13 @@ use glam::{DMat3, DVec2, DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
 use seamwright_doc::cloth::DEFAULT_PIN_STRENGTH_N_M;
 
-use super::{cotton_solver, piece, rectangle};
+use super::{cotton_solver, nearest_vertex, piece, rectangle, vertex_pin};
 use crate::contact::penalty;
 use crate::fabric::COTTON;
 use crate::fixtures::{in_pools, vector_bits};
 use crate::linear::BlockMatrix;
 use crate::mesh::PieceMesh;
 use crate::place::locate;
-use crate::scene::nearest_vertex;
 use crate::settings::SolverSettings;
 use crate::solver::{
     DAMPING_PER_S, GRAB_STIFFNESS_N_M, GRAVITY_M_S2, Grab, MEMBRANES_PER_TASK, PinGoal, SimPiece,
@@ -29,16 +28,18 @@ fn cloth_pin(
     to: DVec2,
 ) -> SimPin {
     let (corners, weights) = locate(target, to);
-    SimPin {
-        vertex: nearest_vertex(held, at),
-        goal: PinGoal::Cloth {
-            piece: target_piece,
-            corners,
-            weights,
-        },
-        strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
-        target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
-    }
+    let goal = PinGoal::Cloth {
+        piece: target_piece,
+        corners,
+        weights,
+    };
+    vertex_pin(
+        held,
+        nearest_vertex(held, at),
+        goal,
+        DEFAULT_PIN_STRENGTH_N_M,
+        DEFAULT_PIN_STRENGTH_N_M,
+    )
 }
 
 /// The side of the lower piece of the small oracle scene, millimetres.
@@ -64,7 +65,8 @@ fn oracle_scene_of(side_mm: f64) -> Solver {
     );
     let own = cloth_pin(&lower_mesh, centre, 0, &lower_mesh, centre);
     assert!(
-        matches!(&own.goal, PinGoal::Cloth { corners, .. } if corners.contains(&(own.vertex as u32))),
+        matches!(&own.goal, PinGoal::Cloth { corners, .. }
+            if corners.contains(&nearest_vertex(&lower_mesh, centre))),
         "the held vertex is not a corner of its own target"
     );
     lower.pins.push(own);
@@ -171,8 +173,12 @@ fn assemble_oracle(solver: &Solver, x: &[DVec3], data: &StepData) -> (Vec<DVec3>
     }
     for (pin, place) in solver.pins.iter().zip(&data.places) {
         let Some(pull) = &pin.pull else {
-            gradient[pin.vertex] += pin.spring.gradient(x[pin.vertex], *place);
-            matrix.add(pin.vertex as u32, pin.vertex as u32, pin.spring.hessian());
+            for (vertex, share) in pin.spring.gradient(x, *place) {
+                gradient[vertex as usize] += share;
+            }
+            for (row, column, block) in pin.spring.hessian() {
+                matrix.add(row, column, block);
+            }
             continue;
         };
         for (vertex, share) in pull.gradient(x, &pull.step(*place, &data.start)) {
