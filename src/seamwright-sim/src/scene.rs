@@ -1,53 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The solver scene of a document: its cloth, its pins and its primitives.
 
-use glam::DVec2;
 use seamwright_doc::Document;
 use seamwright_doc::scene::solid_of;
 
 use crate::cloth::PieceCloth;
 use crate::fabric::COTTON;
-use crate::mesh::PieceMesh;
 use crate::place::resolve_pins;
 use crate::solver::{SimPiece, SimScene};
 
 #[cfg(test)]
 mod tests;
 
-/// The index of the vertex of `mesh` nearest `anchor`, in pattern millimetres. The lower index
-/// wins a tie.
-///
-/// # Examples
-///
-/// ```
-/// use glam::DVec2;
-/// use seamwright_sim::mesh::PieceMesh;
-/// use seamwright_sim::nearest_vertex;
-///
-/// let mesh = PieceMesh {
-///     vertices: vec![DVec2::ZERO, DVec2::new(10.0, 0.0), DVec2::new(0.0, 10.0)],
-///     triangles: vec![[0, 1, 2]],
-///     boundary: 3,
-/// };
-/// assert_eq!(nearest_vertex(&mesh, DVec2::new(8.0, 1.0)), 1);
-/// ```
-pub fn nearest_vertex(mesh: &PieceMesh, anchor: DVec2) -> u32 {
-    let mut best = (0, f64::INFINITY);
-    for (index, vertex) in mesh.vertices.iter().enumerate() {
-        let distance = vertex.distance_squared(anchor);
-        if distance < best.1 {
-            best = (index as u32, distance);
-        }
-    }
-    best.0
-}
-
-/// The scene a run starts from: one piece per cloth with its pins bound to vertices, every
+/// The scene a run starts from: one piece per cloth with its pins bound to points of the cloth, every
 /// primitive of `document` as a solid in object order, and the cotton fabric.
 ///
-/// A `sim.pin` pulls the vertex nearest its anchor ([`nearest_vertex`]) toward its place with a
+/// A `sim.pin` pulls the point of its piece's cloth at its anchor toward its place with a
 /// spring of the pin's strength, and for a pin to another piece or spot of cloth the target
-/// triangle is pulled back with the pin's target strength; two pins on one vertex both pull. A pin whose piece or target
+/// triangle is pulled back with the pin's target strength; two pins on one point both pull. A pin whose piece or target
 /// piece has no cloth in `cloths` is left out.
 ///
 /// # Examples

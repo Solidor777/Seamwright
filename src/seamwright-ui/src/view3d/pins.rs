@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The pin tool of the 3D view: what the two primary clicks of the tool do.
 //!
-//! The first click either selects a pin marker or starts a pin on the cloth: the mesh vertex of
-//! the hit triangle that lies nearest the hit point is the held spot. The second click names what
+//! The first click either selects a pin marker or starts a pin on the cloth: the point of the
+//! cloth the ray meets is the held spot. The second click names what
 //! the spot is pinned to: the nearest primitive or cloth under the pointer, else a point in space
 //! on the plane through the spot that faces the camera.
 
@@ -14,13 +14,13 @@ use seamwright_render::view3d::pick;
 
 use super::cloth::ClothLayer;
 
-/// A pin the first click started: the cloth vertex it holds. Where that vertex is drawn is read
-/// from the cloth layer each time it is needed, because a running cloth moves it.
+/// A pin the first click started: the point of the cloth it holds. Where that point is drawn is
+/// read from the cloth layer each time it is needed, because a running cloth moves it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct StartedPin {
-    /// The piece whose vertex is held.
+    /// The piece whose cloth is held.
     pub(crate) piece: ObjectId,
-    /// The held vertex's position in the piece's pattern plane, in millimetres.
+    /// The held point in the piece's pattern plane, in millimetres.
     pub(crate) anchor: DVec2,
 }
 
@@ -63,7 +63,7 @@ pub(crate) fn first_click(
         return Some(PinClick::Select(id));
     }
     let hit = layer.hit(ray, true).filter(|hit| hit.piece == id)?;
-    let (anchor, _) = layer.nearest_vertex(&hit)?;
+    let anchor = layer.pattern_point(&hit)?;
     Some(PinClick::Start(StartedPin {
         piece: hit.piece,
         anchor,
@@ -71,7 +71,7 @@ pub(crate) fn first_click(
 }
 
 /// What the second click along `ray` pins the cloth spot `spot` (world millimetres, where the held
-/// vertex is drawn now) to: the nearest hit among every
+/// point is drawn now) to: the nearest hit among every
 /// primitive of `solids` and every drawn cloth, locked ones included. A primitive gives its id and
 /// the hit in its own frame, a cloth its piece and the hit's pattern point, and no hit a point in
 /// space on the plane through the spot facing `view_direction`. Pins are not targets.

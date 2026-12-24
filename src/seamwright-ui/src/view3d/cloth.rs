@@ -13,7 +13,6 @@
 
 use std::sync::Arc;
 
-use super::grab::nearest_corner;
 use super::next_number;
 use crate::prof::UI;
 use glam::{DVec2, DVec3};
@@ -26,11 +25,13 @@ use seamwright_render::view3d::{
     pick, pick_cloth,
 };
 use seamwright_sim::mesh::PieceMesh;
-use seamwright_sim::{FlatMeshes, PieceCloth, Snapshot, piece_cloths, pin_places};
+use seamwright_sim::{
+    FlatMeshes, PieceCloth, Snapshot, cloth_point, locate, piece_cloths, pin_places,
+};
 
-/// How far `ClothLayer::spot_inside` goes from a vertex towards the centre of a triangle at it, as
-/// a fraction of that distance. A tenth keeps the vertex the nearest corner of the triangle.
-const INTO_TRIANGLE: f64 = 0.1;
+/// How far `ClothLayer::spot_inside` goes from a point of the cloth towards the centre of its
+/// triangle, as a fraction of that distance. In a 20 mm mesh it moves the place under 0.02 mm.
+const INTO_TRIANGLE: f64 = 1.0e-3;
 
 /// One pin as picked: its id, its place in world millimetres and its marker sphere.
 type PinBody = (ObjectId, DVec3, Solid);
@@ -309,44 +310,32 @@ impl ClothLayer {
         Some((*cloth.triangles().get(hit.triangle)?, cloth.positions()))
     }
 
-    /// The mesh vertex of the triangle `hit` met that lies nearest the hit point: its position in
-    /// the piece's pattern plane and its drawn position in the world, both in millimetres.
-    pub(crate) fn nearest_vertex(&self, hit: &ClothHit) -> Option<(DVec2, DVec3)> {
-        let (triangle, positions) = self.triangle(hit)?;
-        let mesh = self.mesh_of(hit.piece)?;
-        let vertex = nearest_corner(hit.point, triangle, positions) as usize;
-        Some((*mesh.vertices.get(vertex)?, positions[vertex]))
+    /// The drawn position, in world millimetres, of the cloth of `piece` at the pattern point
+    /// `anchor`, the point a pin anchored there holds (`locate`); `None` when the piece has no
+    /// built cloth.
+    pub(crate) fn spot(&self, piece: ObjectId, anchor: DVec2) -> Option<DVec3> {
+        let (corners, weights) = self.located(piece, anchor)?;
+        Some(cloth_point(corners, weights, 0.0))
     }
 
-    /// The drawn position, in world millimetres, of the vertex of the last built mesh of `piece`
-    /// whose pattern position is nearest `anchor`; `None` when the piece has no built cloth.
-    pub(crate) fn spot(&self, piece: ObjectId, anchor: DVec2) -> Option<DVec3> {
+    /// The drawn corners, in world millimetres, of the mesh triangle of `piece` that holds the
+    /// pattern point `anchor`, and the barycentric weights of that point in it.
+    fn located(&self, piece: ObjectId, anchor: DVec2) -> Option<([DVec3; 3], DVec3)> {
         let mesh = self.mesh_of(piece)?;
         let (_, cloth) = self.cloths.iter().find(|(id, _)| *id == piece)?;
-        let vertex = (0..mesh.vertices.len()).min_by(|a, b| {
-            let (da, db) = (
-                mesh.vertices[*a].distance(anchor),
-                mesh.vertices[*b].distance(anchor),
-            );
-            da.total_cmp(&db)
-        })?;
-        cloth.positions().get(vertex).copied()
+        let (corners, weights) = locate(mesh, anchor);
+        let positions = cloth.positions();
+        Some((corners.map(|corner| positions[corner as usize]), weights))
     }
 
-    /// The drawn place, in world millimetres, just inside the cloth at the vertex
-    /// [`ClothLayer::spot`] gives: `INTO_TRIANGLE` of the way to the centre of the first triangle
-    /// at that vertex. A ray to a vertex on the edge of the cloth can miss every triangle by
-    /// rounding; a ray to this place meets its triangle. `None` when the piece has no built cloth.
+    /// The drawn place, in world millimetres, just inside the cloth at the point
+    /// [`ClothLayer::spot`] gives: `INTO_TRIANGLE` of the way to the centre of its triangle. A ray
+    /// to a point on the edge of the cloth can miss every triangle by rounding; a ray to this place
+    /// meets its triangle. `None` when the piece has no built cloth.
     pub(crate) fn spot_inside(&self, piece: ObjectId, anchor: DVec2) -> Option<DVec3> {
-        let spot = self.spot(piece, anchor)?;
-        let (_, cloth) = self.cloths.iter().find(|(id, _)| *id == piece)?;
-        let positions = cloth.positions();
-        let corners = cloth
-            .triangles()
-            .iter()
-            .map(|triangle| triangle.map(|corner| positions[corner as usize]))
-            .find(|corners| corners.contains(&spot))?;
-        Some(spot.lerp(corners.iter().sum::<DVec3>() / 3.0, INTO_TRIANGLE))
+        let (corners, weights) = self.located(piece, anchor)?;
+        let centre = corners.iter().sum::<DVec3>() / 3.0;
+        Some(cloth_point(corners, weights, 0.0).lerp(centre, INTO_TRIANGLE))
     }
 
     /// The pattern point under `hit`: the hit point's barycentric weights in the hit triangle,

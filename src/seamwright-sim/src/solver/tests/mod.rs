@@ -27,7 +27,35 @@ use seamwright_geom::{Solid, SolidShape};
 use super::{PinGoal, SimPiece, SimPin, SimScene, Solver};
 use crate::fabric::{COTTON, Fabric};
 use crate::mesh::{PieceMesh, PieceRings, mesh_rings};
+use crate::place::locate;
 use crate::settings::SolverSettings;
+
+/// The index of the vertex of `mesh` nearest the pattern point `at`; the lower index wins a tie.
+pub(super) fn nearest_vertex(mesh: &PieceMesh, at: DVec2) -> u32 {
+    let distance = |v: &u32| mesh.vertices[*v as usize].distance_squared(at);
+    (0..mesh.vertices.len() as u32)
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+        .expect("a mesh has a vertex")
+}
+
+/// A pin that holds the vertex `vertex` of `mesh` and pulls it toward `goal` with the strengths
+/// `held_n_m` and `target_n_m`.
+pub(super) fn vertex_pin(
+    mesh: &PieceMesh,
+    vertex: u32,
+    goal: PinGoal,
+    held_n_m: f64,
+    target_n_m: f64,
+) -> SimPin {
+    let (corners, weights) = locate(mesh, mesh.vertices[vertex as usize]);
+    SimPin {
+        corners,
+        weights,
+        goal,
+        strength_n_m: held_n_m,
+        target_strength_n_m: target_n_m,
+    }
+}
 
 /// The mesh of a rectangle with a corner at the origin, millimetres.
 pub(super) fn rectangle(width_mm: f64, height_mm: f64, particle_mm: f64) -> PieceMesh {
@@ -57,11 +85,14 @@ pub(super) fn piece(
         .iter()
         .enumerate()
         .filter(|&(_, &p)| pinned(p))
-        .map(|(i, _)| SimPin {
-            vertex: i as u32,
-            goal: PinGoal::Point(positions[i]),
-            strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
-            target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+        .map(|(i, _)| {
+            vertex_pin(
+                mesh,
+                i as u32,
+                PinGoal::Point(positions[i]),
+                DEFAULT_PIN_STRENGTH_N_M,
+                DEFAULT_PIN_STRENGTH_N_M,
+            )
         })
         .collect();
     SimPiece {

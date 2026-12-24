@@ -51,8 +51,8 @@ impl Shown {
 /// Where `place` shows in the window now.
 ///
 /// A pattern point goes through the canvas's viewport, a world point through the active camera of
-/// the 3D view, and a cloth point is the drawn cloth vertex nearest the pattern point, the rule
-/// pins use. Refused when the place is a cloth point of a piece that is not in the active project,
+/// the 3D view, and a cloth point is the drawn cloth at the pattern point, the point a pin anchored
+/// there holds. Refused when the place is a cloth point of a piece that is not in the active project,
 /// or when no project is open for a 3D place.
 pub(super) fn find(
     ctx: &egui::Context,

@@ -7,15 +7,14 @@ use glam::{DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
 
 use super::{
-    CLAMP_N_M, assert_clean_step, cube_on_the_ground, level_piece, min_signed_distance, piece,
-    rectangle, scene_solver,
+    CLAMP_N_M, assert_clean_step, cube_on_the_ground, level_piece, min_signed_distance,
+    nearest_vertex, piece, rectangle, scene_solver, vertex_pin,
 };
 use crate::cloth_contact::ActivePair;
 use crate::fabric::COTTON;
 use crate::place::locate;
-use crate::scene::nearest_vertex;
 use crate::settings::SolverSettings;
-use crate::solver::{Grab, PinGoal, SimPin, SimScene, Solver};
+use crate::solver::{Grab, PinGoal, SimScene, Solver};
 
 #[test]
 fn flat_cloth_at_the_finest_particle_distance_finds_no_pair_in_free_fall() {
@@ -166,15 +165,14 @@ fn a_step_pressing_cloth_through_cloth_runs_on_while_its_moves_are_cut_short() {
     let lower = level_piece(300.0, 10.0, 0.0, 0.0, true);
     let mut upper = level_piece(100.0, 13.0, 0.0, 0.0, false);
     upper.piece = ObjectId::from_raw(2).unwrap();
+    let mesh = rectangle(100.0, 100.0, 20.0);
     upper.pins = upper
         .positions
         .iter()
         .enumerate()
-        .map(|(v, p)| SimPin {
-            vertex: v as u32,
-            goal: PinGoal::Point(dvec3(p.x, 0.0, p.z)),
-            strength_n_m: CLAMP_N_M,
-            target_strength_n_m: CLAMP_N_M,
+        .map(|(v, p)| {
+            let goal = PinGoal::Point(dvec3(p.x, 0.0, p.z));
+            vertex_pin(&mesh, v as u32, goal, CLAMP_N_M, CLAMP_N_M)
         })
         .collect();
     let mut solver = scene_solver(vec![lower, upper], vec![], SolverSettings::FITTING);
@@ -233,21 +231,22 @@ fn a_pair_next_to_a_stiff_cloth_pin_gets_a_larger_stiffness_than_without_the_pin
         upper.piece = ObjectId::from_raw(2).unwrap();
         if pinned {
             let (corners, weights) = locate(&rectangle(100.0, 100.0, 20.0), dvec2(50.0, 50.0));
-            upper.pins.push(SimPin {
-                vertex: nearest_vertex(&rectangle(40.0, 40.0, 20.0), dvec2(20.0, 20.0)),
-                goal: PinGoal::Cloth {
-                    piece: 0,
-                    corners,
-                    weights,
-                },
-                strength_n_m: CLAMP_N_M,
-                target_strength_n_m: CLAMP_N_M,
-            });
+            let mesh = rectangle(40.0, 40.0, 20.0);
+            let goal = PinGoal::Cloth {
+                piece: 0,
+                corners,
+                weights,
+            };
+            let middle = nearest_vertex(&mesh, dvec2(20.0, 20.0));
+            upper
+                .pins
+                .push(vertex_pin(&mesh, middle, goal, CLAMP_N_M, CLAMP_N_M));
         }
         scene_solver(vec![lower, upper], vec![], SolverSettings::NORMAL)
     };
     let mut with_pin = scene(true);
-    let held = with_pin.pins.last().unwrap().vertex as u32;
+    let middle = nearest_vertex(&rectangle(40.0, 40.0, 20.0), dvec2(20.0, 20.0));
+    let held = with_pin.ranges[1].start as u32 + middle;
     let pinned = pair_stiffnesses(&mut with_pin);
     let unpinned = pair_stiffnesses(&mut scene(false));
     assert_eq!(

@@ -7,11 +7,10 @@ use seamwright_doc::ObjectId;
 use seamwright_doc::cloth::DEFAULT_PIN_STRENGTH_N_M;
 use seamwright_geom::{Solid, SolidShape};
 
-use super::{piece, rectangle, steps_to_settle};
+use super::{nearest_vertex, piece, rectangle, steps_to_settle, vertex_pin};
 use crate::fabric::COTTON;
 use crate::mesh::PieceMesh;
-use crate::place::{goal_place, locate};
-use crate::scene::nearest_vertex;
+use crate::place::{cloth_point, goal_place, locate};
 use crate::settings::SolverSettings;
 use crate::solver::{GRAVITY_M_S2, PinGoal, SimPiece, SimPin, SimScene, Solver};
 
@@ -43,14 +42,10 @@ fn hung(mesh: &PieceMesh, id: u64, z_mm: f64, pins: Vec<SimPin>) -> SimPiece {
     piece
 }
 
-/// A pin of `strength_n_m` on `vertex` pulling toward the world point `place`.
-fn point_pin(vertex: u32, place: DVec3, strength_n_m: f64) -> SimPin {
-    SimPin {
-        vertex,
-        goal: PinGoal::Point(place),
-        strength_n_m,
-        target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
-    }
+/// A pin of `strength_n_m` on the vertex `vertex` of `mesh` pulling toward the world point `place`.
+fn point_pin(mesh: &PieceMesh, vertex: u32, place: DVec3, strength_n_m: f64) -> SimPin {
+    let goal = PinGoal::Point(place);
+    vertex_pin(mesh, vertex, goal, strength_n_m, DEFAULT_PIN_STRENGTH_N_M)
 }
 
 /// A solver over one `side_mm` square hung in the XY plane and held by one pin of `strength_n_m` at
@@ -65,7 +60,7 @@ fn hung_scene(
     let mesh = rectangle(side_mm, side_mm, 20.0);
     let held = nearest_vertex(&mesh, at);
     let place = dvec3(at.x, at.y + LIFT_MM, 0.0);
-    let pin = point_pin(held, place, strength_n_m);
+    let pin = point_pin(&mesh, held, place, strength_n_m);
     let solver = solver_of(vec![hung(&mesh, 1, 0.0, vec![pin])], vec![], settings);
     (solver, held as usize, place)
 }
@@ -86,7 +81,12 @@ fn diamond() -> (SimPiece, usize) {
         |p| DIAMOND_PLACE_MM + dvec3((p.y - p.x) * side, -(p.x + p.y) * side, 0.0),
         |_| false,
     );
-    square.pins = vec![point_pin(held, DIAMOND_PLACE_MM, DEFAULT_PIN_STRENGTH_N_M)];
+    square.pins = vec![point_pin(
+        &mesh,
+        held,
+        DIAMOND_PLACE_MM,
+        DEFAULT_PIN_STRENGTH_N_M,
+    )];
     (square, held as usize)
 }
 
@@ -116,7 +116,12 @@ fn a_far_pin_brings_its_corner_across_and_the_cloth_settles() {
     let place = DIAMOND_PLACE_MM + dvec3(300.0, 0.0, 0.0);
     let moved = SimPiece {
         positions: hold.positions_mm().remove(0),
-        pins: vec![point_pin(held as u32, place, DEFAULT_PIN_STRENGTH_N_M)],
+        pins: vec![point_pin(
+            &rectangle(500.0, 500.0, 20.0),
+            held as u32,
+            place,
+            DEFAULT_PIN_STRENGTH_N_M,
+        )],
         ..square
     };
     let mut solver = solver_of(vec![moved], vec![], SolverSettings::NORMAL);
@@ -158,6 +163,45 @@ fn a_weak_pin_sags_by_the_load_over_its_strength() {
 }
 
 #[test]
+fn a_pin_inside_a_triangle_holds_its_point_at_the_sag_of_the_load() {
+    // Pass: a 200 mm square hung by a pin of 5 N/m at the centroid of the mesh triangle at
+    // (93, 187), with every barycentric weight above 0.1, settles within 4800 steps (20 s) with that point
+    // within 10 percent of weight / strength (about 9.4 mm) of the spot that far below the place.
+    let mesh = rectangle(200.0, 200.0, 20.0);
+    let (triangle, _) = locate(&mesh, dvec2(93.0, 187.0));
+    let at = triangle
+        .map(|v| mesh.vertices[v as usize])
+        .iter()
+        .sum::<DVec2>()
+        / 3.0;
+    let (corners, weights) = locate(&mesh, at);
+    assert!(weights.min_element() > 0.1, "weights {weights}");
+    let place = dvec3(at.x, at.y + LIFT_MM, 0.0);
+    let pin = SimPin {
+        corners,
+        weights,
+        goal: PinGoal::Point(place),
+        strength_n_m: WEAK_N_M,
+        target_strength_n_m: WEAK_N_M,
+    };
+    let square = hung(&mesh, 1, 0.0, vec![pin]);
+    let mut solver = solver_of(vec![square], vec![], SolverSettings::NORMAL);
+    assert!(
+        steps_to_settle(&mut solver, 4800).is_some(),
+        "not settled in 4800 steps"
+    );
+    let now = &solver.positions_mm()[0];
+    let held = cloth_point(corners.map(|v| now[v as usize]), weights, 0.0);
+    let weight_n = COTTON.density_kg_m2 * 0.2 * 0.2 * GRAVITY_M_S2;
+    let sag = weight_n / WEAK_N_M * 1000.0;
+    let offset = held.distance(place - dvec3(0.0, sag, 0.0));
+    assert!(
+        offset <= 0.1 * sag,
+        "{offset} mm from {sag} mm below the place"
+    );
+}
+
+#[test]
 fn a_pin_on_a_sphere_holds_its_spot_one_thickness_off_the_surface() {
     // Pass: the middle of a 300 mm square dropped over a sphere of radius 100 mm is pinned to the
     // sphere top moved 2 mm out; the cloth settles within 4800 steps and the spot is within 1 mm of
@@ -177,7 +221,7 @@ fn a_pin_on_a_sphere_holds_its_spot_one_thickness_off_the_surface() {
         |p| dvec3(p.x - 150.0, 260.0, -(p.y - 150.0)),
         |_| false,
     );
-    square.pins = vec![point_pin(middle, place, DEFAULT_PIN_STRENGTH_N_M)];
+    square.pins = vec![point_pin(&mesh, middle, place, DEFAULT_PIN_STRENGTH_N_M)];
     let mut solver = solver_of(vec![square], vec![sphere], SolverSettings::NORMAL);
     assert!(
         steps_to_settle(&mut solver, 4800).is_some(),
@@ -191,16 +235,18 @@ fn a_pin_on_a_sphere_holds_its_spot_one_thickness_off_the_surface() {
 /// piece `target` of the same mesh.
 fn cloth_pin(mesh: &PieceMesh, vertex: u32, target: usize) -> SimPin {
     let (corners, weights) = locate(mesh, dvec2(100.0, 100.0));
-    SimPin {
+    let goal = PinGoal::Cloth {
+        piece: target,
+        corners,
+        weights,
+    };
+    vertex_pin(
+        mesh,
         vertex,
-        goal: PinGoal::Cloth {
-            piece: target,
-            corners,
-            weights,
-        },
-        strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
-        target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
-    }
+        goal,
+        DEFAULT_PIN_STRENGTH_N_M,
+        DEFAULT_PIN_STRENGTH_N_M,
+    )
 }
 
 #[test]
@@ -214,7 +260,8 @@ fn a_cloth_pin_pulls_what_it_is_pinned_to() {
             .iter()
             .map(|c| {
                 let place = dvec3(c.x, c.y + LIFT_MM, 0.0);
-                point_pin(nearest_vertex(mesh, *c), place, DEFAULT_PIN_STRENGTH_N_M)
+                let vertex = nearest_vertex(mesh, *c);
+                point_pin(mesh, vertex, place, DEFAULT_PIN_STRENGTH_N_M)
             })
             .collect()
     };
@@ -254,7 +301,8 @@ fn a_spot_pinned_to_its_own_piece_settles() {
         .iter()
         .map(|c| {
             let place = dvec3(c.x, c.y + LIFT_MM, 0.0);
-            point_pin(nearest_vertex(&mesh, *c), place, DEFAULT_PIN_STRENGTH_N_M)
+            let vertex = nearest_vertex(&mesh, *c);
+            point_pin(&mesh, vertex, place, DEFAULT_PIN_STRENGTH_N_M)
         })
         .collect();
     let (corners, weights) = locate(&mesh, dvec2(100.0, 160.0));
@@ -263,12 +311,13 @@ fn a_spot_pinned_to_its_own_piece_settles() {
         corners,
         weights,
     };
-    pins.push(SimPin {
-        vertex: spot,
+    pins.push(vertex_pin(
+        &mesh,
+        spot,
         goal,
-        strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
-        target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
-    });
+        DEFAULT_PIN_STRENGTH_N_M,
+        DEFAULT_PIN_STRENGTH_N_M,
+    ));
     let mut solver = solver_of(
         vec![hung(&mesh, 1, 0.0, pins)],
         vec![],
@@ -279,12 +328,7 @@ fn a_spot_pinned_to_its_own_piece_settles() {
         "not settled in 4800 steps"
     );
     let now = &solver.positions_mm()[0];
-    let side = solver
-        .pins
-        .iter()
-        .find_map(|pin| pin.pull.as_ref())
-        .unwrap()
-        .side;
+    let side = solver.pins.iter().find_map(|pin| pin.pull()).unwrap().side;
     let target = goal_place(
         &goal,
         side,
@@ -337,6 +381,7 @@ fn a_pin_below_the_floor_holds_its_spot_on_the_floor() {
         |_| false,
     );
     square.pins = vec![point_pin(
+        &mesh,
         middle,
         dvec3(0.0, -50.0, 0.0),
         DEFAULT_PIN_STRENGTH_N_M,

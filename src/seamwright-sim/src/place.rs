@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The places of pins: where each pin pulls the cloth it holds.
 //!
-//! A pin has a held side (a vertex of a piece's cloth) and a goal: a point in the world, or a point
+//! A pin has a held side (a point of a piece's cloth, in a triangle of its mesh) and a goal: a point in the world, or a point
 //! of another piece's cloth carried by that cloth's triangle. The solver and the drawing of pins
 //! both compute the place of a point goal, and of the stronger side's excess of a cloth pull,
 //! through [`goal_place`]. A cloth goal lies one collision thickness off the target on a side of
 //! it, given by [`held_side`]. The solver keeps each pin's side between steps, and [`pin_places`]
 //! takes the side from those kept sides when a run gives them, so for a run's own positions the
-//! drawn place is the solved place; with no run it takes the side of the held vertex as drawn. The
+//! drawn place is the solved place; with no run it takes the side of the held point as drawn. The
 //! shared part of a cloth pull is not that place: the solver evaluates
 //! it at each Newton iterate, aimed one collision thickness off the target on the pin's side, with
 //! no floor raise, so the drawing shows only the stronger side's goal.
@@ -20,7 +20,6 @@ use seamwright_doc::{Document, ObjectId};
 use crate::cloth::PieceCloth;
 use crate::fabric::COTTON;
 use crate::mesh::PieceMesh;
-use crate::scene::nearest_vertex;
 use crate::solver::{PinGoal, SimPin};
 
 #[cfg(test)]
@@ -29,10 +28,10 @@ mod tests;
 /// Millimetres per metre.
 const MM_PER_M: f64 = 1000.0;
 
-/// The distance from a target triangle's plane within which a held vertex counts as in the plane
+/// The distance from a target triangle's plane within which a held point counts as in the plane
 /// and takes the front at a pin's first step, metres. Far below the 2 mm collision thickness, and
 /// far above the rounding of a distance worked out from positions of a few metres (about 1e-15 m),
-/// so a vertex placed in the plane takes the front in the solver's metres and in the drawing's
+/// so a point placed in the plane takes the front in the solver's metres and in the drawing's
 /// millimetres alike.
 pub(crate) const IN_PLANE_M: f64 = 1e-9;
 
@@ -59,7 +58,7 @@ pub struct PlacedPin {
     /// The world point the pin pulls its spot toward, millimetres, raised to the collision
     /// thickness above the floor when it is lower.
     pub place: DVec3,
-    /// The world position of the held vertex, millimetres.
+    /// The world position of the held point, millimetres.
     pub spot: DVec3,
 }
 
@@ -72,7 +71,27 @@ pub struct PlacedPin {
 /// Source: Ericson 2005, "Real-Time Collision Detection", section 5.1.5 (closest point on a
 /// triangle), in the pattern plane. Chosen over a containment test alone so that a point left
 /// outside its piece by an edit still has a place.
-pub(crate) fn locate(mesh: &PieceMesh, point: DVec2) -> ([u32; 3], DVec3) {
+///
+/// # Panics
+///
+/// When `mesh` has no triangle.
+///
+/// # Examples
+///
+/// ```
+/// use glam::{DVec2, DVec3};
+/// use seamwright_sim::locate;
+/// use seamwright_sim::mesh::PieceMesh;
+///
+/// let mesh = PieceMesh {
+///     vertices: vec![DVec2::ZERO, DVec2::new(10.0, 0.0), DVec2::new(0.0, 10.0)],
+///     triangles: vec![[0, 1, 2]],
+///     boundary: 3,
+/// };
+/// let (corners, weights) = locate(&mesh, DVec2::new(5.0, 0.0));
+/// assert_eq!((corners, weights), ([0, 1, 2], DVec3::new(0.5, 0.5, 0.0)));
+/// ```
+pub fn locate(mesh: &PieceMesh, point: DVec2) -> ([u32; 3], DVec3) {
     let mut best: Option<(f64, [u32; 3], DVec3)> = None;
     for triangle in &mesh.triangles {
         let corners = triangle.map(|i| mesh.vertices[i as usize]);
@@ -137,7 +156,18 @@ fn closest_weights(corners: [DVec2; 3], p: DVec2) -> DVec3 {
 /// The point of the triangle `corners` at barycentric `weights`, moved `offset` along the front
 /// normal (the side the corners' counter-clockwise order faces, the cross product of the first two
 /// edges). The offset is in the unit of the corners.
-pub(crate) fn cloth_point(corners: [DVec3; 3], weights: DVec3, offset: f64) -> DVec3 {
+///
+/// # Examples
+///
+/// ```
+/// use glam::DVec3;
+/// use seamwright_sim::cloth_point;
+///
+/// let corners = [DVec3::ZERO, DVec3::X, DVec3::Y];
+/// let point = cloth_point(corners, DVec3::new(0.5, 0.25, 0.25), 2.0);
+/// assert_eq!(point, DVec3::new(0.25, 0.25, 2.0));
+/// ```
+pub fn cloth_point(corners: [DVec3; 3], weights: DVec3, offset: f64) -> DVec3 {
     let point = corners[0] * weights.x + corners[1] * weights.y + corners[2] * weights.z;
     point + front_normal(corners) * offset
 }
@@ -150,11 +180,11 @@ fn front_normal(corners: [DVec3; 3]) -> DVec3 {
         .normalize_or_zero()
 }
 
-/// The side of the target triangle `corners` that a pin to cloth aims its held vertex `held` at:
+/// The side of the target triangle `corners` that a pin to cloth aims its held point `held` at:
 /// 1 for the front (along the normal of [`cloth_point`]), -1 for the back. With no side `kept`
-/// from the step before, it is the sign of the held vertex's distance to the triangle's plane
+/// from the step before, it is the sign of the held point's distance to the triangle's plane
 /// through the point at `weights`, the front when that distance is within `in_plane` of zero. A
-/// kept side changes only when the held vertex is more than `thickness` from that plane on the
+/// kept side changes only when the held point is more than `thickness` from that plane on the
 /// other side, so rounding near the plane cannot flip it. `held`, `corners`, `thickness` and
 /// `in_plane` share one unit.
 pub(crate) fn held_side(
@@ -203,7 +233,8 @@ pub(crate) fn goal_place(
 }
 
 /// Binds a pin to the cloth it holds: the index in `cloths` of the held piece and the pin as the
-/// solver takes it. The held vertex is the mesh vertex nearest the anchor. The goal is the pin's
+/// solver takes it. The held point is the point of the held piece's mesh at the anchor
+/// ([`locate`]). The goal is the pin's
 /// point for no target; for a primitive, the point carried by the primitive's placement and moved
 /// out along its surface normal there by `thickness_mm`; for a piece, the triangle of that piece's
 /// mesh holding the pin's pattern point. `None` when the held piece or the target piece has no
@@ -215,7 +246,7 @@ pub(crate) fn resolve(
     thickness_mm: f64,
 ) -> Option<(usize, SimPin)> {
     let held = cloths.iter().position(|cloth| cloth.piece == pin.piece)?;
-    let vertex = nearest_vertex(&cloths[held].mesh, pin.anchor);
+    let (held_corners, held_weights) = locate(&cloths[held].mesh, pin.anchor);
     let goal = match pin.to {
         None => PinGoal::Point(pin.at),
         Some(target) => match document.object(target).and_then(solid_of) {
@@ -238,7 +269,8 @@ pub(crate) fn resolve(
     Some((
         held,
         SimPin {
-            vertex,
+            corners: held_corners,
+            weights: held_weights,
             goal,
             strength_n_m: pin.strength_n_m,
             target_strength_n_m: pin.target_strength_n_m,
@@ -247,7 +279,7 @@ pub(crate) fn resolve(
 }
 
 /// Every pin of `document` that [`resolve`] binds over `cloths`, with its object id: one list per
-/// cloth of `cloths`, holding in object order the pins whose held vertex is on that cloth. A run's
+/// cloth of `cloths`, holding in object order the pins whose held point is on that cloth. A run's
 /// scene lists its pins in this order, piece by piece, and so does a snapshot's `pin_sides`.
 pub(crate) fn resolve_pins(
     document: &Document,
@@ -275,11 +307,11 @@ pub(crate) fn resolve_pins(
 ///
 /// `sides` is the `pin_sides` of a run's snapshot: the side the solver keeps for each pin, in the
 /// order the run's scene lists its pins. With it, a pin's side is the one the solver's next step
-/// takes from these positions: the kept side, changed only when the held vertex is more than the
+/// takes from these positions: the kept side, changed only when the held point is more than the
 /// thickness from the target's plane on the other side; so for a snapshot's own positions the
 /// drawn place is the solved place. With `None` (no run), and for a pin with no entry in `sides`,
-/// the side is the one a run's first step takes: the side of the held vertex, the front for a held
-/// vertex within `IN_PLANE_M` of the triangle's plane.
+/// the side is the one a run's first step takes: the side of the held point, the front for a held
+/// point within `IN_PLANE_M` of the triangle's plane.
 ///
 /// # Examples
 ///
@@ -303,7 +335,7 @@ pub fn pin_places(
         .flat_map(|(held, pins)| pins.into_iter().map(move |(id, pin)| (held, id, pin)))
         .enumerate()
         .map(|(index, (held, id, pin))| {
-            let spot = positions[held][pin.vertex as usize];
+            let spot = cloth_point(pin.corners.map(|v| corner(held, v)), pin.weights, 0.0);
             let side = match pin.goal {
                 PinGoal::Point(_) => 1.0,
                 PinGoal::Cloth {

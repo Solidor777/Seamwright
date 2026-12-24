@@ -29,7 +29,7 @@ pub struct Snapshot {
     pub time_s: f64,
     /// The steps taken since the run began.
     pub steps: u64,
-    /// The side of its target that each pin aims its held vertex at, 1 for the front and -1 for
+    /// The side of its target that each pin aims its held point at, 1 for the front and -1 for
     /// the back, in the order the run's scene lists its pins (each piece in turn, its pins in
     /// order); a pin to a point has 1, which its place does not read. `pin_places` takes these to
     /// draw each pin on the side the solver keeps.
