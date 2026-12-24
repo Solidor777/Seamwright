@@ -22,9 +22,9 @@ use seamwright_cmd::{
     Action, CommandDef, CommandError, CommandId, DocumentHandle, InterfaceSettings, Key, Keymap,
     Mod, OpenDocument, PanelId, PickKind, Platform, RegistryError, Session, ToolId, ToolInput,
 };
-use seamwright_doc::{ParamName, ParamType, ParamValues, Value};
+use seamwright_doc::{ParamName, ParamType, ParamValues, QualifiedName, Value};
 use seamwright_render::view3d::RenderThread;
-use seamwright_sim::{ClothSolverDef, ClothSolverRegistry, SimControl};
+use seamwright_sim::{ClothSolverDef, ClothSolverRegistry, SOLVER_PROCESSOR, SimControl};
 
 use crate::button_row;
 use crate::canvas::{
@@ -729,6 +729,7 @@ impl ShellApp {
             self.sim
                 .sync(&mut self.session, self.preferences.resume_simulation);
         }
+        self.report_fallback();
         {
             seamwright_prof::scope!(UI, "control");
             self.serve_control(ui.ctx());
@@ -795,6 +796,46 @@ impl ShellApp {
         }
         self.text_was_focused = ui.ctx().text_edit_focused();
         self.escape_claimed = take_escape_claim(ui.ctx());
+    }
+
+    /// Puts the reason of the active document's run into the status bar when its solver has
+    /// fallen back to the processor's; the run control gives each reason once.
+    fn report_fallback(&mut self) {
+        let Some(active) = self.session.active() else {
+            return;
+        };
+        let Some(reason) = self.sim.take_fallback(active) else {
+            return;
+        };
+        let units = &self.preferences.units;
+        let reason = self
+            .strings
+            .message(self.session.registry(), &reason, units);
+        let processor = QualifiedName::parse(SOLVER_PROCESSOR)
+            .expect("the processor solver's id is a qualified name");
+        let solver = self.solver_name(&processor);
+        let args = [("reason", reason.as_str()), ("solver", solver.as_str())];
+        self.status = Some(self.strings.format(Text::StatusClothSolverFallback, &args));
+    }
+
+    /// The name of the cloth solver `id`, or the id itself when no solver has it.
+    fn solver_name(&self, id: &QualifiedName) -> String {
+        let solvers = self.sim.solvers();
+        solvers.solvers().find(|def| def.id == *id).map_or_else(
+            || id.to_string(),
+            |def| self.strings.cloth_solver_label(def).to_owned(),
+        )
+    }
+
+    /// The status bar's naming of the solver that steps the active document's cloth, or `None`
+    /// while no run steps it.
+    fn solver_status(&self) -> Option<String> {
+        let snapshot = self.sim.snapshot(self.session.active()?)?;
+        let solver = self.solver_name(&snapshot.solver);
+        Some(
+            self.strings
+                .format(Text::StatusClothSolver, &[("solver", &solver)]),
+        )
     }
 
     /// Records the run control's mode in the preferences and saves the preferences file when a
@@ -1130,6 +1171,7 @@ impl ShellApp {
             let tools = egui::Panel::top("tool_bar");
             tools.show(ui, |ui| self.tool_bar.show_options(ui, env, effects));
         }
+        let solver_text = self.solver_status();
         let message = self.status.as_deref();
         let canvas_text = status_text(env.strings, env.units, &self.canvas);
         let remote_text = Self::remote_status(self.remote.as_ref(), env.strings, ui.ctx());
@@ -1139,7 +1181,12 @@ impl ShellApp {
             seamwright_prof::scope!(UI, "status_bar");
             egui::Panel::bottom("status_bar").show(ui, |ui| {
                 let prompt = |ui: &mut egui::Ui| self.tool_bar.show_prompt(ui, env, effects);
-                let texts = (canvas_text.as_deref(), view3d_text, remote_text.as_deref());
+                let texts = (
+                    canvas_text.as_deref(),
+                    view3d_text,
+                    remote_text.as_deref(),
+                    solver_text.as_deref(),
+                );
                 status::show(ui, env.strings, env.session, message, texts, prompt);
             });
         }
@@ -2616,6 +2663,13 @@ impl eframe::App for ShellWindow {
 /// ```
 pub fn run(config: ShellConfig) -> Result<(), ShellError> {
     let mut app = ShellApp::new(config)?;
+    // The solvers' machine tests open the graphics driver, so they run here, off the interface
+    // thread, and the first run does not wait for them.
+    let solvers = app.sim.solvers();
+    std::thread::Builder::new()
+        .name("seamwright-solver-probe".to_owned())
+        .spawn(move || solvers.probe_all())
+        .expect("the operating system starts the solver probe thread");
     let title = app.strings().text(Text::AppTitle).to_owned();
     let viewport = egui::ViewportBuilder::default()
         .with_title(title.clone())

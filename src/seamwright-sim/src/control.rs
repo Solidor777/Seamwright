@@ -64,8 +64,24 @@ struct Run {
     /// The choice the next worker of the run picks with: the solver the last stopped worker
     /// stepped with, so a run keeps its solver, and the processor's after a fallback.
     choice: SolverChoice,
+    /// The reason a stopped worker of the run gave for its fallback. The worker that follows it
+    /// is picked with the processor's solver and gives none.
+    fallback: Option<Message>,
     /// Whether [`SimControl::take_fallback`] has given the reason of the run's fallback.
     fallback_told: bool,
+}
+
+impl Run {
+    /// Stops the worker, when there is one, and returns its last snapshot. The next worker picks
+    /// the solver that snapshot names, and a fallback reason in it stays with the run.
+    fn stop_worker(&mut self) -> Option<Arc<Snapshot>> {
+        let snapshot = self.worker.take()?.stop();
+        self.choice = SolverChoice::Solver(snapshot.solver.clone());
+        if let Some(reason) = &snapshot.fallback {
+            self.fallback = Some(reason.clone());
+        }
+        Some(snapshot)
+    }
 }
 
 /// The runs of every document, by handle.
@@ -353,8 +369,8 @@ impl SimControl {
     }
 
     /// The reason the run of `document` stepped with the processor's method and not the chosen
-    /// solver's, given once per run; `None` with no fallback, with no worker stepping the
-    /// document, and after it was given.
+    /// solver's, given once per run, also when an edit has stopped the worker that fell back;
+    /// `None` with no fallback, with no run of the document, and after it was given.
     ///
     /// # Examples
     ///
@@ -373,7 +389,10 @@ impl SimControl {
         if run.fallback_told {
             return None;
         }
-        let reason = run.worker.as_ref()?.snapshot().fallback.clone()?;
+        let reason = run
+            .fallback
+            .clone()
+            .or_else(|| run.worker.as_ref()?.snapshot().fallback.clone())?;
         run.fallback_told = true;
         Some(reason)
     }
@@ -459,9 +478,7 @@ impl SimControl {
                 .get_mut(&handle)
                 .expect("a handle read from the runs names a run");
             // A document that changed without the pending edit leaves the worker running.
-            if let Some(worker) = run.worker.take() {
-                run.choice = SolverChoice::Solver(worker.stop().solver.clone());
-            }
+            run.stop_worker();
             let restarted = if editor.history().undo_len() < run.undo_len {
                 None
             } else {
@@ -503,9 +520,7 @@ impl SimControl {
             return Ok(());
         };
         let joins = editor.open_gesture() == Some(gesture);
-        if let Some(worker) = run.worker.take() {
-            let snapshot = worker.stop();
-            run.choice = SolverChoice::Solver(snapshot.solver.clone());
+        if let Some(snapshot) = run.stop_worker() {
             // A different revision means the document changed without this edit, as a cancelled
             // gesture does; the worker's positions belong to the earlier document.
             let writes = if editor.document().revision() == run.revision {
@@ -560,6 +575,7 @@ impl SimControl {
             revision: editor.document().revision(),
             grab: None,
             choice,
+            fallback: None,
             fallback_told: false,
         };
         self.lock().runs.insert(handle, run);

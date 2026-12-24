@@ -3,6 +3,7 @@
 
 mod accessibility;
 mod camera_controls;
+mod cloth_solver;
 mod context_menus;
 mod drape;
 mod drape_exit;

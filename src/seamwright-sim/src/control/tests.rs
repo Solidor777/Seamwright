@@ -707,6 +707,15 @@ fn an_edit_during_a_run_keeps_its_solver_and_tells_a_fallback_once() {
 }
 
 #[test]
+fn a_fallback_not_read_before_an_edit_is_still_told_once() {
+    let mut s = fallen_run();
+    move_cube(&mut s.session, s.cube, 900.0, None);
+    s.control.sync(&mut s.session, false);
+    assert_eq!(s.control.take_fallback(s.handle), Some(failing_reason()));
+    assert_eq!(s.control.take_fallback(s.handle), None);
+}
+
+#[test]
 fn a_cancelled_drag_after_a_fallback_keeps_the_processor() {
     let gate = Arc::new(Mutex::new(()));
     let mut s = scene_with(SimControl::with_solvers(failing(&gate)));

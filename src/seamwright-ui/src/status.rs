@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The status bar: the last message at the left, the remote-control state, the 3D view's reason for
-//! showing no handles, the canvas text and the active document at the right.
+//! showing no handles, the canvas text, the cloth solver in use and the active document at the
+//! right.
 
 use std::path::Path;
 
@@ -49,15 +50,16 @@ pub(crate) fn document_text(strings: &Strings, session: &Session) -> Option<Stri
 /// when there is neither, and the text of the active document at the right edge.
 ///
 /// `canvas` is the text about the canvas, shown left of the document text when there is one,
-/// `view3d` is the text that says why the 3D view shows no handles, shown left of that, and
-/// `remote` is the remote-control text, shown left of that. `tool_prompt` draws the prompt into
+/// `view3d` is the text that says why the 3D view shows no handles, shown left of that,
+/// `remote` is the remote-control text, shown left of that, and `solver` names the cloth solver
+/// in use, shown left of that. `tool_prompt` draws the prompt into
 /// the bar and returns whether a tool runs.
 pub(crate) fn show(
     ui: &mut egui::Ui,
     strings: &Strings,
     session: &Session,
     message: Option<&str>,
-    (canvas, view3d, remote): (Option<&str>, Option<&str>, Option<&str>),
+    (canvas, view3d, remote, solver): (Option<&str>, Option<&str>, Option<&str>, Option<&str>),
     tool_prompt: impl FnOnce(&mut egui::Ui) -> bool,
 ) {
     ui.horizontal(|ui| {
@@ -85,6 +87,10 @@ pub(crate) fn show(
             }
             if let Some(remote) = remote {
                 ui.label(remote);
+            }
+            if let Some(solver) = solver {
+                let label = ui.label(solver);
+                crate::control::mark_status(&label);
             }
         });
     });
