@@ -4,6 +4,7 @@
 use std::ops::Range;
 
 use glam::DVec3;
+use seamwright_doc::Message;
 
 use crate::linear::{BlockMatrix, PcgReport, pcg};
 
@@ -19,12 +20,19 @@ pub(crate) struct SolveRequest<'a> {
     pub(crate) tolerance: f64,
     /// The most conjugate gradient iterations of the processor's solve.
     pub(crate) max_iterations: usize,
+    /// Whether a pin joins two cloths.
+    pub(crate) cloth_pins: bool,
 }
 
 /// A solver of the linear systems of the Newton steps.
 pub(crate) trait LinearSolver: Send {
     /// Solves the system of `request` for `x` (metres), starting from the values in `x`.
     fn solve(&mut self, request: &SolveRequest<'_>, x: &mut [DVec3]) -> PcgReport;
+
+    /// Why the solver went on with the processor's method, once it has.
+    fn fallback(&self) -> Option<Message> {
+        None
+    }
 }
 
 /// The conjugate gradient of `linear` on the processor.

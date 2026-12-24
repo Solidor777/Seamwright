@@ -8,7 +8,8 @@ use seamwright_cmd::RegistryError;
 use seamwright_doc::{Message, QualifiedName};
 
 use super::{
-    ClothSolver, ClothSolverDef, ClothSolverRegistry, MachineTest, SOLVER_PROCESSOR, SolverChoice,
+    ClothSolver, ClothSolverDef, ClothSolverRegistry, MachineTest, SOLVER_GRAPHICS_CARD,
+    SOLVER_PROCESSOR, SolverChoice,
 };
 use crate::{SimMode, Solver};
 
@@ -55,6 +56,16 @@ fn registry_with(def: ClothSolverDef) -> ClothSolverRegistry {
 fn automatic(registry: &ClothSolverRegistry, mode: SimMode, vertices: usize) -> String {
     let picked = registry.pick(&SolverChoice::Automatic, mode, vertices);
     picked.def.id.to_string()
+}
+
+#[test]
+fn the_built_in_solvers_are_the_processor_and_the_graphics_card() {
+    let registry = ClothSolverRegistry::builtin();
+    let ids: Vec<String> = registry.solvers().map(|def| def.id.to_string()).collect();
+    assert_eq!(ids, [SOLVER_PROCESSOR, SOLVER_GRAPHICS_CARD]);
+    for mode in [SimMode::Normal, SimMode::Fitting, SimMode::Animation] {
+        assert_eq!(automatic(&registry, mode, 1_000_000), SOLVER_PROCESSOR);
+    }
 }
 
 #[test]

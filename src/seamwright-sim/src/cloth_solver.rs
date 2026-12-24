@@ -11,6 +11,7 @@ use glam::DVec3;
 use seamwright_cmd::RegistryError;
 use seamwright_doc::{Message, QualifiedName};
 
+use crate::linear::card::{CardCg, GraphicsCard};
 use crate::{Grab, SimMode, SimScene, Solver, SolverSettings, StepReport};
 
 #[cfg(test)]
@@ -18,6 +19,9 @@ mod tests;
 
 /// The id of the solver that runs on the processor.
 pub const SOLVER_PROCESSOR: &str = "sim.processor";
+
+/// The id of the solver whose linear solves run on the graphics card.
+pub const SOLVER_GRAPHICS_CARD: &str = "sim.graphics_card";
 
 /// A running cloth solver.
 ///
@@ -161,6 +165,10 @@ impl ClothSolver for Solver {
     fn set_settings(&mut self, settings: SolverSettings) {
         Solver::set_settings(self, settings);
     }
+
+    fn fallback(&self) -> Option<Message> {
+        self.linear_fallback()
+    }
 }
 
 /// What a solver's machine test says of this machine.
@@ -253,7 +261,7 @@ impl ClothSolverRegistry {
     /// ```
     /// use seamwright_sim::ClothSolverRegistry;
     ///
-    /// assert_eq!(ClothSolverRegistry::builtin().solvers().count(), 1);
+    /// assert_eq!(ClothSolverRegistry::builtin().solvers().count(), 2);
     /// ```
     pub fn builtin() -> ClothSolverRegistry {
         let mut registry = ClothSolverRegistry {
@@ -269,6 +277,22 @@ impl ClothSolverRegistry {
                 start: Arc::new(|scene, settings| Box::new(Solver::with_settings(scene, settings))),
             })
             .expect("an empty registry takes every id");
+        // One card, so every run shares its device.
+        let card = Arc::new(GraphicsCard::new());
+        let tested = Arc::clone(&card);
+        registry
+            .register(ClothSolverDef {
+                id: QualifiedName::parse(SOLVER_GRAPHICS_CARD)
+                    .expect("the graphics card solver's id is a qualified name"),
+                label: "Graphics card".to_owned(),
+                test: Arc::new(move || tested.machine_test()),
+                prefer_from: |_| None,
+                start: Arc::new(move |scene, settings| {
+                    let linear = Box::new(CardCg::new(Arc::clone(&card)));
+                    Box::new(Solver::with_linear(scene, settings, linear))
+                }),
+            })
+            .expect("the built-in ids differ");
         registry
     }
 
@@ -290,7 +314,7 @@ impl ClothSolverRegistry {
     ///     start: Arc::new(|scene, settings| Box::new(Solver::with_settings(scene, settings))),
     /// };
     /// registry.register(added).unwrap();
-    /// assert_eq!(registry.solvers().count(), 2);
+    /// assert_eq!(registry.solvers().count(), 3);
     /// ```
     pub fn register(&mut self, def: ClothSolverDef) -> Result<(), RegistryError> {
         if self.entry(&def.id).is_some() {
@@ -320,7 +344,7 @@ impl ClothSolverRegistry {
     ///
     /// let registry = ClothSolverRegistry::builtin();
     /// let labels: Vec<&str> = registry.solvers().map(|def| def.label.as_str()).collect();
-    /// assert_eq!(labels, ["Processor"]);
+    /// assert_eq!(labels, ["Processor", "Graphics card"]);
     /// ```
     pub fn solvers(&self) -> impl Iterator<Item = &ClothSolverDef> {
         self.entries.iter().map(|entry| &*entry.def)

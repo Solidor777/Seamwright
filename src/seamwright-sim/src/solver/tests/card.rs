@@ -8,40 +8,19 @@ use glam::{DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
 
 use super::{
-    CLAMP_N_M, cube_on_the_ground, horizontal_square_scene, level_piece, nearest_vertex, piece,
-    rectangle, vertex_pin,
+    CLAMP_N_M, cube_on_the_ground, level_piece, nearest_vertex, piece, rectangle, vertex_pin,
 };
 use crate::fabric::COTTON;
 use crate::linear::PcgReport;
-use crate::linear::card::device::{CardDevice, block_on};
-use crate::linear::card::{CardCg, GraphicsCard};
+use crate::linear::card::tests::open_device;
+use crate::linear::card::{CardCg, GraphicsCard, card_tolerance};
 use crate::place::locate;
 use crate::settings::SolverSettings;
 use crate::solver::{LinearSolver, PinGoal, ProcessorCg, SimPiece, SimScene, SolveRequest, Solver};
 
-/// A device of its own: on a hardware adapter, else on the software adapter.
-fn device() -> CardDevice {
-    let instance = wgpu::Instance::default();
-    for force_fallback_adapter in [false, true] {
-        let options = wgpu::RequestAdapterOptions {
-            force_fallback_adapter,
-            ..wgpu::RequestAdapterOptions::default()
-        };
-        let Ok(adapter) = block_on(instance.request_adapter(&options)) else {
-            continue;
-        };
-        if let Ok(device) = CardDevice::open(&adapter) {
-            let info = adapter.get_info();
-            eprintln!("card tests on {} ({:?})", info.name, info.backend);
-            return device;
-        }
-    }
-    panic!("no GPU adapter; on Linux install the Mesa software Vulkan driver");
-}
-
 /// A card solver over a device of its own.
 fn card_cg() -> CardCg {
-    CardCg::new(Arc::new(GraphicsCard::of(device())))
+    CardCg::new(Arc::new(GraphicsCard::of(open_device())))
 }
 
 /// A card solver that the test still reads after the cloth solver has taken it.
@@ -220,12 +199,64 @@ fn a_solve_the_card_does_not_finish_is_done_again_by_the_processor() {
 
 #[test]
 fn the_rows_are_built_once_while_the_pairs_stay_the_same() {
-    let (_, scene) = horizontal_square_scene(vec![], 200.0, 500.0);
     let card = Arc::new(Mutex::new(card_cg()));
+    // A clamped square sags under its weight, so its solves reach the card. The square above it
+    // adds pairs when it lands.
+    let mut above = level_piece(100.0, 130.0, 0.0, 0.0, false);
+    above.piece = ObjectId::from_raw(2).unwrap();
+    let scene = without_solids(vec![level_piece(200.0, 100.0, 0.0, 0.0, true), above]);
     let linear = Box::new(Shared(Arc::clone(&card)));
     let mut solver = Solver::with_linear(scene, SolverSettings::FITTING, linear);
     for _ in 0..5 {
         solver.step();
     }
     assert_eq!(card.lock().unwrap().rows_built(), 1);
+    for _ in 0..40 {
+        solver.step();
+    }
+    assert!(card.lock().unwrap().rows_built() > 1);
+}
+
+/// Answers every request with `ProcessorCg` and records the card's target for it.
+struct Recorded(Arc<Mutex<Vec<f64>>>);
+
+impl LinearSolver for Recorded {
+    fn solve(&mut self, request: &SolveRequest<'_>, x: &mut [DVec3]) -> PcgReport {
+        self.0.lock().unwrap().push(card_tolerance(request));
+        ProcessorCg.solve(request, x)
+    }
+}
+
+/// The card's targets over one step of `solver`, whose solves `targets` records.
+fn targets_of_a_step(solver: &mut Solver, targets: &Mutex<Vec<f64>>) -> Vec<f64> {
+    targets.lock().unwrap().clear();
+    solver.step();
+    let targets = targets.lock().unwrap().clone();
+    assert!(!targets.is_empty(), "the step asked for no solve");
+    targets
+}
+
+#[test]
+fn a_pin_between_cloths_is_solved_more_closely_in_normal_only() {
+    let targets = Arc::new(Mutex::new(Vec::new()));
+    let recorded = |scene| {
+        let linear = Box::new(Recorded(Arc::clone(&targets)));
+        Solver::with_linear(scene, SolverSettings::NORMAL, linear)
+    };
+
+    let mut pinned = recorded(two_hung_squares());
+    for _ in 0..3 {
+        let step = targets_of_a_step(&mut pinned, &targets);
+        assert!(step.iter().all(|&t| t == 1e-4), "{step:?}");
+        assert_eq!(pinned.settings(), SolverSettings::NORMAL);
+    }
+    pinned.set_settings(SolverSettings::FITTING);
+    let step = targets_of_a_step(&mut pinned, &targets);
+    assert!(step.iter().all(|&t| t == 1e-6), "{step:?}");
+
+    let mut unpinned = two_hung_squares();
+    // The pin between the cloths is the last of the second square.
+    unpinned.pieces[1].pins.pop();
+    let step = targets_of_a_step(&mut recorded(unpinned), &targets);
+    assert!(step.iter().all(|&t| t == 5e-3), "{step:?}");
 }

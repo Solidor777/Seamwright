@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use seamwright_doc::{Message, ParamName, Value};
 
+use crate::cloth_solver::MachineTest;
 use crate::sim_mod::qn;
 use device::{CardDevice, block_on};
 
@@ -14,9 +15,11 @@ mod refine;
 mod rows;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) use refine::CardCg;
+#[cfg(test)]
+pub(crate) use refine::card_tolerance;
 
 /// The message key for a machine with no graphics card to solve on.
 pub(crate) const MSG_NO_CARD: &str = "sim.no_graphics_card";
@@ -30,8 +33,8 @@ fn card_failed(detail: String) -> Message {
     Message::new(qn(MSG_CARD_FAILED)).with_arg(name, Value::Text(detail))
 }
 
-/// A device on the fastest adapter of the machine's primary graphics interfaces.
-fn open_best() -> Result<CardDevice, Message> {
+/// The fastest adapter of the machine's primary graphics interfaces, if it has one.
+fn best_adapter() -> Option<wgpu::Adapter> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::PRIMARY,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -40,10 +43,15 @@ fn open_best() -> Result<CardDevice, Message> {
         power_preference: wgpu::PowerPreference::HighPerformance,
         ..wgpu::RequestAdapterOptions::default()
     };
-    match block_on(instance.request_adapter(&options)) {
+    block_on(instance.request_adapter(&options)).ok()
+}
+
+/// A device on the adapter of `best_adapter`.
+fn open_best() -> Result<CardDevice, Message> {
+    match best_adapter() {
         // A software adapter runs the kernels on the processor, slower than the processor's own
         // solve.
-        Ok(adapter) if adapter.get_info().device_type != wgpu::DeviceType::Cpu => {
+        Some(adapter) if adapter.get_info().device_type != wgpu::DeviceType::Cpu => {
             CardDevice::open(&adapter).map_err(card_failed)
         }
         _ => Err(Message::new(qn(MSG_NO_CARD))),
@@ -57,6 +65,25 @@ pub(crate) struct GraphicsCard {
 }
 
 impl GraphicsCard {
+    /// The machine's card, with no device opened yet.
+    pub(crate) fn new() -> GraphicsCard {
+        GraphicsCard {
+            device: Mutex::new(None),
+        }
+    }
+
+    /// What the machine's adapter allows, asked without opening a device. A discrete card suits
+    /// the solve; a software adapter and a machine with no adapter cannot run it.
+    pub(crate) fn machine_test(&self) -> MachineTest {
+        match best_adapter().map(|adapter| adapter.get_info().device_type) {
+            Some(wgpu::DeviceType::DiscreteGpu) => MachineTest::Suited,
+            None | Some(wgpu::DeviceType::Cpu) => {
+                MachineTest::Unusable(Message::new(qn(MSG_NO_CARD)))
+            }
+            Some(_) => MachineTest::Usable,
+        }
+    }
+
     /// A card whose device is `device`.
     #[cfg(test)]
     pub(crate) fn of(device: CardDevice) -> GraphicsCard {
