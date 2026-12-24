@@ -14,7 +14,7 @@ use seamwright_doc::{
 use super::*;
 use crate::canvas::CanvasShared;
 use crate::fixtures::{Shell, kind_grouped};
-use seamwright_sim::SimControl;
+use seamwright_sim::{ClothSolverRegistry, SimControl};
 
 use crate::shell_mod::{CMD_TOGGLE_PANEL_PREFIX, ShellBus, assemble_registry};
 use crate::view3d::View3dShared;
@@ -106,6 +106,13 @@ fn registry_keys(registry: &Registry) -> Vec<String> {
         }
     }
     keys
+}
+
+/// The keys of the built-in cloth solvers' names.
+fn solver_keys() -> Vec<String> {
+    let solvers = ClothSolverRegistry::builtin();
+    let ids = solvers.solvers().map(|def| format!("solver.{}", def.id));
+    ids.collect()
 }
 
 /// A mod no table has a line for: one kind with a length and a choice, and one command.
@@ -305,7 +312,8 @@ fn every_text_key_exists_in_every_table() {
 fn every_builtin_registry_name_has_a_key_in_every_table() {
     let registry = program_registry();
     for t in builtin_tables().unwrap() {
-        for key in registry_keys(&registry).into_iter().chain(bar_keys()) {
+        let keys = registry_keys(&registry).into_iter().chain(bar_keys());
+        for key in keys.chain(solver_keys()) {
             assert!(t.get(&key).is_some(), "{} lacks {key}", t.language());
         }
     }
@@ -319,6 +327,7 @@ fn the_english_table_has_no_unused_keys() {
         .map(|t| t.key().to_string())
         .chain(registry_keys(&program_registry()))
         .chain(bar_keys())
+        .chain(solver_keys())
         .collect();
     let en = builtin_tables()
         .unwrap()

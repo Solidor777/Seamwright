@@ -2,14 +2,16 @@
 //! The preferences as the body of a settings file.
 //!
 //! The body holds `theme`, `language`, `units`, `keymap`, `navigation`, `resume_simulation`,
-//! `simulation_mode`, `remote` and `frame_rate_cap`. A chord is written
-//! as `KeyChord`'s canonical text, and an action as `command:<id>` or `tool:<id>`.
+//! `simulation_mode`, `remote`, `frame_rate_cap` and `cloth_solver`. A chord is written
+//! as `KeyChord`'s canonical text, an action as `command:<id>` or `tool:<id>`, and a cloth
+//! solver as `automatic` or its id, which holds a dot and so is never that word.
 
 use seamwright_cmd::{Action, CommandId, Key, KeyChord, Modifiers, ToolId};
+use seamwright_doc::QualifiedName;
 use serde_json::json;
 use serde_json::{Map, Value as Json};
 
-use seamwright_sim::SimMode;
+use seamwright_sim::{SimMode, SolverChoice};
 
 use super::{
     DEFAULT_FRAME_RATE_CAP, FRAME_RATE_CAP_RANGE, KeymapOverrides, Preferences, RemotePreferences,
@@ -37,6 +39,9 @@ const BUTTONS: [PointerButton; 3] = [
 
 /// Every wheel action.
 const WHEELS: [WheelAction; 2] = [WheelAction::Zoom, WheelAction::Pan];
+
+/// The file text of the automatic choice of cloth solver.
+const AUTOMATIC_SOLVER: &str = "automatic";
 
 /// The name of `theme` in the file.
 fn theme_id(theme: ThemeChoice) -> &'static str {
@@ -148,6 +153,7 @@ pub(crate) fn to_json(preferences: &Preferences) -> Map<String, Json> {
         simulation_mode,
         remote,
         frame_rate_cap,
+        cloth_solver,
     } = preferences;
     let bound = keymap.bound.iter().map(
         |(chord, action)| json!({ "chord": chord.to_string(), "action": action_text(action) }),
@@ -196,6 +202,11 @@ pub(crate) fn to_json(preferences: &Preferences) -> Map<String, Json> {
         json!({ "on": remote.on, "keep_on": remote.keep_on, "key": remote.key }),
     );
     body.insert("frame_rate_cap".to_owned(), Json::from(*frame_rate_cap));
+    let solver = match cloth_solver {
+        SolverChoice::Automatic => AUTOMATIC_SOLVER.to_owned(),
+        SolverChoice::Solver(id) => id.to_string(),
+    };
+    body.insert("cloth_solver".to_owned(), Json::from(solver));
     body
 }
 
@@ -316,6 +327,18 @@ fn frame_rate_cap_from(body: &Map<String, Json>) -> Option<u32> {
     FRAME_RATE_CAP_RANGE.contains(&cap).then_some(cap)
 }
 
+/// The cloth solver choice in `body`: Automatic when it is absent, so a file saved before the
+/// choice existed keeps its other values, and `None` when it is neither `automatic` nor an id.
+fn cloth_solver_from(body: &Map<String, Json>) -> Option<SolverChoice> {
+    let Some(member) = body.get("cloth_solver") else {
+        return Some(SolverChoice::Automatic);
+    };
+    match member.as_str()? {
+        AUTOMATIC_SOLVER => Some(SolverChoice::Automatic),
+        id => QualifiedName::parse(id).ok().map(SolverChoice::Solver),
+    }
+}
+
 /// The preferences in the body of a settings file.
 ///
 /// A field with a value outside its set is an error that names the field. So is a field that is
@@ -334,5 +357,6 @@ pub(crate) fn from_json(body: &Map<String, Json>) -> Result<Preferences, String>
         simulation_mode: simulation_mode_from(body).ok_or_else(|| refused("simulation_mode"))?,
         remote: remote_from(body).ok_or_else(|| refused("remote"))?,
         frame_rate_cap: frame_rate_cap_from(body).ok_or_else(|| refused("frame_rate_cap"))?,
+        cloth_solver: cloth_solver_from(body).ok_or_else(|| refused("cloth_solver"))?,
     })
 }

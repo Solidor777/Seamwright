@@ -24,7 +24,7 @@ use seamwright_cmd::{
 };
 use seamwright_doc::{ParamName, ParamType, ParamValues, Value};
 use seamwright_render::view3d::RenderThread;
-use seamwright_sim::SimControl;
+use seamwright_sim::{ClothSolverDef, ClothSolverRegistry, SimControl};
 
 use crate::button_row;
 use crate::canvas::{
@@ -104,7 +104,7 @@ struct Remote {
 /// ```
 #[derive(Debug, thiserror::Error)]
 pub enum ShellError {
-    /// A mod's engine registration was refused.
+    /// A mod's engine or cloth solver registration was refused.
     #[error(transparent)]
     Registry(#[from] RegistryError),
     /// A mod's interface registration was refused.
@@ -149,6 +149,8 @@ pub struct ShellConfig {
     autosave_interval: Duration,
     /// The server that carries calls from other programs, when the program has one.
     remote_server: Option<Box<dyn RemoteServer>>,
+    /// The cloth solvers added after the built-in ones, in the order added.
+    cloth_solvers: Vec<ClothSolverDef>,
 }
 
 impl ShellConfig {
@@ -174,6 +176,7 @@ impl ShellConfig {
             file_dialogs: None,
             autosave_interval: AUTOSAVE_INTERVAL,
             remote_server: None,
+            cloth_solvers: Vec::new(),
         }
     }
 
@@ -318,6 +321,35 @@ impl ShellConfig {
     #[must_use]
     pub fn with_remote_server(mut self, server: Box<dyn RemoteServer>) -> ShellConfig {
         self.remote_server = Some(server);
+        self
+    }
+
+    /// Adds a cloth solver. It registers after the built-in solvers and those added before it;
+    /// [`ShellApp::new`] refuses an id that is already registered.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::path::Path;
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_doc::QualifiedName;
+    /// use seamwright_sim::{ClothSolverDef, MachineTest, Solver};
+    /// use seamwright_ui::{AppDirs, ShellApp, ShellConfig};
+    ///
+    /// let added = ClothSolverDef {
+    ///     id: QualifiedName::parse("geo.solver").unwrap(),
+    ///     label: "Added".to_owned(),
+    ///     test: Arc::new(|| MachineTest::Usable),
+    ///     prefer_from: |_| None,
+    ///     start: Arc::new(|scene, settings| Box::new(Solver::with_settings(scene, settings))),
+    /// };
+    /// let dirs = AppDirs::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("temp").as_path());
+    /// assert!(ShellApp::new(ShellConfig::new(dirs).with_cloth_solver(added)).is_ok());
+    /// ```
+    #[must_use]
+    pub fn with_cloth_solver(mut self, def: ClothSolverDef) -> ShellConfig {
+        self.cloth_solvers.push(def);
         self
     }
 
@@ -517,7 +549,11 @@ impl ShellApp {
         let canvas = CanvasShared::default();
         let view3d = View3dShared::default();
         let extra: Vec<&dyn Mod> = config.mods.iter().map(|a_mod| a_mod.as_ref()).collect();
-        let sim = SimControl::new();
+        let mut solvers = ClothSolverRegistry::builtin();
+        for def in config.cloth_solvers {
+            solvers.register(def)?;
+        }
+        let sim = SimControl::with_solvers(solvers);
         let (control, queue) = control_channel();
         let (registry, toggles) = assemble_registry(&extra, &bus, &canvas, &view3d, &sim)?;
         let registry = Arc::new(registry);
@@ -546,6 +582,7 @@ impl ShellApp {
         strings.set_language(&preferences.language);
         preferences.keymap.apply(session.keymap_mut(), &registry);
         sim.set_mode(preferences.simulation_mode);
+        sim.set_solver_choice(preferences.cloth_solver.clone());
         let status = unusable.map(|detail| Self::unusable_text(&strings, file.path(), &detail));
 
         let mut canvas_file = SettingsFile::new(
@@ -1142,7 +1179,8 @@ impl ShellApp {
                     address: remote.address,
                     error: remote.error.as_ref(),
                 });
-                window.show(ui.ctx(), env, &self.preferences, remote, on_top)
+                let solvers = self.sim.solvers();
+                window.show(ui.ctx(), env, &self.preferences, &solvers, remote, on_top)
             }
             None => PrefsAnswer::default(),
         };
@@ -1242,6 +1280,10 @@ impl ShellApp {
             PrefsChange::Angle(unit) => self.preferences.units.angle = unit,
             PrefsChange::Navigation(map) => self.preferences.navigation = map,
             PrefsChange::ResumeSimulation(resume) => self.preferences.resume_simulation = resume,
+            PrefsChange::ClothSolver(choice) => {
+                self.sim.set_solver_choice(choice.clone());
+                self.preferences.cloth_solver = choice;
+            }
             PrefsChange::RemoteOn(true) => self.start_remote(),
             PrefsChange::RemoteOn(false) => self.stop_remote(ctx),
             PrefsChange::RemoteKeepOn(keep_on) => self.preferences.remote.keep_on = keep_on,

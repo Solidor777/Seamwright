@@ -2,8 +2,11 @@
 //! Tests for the preferences window, driven the way a user drives it: pointer clicks on the
 //! menus and the window, and key presses.
 
+use std::sync::Arc;
+
 use seamwright_cmd::{Action, CommandId, KeyChord, Platform};
-use seamwright_doc::{ParamValues, Value};
+use seamwright_doc::{ParamValues, QualifiedName, Value};
+use seamwright_sim::{ClothSolverDef, MachineTest, SOLVER_PROCESSOR, Solver, SolverChoice};
 
 use crate::fixtures::{ClashMod, LimitedMod, Shell, scratch_dir, value_of};
 use crate::prefs::{PREFERENCES_FILE, PREFERENCES_TAG, from_json};
@@ -274,6 +277,37 @@ fn the_resume_simulation_box_sets_the_preference() {
     assert!(stored_prefs(&shell).resume_simulation);
     shell.click(label);
     assert!(!stored_prefs(&shell).resume_simulation);
+}
+
+/// The solver every test entry starts: the processor's.
+fn test_solver() -> ClothSolverDef {
+    ClothSolverDef {
+        id: QualifiedName::parse("test.solver").unwrap(),
+        label: "Test solver".to_owned(),
+        test: Arc::new(|| MachineTest::Usable),
+        prefer_from: |_| None,
+        start: Arc::new(|scene, settings| Box::new(Solver::with_settings(scene, settings))),
+    }
+}
+
+/// The Simulation page's solver list holds Automatic and every registered solver, and the one
+/// clicked is the running program's choice and is kept for the next start.
+#[test]
+fn the_cloth_solver_list_holds_automatic_and_the_registered_solvers() {
+    let root = scratch_dir();
+    let start = || Shell::start_at(&root, |c| c.with_cloth_solver(test_solver()));
+    let mut shell = start();
+    open_page(&mut shell, "Simulation");
+    shell.click("Cloth solver");
+    for solver in ["Automatic", "Processor", "Test solver"] {
+        assert!(shell.has(solver), "{solver}");
+    }
+    shell.click("Processor");
+    let processor = SolverChoice::Solver(QualifiedName::parse(SOLVER_PROCESSOR).unwrap());
+    assert_eq!(shell.app().sim().solver_choice(), processor);
+    assert_eq!(shell.app().preferences().cloth_solver, processor);
+    drop(shell);
+    assert_eq!(start().app().sim().solver_choice(), processor);
 }
 
 /// A preferences file that could not be read is not written after changes.
