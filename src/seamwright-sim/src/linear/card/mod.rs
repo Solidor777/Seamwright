@@ -1,7 +1,83 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The conjugate gradient solve on a graphics card, in 32-bit numbers.
+//! The conjugate gradient solve on a graphics card, in 32-bit numbers, with the residual and the
+//! correction of each piece in 64-bit on the processor.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use seamwright_doc::{Message, ParamName, Value};
+
+use crate::sim_mod::qn;
+use device::{CardDevice, block_on};
 
 pub(crate) mod device;
+mod refine;
+mod rows;
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) use refine::CardCg;
+
+/// The message key for a machine with no graphics card to solve on.
+pub(crate) const MSG_NO_CARD: &str = "sim.no_graphics_card";
+
+/// The message key for a graphics card that failed; its argument `detail` is the device's text.
+pub(crate) const MSG_CARD_FAILED: &str = "sim.graphics_card_failed";
+
+/// The message of a card that failed with the device's text `detail`.
+fn card_failed(detail: String) -> Message {
+    let name = ParamName::new("detail").expect("detail is a parameter name");
+    Message::new(qn(MSG_CARD_FAILED)).with_arg(name, Value::Text(detail))
+}
+
+/// A device on the fastest adapter of the machine's primary graphics interfaces.
+fn open_best() -> Result<CardDevice, Message> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::PRIMARY,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let options = wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        ..wgpu::RequestAdapterOptions::default()
+    };
+    match block_on(instance.request_adapter(&options)) {
+        // A software adapter runs the kernels on the processor, slower than the processor's own
+        // solve.
+        Ok(adapter) if adapter.get_info().device_type != wgpu::DeviceType::Cpu => {
+            CardDevice::open(&adapter).map_err(card_failed)
+        }
+        _ => Err(Message::new(qn(MSG_NO_CARD))),
+    }
+}
+
+/// The graphics card of the machine, with the one device every run shares.
+pub(crate) struct GraphicsCard {
+    /// The device, once opened.
+    device: Mutex<Option<Arc<CardDevice>>>,
+}
+
+impl GraphicsCard {
+    /// A card whose device is `device`.
+    #[cfg(test)]
+    pub(crate) fn of(device: CardDevice) -> GraphicsCard {
+        GraphicsCard {
+            device: Mutex::new(Some(Arc::new(device))),
+        }
+    }
+
+    /// The shared device, opened at the first call.
+    fn device(&self) -> Result<Arc<CardDevice>, Message> {
+        let mut shared = self.device.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(device) = shared.as_ref() {
+            return Ok(Arc::clone(device));
+        }
+        let device = Arc::new(open_best()?);
+        *shared = Some(Arc::clone(&device));
+        Ok(device)
+    }
+
+    /// Drops the shared device, so that the next call of `device` opens a new one.
+    fn forget(&self) {
+        *self.device.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
