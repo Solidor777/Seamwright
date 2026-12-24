@@ -386,7 +386,10 @@ fn two_squares_lying_on_each_other_and_pinned_together_fall_as_the_free_pair_doe
     // of mass of the two ends within 0.01 mm of where it is without the pin after 60 Normal steps at
     // 1,000 N/m, and within 10 mm after 200 Fitting steps at 100,000 N/m, where the swept check cuts
     // the Newton moves. The pin, the push and the friction all act between the squares, so their
-    // forces sum to zero over the two, though not over either one.
+    // forces sum to zero over the two, though not over either one. In both, the pinned run's clock
+    // and the time its last step missed add up to the steps times the time step within 1e-9 s: a
+    // step makes up what the one before it missed, up to one time step, and no step here misses
+    // more.
     let mesh = mesh();
     let level = |id: u64, height_mm: f64| {
         let mut square = piece(&mesh, |p| dvec3(p.x, height_mm, -p.y), |_| false);
@@ -410,6 +413,11 @@ fn two_squares_lying_on_each_other_and_pinned_together_fall_as_the_free_pair_doe
         let pin = cloth_pin(&mesh, at, 0, to, strength_n_m, strength_n_m);
         let pinned = fall(vec![pin], settings, steps);
         assert!(pinned.most_pairs() > 0, "no cloth pair formed");
+        let unmade_s = steps as f64 * settings.time_step_s - pinned.time_s() - pinned.missed_s;
+        assert!(
+            unmade_s.abs() < 1e-9,
+            "strength {strength_n_m}: {unmade_s} s were missed and not made up"
+        );
         let moved = mass_centre(&pinned) - mass_centre(&fall(vec![], settings, steps));
         assert!(
             moved.length() < limit_mm,

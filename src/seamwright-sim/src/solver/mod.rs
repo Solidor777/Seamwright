@@ -3,23 +3,33 @@
 //!
 //! Algorithm: each step minimises the sum of three terms with Newton steps and a backtracking line
 //! search: (1 / 2h^2) (x - xhat)^T M (x - xhat), then (alpha / 2h) (x - xn)^T M (x - xn), then
-//! Psi(x), where h is the time step, xhat = xn + h vn is the inertial prediction, M the lumped
-//! mass matrix, alpha the mass-proportional damping rate and Psi the membrane, bending, gravity,
-//! contact, friction, pin and grab energies. Source: Martin, Thomaszewski, Grinspun and Gross 2011,
+//! Psi(x), where h is the time the step is to cover (the time step and what the last step missed),
+//! xhat = xn + h vn is the inertial prediction, M the lumped mass matrix, alpha the
+//! mass-proportional damping rate and Psi the membrane, bending, gravity, contact, friction, pin
+//! and grab energies. Source: Martin, Thomaszewski, Grinspun and Gross 2011,
 //! "Example-based elastic materials"; Gast, Schroeder, Stomakhin, Jiang and Teran 2015,
 //! "Optimization integrator for large time steps". Chosen over a single linearised step so that
 //! stiff stretch cannot make the step diverge at 1/240 s. The Newton matrix projects each
 //! membrane block to positive semi-definite, so a step is always a descent direction, and the
 //! linear solve is the preconditioned conjugate gradient of `linear`.
 //!
-//! Algorithm: a step whose Newton moves are cut covers only part of its time, and the clock advances
-//! by that part. Source: the step-size reduction of Ando 2024, "A Cubic Barrier with
-//! Elasticity-Inclusive Dynamic Stiffness" (ACM Transactions on Graphics 43, 6): a move cut to the
-//! share a leaves the share 1 - a of the way to the step's end, so moves cut to a1, a2, ... cover
-//! 1 - (1 - a1)(1 - a2)... of the step's time. The swept check cuts the move of every vertex alike,
-//! so without this a pin that keeps two layers in contact slows the fall of both. Two departures
-//! from the source: the next step also covers the time this one missed, and its last iteration at
-//! the reduced time is left out.
+//! Algorithm: a step that the swept check or the line search holds back covers only part of its
+//! time, and the clock and the velocity use that part. Source: the step-size reduction of Ando 2024,
+//! "A Cubic Barrier with Elasticity-Inclusive Dynamic Stiffness" (ACM Transactions on Graphics 43,
+//! 6): a move cut to the share a leaves the share 1 - a of the way to the step's end, so moves cut to
+//! a1, a2, ... cover 1 - (1 - a1)(1 - a2)... of the step's time. The swept check cuts the move of
+//! every vertex alike, so without this a pin that keeps two layers in contact slows the fall of
+//! both. The covered share is an estimate, and the velocity with it: under cut moves a pinned pair
+//! can fall slower or faster than a free one. Departures from the source:
+//!
+//! * The first move goes to the inertial prediction, which holds no gravity or other force, not to a
+//!   Newton solution. A step whose prediction is allowed in full covers its whole time, however its
+//!   Newton moves are cut after that.
+//! * A share also counts the line search's halvings.
+//! * A step whose last Newton direction is within the stop tolerance covers its whole time.
+//! * A step in which no move is possible covers its whole time, with the cloth at rest.
+//! * The solver's stop rules end the loop, and the last iteration at the reduced time is left out.
+//! * The next step also covers the time this one missed, up to one time step.
 //!
 //! Units: the scene arrives in millimetres, the solver works in metres, kilograms and seconds, and
 //! positions leave in millimetres. Nothing inside a step is random. A loop that runs in tasks writes
@@ -59,12 +69,13 @@ pub const DAMPING_PER_S: f64 = 1.0;
 
 /// The kinetic energy per kilogram of cloth below which a scene is settled, joules per kilogram
 /// (a root-mean-square speed of 2.8 millimetres per second). The hanging edges of a draped sheet can
-/// sway just below this speed for tens of seconds: at half this energy, 5 of 25 drapes over a cube
-/// from heights 1 mm apart take 10 to 17 s of simulated time to settle; at this energy none takes
-/// longer than 9.8 s.
+/// sway near this speed for tens of seconds: of 25 Normal drapes of a 500 mm square of 20 mm
+/// particles over a 200 mm cube, from heights 288 to 312 mm, 1 mm apart, 23 are settled within 5.9 s
+/// of simulated time, one takes 29 s and one is not settled within 30 s.
 pub const SETTLE_J_PER_KG: f64 = 4.0e-6;
 
-/// The simulated time over which the kinetic energy must stay below `SETTLE_J_PER_KG`, seconds.
+/// The time over which the kinetic energy must stay below `SETTLE_J_PER_KG`, seconds, counted as
+/// this many seconds' worth of steps of the settings' time step, whatever time each step covers.
 const SETTLE_WINDOW_S: f64 = 0.25;
 
 /// The stiffness of the spring from a grabbed vertex to its target, newtons per metre.
@@ -811,9 +822,10 @@ impl Solver {
         self.kinetic
     }
 
-    /// Whether the kinetic energy per kilogram has stayed below `SETTLE_J_PER_KG` on every step of
-    /// the last 0.25 s of simulated time (60 steps at 1/240 s, 120 at 1/480 s), so the turning
-    /// point of an oscillation never counts as rest. False before that many steps have run.
+    /// Whether the kinetic energy per kilogram has stayed below `SETTLE_J_PER_KG` on each of the
+    /// last 60 steps at a time step of 1/240 s, or 120 at 1/480 s, so the turning point of an
+    /// oscillation never counts as rest. A step counts once whatever time it covers, so these
+    /// steps can cover less than 0.25 s. False before that many steps have run.
     ///
     /// # Examples
     ///
@@ -847,7 +859,8 @@ impl Solver {
             .collect()
     }
 
-    /// The time elapsed in the run, seconds.
+    /// The time the run's steps have covered, seconds. It can be less than the step count times
+    /// the time step.
     ///
     /// # Examples
     ///
@@ -869,7 +882,7 @@ impl Solver {
         self.time_s
     }
 
-    /// Advances the run by the settings' time step and the time the last step missed.
+    /// Takes one step, which is to cover the settings' time step and the time the last step missed.
     ///
     /// Newton minimises the incremental potential, starting from the inertial prediction, or from
     /// the share of the move to it that the swept check allows. Each iteration is a preconditioned
@@ -884,11 +897,13 @@ impl Solver {
     /// Newton direction is below 0.024 m/s times the time step in Normal and below 1e-5 metres in
     /// the other settings.
     ///
-    /// A step that converges covers its whole time. One that ends sooner covers the share its
-    /// shortened moves add up to, and the time advances by that share; the next step also covers what is
-    /// missed, up to one time step, and time missed beyond that is dropped. A step in which no move
-    /// was possible leaves the cloth at rest for its whole time. Velocity is then (x - xn) over the
-    /// time covered.
+    /// A step covers its whole time when the swept check allows the whole move to the prediction,
+    /// when its last Newton direction is within the stop tolerance above, or when no move was
+    /// possible, which leaves the cloth at rest. Otherwise it covers
+    /// 1 - (1 - p)(1 - a1)(1 - a2)..., where p is the share of the move to the prediction that the
+    /// swept check allows and a1, a2, ... are the shares of the Newton moves. The time advances by
+    /// what the step covers, and velocity is (x - xn) over it. The next step also covers what is
+    /// missed, up to one time step, and time missed beyond that is dropped.
     ///
     /// # Examples
     ///
