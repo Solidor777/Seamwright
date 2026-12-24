@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Scenes where cloth meets cloth.
 //! Cloth over cloth: whether the pair search finds pairs where cloth lies near cloth and none where
 //! it does not, the barrier holding one piece above another, the swept check cutting Newton moves
 //! short and the steps that run on while it does, and the barrier stiffness next to a pin to cloth.

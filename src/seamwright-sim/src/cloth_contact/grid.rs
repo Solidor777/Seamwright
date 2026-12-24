@@ -22,7 +22,7 @@ impl Aabb {
     /// The smallest box that holds `points`, grown by `margin_m` metres on every side. No points,
     /// or a point that is not finite, gives a box that is not finite.
     pub(crate) fn around(points: &[DVec3], margin_m: f64) -> Aabb {
-        if points.is_empty() || points.iter().any(|p| !p.is_finite()) {
+        if points.iter().any(|p| !p.is_finite()) {
             return Aabb {
                 min: DVec3::NAN,
                 max: DVec3::NAN,
@@ -154,16 +154,14 @@ impl BoxGrid {
             }
             return;
         }
-        let mask = self.starts.len().saturating_sub(2);
+        let mask = self.starts.len() - 2;
         for x in lo[0]..=hi[0] {
             for y in lo[1]..=hi[1] {
                 for z in lo[2]..=hi[2] {
                     let cell = [x, y, z];
                     let b = bucket(cell, mask);
                     for &(at, i) in &self.entries[self.starts[b]..self.starts[b + 1]] {
-                        let Some(found) = boxes.get(i as usize) else {
-                            continue;
-                        };
+                        let found = &boxes[i as usize];
                         if at != cell || !found.overlaps(query) {
                             continue;
                         }

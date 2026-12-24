@@ -28,11 +28,6 @@ use super::distance::{
 #[cfg(test)]
 mod tests;
 
-/// The position of vertex `index`, or none when `x` has no such vertex.
-fn at(x: &[DVec3], index: u32) -> Option<DVec3> {
-    x.get(index as usize).copied()
-}
-
 /// Whether every coefficient lies strictly between 0 and 1. A coefficient that is not a number
 /// fails.
 fn strictly_inside(coefficients: &[f64]) -> bool {
@@ -60,8 +55,8 @@ pub(crate) fn point_face(
     if face.contains(&vertex) {
         return None;
     }
-    let p = at(x, vertex)?;
-    let [t0, t1, t2] = [at(x, face[0])?, at(x, face[1])?, at(x, face[2])?];
+    let p = x[vertex as usize];
+    let [t0, t1, t2] = face.map(|i| x[i as usize]);
     let c = point_triangle_distance_coeff(p, t0, t1, t2);
     if !strictly_inside(&c.to_array()) {
         return None;
@@ -98,8 +93,8 @@ pub(crate) fn point_edge(
     if edge.contains(&vertex) {
         return None;
     }
-    let p = at(x, vertex)?;
-    let [t0, t1] = [at(x, edge[0])?, at(x, edge[1])?];
+    let p = x[vertex as usize];
+    let [t0, t1] = edge.map(|i| x[i as usize]);
     let c = point_edge_distance_coeff(p, t0, t1);
     if !strictly_inside(&c.to_array()) {
         return None;
@@ -111,7 +106,7 @@ pub(crate) fn point_edge(
     let (count, connected) = if edge_faces.is_empty() {
         (1, false)
     } else {
-        face_count(vertex, p, edge_faces, faces, x)?
+        face_count(vertex, p, edge_faces, faces, x)
     };
     if count == 0 {
         return None;
@@ -127,29 +122,30 @@ pub(crate) fn point_edge(
 
 /// How many of the triangles `face_ids` (indices into `faces`) the point `p` of vertex `vertex`
 /// counts: a triangle that holds the vertex, or whose closest point to `p` is on its boundary; and
-/// whether any of them holds the vertex. None when a position is missing.
+/// whether any of them holds the vertex.
 fn face_count(
     vertex: u32,
     p: DVec3,
     face_ids: &[u32],
     faces: &[[u32; 3]],
     x: &[DVec3],
-) -> Option<(u32, bool)> {
+) -> (u32, bool) {
     let mut count = 0;
     let mut connected = false;
     for &id in face_ids {
-        let f = *faces.get(id as usize)?;
+        let f = faces[id as usize];
         if f.contains(&vertex) {
             count += 1;
             connected = true;
         } else {
-            let c = point_triangle_distance_coeff(p, at(x, f[0])?, at(x, f[1])?, at(x, f[2])?);
+            let [t0, t1, t2] = f.map(|i| x[i as usize]);
+            let c = point_triangle_distance_coeff(p, t0, t1, t2);
             if !strictly_inside(&c.to_array()) {
                 count += 1;
             }
         }
     }
-    Some((count, connected))
+    (count, connected)
 }
 
 /// The mesh elements around the second vertex of a point and point pair.
@@ -177,8 +173,8 @@ pub(crate) fn point_point(
     offset_m: f64,
     ghat_m: f64,
 ) -> Option<ContactPair> {
-    let p = at(x, vertex)?;
-    let gap = p - at(x, other)?;
+    let p = x[vertex as usize];
+    let gap = p - x[other as usize];
     if !within_barrier(gap, offset_m, ghat_m) {
         return None;
     }
@@ -188,19 +184,19 @@ pub(crate) fn point_point(
         let mut count = 0;
         let mut connected = false;
         for &id in around.edges {
-            let f = *around.all_edges.get(id as usize)?;
+            let f = around.all_edges[id as usize];
             if f.contains(&vertex) {
                 count += 1;
                 connected = true;
             } else {
-                let c = point_edge_distance_coeff(p, at(x, f[0])?, at(x, f[1])?);
+                let c = point_edge_distance_coeff(p, x[f[0] as usize], x[f[1] as usize]);
                 if !strictly_inside(&c.to_array()) {
                     count += 1;
                 }
             }
         }
         if !around.faces.is_empty() {
-            let (faces, held) = face_count(vertex, p, around.faces, around.all_faces, x)?;
+            let (faces, held) = face_count(vertex, p, around.faces, around.all_faces, x);
             count += faces;
             connected |= held;
         }
@@ -236,8 +232,8 @@ pub(crate) fn edge_edge(
     if edge_has_shared_vert(edge, other) {
         return None;
     }
-    let [p0, p1] = [at(x, edge[0])?, at(x, edge[1])?];
-    let [q0, q1] = [at(x, other[0])?, at(x, other[1])?];
+    let [p0, p1] = edge.map(|i| x[i as usize]);
+    let [q0, q1] = other.map(|i| x[i as usize]);
     let c = edge_edge_distance_coeff(p0, p1, q0, q1);
     if !strictly_inside(&c.to_array()) {
         return None;

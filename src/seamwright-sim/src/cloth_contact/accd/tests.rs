@@ -99,21 +99,3 @@ fn a_pair_with_no_relative_motion_returns_the_look_ahead() {
     );
     assert_eq!(t, 1.25);
 }
-
-#[test]
-fn non_finite_input_returns_zero() {
-    // Pass: a NaN in the move of the point, and a NaN in the move of an edge, each give 0.0.
-    let p0 = dvec3(0.0, 0.01, 0.0);
-    let p1 = dvec3(0.0, f64::NAN, 0.0);
-    assert_eq!(
-        point_triangle_ccd([p0, p1], TRIANGLE, TRIANGLE, OFFSET_M, &params()),
-        0.0
-    );
-    let (a0, a1) = (dvec3(-0.05, 0.0, 0.0), dvec3(0.05, 0.0, 0.0));
-    let (b0, b1) = (dvec3(0.0, 0.005, -0.05), dvec3(0.0, 0.005, 0.05));
-    let bad = dvec3(0.0, f64::NAN, 0.05);
-    assert_eq!(
-        edge_edge_ccd([a0, a1, b0, b1], [a0, a1, b0, bad], OFFSET_M, &params()),
-        0.0
-    );
-}

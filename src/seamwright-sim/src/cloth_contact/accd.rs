@@ -124,7 +124,8 @@ pub(super) fn point_triangle_squared_dist(x: &[DVec3; 4]) -> f64 {
 
 /// The time of impact, in units of the move, of four vertices moving from `x0` to `x1`
 /// (metres) under the squared distance `square_dist`: `line_search_max_t` when they do not
-/// move relative to each other, 0.0 when an input is not finite.
+/// move relative to each other. The positions and `offset` are finite: the swept check of the
+/// mesh allows no move otherwise.
 fn ccd4(
     x0: [DVec3; 4],
     x1: [DVec3; 4],
@@ -132,9 +133,6 @@ fn ccd4(
     offset: f64,
     param: &CcdParams,
 ) -> f64 {
-    if !(x0.iter().chain(&x1).all(|p| p.is_finite()) && offset.is_finite()) {
-        return 0.0;
-    }
     let mut x = x0;
     let mut dx = [x1[0] - x0[0], x1[1] - x0[1], x1[2] - x0[2], x1[3] - x0[3]];
     centerize(&mut x);
@@ -150,7 +148,7 @@ fn ccd4(
 /// The time of impact, in units of the move, of the point moving from `p[0]` to `p[1]` against
 /// the triangle moving from the corners `t0` to the corners `t1` (metres): the first time, at most
 /// `line_search_max_t`, at which their distance falls to `offset_m` (metres) plus the reduction.
-/// 0.0 when an input is not finite or the time is not above 0. The positions, read in order, are
+/// 0.0 when the time is not above 0. The inputs are finite. The positions, read in order, are
 /// the reference's arguments p0, p1, t00, t01, t02, t10, t11, t12.
 pub(crate) fn point_triangle_ccd(
     p: [DVec3; 2],
@@ -171,7 +169,7 @@ pub(crate) fn point_triangle_ccd(
 /// The time of impact, in units of the move, of two edges moving from `x0` (the first edge's
 /// ends, then the second's) to `x1` (in the same order), metres: the first time, at most
 /// `line_search_max_t`, at which their distance falls to `offset_m` (metres) plus the reduction.
-/// 0.0 when an input is not finite or the time is not above 0. The positions, read in order, are
+/// 0.0 when the time is not above 0. The inputs are finite. The positions, read in order, are
 /// the reference's arguments ea00, ea01, eb00, eb01, ea10, ea11, eb10, eb11.
 pub(crate) fn edge_edge_ccd(
     x0: [DVec3; 4],

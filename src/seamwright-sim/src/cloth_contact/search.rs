@@ -36,25 +36,24 @@ use super::{
 mod tests;
 
 /// The box of the element with the given `vertices` (at most 3), grown by `margin_m` metres; a box
-/// that is not finite when a vertex has no position or a position is not finite.
+/// that is not finite when a position is not finite.
 fn element_box(x: &[DVec3], vertices: &[u32], margin_m: f64) -> Aabb {
-    let mut points = [DVec3::NAN; 3];
+    let mut points = [DVec3::ZERO; 3];
     for (point, &v) in points.iter_mut().zip(vertices) {
-        *point = x.get(v as usize).copied().unwrap_or(DVec3::NAN);
+        *point = x[v as usize];
     }
-    Aabb::around(&points[..vertices.len().min(3)], margin_m)
+    Aabb::around(&points[..vertices.len()], margin_m)
 }
 
 /// The box of the element with the given `vertices` (at most 3) over its positions at `x` and at
-/// `y`, grown by `margin_m` metres; a box that is not finite when a vertex has no position in
-/// either.
+/// `y`, grown by `margin_m` metres; a box that is not finite when a position is not finite.
 fn swept_box(x: &[DVec3], y: &[DVec3], vertices: &[u32], margin_m: f64) -> Aabb {
-    let mut points = [DVec3::NAN; 6];
+    let mut points = [DVec3::ZERO; 6];
     for (pair, &v) in points.as_chunks_mut::<2>().0.iter_mut().zip(vertices) {
-        pair[0] = x.get(v as usize).copied().unwrap_or(DVec3::NAN);
-        pair[1] = y.get(v as usize).copied().unwrap_or(DVec3::NAN);
+        pair[0] = x[v as usize];
+        pair[1] = y[v as usize];
     }
-    Aabb::around(&points[..2 * vertices.len().min(3)], margin_m)
+    Aabb::around(&points[..2 * vertices.len()], margin_m)
 }
 
 /// The elements one task takes of a loop over a candidate set, and of the loop that builds one,
@@ -121,12 +120,10 @@ impl Rows {
         self.ends.push(self.items.len());
     }
 
-    /// The list at `index`; empty past the last list.
+    /// The list at `index`.
     fn row(&self, index: usize) -> &[u32] {
-        let start = index.checked_sub(1).and_then(|i| self.ends.get(i));
-        let start = start.copied().unwrap_or(0);
-        let end = self.ends.get(index).copied().unwrap_or(start);
-        &self.items[start..end]
+        let start = index.checked_sub(1).map_or(0, |i| self.ends[i]);
+        &self.items[start..self.ends[index]]
     }
 
     /// The lists of `parts`, in order.
@@ -176,13 +173,12 @@ impl Candidates {
             DVec3::ZERO
         };
         let inside = |boxes: &[Aabb], reach: &[Aabb]| {
-            boxes.len() == reach.len()
-                && boxes.iter().zip(reach).all(|(b, r)| {
-                    !b.is_finite()
-                        || (r.is_finite()
-                            && (b.min - shift).cmpge(r.min + COVER_GUARD_M).all()
-                            && (b.max - shift).cmple(r.max - COVER_GUARD_M).all())
-                })
+            boxes.iter().zip(reach).all(|(b, r)| {
+                !b.is_finite()
+                    || (r.is_finite()
+                        && (b.min - shift).cmpge(r.min + COVER_GUARD_M).all()
+                        && (b.max - shift).cmple(r.max - COVER_GUARD_M).all())
+            })
         };
         inside(&boxes.vertices, &self.reach.vertices)
             && inside(&boxes.edges, &self.reach.edges)
@@ -362,9 +358,8 @@ impl ClothContact {
                 Some(margin_m)
             }
         };
-        // A finite swept box means every vertex of the element has a position in `x`, `ahead`
-        // and `next`, so the indexing below cannot go out of range. A task gives the smallest
-        // time of impact of its pairs, or none when a pair lies within `closest_m`.
+        // A task gives the smallest time of impact of its pairs, or none when a pair lies within
+        // `closest_m`.
         let sweep = |set: &Candidates| {
             let from_vertices = in_tasks(x.len(), ELEMENTS_PER_TASK, |vertices| {
                 let mut toi = LOOK_AHEAD;
@@ -443,7 +438,6 @@ impl ClothContact {
             }
         };
         let mut candidates = Vec::new();
-        // A finite box means every vertex of the element has a position in `x`.
         for (v, query) in vertex_boxes.iter().enumerate() {
             triangle_grid.overlapping(query, &triangle_boxes, &mut candidates);
             for &t in &candidates {
@@ -522,7 +516,6 @@ impl ClothContact {
         let margin_m = self.reach_m() / 2.0;
         let (offset_m, width_m) = (self.closest_m(), self.barrier_width_m());
         let boxes = self.boxes(x.len(), |element| element_box(x, element, margin_m));
-        let none: &[u32] = &[];
         let search = |set: &Candidates| {
             let from_vertices = in_tasks(x.len(), ELEMENTS_PER_TASK, |vertices| {
                 let mut pairs = Vec::new();
@@ -551,8 +544,8 @@ impl ClothContact {
                     for &u in set.vertex_vertices.row(i) {
                         if query.overlaps(&boxes.vertices[u as usize]) {
                             let around = Around {
-                                edges: self.vertex_edges.get(u as usize).map_or(none, |l| l),
-                                faces: self.vertex_triangles.get(u as usize).map_or(none, |l| l),
+                                edges: &self.vertex_edges[u as usize],
+                                faces: &self.vertex_triangles[u as usize],
                                 all_edges: &self.edges,
                                 all_faces: &self.triangles,
                             };

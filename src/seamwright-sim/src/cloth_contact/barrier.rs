@@ -38,7 +38,7 @@ pub(crate) fn compute_stiffness(
         return 0.0;
     }
     let squared = gap * gap;
-    let count = vertices.len().min(weights.len());
+    let count = vertices.len();
     let w = |k: usize| weights[k] * e;
     let mut form = 0.0;
     let mut norm_squared = 0.0;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! A scene with no cloth near other cloth steps to the positions it reached before cloth contact.
+//! A sheet with no cloth near other cloth steps to the listed positions.
 
 use glam::{DVec2, DVec3, dvec2, dvec3};
 
@@ -67,7 +67,7 @@ fn probed_positions(settings: SolverSettings) -> Vec<DVec3> {
 }
 
 #[test]
-fn a_scene_with_no_cloth_near_cloth_steps_as_before() {
+fn a_sheet_with_no_cloth_near_cloth_reaches_the_listed_positions() {
     // Pass: each listed vertex lies within 1e-6 mm of its listed position on every axis after 240
     // steps. The sheet hangs flat from its whole top edge, so no cloth comes within the collision
     // thickness of other cloth and cloth contact adds nothing. The tolerance allows for a different

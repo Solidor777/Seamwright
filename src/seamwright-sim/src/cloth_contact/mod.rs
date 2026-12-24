@@ -173,8 +173,7 @@ pub(crate) struct ClothContact {
 
 impl ClothContact {
     /// The contact data for the given elements, with the collision thickness `thickness_m`
-    /// (metres) as the reach. The barrier starts at half the thickness. An index past the vertex
-    /// count is left out of the neighbour lists.
+    /// (metres) as the reach. The barrier starts at half the thickness.
     pub(crate) fn new(
         triangles: Vec<[u32; 3]>,
         edges: Vec<[u32; 2]>,
@@ -186,25 +185,18 @@ impl ClothContact {
         let mut vertex_triangles = vec![Vec::new(); rest.len()];
         for (e, edge) in edges.iter().enumerate() {
             for v in *edge {
-                if let Some(list) = vertex_edges.get_mut(v as usize) {
-                    list.push(e as u32);
-                }
+                vertex_edges[v as usize].push(e as u32);
             }
         }
         for (t, triangle) in triangles.iter().enumerate() {
             for v in *triangle {
-                if let Some(list) = vertex_triangles.get_mut(v as usize) {
-                    list.push(t as u32);
-                }
+                vertex_triangles[v as usize].push(t as u32);
             }
         }
         let edge_triangles = edges
             .iter()
             .map(|edge| {
-                let Some(first) = vertex_triangles.get(edge[0] as usize) else {
-                    return Vec::new();
-                };
-                first
+                vertex_triangles[edge[0] as usize]
                     .iter()
                     .copied()
                     .filter(|&t| triangles[t as usize].contains(&edge[1]))
@@ -249,9 +241,9 @@ impl ClothContact {
 
     /// Whether the two elements, each given by its 1, 2 or 3 vertices, may never touch: they share
     /// a vertex, a vertex of one is linked with a vertex of the other, or every vertex of both is
-    /// in one piece and the two elements lie closer than `reach_m` in the flat pattern. A pair of
-    /// kinds the search does not form (an edge or a triangle against a triangle) is excluded by a
-    /// shared or linked vertex only.
+    /// in one piece and the two elements lie closer than `reach_m` in the flat pattern. An edge
+    /// against a triangle, which the start scan forms, is excluded by a shared or linked vertex
+    /// only.
     pub(crate) fn excluded(&self, a: &[u32], b: &[u32]) -> bool {
         if a.iter().any(|v| b.contains(v)) {
             return true;
@@ -262,15 +254,11 @@ impl ClothContact {
         }) {
             return true;
         }
-        let Some(&first) = a.first() else {
-            return false;
-        };
-        let piece = self.piece_of.get(first as usize);
-        if piece.is_none()
-            || !a
-                .iter()
-                .chain(b)
-                .all(|&v| self.piece_of.get(v as usize) == piece)
+        let piece = self.piece_of[a[0] as usize];
+        if !a
+            .iter()
+            .chain(b)
+            .all(|&v| self.piece_of[v as usize] == piece)
         {
             return false;
         }
@@ -278,24 +266,24 @@ impl ClothContact {
             .is_some_and(|distance| distance < self.reach_m)
     }
 
-    /// The distance between the elements `a` and `b` in the flat pattern, metres; none when a
-    /// vertex has no rest position or the kinds are not one the search forms.
+    /// The distance between the elements `a` and `b` in the flat pattern, metres; none for an edge
+    /// against a triangle, whose pattern distance excludes nothing.
     fn pattern_distance_m(&self, a: &[u32], b: &[u32]) -> Option<f64> {
         let (a, b) = if a.len() <= b.len() { (a, b) } else { (b, a) };
-        let at = |v: u32| self.rest.get(v as usize).copied();
+        let at = |v: u32| self.rest[v as usize];
         match (a, b) {
-            (&[p], &[q]) => Some(at(p)?.distance(at(q)?)),
+            (&[p], &[q]) => Some(at(p).distance(at(q))),
             (&[p], &[e0, e1]) => {
-                let (p, e0, e1) = (at(p)?, at(e0)?, at(e1)?);
+                let (p, e0, e1) = (at(p), at(e0), at(e1));
                 let c = point_edge_distance_coeff_unclassified(p, e0, e1);
                 Some(p.distance(e0 * c.x + e1 * c.y))
             }
             (&[p], &[t0, t1, t2]) => {
-                let (p, t0, t1, t2) = (at(p)?, at(t0)?, at(t1)?, at(t2)?);
+                let (p, t0, t1, t2) = (at(p), at(t0), at(t1), at(t2));
                 Some(point_triangle_squared_dist(&[p, t0, t1, t2]).sqrt())
             }
             (&[a0, a1], &[b0, b1]) => {
-                let (a0, a1, b0, b1) = (at(a0)?, at(a1)?, at(b0)?, at(b1)?);
+                let (a0, a1, b0, b1) = (at(a0), at(a1), at(b0), at(b1));
                 Some(edge_edge_squared_dist(&[a0, a1, b0, b1]).sqrt())
             }
             _ => None,
