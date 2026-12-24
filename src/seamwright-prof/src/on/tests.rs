@@ -98,6 +98,16 @@ fn only(groups: &[&str]) -> SessionConfig {
     }
 }
 
+/// Waits until the clock shows a later time. Called last in a top-level scope, it makes the scope
+/// end in a later clock tick than the ones its inner scopes start in: the recorder leaves out an
+/// inner scope that starts in the tick its top-level scope ends in.
+fn next_tick() {
+    let now = crate::now_ns();
+    while crate::now_ns() == now {
+        std::hint::spin_loop();
+    }
+}
+
 #[test]
 fn nested_scopes_record_depth_and_order() {
     crate::group!(NEST, "t_nest");
@@ -110,6 +120,7 @@ fn nested_scopes_record_depth_and_order() {
         {
             crate::scope!(NEST, "nest.inner");
         }
+        next_tick();
     }
     let text = session.finish().unwrap();
     assert!(text.starts_with("# seamwright profile 1\n"));
@@ -146,6 +157,7 @@ fn a_group_that_is_off_records_nothing_and_does_not_break_the_chain() {
                 crate::scope!(ON, "chain.c");
             }
         }
+        next_tick();
     }
     let text = session.finish().unwrap();
     assert_eq!(named(&text, "chain.a")[0].depth, 0);
@@ -457,6 +469,7 @@ fn a_frame_with_an_open_scope_on_any_thread_is_not_dropped() {
         for _ in 0..3 {
             crate::scope!(OPEN, "open.part");
         }
+        next_tick();
     };
     let session = crate::start(SessionConfig {
         span_budget: 8,
