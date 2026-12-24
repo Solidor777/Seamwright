@@ -363,8 +363,10 @@ impl CardDevice {
             .poll(wgpu::PollType::wait_indefinitely())
             .map_err(|error| CardError::Failed(error.to_string()))?;
         self.healthy()?;
+        // Another thread's poll of this device can take the callback and still be running it when
+        // this poll returns, so the answer is waited for.
         receive
-            .try_recv()
+            .recv()
             .map_err(|error| CardError::Failed(error.to_string()))?
             .map_err(|error| CardError::Failed(error.to_string()))?;
         let words = from
