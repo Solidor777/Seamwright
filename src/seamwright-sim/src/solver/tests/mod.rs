@@ -9,6 +9,7 @@ mod elements;
 mod floor;
 mod hanging;
 mod layers;
+mod linear_solve;
 mod normal;
 mod parallel;
 mod pins;
@@ -198,6 +199,16 @@ pub(super) fn horizontal_square_with(
     side_mm: f64,
     height_mm: f64,
 ) -> (PieceMesh, Solver) {
+    let (mesh, scene) = horizontal_square_scene(solids, side_mm, height_mm);
+    (mesh, Solver::with_settings(scene, settings))
+}
+
+/// The mesh and the scene of `horizontal_square_over`.
+pub(super) fn horizontal_square_scene(
+    solids: Vec<Solid>,
+    side_mm: f64,
+    height_mm: f64,
+) -> (PieceMesh, SimScene) {
     let mesh = rectangle(side_mm, side_mm, 20.0);
     let half = side_mm / 2.0;
     let piece = piece(
@@ -205,15 +216,12 @@ pub(super) fn horizontal_square_with(
         |p| dvec3(p.x - half, height_mm, -(p.y - half)),
         |_| false,
     );
-    let solver = Solver::with_settings(
-        SimScene {
-            pieces: vec![piece],
-            solids,
-            fabric: COTTON,
-        },
-        settings,
-    );
-    (mesh, solver)
+    let scene = SimScene {
+        pieces: vec![piece],
+        solids,
+        fabric: COTTON,
+    };
+    (mesh, scene)
 }
 
 /// A cube of side 200 mm standing on the ground, centred on the Y axis.
