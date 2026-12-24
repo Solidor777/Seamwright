@@ -3,7 +3,8 @@
 //! Numerical Algorithms", chapter 12): the residual is taken in 64-bit, the card solves for the
 //! correction to a tenth of it, and the correction is added in 64-bit until the residual meets the
 //! request's tolerance. Each residual also takes the net force off every piece (`BodyMoves`), which
-//! the card's solve does not deflate.
+//! the card's solve does not deflate. The matrix is sent only when a residual does not meet the
+//! tolerance.
 
 use std::sync::Arc;
 
@@ -29,6 +30,16 @@ const MAX_INNER_SOLVES: u32 = 40;
 
 /// The factor by which an inner solve lowers the residual it is given.
 const REDUCTION: f32 = 0.1;
+
+/// The residual norm over the right-hand-side norm that the card's solve of `request` reaches: at
+/// most 1e-4 where a pin joins two cloths, else the request's own.
+pub(crate) fn card_tolerance(request: &SolveRequest<'_>) -> f64 {
+    if request.cloth_pins {
+        request.tolerance.min(1e-4)
+    } else {
+        request.tolerance
+    }
+}
 
 /// The buffers on the card for one row structure.
 struct Kept {
@@ -136,26 +147,28 @@ impl CardCg {
         x: &mut [DVec3],
     ) -> Result<Option<usize>, CardError> {
         let max_iterations = self.max_iterations;
-        let kept = self.send(request)?;
-        let target = request.tolerance * norm(request.rhs);
+        let target = card_tolerance(request) * norm(request.rhs);
         let moves = BodyMoves::new(request.matrix, request.bodies);
         let mut r = vec![DVec3::ZERO; x.len()];
+        // Leaves the residual of `x` in `r`, newtons, and gives its norm.
+        let residual = |x: &mut [DVec3], r: &mut [DVec3]| {
+            seamwright_prof::scope!(SIM, "card.check");
+            request.matrix.multiply(x, r);
+            for (r, b) in r.iter_mut().zip(request.rhs) {
+                *r = *b - *r;
+            }
+            moves.correct(x, r);
+            norm(r)
+        };
+        let mut size = residual(x, &mut r);
+        if size <= target {
+            return Ok(Some(0));
+        }
+        let kept = self.send(request)?;
         let mut previous = f64::INFINITY;
         let mut iterations = 0;
         let mut inner_solves = 0;
         loop {
-            let size = {
-                seamwright_prof::scope!(SIM, "card.check");
-                request.matrix.multiply(x, &mut r);
-                for (r, b) in r.iter_mut().zip(request.rhs) {
-                    *r = *b - *r;
-                }
-                moves.correct(x, &mut r);
-                norm(&r)
-            };
-            if size <= target {
-                return Ok(Some(iterations as usize));
-            }
             if !x.iter().all(|v| v.is_finite())
                 || size >= previous
                 || iterations >= max_iterations
@@ -182,6 +195,10 @@ impl CardCg {
             inner_solves += 1;
             for (x, step) in x.iter_mut().zip(inner.x.as_chunks::<3>().0) {
                 *x += size * DVec3::new(step[0].into(), step[1].into(), step[2].into());
+            }
+            size = residual(x, &mut r);
+            if size <= target {
+                return Ok(Some(iterations as usize));
             }
         }
     }
@@ -213,5 +230,9 @@ impl LinearSolver for CardCg {
         }
         x.fill(DVec3::ZERO);
         self.processor.solve(request, x)
+    }
+
+    fn fallback(&self) -> Option<Message> {
+        self.failure.clone()
     }
 }

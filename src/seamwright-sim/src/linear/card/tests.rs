@@ -5,28 +5,30 @@ use std::sync::{Arc, OnceLock};
 
 use super::device::{CardDevice, CardError, InnerEnd, InnerSolve, block_on};
 
-/// The device every test shares, opened once per process: on a hardware adapter, else on the
-/// software adapter.
+/// A new device: on a hardware adapter, else on the software adapter.
+pub(crate) fn open_device() -> CardDevice {
+    let instance = wgpu::Instance::default();
+    for force_fallback_adapter in [false, true] {
+        let options = wgpu::RequestAdapterOptions {
+            force_fallback_adapter,
+            ..wgpu::RequestAdapterOptions::default()
+        };
+        let Ok(adapter) = block_on(instance.request_adapter(&options)) else {
+            continue;
+        };
+        if let Ok(device) = CardDevice::open(&adapter) {
+            let info = adapter.get_info();
+            eprintln!("card tests on {} ({:?})", info.name, info.backend);
+            return device;
+        }
+    }
+    panic!("no GPU adapter; on Linux install the Mesa software Vulkan driver");
+}
+
+/// The device the tests of the inner solve share, opened once per process.
 fn device() -> Arc<CardDevice> {
     static DEVICE: OnceLock<Arc<CardDevice>> = OnceLock::new();
-    Arc::clone(DEVICE.get_or_init(|| {
-        let instance = wgpu::Instance::default();
-        for force_fallback_adapter in [false, true] {
-            let options = wgpu::RequestAdapterOptions {
-                force_fallback_adapter,
-                ..wgpu::RequestAdapterOptions::default()
-            };
-            let Ok(adapter) = block_on(instance.request_adapter(&options)) else {
-                continue;
-            };
-            if let Ok(device) = CardDevice::open(&adapter) {
-                let info = adapter.get_info();
-                eprintln!("card tests on {} ({:?})", info.name, info.backend);
-                return Arc::new(device);
-            }
-        }
-        panic!("no GPU adapter; on Linux install the Mesa software Vulkan driver");
-    }))
+    Arc::clone(DEVICE.get_or_init(|| Arc::new(open_device())))
 }
 
 /// The rows of a chain of vertices.

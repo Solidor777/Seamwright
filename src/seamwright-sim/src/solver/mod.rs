@@ -42,7 +42,7 @@ use std::sync::Arc;
 
 use glam::{DMat3, DVec2, DVec3};
 use rayon::prelude::*;
-use seamwright_doc::ObjectId;
+use seamwright_doc::{Message, ObjectId};
 use seamwright_geom::Solid;
 
 use crate::cloth_contact::barrier::compute_stiffness;
@@ -737,6 +737,11 @@ impl Solver {
         }
     }
 
+    /// Why the linear solves went on with the processor's method, once they have.
+    pub(crate) fn linear_fallback(&self) -> Option<Message> {
+        self.linear.fallback()
+    }
+
     /// The settings this solver steps with.
     ///
     /// # Examples
@@ -1027,6 +1032,7 @@ impl Solver {
                 bodies: &self.ranges,
                 tolerance: self.settings.cg_tolerance,
                 max_iterations: self.settings.cg_max_iterations,
+                cloth_pins: holds_pull,
             };
             let report = self.linear.solve(&request, &mut dx);
             if !report.converged {

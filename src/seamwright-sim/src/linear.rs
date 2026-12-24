@@ -556,7 +556,6 @@ pub(crate) fn pcg(
     }
 }
 
-#[cfg(test)]
 pub(crate) mod card;
 #[cfg(test)]
 mod tests;

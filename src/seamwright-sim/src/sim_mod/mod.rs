@@ -23,6 +23,7 @@ use seamwright_doc::{
 use crate::SimMode;
 use crate::control::{SimControl, simulate_def};
 use crate::flat_positions;
+use crate::linear::card::{MSG_CARD_FAILED, MSG_NO_CARD};
 use crate::mesh::PieceMesh;
 use crate::rule::{cloths_of, keep_cloth_in_step, placement_of};
 
@@ -246,6 +247,14 @@ pub(crate) fn register_document(registrar: &mut Registrar<'_>) -> Result<(), Reg
     registrar.message(MessageDef::new(
         qn(MSG_NOT_A_PIECE),
         "The pin must be on a piece.",
+    ))?;
+    registrar.message(MessageDef::new(
+        qn(MSG_NO_CARD),
+        "No graphics card was found.",
+    ))?;
+    registrar.message(MessageDef::new(
+        qn(MSG_CARD_FAILED),
+        "The graphics card failed: {detail}.",
     ))
 }
 

@@ -29,8 +29,8 @@ mod fixtures;
 
 pub use cloth::{FlatMeshes, PieceCloth, flat_positions, piece_cloths};
 pub use cloth_solver::{
-    ClothSolver, ClothSolverDef, ClothSolverRegistry, MachineTest, PickedSolver, SOLVER_PROCESSOR,
-    SolverChoice,
+    ClothSolver, ClothSolverDef, ClothSolverRegistry, MachineTest, PickedSolver,
+    SOLVER_GRAPHICS_CARD, SOLVER_PROCESSOR, SolverChoice,
 };
 pub use control::{CMD_SIMULATE, SimControl};
 pub use fabric::{COTTON, Fabric};
