@@ -13,7 +13,7 @@ use seamwright_cmd::builtin::{
 use seamwright_cmd::{CheckKind, CommandId, DocumentHandle, Session};
 use seamwright_doc::cloth::{ClothKinds, ClothView};
 use seamwright_doc::pattern::{PatternGeometry, PieceView};
-use seamwright_doc::{GestureId, KindId, ObjectId, ParamName, ParamValues, Value};
+use seamwright_doc::{GestureId, KindId, ObjectId, ParamName, ParamValues, QualifiedName, Value};
 
 use super::CMD_SIMULATE;
 use crate::fixtures::{
@@ -22,7 +22,8 @@ use crate::fixtures::{
 };
 use crate::sim_mod::MSG_NO_PIECE;
 use crate::{
-    FlatMeshes, SimControl, SimMode, Solver, flat_positions, piece_cloths, pin_places, sim_scene,
+    FlatMeshes, SOLVER_PROCESSOR, SimControl, SimMode, Solver, SolverChoice, flat_positions,
+    piece_cloths, pin_places, sim_scene,
 };
 
 /// The longest a test waits for the worker, seconds.
@@ -333,6 +334,15 @@ fn timed_undo_while_running_returns_the_cloth_and_turns_simulate_off() {
     let stored = cloths(&s.session);
     assert_eq!(stored.len(), 1);
     assert_ne!(stored[0].1.positions, flat(&s.session, s.piece));
+}
+
+#[test]
+fn a_new_control_chooses_the_solver_by_itself() {
+    let control = SimControl::new();
+    assert_eq!(control.solver_choice(), SolverChoice::Automatic);
+    let processor = SolverChoice::Solver(QualifiedName::parse(SOLVER_PROCESSOR).unwrap());
+    control.set_solver_choice(processor.clone());
+    assert_eq!(control.solver_choice(), processor);
 }
 
 #[test]

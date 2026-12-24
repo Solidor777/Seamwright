@@ -20,11 +20,13 @@ use seamwright_doc::{
     Document, EditError, Editor, GestureId, Message, ObjectId, ParamName, Transaction, Value,
 };
 
-use crate::SimMode;
 use crate::mesh::{PieceRings, piece_rings};
 use crate::rule::{flatten, particle_distance_of};
 use crate::sim_mod::{MSG_NO_PIECE, command_id, has_piece, qn};
-use crate::{FlatMeshes, Grab, Snapshot, Worker, piece_cloths, rigid_motion, sim_scene};
+use crate::{
+    ClothSolverRegistry, FlatMeshes, Grab, SimMode, Snapshot, SolverChoice, Worker, piece_cloths,
+    rigid_motion, sim_scene,
+};
 
 #[cfg(test)]
 mod tests;
@@ -68,6 +70,10 @@ struct State {
     runs: HashMap<DocumentHandle, Run>,
     /// The mode every worker starts with. It is never written to a document.
     mode: SimMode,
+    /// The solvers a run can step with.
+    solvers: Arc<ClothSolverRegistry>,
+    /// The solver asked for. It is never written to a document.
+    choice: SolverChoice,
 }
 
 /// The cloth runs of a session's documents.
@@ -185,6 +191,64 @@ impl SimControl {
     /// ```
     pub fn new() -> SimControl {
         SimControl::default()
+    }
+
+    /// An empty control whose runs pick from `solvers`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_sim::{ClothSolverRegistry, SimControl};
+    ///
+    /// let _control = SimControl::with_solvers(ClothSolverRegistry::builtin());
+    /// ```
+    pub fn with_solvers(solvers: ClothSolverRegistry) -> SimControl {
+        let control = SimControl::new();
+        control.lock().solvers = Arc::new(solvers);
+        control
+    }
+
+    /// The solvers a run can step with; the built-in ones for a new control.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_sim::SimControl;
+    ///
+    /// assert_eq!(SimControl::new().solvers().solvers().count(), 1);
+    /// ```
+    pub fn solvers(&self) -> Arc<ClothSolverRegistry> {
+        self.lock().solvers.clone()
+    }
+
+    /// The solver asked for; Automatic for a new control.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_sim::{SimControl, SolverChoice};
+    ///
+    /// assert_eq!(SimControl::new().solver_choice(), SolverChoice::Automatic);
+    /// ```
+    pub fn solver_choice(&self) -> SolverChoice {
+        self.lock().choice.clone()
+    }
+
+    /// Sets the solver asked for. It applies to later runs; a running worker keeps its solver.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_doc::QualifiedName;
+    /// use seamwright_sim::{SOLVER_PROCESSOR, SimControl, SolverChoice};
+    ///
+    /// let control = SimControl::new();
+    /// let processor = SolverChoice::Solver(QualifiedName::parse(SOLVER_PROCESSOR).unwrap());
+    /// control.set_solver_choice(processor.clone());
+    /// assert_eq!(control.solver_choice(), processor);
+    /// ```
+    pub fn set_solver_choice(&self, choice: SolverChoice) {
+        self.lock().choice = choice;
     }
 
     /// Locks the runs.
