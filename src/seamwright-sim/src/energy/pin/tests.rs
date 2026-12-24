@@ -208,11 +208,13 @@ fn with_equal_strengths_the_forces_on_the_vertices_sum_to_zero_and_so_do_their_m
 
 #[test]
 fn the_cloth_pull_matrix_is_the_derivative_of_the_gradient_when_the_gap_is_linear() {
-    // With no offset along the normal and equal strengths the gap is linear in the positions, so
-    // the Gauss-Newton matrix is the exact derivative of the gradient.
+    // With no offset along the normal the gap is linear in the positions, so the Gauss-Newton
+    // matrix and the matrices of the two excess springs are the exact derivative of the gradient,
+    // also with unequal strengths.
     let x = positions();
-    for held in held_spots() {
-        let pull = pull(held, 600.0, 600.0, 0.0);
+    let strengths = [(600.0, 600.0), (700.0, 300.0), (300.0, 700.0)];
+    let cases = held_spots().map(|held| strengths.map(|(h, t)| pull(held, h, t, 0.0)));
+    for pull in cases.into_iter().flatten() {
         let step = step_of(&pull, &x);
         let n = x.len();
         let matrix = dense_matrix(&pull.hessian(&x), n);
@@ -231,9 +233,11 @@ fn the_cloth_pull_matrix_is_the_derivative_of_the_gradient_when_the_gap_is_linea
                 for (other, column) in difference.iter().enumerate() {
                     let analytic = matrix[other][vertex].col(axis);
                     assert!(
-                        (*column - analytic).length() < 1e-5 * 600.0,
-                        "held {:?} blocks ({other}, {vertex}) axis {axis}: {column} vs {analytic}",
-                        pull.held.vertices
+                        (*column - analytic).length() < 1e-5 * pull.held_n_m.min(pull.target_n_m),
+                        "held {:?} strengths {} {} blocks ({other}, {vertex}) axis {axis}: {column} vs {analytic}",
+                        pull.held.vertices,
+                        pull.held_n_m,
+                        pull.target_n_m
                     );
                 }
             }

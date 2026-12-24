@@ -14,8 +14,8 @@ use crate::mesh::PieceMesh;
 use crate::place::locate;
 use crate::settings::SolverSettings;
 use crate::solver::{
-    DAMPING_PER_S, GRAB_STIFFNESS_N_M, GRAVITY_M_S2, Grab, MEMBRANES_PER_TASK, PinGoal, SimPiece,
-    SimPin, SimScene, Solver, StepData, block,
+    DAMPING_PER_S, GRAB_STIFFNESS_N_M, GRAVITY_M_S2, Grab, MEMBRANES_PER_TASK, PinForce, PinGoal,
+    SimPiece, SimPin, SimScene, Solver, StepData, block,
 };
 
 /// A pin of the default strengths from the vertex of `held` nearest the pattern point `at` to the
@@ -172,20 +172,23 @@ fn assemble_oracle(solver: &Solver, x: &[DVec3], data: &StepData) -> (Vec<DVec3>
         }
     }
     for (pin, place) in solver.pins.iter().zip(&data.places) {
-        let Some(pull) = &pin.pull else {
-            for (vertex, share) in pin.spring.gradient(x, *place) {
-                gradient[vertex as usize] += share;
+        match &pin.force {
+            PinForce::Spring(spring) => {
+                for (vertex, share) in spring.gradient(x, *place) {
+                    gradient[vertex as usize] += share;
+                }
+                for (row, column, block) in spring.hessian() {
+                    matrix.add(row, column, block);
+                }
             }
-            for (row, column, block) in pin.spring.hessian() {
-                matrix.add(row, column, block);
+            PinForce::Pull(pull) => {
+                for (vertex, share) in pull.gradient(x, &pull.step(*place, &data.start)) {
+                    gradient[vertex as usize] += share;
+                }
+                for (row, column, block) in pull.hessian(x) {
+                    matrix.add(row, column, block);
+                }
             }
-            continue;
-        };
-        for (vertex, share) in pull.gradient(x, &pull.step(*place, &data.start)) {
-            gradient[vertex as usize] += share;
-        }
-        for (row, column, block) in pull.hessian(x) {
-            matrix.add(row, column, block);
         }
     }
     for (triangle, membrane) in &solver.membranes {

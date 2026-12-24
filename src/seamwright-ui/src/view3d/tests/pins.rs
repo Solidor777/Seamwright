@@ -476,7 +476,7 @@ fn clicking_a_pin_with_the_pin_tool_selects_it() {
 }
 
 /// A pin to cloth is drawn as a marker one cloth thickness off the cloth it pulls to, on the side
-/// of the vertex it holds, joined by a line to that vertex.
+/// of the point it holds, joined by a line to that point.
 #[test]
 fn a_pin_is_drawn_at_its_place_joined_to_its_spot() {
     let mut shell = pin_shell();
@@ -505,7 +505,7 @@ fn a_pin_is_drawn_at_its_place_joined_to_its_spot() {
 }
 
 /// While a pin is started, a line from the held point ends at the point a second click would
-/// pin to: on the plane through the vertex under the pointer over empty space, and on the
+/// pin to: on the plane through the held point over empty space, and on the
 /// surface under the pointer over a sphere.
 #[test]
 fn a_started_pin_draws_a_line_to_the_pointer() {
@@ -570,7 +570,7 @@ fn hanging_shell() -> Shell {
 }
 
 /// A pin added in the middle of a run pulls the held point to its place: within the bound the
-/// run settles with the vertex within `PULL_REACH_MM` of the place, from 190 mm away. The place
+/// run settles with the held point within `PULL_REACH_MM` of the place, from 190 mm away. The place
 /// lies beside the cloth and no farther from the two top pins than the cloth reaches flat, so
 /// nothing has to stretch.
 #[test]

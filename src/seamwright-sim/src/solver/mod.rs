@@ -170,10 +170,26 @@ pub enum PinGoal {
 struct SolverPin {
     /// Where the pin pulls the held point.
     goal: PinGoal,
-    /// The held point, and the spring of the pin to a point goal; a cloth goal reads only the point.
-    spring: PinSpring,
+    /// How the pin pulls: with the held point, which it alone stores.
+    force: PinForce,
+}
+
+/// The force of a pin, by the kind of its goal.
+enum PinForce {
+    /// The spring of a pin to a point goal.
+    Spring(PinSpring),
+    /// The two-sided pull of a pin to a cloth goal.
+    Pull(ClothPull),
+}
+
+impl SolverPin {
     /// The two-sided pull of a pin to a cloth goal; `None` for a point goal.
-    pull: Option<ClothPull>,
+    fn pull(&self) -> Option<&ClothPull> {
+        match &self.force {
+            PinForce::Spring(_) => None,
+            PinForce::Pull(pull) => Some(pull),
+        }
+    }
 }
 
 /// Everything a run needs: the cloth pieces, the placed solids they collide with, and the fabric.
@@ -283,7 +299,10 @@ impl ElementContact {
 /// Sets the side of the target that each pin to cloth among `pins` aims its held point at, from
 /// the positions `x` (metres): chosen afresh when `keep` is false, else kept as `held_side` rules.
 fn choose_sides(pins: &mut [SolverPin], x: &[DVec3], thickness_m: f64, keep: bool) {
-    for pull in pins.iter_mut().filter_map(|pin| pin.pull.as_mut()) {
+    for pin in pins {
+        let PinForce::Pull(pull) = &mut pin.force else {
+            continue;
+        };
         pull.side = held_side(
             pull.held.point(x),
             pull.target.vertices.map(|v| x[v as usize]),
@@ -525,15 +544,18 @@ impl Solver {
                     vertices: pin.corners.map(|corner| shift + corner),
                     weights: pin.weights,
                 };
-                let pull = match pin.goal {
-                    PinGoal::Point(_) => None,
+                let force = match pin.goal {
+                    PinGoal::Point(_) => PinForce::Spring(PinSpring {
+                        held,
+                        strength_n_m: pin.strength_n_m,
+                    }),
                     PinGoal::Cloth {
                         piece: target,
                         corners,
                         weights,
                     } => {
                         let [a, b, c] = corners.map(|corner| (starts[target] as u32) + corner);
-                        Some(ClothPull {
+                        PinForce::Pull(ClothPull {
                             held,
                             target: ClothSpot {
                                 vertices: [a, b, c],
@@ -547,7 +569,7 @@ impl Solver {
                     }
                 };
                 let mut vertices = held.vertices.to_vec();
-                if let Some(pull) = &pull {
+                if let PinForce::Pull(pull) = &force {
                     vertices.extend(pull.target.vertices);
                 }
                 for (i, &a) in vertices.iter().enumerate() {
@@ -555,11 +577,7 @@ impl Solver {
                 }
                 pins.push(SolverPin {
                     goal: pin.goal,
-                    spring: PinSpring {
-                        held,
-                        strength_n_m: pin.strength_n_m,
-                    },
-                    pull,
+                    force,
                 });
             }
             let rest: Vec<DVec2> = piece.rest.iter().map(|p| *p * M_PER_MM).collect();
@@ -632,9 +650,11 @@ impl Solver {
         let pin_slots = pins
             .iter()
             .map(|pin: &SolverPin| {
-                pin.pull
-                    .as_ref()
-                    .map_or_else(|| pin.spring.hessian(), |pull| pull.hessian(&x))
+                let blocks = match &pin.force {
+                    PinForce::Spring(spring) => spring.hessian(),
+                    PinForce::Pull(pull) => pull.hessian(&x),
+                };
+                blocks
                     .into_iter()
                     .map(|(row, column, _)| pattern.slot(row, column))
                     .collect()
@@ -863,7 +883,7 @@ impl Solver {
     pub(crate) fn pin_sides(&self) -> Vec<f64> {
         self.pins
             .iter()
-            .map(|pin| pin.pull.as_ref().map_or(1.0, |pull| pull.side))
+            .map(|pin| pin.pull().map_or(1.0, |pull| pull.side))
             .collect()
     }
 
@@ -946,7 +966,7 @@ impl Solver {
         {
             self.most_pairs = 0;
         }
-        let holds_pull = self.pins.iter().any(|pin| pin.pull.is_some());
+        let holds_pull = self.pins.iter().any(|pin| pin.pull().is_some());
         let newton_limit = if holds_pull {
             PULL_MAX_NEWTON_ITERATIONS
         } else {
@@ -1161,7 +1181,7 @@ impl Solver {
             .map(|pin| {
                 goal_place(
                     &pin.goal,
-                    pin.pull.as_ref().map_or(1.0, |pull| pull.side),
+                    pin.pull().map_or(1.0, |pull| pull.side),
                     M_PER_MM,
                     |piece, vertex| start[self.ranges[piece].start + vertex as usize],
                     self.fabric.thickness_m,
@@ -1337,9 +1357,9 @@ impl Solver {
             energy += active.energy(x, offset_m, ghat_m);
         }
         for (pin, place) in self.pins.iter().zip(&data.places) {
-            energy += match &pin.pull {
-                Some(pull) => pull.energy(x, &pull.step(*place, &data.start)),
-                None => pin.spring.energy(x, *place),
+            energy += match &pin.force {
+                PinForce::Pull(pull) => pull.energy(x, &pull.step(*place, &data.start)),
+                PinForce::Spring(spring) => spring.energy(x, *place),
             };
         }
         for (triangle, membrane) in &self.membranes {
@@ -1403,17 +1423,20 @@ impl Solver {
         {
             seamwright_prof::scope!(SIM, "assemble.pins");
             for ((pin, place), slots) in self.pins.iter().zip(&data.places).zip(&self.pin_slots) {
-                let Some(pull) = &pin.pull else {
-                    for (vertex, share) in pin.spring.gradient(x, *place) {
-                        gradient[vertex as usize] += share;
+                match &pin.force {
+                    PinForce::Spring(spring) => {
+                        for (vertex, share) in spring.gradient(x, *place) {
+                            gradient[vertex as usize] += share;
+                        }
+                        add_pin_blocks(&mut matrix, spring.hessian(), slots);
                     }
-                    add_pin_blocks(&mut matrix, pin.spring.hessian(), slots);
-                    continue;
-                };
-                for (vertex, share) in pull.gradient(x, &pull.step(*place, &data.start)) {
-                    gradient[vertex as usize] += share;
+                    PinForce::Pull(pull) => {
+                        for (vertex, share) in pull.gradient(x, &pull.step(*place, &data.start)) {
+                            gradient[vertex as usize] += share;
+                        }
+                        add_pin_blocks(&mut matrix, pull.hessian(x), slots);
+                    }
                 }
-                add_pin_blocks(&mut matrix, pull.hessian(x), slots);
             }
         }
         {
@@ -1523,7 +1546,7 @@ impl Solver {
     fn elastic_matrix(&self) -> BlockMatrix {
         let mut matrix = BlockMatrix::zeroed(&self.pattern);
         for (pin, slots) in self.pins.iter().zip(&self.pin_slots) {
-            if let Some(pull) = &pin.pull {
+            if let Some(pull) = pin.pull() {
                 add_pin_blocks(&mut matrix, pull.hessian(&self.x), slots);
             }
         }

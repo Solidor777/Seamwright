@@ -533,7 +533,7 @@ fn side_scene(height_mm: f64) -> Solver {
 /// point `side` collision thicknesses along its target triangle's front normal from its target
 /// point, metres.
 fn place_and_aim(solver: &Solver, side: f64) -> (DVec3, DVec3) {
-    let pull = solver.pins.last().unwrap().pull.as_ref().unwrap();
+    let pull = solver.pins.last().unwrap().pull().unwrap();
     let corners = pull.target.vertices.map(|v| solver.x[v as usize]);
     let aim = cloth_point(corners, pull.target.weights, side * COTTON.thickness_m);
     (*solver.step_data().places.last().unwrap(), aim)
@@ -568,7 +568,15 @@ fn a_held_vertex_moved_within_the_thickness_across_its_target_keeps_its_side() {
         solver.x[i].y = 0.101;
     }
     solver.step();
-    let held_y = solver.pins.last().unwrap().spring.held.point(&solver.x).y;
+    let held_y = solver
+        .pins
+        .last()
+        .unwrap()
+        .pull()
+        .unwrap()
+        .held
+        .point(&solver.x)
+        .y;
     assert!(
         held_y > 0.1 && held_y < 0.1 + COTTON.thickness_m,
         "the held vertex is at {held_y} m"
@@ -588,7 +596,15 @@ fn a_held_vertex_moved_more_than_the_thickness_across_its_target_changes_side() 
         solver.x[i].y = 0.103;
     }
     solver.step();
-    let held_y = solver.pins.last().unwrap().spring.held.point(&solver.x).y;
+    let held_y = solver
+        .pins
+        .last()
+        .unwrap()
+        .pull()
+        .unwrap()
+        .held
+        .point(&solver.x)
+        .y;
     assert!(
         held_y > 0.1 + COTTON.thickness_m,
         "the held vertex is at {held_y} m"

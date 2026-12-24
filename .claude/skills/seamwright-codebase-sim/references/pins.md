@@ -18,7 +18,7 @@ Such a scene runs up to `PULL_MAX_NEWTON_ITERATIONS` (40) Newton iterations in e
 
 ## Pin gotchas
 
-- **The excess of a cloth pin's stronger side pulls one way, so a pin with unequal strengths is a net force on the cloth**, and the one-step lag of its place can feed a drift. The shared part pulls both sides alike and its forces sum to zero. Pin tests choose scenes that settle.
+- **The excess of a cloth pin's stronger side pulls one way, so a pin with unequal strengths is a net force on the cloth**, and the one-step lag of its place is a fault (the open one of unequal strengths): the goal is fixed in the world for the step, so it brakes cloth that moves (two 300 mm squares, 30 pins, no gap, 1000 and 100 N/m: after 1.25 s of free fall the mean height is 9894 mm, against 4730 mm with equal strengths), and 30 pins closing 60 mm on the floor, 100 N/m held and 1000 N/m target, run away through it (they do not with cloth contact switched off). Solving the forces at the end positions of the step does not cure it: the net force of the two sides then accelerates cloth that touches cloth, and the run diverges. The shared part pulls both sides alike and its forces sum to zero. Pin tests choose scenes that settle.
 - **A weak or slow scene needs a longer settle bound**: a weak pin's spring rings longer (the test of a 5 N/m pin allows 4800 steps).
 - **A clamp is a pin of `CLAMP_N_M` (100,000 N/m) in tests**; at the default 1,000 N/m the cantilever tip sags 14 percent more than beam theory.
 - **Many pins of 100,000 N/m between cloths make a run fall behind the clock**: the open bugs hold the readings.
