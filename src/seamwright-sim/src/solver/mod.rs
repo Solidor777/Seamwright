@@ -53,10 +53,14 @@ use crate::contact::{
 };
 use crate::energy::{ClothPull, ClothSpot, Hinge, Membrane, PinSpring, hinges};
 use crate::fabric::Fabric;
-use crate::linear::{BlockMatrix, BlockPattern, BlockSlot, pcg, sorted_pairs};
+use crate::linear::{BlockMatrix, BlockPattern, BlockSlot, sorted_pairs};
 use crate::place::{IN_PLANE_M, above_floor, goal_place, held_side};
 use crate::prof::SIM;
 use crate::settings::SolverSettings;
+
+mod linear_solve;
+
+pub(crate) use linear_solve::{LinearSolver, ProcessorCg, SolveRequest};
 
 /// The time step of the Normal and Fitting settings, seconds.
 pub const TIME_STEP_S: f64 = 1.0 / 240.0;
@@ -395,6 +399,8 @@ pub struct Solver {
     /// The positions of the blocks of each pin's `PinSpring::hessian`, or `ClothPull::hessian` for
     /// a pin to cloth, in its order.
     pin_slots: Vec<Vec<BlockSlot>>,
+    /// Solves the linear system of each Newton iteration.
+    linear: Box<dyn LinearSolver>,
     /// The grabbed global vertex and its target, metres.
     grab: Option<(usize, DVec3)>,
     /// The time elapsed in the run, seconds.
@@ -517,6 +523,16 @@ impl Solver {
     /// assert_eq!(solver.settings(), SolverSettings::FITTING);
     /// ```
     pub fn with_settings(scene: SimScene, settings: SolverSettings) -> Solver {
+        Solver::with_linear(scene, settings, Box::new(ProcessorCg))
+    }
+
+    /// A solver as `Solver::with_settings` builds it that asks `linear` for the solve of each
+    /// Newton iteration.
+    pub(crate) fn with_linear(
+        scene: SimScene,
+        settings: SolverSettings,
+        linear: Box<dyn LinearSolver>,
+    ) -> Solver {
         let mut x = Vec::new();
         let mut mass = Vec::new();
         let mut pins = Vec::new();
@@ -703,6 +719,7 @@ impl Solver {
             membrane_slots,
             hinge_slots,
             pin_slots,
+            linear,
             grab: None,
             time_s: 0.0,
             missed_s: 0.0,
@@ -1004,14 +1021,14 @@ impl Solver {
             let (gradient, matrix) = self.assemble(&x, &mut data);
             let rhs: Vec<DVec3> = gradient.iter().map(|g| -*g).collect();
             let mut dx = vec![DVec3::ZERO; x.len()];
-            let report = pcg(
-                &matrix,
-                &rhs,
-                &mut dx,
-                &self.ranges,
-                self.settings.cg_tolerance,
-                self.settings.cg_max_iterations,
-            );
+            let request = SolveRequest {
+                matrix: &matrix,
+                rhs: &rhs,
+                bodies: &self.ranges,
+                tolerance: self.settings.cg_tolerance,
+                max_iterations: self.settings.cg_max_iterations,
+            };
+            let report = self.linear.solve(&request, &mut dx);
             if !report.converged {
                 tracing::debug!(
                     iterations = report.iterations,
