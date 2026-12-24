@@ -10,6 +10,7 @@ use std::net::SocketAddr;
 
 use seamwright_cmd::control::server::{RemoteServerError, endpoint_url};
 use seamwright_cmd::{Action, Key, KeyChord, Modifiers, Platform};
+use seamwright_sim::{ClothSolverRegistry, SolverChoice};
 
 use crate::navigation::{DragGesture, NavAction, NavigationMap, PointerButton, WheelAction};
 use crate::panel_context::PanelEnv;
@@ -78,6 +79,8 @@ pub(crate) enum PrefsChange {
     Navigation(NavigationMap),
     /// Carry a simulation run on after a 2D edit that changes a flat shape, or stop it.
     ResumeSimulation(bool),
+    /// Ask this cloth solver for new simulation runs.
+    ClothSolver(SolverChoice),
     /// Bind the chord to the action, taking the chord from any other action that has it.
     Bind {
         /// The chord.
@@ -179,9 +182,9 @@ impl PrefsWindow {
 
     /// Draws the window over `ctx` and returns what the user decided.
     ///
-    /// `preferences` are the stored preferences. `remote` is
-    /// `None` when the program has no remote server, and then the window has no remote-control
-    /// page. While a chord is being captured, the first key press that
+    /// `preferences` are the stored preferences and `solvers` the registered cloth solvers.
+    /// `remote` is `None` when the program has no remote server, and then the window has no
+    /// remote-control page. While a chord is being captured, the first key press that
     /// makes a chord is taken from the frame's input: Escape cancels the capture, Enter and
     /// Tab are refused, a chord nothing has is bound at once (Space included), and a chord another
     /// action has waits for the user's answer. Otherwise Escape closes the window when `escape_closes` is true.
@@ -190,6 +193,7 @@ impl PrefsWindow {
         ctx: &egui::Context,
         env: PanelEnv<'_>,
         preferences: &Preferences,
+        solvers: &ClothSolverRegistry,
         remote: Option<RemoteView<'_>>,
         escape_closes: bool,
     ) -> PrefsAnswer {
@@ -233,8 +237,7 @@ impl PrefsWindow {
                             Page::Keyboard => self.keyboard(ui, env, &mut answer),
                             Page::Navigation => navigation(ui, env, &mut answer),
                             Page::Simulation => {
-                                let resume = preferences.resume_simulation;
-                                simulation(ui, env.strings, resume, &mut answer);
+                                simulation(ui, env.strings, preferences, solvers, &mut answer);
                             }
                             Page::RemoteControl => {
                                 if let Some(view) = &remote {
@@ -528,7 +531,7 @@ fn units(ui: &mut egui::Ui, env: PanelEnv<'_>, answer: &mut PrefsAnswer) {
 
 /// A drop-down list named `name` over `options`, each a value and its text, with `current`
 /// chosen. Returns the value the user chose this frame, if it differs from `current`.
-fn choice_combo<T: Copy + PartialEq>(
+fn choice_combo<T: Clone + PartialEq>(
     ui: &mut egui::Ui,
     salt: (&'static str, usize),
     name: &str,
@@ -544,7 +547,7 @@ fn choice_combo<T: Copy + PartialEq>(
             for (value, text) in options {
                 let selected = *value == current;
                 if ui.selectable_label(selected, text).clicked() && !selected {
-                    chosen = Some(*value);
+                    chosen = Some(value.clone());
                 }
             }
         });
@@ -598,18 +601,35 @@ impl ModifierKey {
     }
 }
 
-/// The simulation page: the check box that carries a run on after a 2D edit.
+/// The simulation page: the check box that carries a run on after a 2D edit, and the list of
+/// cloth solvers.
 fn simulation(
     ui: &mut egui::Ui,
     strings: &Strings,
-    resume_simulation: bool,
+    preferences: &Preferences,
+    solvers: &ClothSolverRegistry,
     answer: &mut PrefsAnswer,
 ) {
+    let resume_simulation = preferences.resume_simulation;
     let mut resume = resume_simulation;
     ui.checkbox(&mut resume, strings.text(Text::PrefsResumeSimulation));
     if resume != resume_simulation {
         answer.changes.push(PrefsChange::ResumeSimulation(resume));
     }
+    let automatic = strings.text(Text::PrefsClothSolverAutomatic);
+    let mut options = vec![(SolverChoice::Automatic, automatic.to_owned())];
+    options.extend(solvers.solvers().map(|def| {
+        let label = strings.cloth_solver_label(def).to_owned();
+        (SolverChoice::Solver(def.id.clone()), label)
+    }));
+    ui.horizontal(|ui| {
+        let name = strings.text(Text::PrefsClothSolver);
+        ui.label(name);
+        let current = preferences.cloth_solver.clone();
+        if let Some(choice) = choice_combo(ui, ("cloth_solver", 0), name, current, &options) {
+            answer.changes.push(PrefsChange::ClothSolver(choice));
+        }
+    });
 }
 
 /// The remote-control page: the two choices, the reason the last start failed, the full address

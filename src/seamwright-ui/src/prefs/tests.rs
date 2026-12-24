@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 use seamwright_cmd::builtin::builtin_registry;
 use seamwright_cmd::{CommandId, Key, Modifiers, PanelId, Platform};
+use seamwright_doc::QualifiedName;
+use seamwright_sim::{SOLVER_PROCESSOR, SolverChoice};
 
 use super::json::{PREFERENCES_FILE, PREFERENCES_TAG, from_json, to_json};
 use super::*;
@@ -58,6 +60,7 @@ fn preferences_round_trip_through_json() {
             key: Some("k1".into()),
         },
         frame_rate_cap: 144,
+        cloth_solver: SolverChoice::Solver(QualifiedName::parse(SOLVER_PROCESSOR).unwrap()),
     };
     assert_eq!(from_json(&to_json(&p)), Ok(p));
 }
@@ -128,6 +131,29 @@ fn resume_simulation_defaults_to_off_and_round_trips() {
     assert_eq!(from_json(&written), Ok(on));
     body.insert("resume_simulation".to_owned(), "yes".into());
     assert!(from_json(&body).unwrap_err().contains("resume_simulation"));
+}
+
+/// A written solver choice reads back, a file without it reads as Automatic, and a value that is
+/// not a text is refused by name.
+#[test]
+fn the_cloth_solver_is_kept_and_may_be_absent() {
+    let processor = SolverChoice::Solver(QualifiedName::parse(SOLVER_PROCESSOR).unwrap());
+    let chosen = Preferences {
+        cloth_solver: processor.clone(),
+        ..Preferences::default()
+    };
+    let written = to_json(&chosen);
+    assert_eq!(written["cloth_solver"], SOLVER_PROCESSOR);
+    assert_eq!(from_json(&written), Ok(chosen));
+    let mut body = to_json(&Preferences::default());
+    assert_eq!(body["cloth_solver"], "automatic");
+    body.remove("cloth_solver");
+    assert_eq!(
+        from_json(&body).unwrap().cloth_solver,
+        SolverChoice::Automatic
+    );
+    body.insert("cloth_solver".to_owned(), 7.into());
+    assert!(from_json(&body).unwrap_err().contains("cloth_solver"));
 }
 
 /// A file without the frame rate cap reads it as 60, a written cap reads back, and a cap that is
@@ -203,7 +229,8 @@ fn the_default_body_has_the_documented_shape() {
         "resume_simulation": false,
         "simulation_mode": "normal",
         "remote": { "on": false, "keep_on": false, "key": null },
-        "frame_rate_cap": 60
+        "frame_rate_cap": 60,
+        "cloth_solver": "automatic"
     });
     assert_eq!(
         serde_json::Value::Object(to_json(&Preferences::default())),

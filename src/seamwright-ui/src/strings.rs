@@ -12,6 +12,7 @@ use seamwright_doc::{
     ChoiceOption, KindId, KindSchema, Message, Namespace, ParamDef, ParamGroup, ParamName,
     QualifiedName, Unit, Value,
 };
+use seamwright_sim::ClothSolverDef;
 use serde_json::Value as Json;
 
 use crate::DisplayUnits;
@@ -402,6 +403,15 @@ define_texts! {
     PrefsSimulation => "prefs.simulation",
     /// The checkbox that carries a simulation run on after a 2D edit that changes a flat shape.
     PrefsResumeSimulation => "prefs.resume_simulation",
+    /// The name of the list of cloth solvers.
+    PrefsClothSolver => "prefs.cloth_solver",
+    /// The entry of the cloth solver list that leaves the pick to the program.
+    PrefsClothSolverAutomatic => "prefs.cloth_solver_automatic",
+    /// The status bar's naming of the solver a run steps with. Placeholder: `solver`.
+    StatusClothSolver => "status.cloth_solver",
+    /// The status bar's report that a run went on with another solver. Placeholders: `reason`,
+    /// `solver`.
+    StatusClothSolverFallback => "status.cloth_solver_fallback",
     /// The preferences page of remote control.
     PrefsRemoteControl => "prefs.remote_control",
     /// The checkbox that lets other programs drive the application.
@@ -898,6 +908,24 @@ impl Strings {
     /// The name of a top bar dropdown: the text of `bar.<name>`, else `label`.
     pub(crate) fn bar_label(&self, name: &QualifiedName, label: &str) -> String {
         self.label(&format!("bar.{name}"), label)
+    }
+
+    /// The name of a cloth solver: the text of `solver.<id>`, else the entry's own label.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_sim::ClothSolverRegistry;
+    /// use seamwright_ui::{Strings, builtin_tables};
+    ///
+    /// let strings = Strings::new(builtin_tables().unwrap(), "en").unwrap();
+    /// let registry = ClothSolverRegistry::builtin();
+    /// let processor = registry.solvers().next().unwrap();
+    /// assert_eq!(strings.cloth_solver_label(processor), "Processor");
+    /// ```
+    pub fn cloth_solver_label<'a>(&'a self, def: &'a ClothSolverDef) -> &'a str {
+        self.lookup(&format!("solver.{}", def.id))
+            .unwrap_or(&def.label)
     }
 
     /// The name of a tool: the text of `tool.<id>`, else the tool's own label.

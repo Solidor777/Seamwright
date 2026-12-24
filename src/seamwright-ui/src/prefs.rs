@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use seamwright_cmd::{Action, KeyChord, Keymap, Registry};
-use seamwright_sim::SimMode;
+use seamwright_sim::{SimMode, SolverChoice};
 
 use crate::{DisplayUnits, NavigationMap};
 
@@ -233,12 +233,14 @@ pub struct Preferences {
     /// The most frames the window draws in a second, from 10 to 1000. The window reads a value
     /// outside that range as the nearest end of it; a preferences file that holds one is refused.
     pub frame_rate_cap: u32,
+    /// The cloth solver new simulation runs are asked for.
+    pub cloth_solver: SolverChoice,
 }
 
 impl Default for Preferences {
     /// The system theme, English, millimetres and degrees, the default keymap and the default
     /// navigation, with the simulation stopping after a 2D edit and in Normal mode, remote
-    /// control off, and at most 60 frames a second.
+    /// control off, at most 60 frames a second, and the cloth solver picked automatically.
     fn default() -> Preferences {
         Preferences {
             theme: ThemeChoice::default(),
@@ -250,6 +252,7 @@ impl Default for Preferences {
             simulation_mode: SimMode::Normal,
             remote: RemotePreferences::default(),
             frame_rate_cap: DEFAULT_FRAME_RATE_CAP,
+            cloth_solver: SolverChoice::Automatic,
         }
     }
 }
