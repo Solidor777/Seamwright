@@ -20,6 +20,7 @@ use seamwright_doc::{
     Document, EditError, Editor, GestureId, Message, ObjectId, ParamName, Transaction, Value,
 };
 
+use crate::full_speed::FullSpeed;
 use crate::mesh::{PieceRings, piece_rings};
 use crate::rule::{flatten, particle_distance_of};
 use crate::sim_mod::{MSG_NO_PIECE, command_id, has_piece, qn};
@@ -69,6 +70,8 @@ struct Run {
     fallback: Option<Message>,
     /// Whether [`SimControl::take_fallback`] has given the reason of the run's fallback.
     fallback_told: bool,
+    /// Keeps the process at full speed until the run is forgotten.
+    _full_speed: FullSpeed,
 }
 
 impl Run {
@@ -577,6 +580,7 @@ impl SimControl {
             choice,
             fallback: None,
             fallback_told: false,
+            _full_speed: FullSpeed::hold(),
         };
         self.lock().runs.insert(handle, run);
         let control = self.clone();

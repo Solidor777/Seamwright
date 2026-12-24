@@ -160,6 +160,7 @@ Seamwright has its own renderer: a line and fill renderer for the 2D canvas, and
 | Log output | tracing-subscriber | current minor |
 | The interface toolkit's own timers as `tracing` spans, in the build with the feature `profile` only | profiling | 1 |
 | Splitting work into tasks on a pool of worker threads | rayon | 1 |
+| The Windows call that keeps the process unthrottled while a simulation runs, on Windows only | windows-sys | 0.61 |
 | Recycle bin, for files the program retires | trash | current major |
 | Simulated input and pictures for the control layer (its plugin only, without its own network server) | egui_inspection | 0.37 |
 | MCP server for the control layer (server and local web transport only; default features off) | rmcp | 3 |

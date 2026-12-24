@@ -409,6 +409,60 @@ fn timed_a_closed_document_stops_its_worker() {
     assert!(s.control.snapshot(s.handle).is_none());
 }
 
+/// Set in the process the full speed test starts for itself.
+#[cfg(windows)]
+const ALONE: &str = "SEAMWRIGHT_FULL_SPEED_TEST";
+
+/// The choice is one per process and other tests start runs, so the checks run in a process of
+/// their own.
+#[cfg(windows)]
+#[test]
+fn a_run_keeps_the_process_at_full_speed() {
+    use crate::full_speed::throttling_choice;
+
+    if std::env::var_os(ALONE).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "control::tests::a_run_keeps_the_process_at_full_speed",
+            ])
+            .env(ALONE, "1")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && text.contains("1 passed"),
+            "{text}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    let system = (0, 0);
+    let full_speed = (1, 0);
+    let control = SimControl::new();
+    let mut session = sim_session(&control);
+    let first = session.active().unwrap();
+    add_rectangle(&mut session, 10.0, 10.0);
+    let editor = session.new_editor();
+    let second = session.add_document(editor, None, Vec::new());
+    assert!(session.set_active(second));
+    add_rectangle(&mut session, 10.0, 10.0);
+    assert_eq!(throttling_choice(), system);
+
+    run(&mut session, CMD_SIMULATE, &[]);
+    assert_eq!(throttling_choice(), full_speed);
+    assert!(session.set_active(first));
+    run(&mut session, CMD_SIMULATE, &[]);
+    assert_eq!(throttling_choice(), full_speed);
+
+    run(&mut session, CMD_SIMULATE, &[]);
+    assert_eq!(throttling_choice(), full_speed);
+    assert!(session.set_active(second));
+    run(&mut session, CMD_CLOSE, &[("discard", Value::Bool(true))]);
+    control.sync(&mut session, false);
+    assert_eq!(throttling_choice(), system);
+}
+
 #[test]
 fn simulate_is_disabled_without_a_piece() {
     let control = SimControl::new();

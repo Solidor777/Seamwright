@@ -12,6 +12,7 @@ mod contact;
 mod control;
 mod energy;
 mod fabric;
+mod full_speed;
 mod linear;
 pub mod mesh;
 mod place;

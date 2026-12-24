@@ -45,6 +45,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "tracing-log"] }
 trash = "5"
 wgpu = "30"
+windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 # Optimised solver and triangulation in the dev profile so the solver scenes finish in tests.
