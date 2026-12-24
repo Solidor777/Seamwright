@@ -25,7 +25,7 @@
 ## Tests
 
 - A card test asks wgpu for a hardware adapter, then for its software adapter (`open_device` in `linear/card/tests.rs`). With neither it fails with `no GPU adapter; on Linux install the Mesa software Vulkan driver`. No card test returns early or is ignored. A pass on a software adapter shows the kernels are right, not that a card works.
-- `solver/tests/card.rs` also forces a lost device (`GraphicsCard::lose_device`). The drape comparison is the stack of five at 30 mm particle distance, within 1 mm of the processor's: a draped cube lands its folds differently between processor runs that differ only in solve tolerance.
+- `solver/tests/card.rs` also forces a lost device (`GraphicsCard::lose_device`). The drape comparison is the stack of five at 34 mm particle distance, within 0.01 mm of the processor's with no solve redone by the processor; at most other particle distances from 30 to 50 mm a card that stops its solves at 0.5 stays inside that limit, so a change of the scene needs that check again. The scene is a stack because a draped cube lands its folds differently between processor runs that differ only in solve tolerance.
 - The window test `choosing_the_graphics_card_in_preferences_simulates_with_it` (ui crate) takes the card when the card's test allows it, else checks the fallback.
 
 ## Measured speed

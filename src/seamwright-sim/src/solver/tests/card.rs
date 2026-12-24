@@ -192,25 +192,27 @@ fn the_card_solves_each_kind_of_scene_to_the_asked_residual() {
     assert_card_solves(two_hung_squares(), 21, 21);
 }
 
-/// The most a vertex of the card's drape may lie from the processor's, millimetres. At 30 mm
-/// particles the processor's runs at solve tolerances of 5e-7, 1e-6 and 2e-6 end within 0.000003 mm
+/// The most a vertex of the card's drape may lie from the processor's, millimetres. At 34 mm
+/// particles the processor's runs at solve tolerances of 5e-7, 1e-6 and 2e-6 end within 0.0000001 mm
 /// of each other, and the card's runs at 1e-6, on a discrete card and on a software adapter, within
-/// 0.000002 mm of the processor's; at 20 to 50 mm the largest such difference is 0.005 mm. This is
-/// the smallest whole millimetre above that.
-const DRAPE_TOLERANCE_MM: f64 = 1.0;
+/// 0.0000001 mm of the processor's. A card that stops its solves at 0.5 ends 0.028 mm away, on either
+/// adapter. The particle distance matters: of the whole millimetres from 30 to 50, such a card ends
+/// outside this limit on a discrete card only at 30 and 34.
+const DRAPE_TOLERANCE_MM: f64 = 0.01;
 
 /// The scene is the stack of five because its shape at rest does not hang on the solve's last
-/// digits. A square draped over a cube ends 40 to 108 mm apart between processor runs that differ
+/// digits. A square draped over a cube ends 66 to 108 mm apart between processor runs that differ
 /// only in their solve tolerance, as its folds land differently, so positions there say nothing
 /// about the card; on a software adapter it also takes over 120 s.
 #[test]
 fn the_card_drapes_as_the_processor_does() {
     // The stack comes to rest in about 100 steps.
     let limit = 1000;
-    let mut processor = Solver::with_settings(stack_of_five(30.0), SolverSettings::FITTING);
+    let mut processor = Solver::with_settings(stack_of_five(34.0), SolverSettings::FITTING);
     steps_to_settle(&mut processor, limit).expect("the processor's run settles");
-    let linear = Box::new(card_cg());
-    let mut card = Solver::with_linear(stack_of_five(30.0), SolverSettings::FITTING, linear);
+    let cg = Arc::new(Mutex::new(card_cg()));
+    let linear = Box::new(Shared(Arc::clone(&cg)));
+    let mut card = Solver::with_linear(stack_of_five(34.0), SolverSettings::FITTING, linear);
     for _ in 0..limit {
         card.step();
         assert_clean_step(&card);
@@ -228,6 +230,7 @@ fn the_card_drapes_as_the_processor_does() {
         let apart = card.distance(*processor);
         assert!(apart <= DRAPE_TOLERANCE_MM, "{apart} mm apart");
     }
+    assert_eq!(cg.lock().unwrap().redone(), 0);
     assert_eq!(ClothSolver::fallback(&card), None);
 }
 

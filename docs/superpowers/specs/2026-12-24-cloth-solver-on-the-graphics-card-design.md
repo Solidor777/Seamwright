@@ -5,7 +5,7 @@ The owner chose to move the solver's method, Newton steps with conjugate gradien
 
 ## Goals
 - A large garment steps several times faster with the card than without it, in all three modes.
-- The drape the card gives matches the processor's within 1 mm on a stack of five squares, and cloth does not pass through cloth.
+- The drape the card gives matches the processor's within 0.01 mm on a stack of five squares, and cloth does not pass through cloth.
 - Every machine still simulates. With no suitable card, or when the card fails during a run, the processor carries on from the last step and the run does not stop.
 - The user need not choose. A preference lets them.
 
@@ -60,6 +60,6 @@ A pin adds blocks to the matrix and entries to the right-hand side like any othe
 
 ## Tests
 - One captured system for each kind of scene: the card's solution against the processor's, by the true residual.
-- The stack of five at 30 mm particle distance with the card, within 1 mm of the processor's shape, with no crossing. The cube drape is left out: processor runs that differ only in their solve tolerance end up to 108 mm apart, as the folds land differently.
+- The stack of five at 34 mm particle distance with the card, within 0.01 mm of the processor's shape, with no crossing. The cube drape is left out: processor runs that differ only in their solve tolerance end up to 108 mm apart, as the folds land differently.
 - A forced card failure during a run: the run goes on with the processor.
 - The preference picks the solver; Automatic picks by size.
