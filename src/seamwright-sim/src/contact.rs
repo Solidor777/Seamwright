@@ -22,8 +22,9 @@
 //! `SolidShape` is convex, so its signed distance is a convex function, and a point of an element
 //! from which the distance does not fall toward the element's other points is the element's
 //! deepest point (`is_deepest_toward`); a solid that is not convex needs the search everywhere.
-//! The penalty and friction functions below serve a vertex and a point in an element alike: the
-//! mass is the point's weighted mass and the position is the point.
+//! The penalty below serves a vertex; a point in an element has a penalty of its own, faded by the
+//! solver. The friction serves both alike: the mass is the point's weighted mass and the position
+//! is the point.
 //!
 //! The floor is the half-space y < 0 (world millimetres, Y up) and is one more obstacle after the
 //! solids: its signed distance is the vertex's y and its normal is +Y. It takes the same target
@@ -54,11 +55,11 @@ pub(crate) const FRICTION_SMOOTHING_M_S: f64 = 1.0e-3;
 /// Millimetres per metre: the solids are in millimetres and the solver in metres.
 const MM_PER_M: f64 = 1000.0;
 
-/// The contact energy of one vertex or one point in an element, with its derivatives.
+/// The contact energy of one vertex, with its derivatives.
 pub(crate) struct Penalty {
     /// Joules.
     pub(crate) energy: f64,
-    /// Newtons: the derivative of the energy with respect to the position of the vertex or point.
+    /// Newtons: the derivative of the energy with respect to the position of the vertex.
     pub(crate) gradient: DVec3,
     /// Newtons per metre.
     pub(crate) hessian: DMat3,
@@ -102,8 +103,7 @@ pub(crate) fn target_against(
     thickness_m.min(gap(solids, index, start).0 + MAX_PUSH_M)
 }
 
-/// The penalty of a vertex or a point in an element, of `mass_kg` at `x` (metres), against every
-/// solid and the floor: for
+/// The penalty of a vertex of `mass_kg` at `x` (metres) against every solid and the floor: for
 /// each obstacle with signed distance d below its target distance t (`targets`, metres, one per
 /// obstacle), the energy k (t - d)^2 / 2 with k the contact stiffness per kilogram times the
 /// mass, summed over the obstacles.
@@ -122,16 +122,9 @@ pub(crate) fn penalty(solids: &[Solid], x: DVec3, mass_kg: f64, targets: &[f64])
     out
 }
 
-/// The penalty of a point of `mass_kg` at `x` (metres) against obstacle `index` alone, with
-/// target distance `target` (metres): zero at or beyond the target. The point is a vertex or a
-/// point inside an element, whose mass is the weighted mass of the element's vertices.
-pub(crate) fn penalty_against(
-    solids: &[Solid],
-    index: usize,
-    x: DVec3,
-    mass_kg: f64,
-    target: f64,
-) -> Penalty {
+/// The penalty of a vertex of `mass_kg` at `x` (metres) against obstacle `index` alone, with
+/// target distance `target` (metres): zero at or beyond the target.
+fn penalty_against(solids: &[Solid], index: usize, x: DVec3, mass_kg: f64, target: f64) -> Penalty {
     let k = CONTACT_STIFFNESS_PER_KG * mass_kg;
     let (d, n) = gap(solids, index, x);
     if d < target {

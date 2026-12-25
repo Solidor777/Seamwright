@@ -72,15 +72,21 @@ fn a_piece_starting_inside_a_cube_is_pushed_out_without_exploding() {
 #[test]
 fn the_fitting_and_animation_modes_drape_the_square_over_the_cube() {
     // Pass: under Fitting settled within 2400 steps and under Animation within 4800 steps (the
-    // same 10 s); each meets the depth and top-face checks of the Fitting drape above.
-    for (settings, limit) in [
-        (SolverSettings::FITTING, 2400),
-        (SolverSettings::ANIMATION, 4800),
+    // same 10 s); each meets the depth and top-face checks of the Fitting drape above. Animation
+    // drops the square from a second height, where element contacts that carry their whole push as
+    // soon as they appear keep the cloth moving.
+    for (settings, limit, height_mm) in [
+        (SolverSettings::FITTING, 2400, 300.0),
+        (SolverSettings::ANIMATION, 4800, 300.0),
+        (SolverSettings::ANIMATION, 4800, 307.615),
     ] {
         let cube = cube_on_the_ground();
-        let (_, mut solver) = horizontal_square_with(settings, vec![cube], 500.0, 300.0);
+        let (_, mut solver) = horizontal_square_with(settings, vec![cube], 500.0, height_mm);
         let steps = steps_to_settle(&mut solver, limit);
-        assert!(steps.is_some(), "not settled in {limit} steps");
+        assert!(
+            steps.is_some(),
+            "not settled in {limit} steps from {height_mm} mm"
+        );
         let now = &solver.positions_mm()[0];
         let min = min_signed_distance(&cube, now);
         assert!(min >= -0.5, "deepest vertex is {min} mm inside");
