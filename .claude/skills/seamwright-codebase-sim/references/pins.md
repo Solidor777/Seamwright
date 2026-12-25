@@ -2,15 +2,25 @@
 
 ## Places
 
-`place::resolve(pin, document, cloths, thickness_mm)` turns a `PinView` into a `SimPin`, which holds the point of its own piece's cloth at the anchor (`corners` and `weights` from `locate`; a vertex anchor gives that vertex the weight 1): no target gives `PinGoal::Point(at)`; a primitive gives `Point(to_world(at) + normal * thickness)` (fixed for a run); a piece gives `PinGoal::Cloth` (the triangle and barycentric weights of `at`'s pattern point from `locate`, Ericson 5.1.5 nearest point when outside).
+`place::resolve(pin, document, cloths, thickness_mm)` turns a `PinView` into a `SimPin`, which holds the point of its own piece's cloth at the anchor (`corners` and `weights` from `locate`; a vertex anchor gives that vertex the weight 1), the strength, the split as a fraction (`split_percent` / 100), the stored pull `pull_n` and the goal: no target gives `PinGoal::Point(at)`; a primitive gives `Point(to_world(at) + normal * thickness)` (fixed for a run); a piece gives `PinGoal::Cloth` (the triangle and barycentric weights of `at`'s pattern point from `locate`, Ericson 5.1.5 nearest point when outside).
 
-A pin to cloth aims one thickness off its target triangle's plane, on the side where the held point is, then above the floor (`goal_place`). `held_side` keeps the side: it changes only when the held point is more than the thickness from the plane on the other side; at the first step the point's own side is taken, and within 1e-9 m of the plane the front. `goal_place` computes the place in the solver's metres and in `pin_places`' millimetres, so the drawn place is the solved place of a point goal and of the stronger side's excess. The shared part of a cloth pull has no floor raise and is not drawn. `pin_places(document, cloths, positions, sides)` gives each pin's `place` and `spot` for drawing, read from `positions[i]`, the drawn positions of `cloths[i]`; the positions a cloth holds itself are not read. `sides` are the run's kept sides (`Snapshot::pin_sides`, per scene pin in scene order, 1 front and -1 back); without them the side follows from the positions.
+A pin to cloth aims one thickness off its target triangle's plane, on the side where the held point is. `held_side` keeps the side: it changes only when the held point is more than the thickness from the plane on the other side; at the first step the point's own side is taken, and within 1e-9 m of the plane the front. The solver takes a point goal's place from `goal_place` (raised above the floor) once, when it is built. It evaluates a cloth aim at each Newton iterate with no floor raise, so a drawn cloth place differs from the aim where the aim is within the thickness of the floor. `pin_places(document, cloths, positions, sides)` gives each pin's `place` and `spot` for drawing, read from `positions[i]`, the drawn positions of `cloths[i]`; the positions a cloth holds itself are not read. `sides` are the run's kept sides (`Snapshot::pin_sides`, per scene pin in scene order, 1 front and -1 back); without them the side follows from the positions.
 
-## Pins to cloth pull both sides
+## A pin is a spring with a rest length
 
-`ClothPull` pulls the held point with `strength` and the target triangle's corners with `target_strength`, as one shared energy of the step's own positions on the smaller strength (m |h(x) - c(x) - s t n(x)|^2 / 2, with h the held point, c the target point, n the triangle's front normal, t the thickness and s the side; Gauss-Newton matrix), plus a frozen-goal spring for the stronger side's excess. The held triangle may share vertices with its target or be the same triangle. The matrix declares the pairs of every vertex a pin writes when it is built. The contact stiffness of a cloth pair counts the cloth pins' blocks, so a pin does not pull cloth through cloth (`references/cloth-contact.md`).
+`energy::pin`: E = k (|g| - L)^2 / 2, with g the gap: the held point less its place (`PinSpring`), or less the target point and the thickness along the target's normal (`ClothPull`, at the positions being solved). Both sides of a cloth pin feel this one spring of the one strength k, and its forces sum to zero over the two. L = 0 is the plain spring. The held triangle may share vertices with its target or be the same triangle. The matrix declares the pairs of every vertex a pin writes when it is built, and the contact stiffness of a cloth pair counts the cloth pins' blocks, guide included (`references/cloth-contact.md`).
 
-`SimPin::target_strength_n_m` is read only for `PinGoal::Cloth`; a pin to a point never reads it. A strength of 0 leaves that side unpulled. A step is still one minimisation, so a loose conjugate gradient tolerance and few Newton iterations couple pieces that share no force; tests that compare such scenes use the `CONVERGED` settings in `solver/tests/pull.rs`.
+`solver::closing` sets L:
+
+- When the solver is built, L = max(0, |g| - pull / k), and |g| when k is 0. The stored pull therefore gives a rebuilt solver the force the last run ended with, and resting cloth stays put.
+- Before each step, L = max(0, min(L, |g|) - 250 mm/s times the time the step is to cover).
+- A `ClothPull` that starts with L above 0 and a level (horizontal) part of g of at least 1 mm gets a `Guide` along that level direction d: it holds (1 - split) a + split b (a the held point, b the target point) at its first value along d, with stiffness k while L is above 0, fading to 0 over 0.25 s after. The guide is an outside force: its forces do not sum to zero.
+- At the end of a step the pin's pull is k (|g| - L), not below 0 (`Solver::pin_pulls_n`, `Snapshot::pin_pulls_n`). The run's pending edit (`control`) writes it to the pin's `pull`, in the undo step of the cloth, for each pin whose stored value differs. `sim.reset` sets it to 0 N on the pins holding or pinned to a reset piece.
+- `is_settled` is false while any pin has L above 0 or a guide.
+
+A file of an older `sim` section opens each pin with its one `strength`, no second strength, split 50 and pull 0 (`cloth::migrate_section` and the schema defaults).
+
+Limits of the guide, from how it is built: it resists cloth that moves along d while it holds, also when the whole cloth moves that way; the split applies to the level part of the gap only, so a sloping gap meets it in part and a vertical gap gets no guide.
 
 ## The iteration rule of a scene with a cloth pin
 
@@ -18,7 +28,5 @@ Such a scene runs up to `PULL_MAX_NEWTON_ITERATIONS` (40) Newton iterations in e
 
 ## Pin gotchas
 
-- **The excess of a cloth pin's stronger side pulls one way, so a pin with unequal strengths is a net force on the cloth**, and the one-step lag of its place is a fault (the open one of unequal strengths): the goal is fixed in the world for the step, so it brakes cloth that moves (two 300 mm squares, 30 pins, no gap, 1000 and 100 N/m: after 1.25 s of free fall the mean height is 9894 mm, against 4730 mm with equal strengths), and 30 pins closing 60 mm on the floor, 100 N/m held and 1000 N/m target, run away through it (they do not with cloth contact switched off). Solving the forces at the end positions of the step does not cure it: the net force of the two sides then accelerates cloth that touches cloth, and the run diverges. The shared part pulls both sides alike and its forces sum to zero. Pin tests choose scenes that settle.
 - **A weak or slow scene needs a longer settle bound**: a weak pin's spring rings longer (the test of a 5 N/m pin allows 4800 steps).
 - **A clamp is a pin of `CLAMP_N_M` (100,000 N/m) in tests**; at the default 1,000 N/m the cantilever tip sags 14 percent more than beam theory.
-- **Many pins of 100,000 N/m between cloths make a run fall behind the clock**: the open bugs hold the readings.
