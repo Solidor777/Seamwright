@@ -18,7 +18,7 @@ use glam::{DMat3, DVec3};
 mod accd;
 pub(crate) mod barrier;
 pub(crate) mod cubic;
-mod distance;
+pub(crate) mod distance;
 mod friction;
 mod grid;
 mod proximity;

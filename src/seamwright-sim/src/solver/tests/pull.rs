@@ -195,12 +195,13 @@ fn square_pinned_across(
 }
 
 #[test]
-fn a_pin_across_a_square_in_free_fall_does_not_move_its_centroid_weak_in_normal_stiff_in_fitting() {
+fn a_pin_across_a_square_in_free_fall_moves_its_centroid_only_along_the_gap_it_closes() {
     // Pass: a 200 mm square falls from 5,000 mm for 200 steps with its left middle pinned to its
     // right middle on both sides, at 1,000 N/m in Normal mode and at 100,000 N/m in Fitting mode;
     // its centroid ends within 10 mm of the centroid of the same square without a pin in the same
-    // mode, in every axis. The pin's spring forces sum to zero over the square; its guide is an
-    // outside, level force while the pin closes and fades.
+    // mode, in y and z. x is not checked: the gap the pin closes lies along x, and the guide of a
+    // pin between cloths steers along the horizontal part of the starting gap, an outside force by
+    // design, so the centroid may move in x. The pin's spring forces sum to zero over the square.
     let mesh = mesh();
     let fall = |strength_n_m: f64, settings: SolverSettings| {
         let square = square_pinned_across(&mesh, 5000.0, 1.0, strength_n_m);
@@ -216,7 +217,7 @@ fn a_pin_across_a_square_in_free_fall_does_not_move_its_centroid_weak_in_normal_
     ] {
         let moved = fall(strength_n_m, settings) - fall(0.0, settings);
         assert!(
-            moved.abs().max_element() < 10.0,
+            moved.y.abs() < 10.0 && moved.z.abs() < 10.0,
             "strength {strength_n_m}: centroid moved {moved:?} mm against the unpinned square"
         );
     }

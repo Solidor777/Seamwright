@@ -8,6 +8,7 @@ use seamwright_doc::cloth::DEFAULT_PIN_STRENGTH_N_M;
 use seamwright_geom::{Solid, SolidShape};
 
 use super::{nearest_vertex, piece, rectangle, steps_to_settle, vertex_pin};
+use crate::cloth_contact::distance::point_triangle_distance_coeff_unclassified;
 use crate::fabric::COTTON;
 use crate::mesh::PieceMesh;
 use crate::place::{cloth_point, goal_place, locate};
@@ -292,9 +293,10 @@ fn a_cloth_pin_pulls_what_it_is_pinned_to() {
 
 #[test]
 fn a_spot_pinned_to_its_own_piece_settles() {
-    // Pass: a 200 mm square hung from its two top corners has its bottom-right corner pinned to the
-    // point (100, 160) of itself: the cloth settles within 4800 steps and the spot is within 1 mm
-    // of its place.
+    // Pass: a 200 mm square hung from its two top corners has its bottom-right corner pinned to its
+    // own bottom-left corner: the cloth settles within 4800 steps, the spot is within 1 mm of its
+    // place, and every triangle that touches neither corner is farther than the collision thickness
+    // from that place, so no other cloth lies at the goal.
     let mesh = rectangle(200.0, 200.0, 20.0);
     let spot = nearest_vertex(&mesh, dvec2(200.0, 0.0));
     let tops = [dvec2(0.0, 200.0), dvec2(200.0, 200.0)];
@@ -306,7 +308,8 @@ fn a_spot_pinned_to_its_own_piece_settles() {
             point_pin(&mesh, vertex, place, DEFAULT_PIN_STRENGTH_N_M)
         })
         .collect();
-    let (corners, weights) = locate(&mesh, dvec2(100.0, 160.0));
+    let across = dvec2(0.0, 0.0);
+    let (corners, weights) = locate(&mesh, across);
     let goal = PinGoal::Cloth {
         piece: 0,
         corners,
@@ -333,6 +336,21 @@ fn a_spot_pinned_to_its_own_piece_settles() {
     );
     let offset = now[spot as usize].distance(target);
     assert!(offset <= 1.0, "{offset} mm from its place");
+    let goal_corner = nearest_vertex(&mesh, across);
+    let nearest = mesh
+        .triangles
+        .iter()
+        .filter(|triangle| !triangle.contains(&spot) && !triangle.contains(&goal_corner))
+        .map(|triangle| {
+            let [a, b, c] = triangle.map(|v| now[v as usize]);
+            let w = point_triangle_distance_coeff_unclassified(target, a, b, c);
+            target.distance(a * w.x + b * w.y + c * w.z)
+        })
+        .fold(f64::MAX, f64::min);
+    assert!(
+        nearest > COTTON.thickness_m * 1000.0,
+        "other cloth is {nearest} mm from the place"
+    );
 }
 
 #[test]
