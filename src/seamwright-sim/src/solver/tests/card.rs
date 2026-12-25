@@ -179,9 +179,7 @@ fn two_hung_squares() -> SimScene {
         weights,
     };
     let centre = nearest_vertex(&mesh, dvec2(100.0, 100.0));
-    second
-        .pins
-        .push(vertex_pin(&mesh, centre, goal, CLAMP_N_M, CLAMP_N_M));
+    second.pins.push(vertex_pin(&mesh, centre, goal, CLAMP_N_M));
     without_solids(vec![first, second])
 }
 

@@ -14,7 +14,7 @@ A pin to cloth aims one thickness off its target triangle's plane, on the side w
 
 ## The iteration rule of a scene with a cloth pin
 
-Such a scene runs up to `PULL_MAX_NEWTON_ITERATIONS` (40) Newton iterations in every mode, and its convergence test reads the longest vertex move of the full Newton direction, before the line search shortens it. With the Normal settings the limit for that move is `PULL_NORMAL_CONVERGED_M_S` (24 mm/s) times the step (0.1 mm per 1/240 s), else `UPDATE_TOLERANCE_M` (1e-5 m). The reason: a few Newton iterations leave the linearised model of a nearly rigid cloth that closes a gap of its own size far from converged. Measured before cloth contact at 2 Newton iterations and a CG tolerance of 1e-2: a centroid drift in free fall and a 12 mm floor penetration.
+Such a scene runs up to `PULL_MAX_NEWTON_ITERATIONS` (40) Newton iterations in every mode, and its convergence test, like every scene's, reads the longest vertex move of the full Newton direction. With the Normal settings the limit for that move is `PULL_NORMAL_CONVERGED_M_S` (24 mm/s) times the step (0.1 mm per 1/240 s), else `UPDATE_TOLERANCE_M` (1e-5 m). The reason: a few Newton iterations leave the linearised model of a nearly rigid cloth that closes a gap of its own size far from converged. Measured before cloth contact at 2 Newton iterations and a CG tolerance of 1e-2: a centroid drift in free fall and a 12 mm floor penetration.
 
 ## Pin gotchas
 

@@ -3,7 +3,8 @@
 //! conjugate gradient loops.
 //!
 //! Normal stops the conjugate gradient earlier, so a step costs less wall time; Fitting solves
-//! closely enough for stiff pins between cloths; Animation is Fitting at half the time step.
+//! closely enough for stiff pins between cloths; Animation steps half as far in time as the other
+//! two, with fewer Newton iterations and a looser conjugate gradient stop than Fitting.
 
 use crate::solver::TIME_STEP_S;
 
@@ -45,10 +46,17 @@ impl SolverSettings {
         cg_max_iterations: 400,
     };
 
-    /// Fitting at a time step of 1/480 s.
+    /// A time step of 1/480 s, at most 8 Newton iterations, a conjugate gradient tolerance of 1e-3
+    /// and at most 400 conjugate gradient iterations. Fitting's 40 iterations and 1e-6 at this time
+    /// step take about five times the conjugate gradient iterations while a square lands on a cube
+    /// (1,542 a step against 296, at 14 mm particle distance), slide it the same distance down a
+    /// slope and do not bring it to rest more often. They hold a square thrown down at 3 m/s
+    /// better: 0.98 mm into the cube against 1.35 mm.
     pub const ANIMATION: SolverSettings = SolverSettings {
         time_step_s: 1.0 / 480.0,
-        ..SolverSettings::FITTING
+        max_newton_iterations: 8,
+        cg_tolerance: 1e-3,
+        cg_max_iterations: 400,
     };
 }
 
@@ -60,7 +68,7 @@ pub enum SimMode {
     Normal,
     /// More accurate stretch, slower: `SolverSettings::FITTING`.
     Fitting,
-    /// The most stable, smallest time step, slowest: `SolverSettings::ANIMATION`.
+    /// The smallest time step: `SolverSettings::ANIMATION`.
     Animation,
 }
 

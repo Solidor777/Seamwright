@@ -57,6 +57,10 @@ impl ClothSolver for Failing {
         self.solver.pin_sides()
     }
 
+    fn pin_pulls_n(&self) -> Vec<f64> {
+        self.solver.pin_pulls_n()
+    }
+
     fn set_grab(&mut self, grab: Option<Grab>) {
         self.solver.set_grab(grab);
     }
@@ -133,7 +137,8 @@ fn square(pinned: impl Fn(DVec2) -> bool) -> (SimScene, Vec<DVec2>) {
                 weights,
                 goal: PinGoal::Point(positions[i]),
                 strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
-                target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+                split: 0.5,
+                pull_n: 0.0,
             }
         })
         .collect();

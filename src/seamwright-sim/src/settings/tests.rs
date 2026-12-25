@@ -31,12 +31,14 @@ fn normal_is_four_newton_solves_with_a_loose_conjugate_gradient_stop() {
 }
 
 #[test]
-fn animation_is_fitting_at_half_the_time_step() {
+fn animation_is_eight_newton_solves_at_half_the_time_step() {
     assert_eq!(
         SolverSettings::ANIMATION,
         SolverSettings {
             time_step_s: 1.0 / 480.0,
-            ..SolverSettings::FITTING
+            max_newton_iterations: 8,
+            cg_tolerance: 1e-3,
+            cg_max_iterations: 400,
         }
     );
 }
@@ -50,16 +52,5 @@ fn each_mode_maps_to_its_settings() {
     assert_eq!(
         SimMode::ALL,
         [SimMode::Normal, SimMode::Fitting, SimMode::Animation]
-    );
-}
-
-#[test]
-fn animation_halves_the_time_step_of_fitting() {
-    assert_eq!(
-        SolverSettings::ANIMATION,
-        SolverSettings {
-            time_step_s: SolverSettings::FITTING.time_step_s / 2.0,
-            ..SolverSettings::FITTING
-        }
     );
 }

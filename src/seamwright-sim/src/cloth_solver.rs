@@ -98,6 +98,20 @@ pub trait ClothSolver: Send {
     /// ```
     fn pin_sides(&self) -> Vec<f64>;
 
+    /// Each pin's pull, newtons, in scene pin order, as `pin_sides`: its strength times how far its
+    /// gap is longer than the rest length it is closing with, or before the first step the pull the
+    /// pin was given.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_sim::{ClothSolver, COTTON, SimScene, Solver};
+    ///
+    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON };
+    /// assert!(ClothSolver::pin_pulls_n(&Solver::new(scene)).is_empty());
+    /// ```
+    fn pin_pulls_n(&self) -> Vec<f64>;
+
     /// Sets or clears the grabbed vertex and its target.
     ///
     /// # Examples
@@ -156,6 +170,10 @@ impl ClothSolver for Solver {
 
     fn pin_sides(&self) -> Vec<f64> {
         Solver::pin_sides(self)
+    }
+
+    fn pin_pulls_n(&self) -> Vec<f64> {
+        Solver::pin_pulls_n(self)
     }
 
     fn set_grab(&mut self, grab: Option<Grab>) {
@@ -219,7 +237,8 @@ pub struct PickedSolver {
 /// processor, by mode. Each is the size at which whole steps on a fast discrete card (Vulkan) take
 /// as long as the processor's, the larger of two scenes (a square draped over a cube and a stack of
 /// five squares), rounded up to a multiple of 500 vertices: 2,198 in Normal, 1,937 in Fitting and
-/// 2,110 in Animation.
+/// 2,110 in Animation. The Animation size is that of steps of at most 40 Newton iterations at a
+/// conjugate gradient tolerance of 1e-6 and a time step of 1/480 s, not of the mode's limits.
 fn card_prefer_from(mode: SimMode) -> Option<usize> {
     Some(match mode {
         SimMode::Normal => 2500,

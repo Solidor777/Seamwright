@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The places of pins: where each pin pulls the cloth it holds.
 //!
-//! A pin has a held side (a point of a piece's cloth, in a triangle of its mesh) and a goal: a point in the world, or a point
-//! of another piece's cloth carried by that cloth's triangle. The solver and the drawing of pins
-//! both compute the place of a point goal, and of the stronger side's excess of a cloth pull,
-//! through [`goal_place`]. A cloth goal lies one collision thickness off the target on a side of
-//! it, given by [`held_side`]. The solver keeps each pin's side between steps, and [`pin_places`]
-//! takes the side from those kept sides when a run gives them, so for a run's own positions the
-//! drawn place is the solved place; with no run it takes the side of the held point as drawn. The
-//! shared part of a cloth pull is not that place: the solver evaluates
-//! it at each Newton iterate, aimed one collision thickness off the target on the pin's side, with
-//! no floor raise, so the drawing shows only the stronger side's goal.
+//! A pin has a held side (a point of a piece's cloth, in a triangle of its mesh) and a goal: a
+//! point in the world, or a point of another piece's cloth carried by that cloth's triangle. The
+//! solver takes the place of a point goal from [`goal_place`] once, and the drawing of pins takes
+//! every place from it. A cloth goal lies one collision thickness off the target on a side of it,
+//! given by [`held_side`]. The solver keeps each pin's side between steps, and [`pin_places`] takes
+//! the side from those kept sides when a run gives them; with no run it takes the side of the held
+//! point as drawn. The solver evaluates the aim of a cloth pin at each Newton iterate with no floor
+//! raise, so the drawn place of a pin to cloth differs from the solver's aim where that aim is
+//! within the thickness of the floor or below it.
 
 use glam::{DVec2, DVec3};
 use seamwright_doc::cloth::{ClothKinds, PinView};
@@ -273,7 +272,8 @@ pub(crate) fn resolve(
             weights: held_weights,
             goal,
             strength_n_m: pin.strength_n_m,
-            target_strength_n_m: pin.target_strength_n_m,
+            split: 0.5,
+            pull_n: 0.0,
         },
     ))
 }
@@ -309,7 +309,7 @@ pub(crate) fn resolve_pins(
 /// order the run's scene lists its pins. With it, a pin's side is the one the solver's next step
 /// takes from these positions: the kept side, changed only when the held point is more than the
 /// thickness from the target's plane on the other side; so for a snapshot's own positions the
-/// drawn place is the solved place. With `None` (no run), and for a pin with no entry in `sides`,
+/// drawn place is on the side the solver aims at. With `None` (no run), and for a pin with no entry in `sides`,
 /// the side is the one a run's first step takes: the side of the held point, the front for a held
 /// point within `IN_PLANE_M` of the triangle's plane.
 ///
