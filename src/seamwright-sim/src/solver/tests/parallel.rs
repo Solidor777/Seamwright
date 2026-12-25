@@ -18,7 +18,7 @@ use crate::solver::{
     SimPiece, SimPin, SimScene, Solver, StepData, block,
 };
 
-/// A pin of the default strengths from the vertex of `held` nearest the pattern point `at` to the
+/// A pin of the default strength from the vertex of `held` nearest the pattern point `at` to the
 /// pattern point `to` of `target`, the piece with the scene index `target_piece`.
 fn cloth_pin(
     held: &PieceMesh,
@@ -33,13 +33,16 @@ fn cloth_pin(
         corners,
         weights,
     };
-    vertex_pin(
+    let mut pin = vertex_pin(
         held,
         nearest_vertex(held, at),
         goal,
         DEFAULT_PIN_STRENGTH_N_M,
-        DEFAULT_PIN_STRENGTH_N_M,
-    )
+    );
+    // The pull of a pin stretched over 1 m, longer than any gap here, so the pin is closed and
+    // pulls at full strength from the first step, which brings cloth near cloth within ten steps.
+    pin.pull_n = DEFAULT_PIN_STRENGTH_N_M;
+    pin
 }
 
 /// The side of the lower piece of the small oracle scene, millimetres.
@@ -171,18 +174,18 @@ fn assemble_oracle(solver: &Solver, x: &[DVec3], data: &StepData) -> (Vec<DVec3>
             matrix.add(i as u32, i as u32, friction.hessian(x[i]));
         }
     }
-    for (pin, place) in solver.pins.iter().zip(&data.places) {
+    for pin in &solver.pins {
         match &pin.force {
             PinForce::Spring(spring) => {
-                for (vertex, share) in spring.gradient(x, *place) {
+                for (vertex, share) in spring.gradient(x) {
                     gradient[vertex as usize] += share;
                 }
-                for (row, column, block) in spring.hessian() {
+                for (row, column, block) in spring.hessian(x) {
                     matrix.add(row, column, block);
                 }
             }
             PinForce::Pull(pull) => {
-                for (vertex, share) in pull.gradient(x, &pull.step(*place, &data.start)) {
+                for (vertex, share) in pull.gradient(x) {
                     gradient[vertex as usize] += share;
                 }
                 for (row, column, block) in pull.hessian(x) {

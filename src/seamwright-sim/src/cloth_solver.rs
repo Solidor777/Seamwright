@@ -98,6 +98,20 @@ pub trait ClothSolver: Send {
     /// ```
     fn pin_sides(&self) -> Vec<f64>;
 
+    /// Each pin's pull, newtons, in scene pin order, as `pin_sides`: its strength times how far its
+    /// gap is longer than the rest length it is closing with, or before the first step the pull the
+    /// pin was given.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_sim::{ClothSolver, COTTON, SimScene, Solver};
+    ///
+    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON };
+    /// assert!(ClothSolver::pin_pulls_n(&Solver::new(scene)).is_empty());
+    /// ```
+    fn pin_pulls_n(&self) -> Vec<f64>;
+
     /// Sets or clears the grabbed vertex and its target.
     ///
     /// # Examples
@@ -156,6 +170,10 @@ impl ClothSolver for Solver {
 
     fn pin_sides(&self) -> Vec<f64> {
         Solver::pin_sides(self)
+    }
+
+    fn pin_pulls_n(&self) -> Vec<f64> {
+        Solver::pin_pulls_n(self)
     }
 
     fn set_grab(&mut self, grab: Option<Grab>) {

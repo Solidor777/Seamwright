@@ -58,6 +58,7 @@ use crate::place::{IN_PLANE_M, above_floor, goal_place, held_side};
 use crate::prof::SIM;
 use crate::settings::SolverSettings;
 
+mod closing;
 mod linear_solve;
 
 pub(crate) use linear_solve::{LinearSolver, ProcessorCg, SolveRequest};
@@ -135,10 +136,10 @@ pub struct SimPiece {
 
 /// A pin from one point of a piece's cloth to a place. Two pins on one point both pull.
 ///
-/// The held point is the sum of three vertices of the piece times their barycentric weights. A pin
-/// whose goal is a point pulls the held point toward it with `strength_n_m`. A pin whose goal is
-/// cloth pulls the held point toward the target point with `strength_n_m` and the target point
-/// toward the held point with `target_strength_n_m`; a strength of 0 leaves that side unpulled.
+/// The held point is the sum of three vertices of the piece times their barycentric weights. The
+/// pin is a spring of `strength_n_m` from the held point to its goal: a point in the world, or a
+/// point of cloth, which it then pulls toward the held point too. A pin whose held point starts
+/// away from its goal closes the distance at 250 millimetres per second of the run.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SimPin {
     /// The vertices of the held triangle of the piece, counter-clockwise in the pattern plane.
@@ -147,11 +148,14 @@ pub struct SimPin {
     pub weights: DVec3,
     /// Where the pin pulls the held point.
     pub goal: PinGoal,
-    /// The stiffness with which the held point is pulled toward the goal, newtons per metre.
+    /// The stiffness of the pin, newtons per metre, one value for both sides of a cloth goal.
     pub strength_n_m: f64,
-    /// The stiffness with which a cloth goal is pulled toward the held point, newtons per metre. A point
-    /// goal never reads it.
-    pub target_strength_n_m: f64,
+    /// The share, 0 to 1, of the level part of the starting gap that the held point travels while a
+    /// pin to cloth closes; a cloth target travels the rest. A point goal never reads it.
+    pub split: f64,
+    /// The pull the pin starts with, newtons, kept from an earlier run; 0 for a pin that has not
+    /// run.
+    pub pull_n: f64,
 }
 
 /// Where a pin pulls the point it holds.
@@ -170,24 +174,30 @@ pub enum PinGoal {
     },
 }
 
-/// A pin with its held triangle as global indices and its goal as scene piece indices.
+/// A pin with its held triangle and a cloth goal's triangle as global indices.
 struct SolverPin {
-    /// Where the pin pulls the held point.
-    goal: PinGoal,
-    /// How the pin pulls: with the held point, which it alone stores.
+    /// How the pin pulls: with the held point and the rest length, which it alone stores.
     force: PinForce,
+    /// The share of the level part of the starting gap that the held point travels, 0 to 1.
+    split: f64,
+    /// The time the steps have covered since the rest length reached 0, seconds; counted while the
+    /// pin has a guide.
+    faded_s: f64,
+    /// The pull at the end of the last step, newtons; before the first step, the one the pin was
+    /// given.
+    pull_n: f64,
 }
 
 /// The force of a pin, by the kind of its goal.
 enum PinForce {
     /// The spring of a pin to a point goal.
     Spring(PinSpring),
-    /// The two-sided pull of a pin to a cloth goal.
+    /// The pull of a pin to a cloth goal, on both sides.
     Pull(ClothPull),
 }
 
 impl SolverPin {
-    /// The two-sided pull of a pin to a cloth goal; `None` for a point goal.
+    /// The pull of a pin to a cloth goal; `None` for a point goal.
     fn pull(&self) -> Option<&ClothPull> {
         match &self.force {
             PinForce::Spring(_) => None,
@@ -245,9 +255,6 @@ struct StepData {
     targets: Vec<Vec<f64>>,
     /// The lagged friction terms of each vertex.
     friction: Vec<Vec<Friction>>,
-    /// The place of each pin of the solver, metres, computed from the positions at the start of
-    /// the step.
-    places: Vec<DVec3>,
     /// The contacts at points inside mesh edges and triangles, found again before each Newton
     /// iteration from that iteration's positions; empty at the start of a step.
     elements: Vec<ElementContact>,
@@ -563,7 +570,16 @@ impl Solver {
                 let force = match pin.goal {
                     PinGoal::Point(_) => PinForce::Spring(PinSpring {
                         held,
+                        // A point goal reads no side and no corner.
+                        place_m: goal_place(
+                            &pin.goal,
+                            1.0,
+                            M_PER_MM,
+                            |_, _| DVec3::ZERO,
+                            scene.fabric.thickness_m,
+                        ),
                         strength_n_m: pin.strength_n_m,
+                        rest_m: 0.0,
                     }),
                     PinGoal::Cloth {
                         piece: target,
@@ -577,10 +593,11 @@ impl Solver {
                                 vertices: [a, b, c],
                                 weights,
                             },
-                            held_n_m: pin.strength_n_m,
-                            target_n_m: pin.target_strength_n_m,
+                            strength_n_m: pin.strength_n_m,
                             thickness_m: scene.fabric.thickness_m,
                             side: 1.0,
+                            rest_m: 0.0,
+                            guide: None,
                         })
                     }
                 };
@@ -592,8 +609,10 @@ impl Solver {
                     pairs.extend(vertices[i + 1..].iter().map(|&b| (a, b)));
                 }
                 pins.push(SolverPin {
-                    goal: pin.goal,
                     force,
+                    split: pin.split,
+                    faded_s: 0.0,
+                    pull_n: pin.pull_n,
                 });
             }
             let rest: Vec<DVec2> = piece.rest.iter().map(|p| *p * M_PER_MM).collect();
@@ -627,6 +646,9 @@ impl Solver {
             }
         }
         choose_sides(&mut pins, &x, scene.fabric.thickness_m, false);
+        for pin in &mut pins {
+            pin.start_closing(&x);
+        }
         let count = x.len();
         let mut edge_index = BTreeMap::new();
         let mut edges: Vec<[u32; 2]> = Vec::new();
@@ -667,7 +689,7 @@ impl Solver {
             .iter()
             .map(|pin: &SolverPin| {
                 let blocks = match &pin.force {
-                    PinForce::Spring(spring) => spring.hessian(),
+                    PinForce::Spring(spring) => spring.hessian(&x),
                     PinForce::Pull(pull) => pull.hessian(&x),
                 };
                 blocks
@@ -872,10 +894,18 @@ impl Solver {
         self.kinetic
     }
 
+    /// Each pin's pull, newtons, in the order the scene lists its pins: its strength times how far
+    /// its gap is longer than its rest length at the end of the last step, or before the first step
+    /// the pull the pin was given.
+    pub(crate) fn pin_pulls_n(&self) -> Vec<f64> {
+        self.pins.iter().map(|pin| pin.pull_n).collect()
+    }
+
     /// Whether the kinetic energy per kilogram has stayed below `SETTLE_J_PER_KG` on each of the
     /// last 60 steps at a time step of 1/240 s, or 120 at 1/480 s, so the turning point of an
     /// oscillation never counts as rest. A step counts once whatever time it covers, so these
-    /// steps can cover less than 0.25 s. False before that many steps have run.
+    /// steps can cover less than 0.25 s. False before that many steps have run, and while a pin is
+    /// closing its gap or has a guide.
     ///
     /// # Examples
     ///
@@ -895,7 +925,7 @@ impl Solver {
     /// ```
     pub fn is_settled(&self) -> bool {
         let window = (SETTLE_WINDOW_S / self.settings.time_step_s - 1e-9).ceil() as usize;
-        self.calm_steps >= window
+        self.calm_steps >= window && !self.pins.iter().any(SolverPin::is_closing)
     }
 
     /// The side of its target that each pin aims its held point at, 1 for the front and -1 for the
@@ -955,6 +985,9 @@ impl Solver {
     /// what the step covers, and velocity is (x - xn) over it. The next step also covers what is
     /// missed, up to one time step, and time missed beyond that is dropped.
     ///
+    /// Before the loop, each pin's rest length drops to at most its gap and then shortens by
+    /// 250 mm/s over the time the step is to cover.
+    ///
     /// # Examples
     ///
     /// ```
@@ -977,6 +1010,9 @@ impl Solver {
         seamwright_prof::scope!(SIM, "solver.step");
         let h = self.step_time_s();
         choose_sides(&mut self.pins, &self.x, self.fabric.thickness_m, true);
+        for pin in &mut self.pins {
+            pin.close(&self.x, h);
+        }
         let mut data = self.step_data();
         let mut x = data.first.clone();
         // The share of the step's time the moves so far leave uncovered; a move that the swept check
@@ -1098,6 +1134,9 @@ impl Solver {
             self.v[i] = (xi - data.start[i]) / covered_s;
         }
         self.x = x;
+        for pin in &mut self.pins {
+            pin.record_pull(&self.x);
+        }
         self.time_s += covered_s;
         self.missed_s = (h - covered_s).min(self.settings.time_step_s);
         self.kinetic = self.kinetic_energy();
@@ -1154,8 +1193,7 @@ impl Solver {
     }
 
     /// The values of the step that starts at the current positions and velocities: the inertial
-    /// prediction, the first Newton iterate, the contact targets, the lagged friction and the place
-    /// of each pin.
+    /// prediction, the first Newton iterate, the contact targets and the lagged friction.
     fn step_data(&self) -> StepData {
         seamwright_prof::scope!(SIM, "predict");
         let h = self.step_time_s();
@@ -1198,19 +1236,6 @@ impl Solver {
                 )
             })
             .collect();
-        let places = self
-            .pins
-            .iter()
-            .map(|pin| {
-                goal_place(
-                    &pin.goal,
-                    pin.pull().map_or(1.0, |pull| pull.side),
-                    M_PER_MM,
-                    |piece, vertex| start[self.ranges[piece].start + vertex as usize],
-                    self.fabric.thickness_m,
-                )
-            })
-            .collect();
         StepData {
             start,
             predicted,
@@ -1218,7 +1243,6 @@ impl Solver {
             first,
             targets,
             friction,
-            places,
             elements: Vec::new(),
             pairs: Vec::new(),
         }
@@ -1379,10 +1403,10 @@ impl Solver {
         for active in &data.pairs {
             energy += active.energy(x, offset_m, ghat_m);
         }
-        for (pin, place) in self.pins.iter().zip(&data.places) {
+        for pin in &self.pins {
             energy += match &pin.force {
-                PinForce::Pull(pull) => pull.energy(x, &pull.step(*place, &data.start)),
-                PinForce::Spring(spring) => spring.energy(x, *place),
+                PinForce::Pull(pull) => pull.energy(x),
+                PinForce::Spring(spring) => spring.energy(x),
             };
         }
         for (triangle, membrane) in &self.membranes {
@@ -1445,16 +1469,16 @@ impl Solver {
         }
         {
             seamwright_prof::scope!(SIM, "assemble.pins");
-            for ((pin, place), slots) in self.pins.iter().zip(&data.places).zip(&self.pin_slots) {
+            for (pin, slots) in self.pins.iter().zip(&self.pin_slots) {
                 match &pin.force {
                     PinForce::Spring(spring) => {
-                        for (vertex, share) in spring.gradient(x, *place) {
+                        for (vertex, share) in spring.gradient(x) {
                             gradient[vertex as usize] += share;
                         }
-                        add_pin_blocks(&mut matrix, spring.hessian(), slots);
+                        add_pin_blocks(&mut matrix, spring.hessian(x), slots);
                     }
                     PinForce::Pull(pull) => {
-                        for (vertex, share) in pull.gradient(x, &pull.step(*place, &data.start)) {
+                        for (vertex, share) in pull.gradient(x) {
                             gradient[vertex as usize] += share;
                         }
                         add_pin_blocks(&mut matrix, pull.hessian(x), slots);

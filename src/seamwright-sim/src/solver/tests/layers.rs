@@ -172,7 +172,11 @@ fn a_step_pressing_cloth_through_cloth_runs_on_while_its_moves_are_cut_short() {
         .enumerate()
         .map(|(v, p)| {
             let goal = PinGoal::Point(dvec3(p.x, 0.0, p.z));
-            vertex_pin(&mesh, v as u32, goal, CLAMP_N_M, CLAMP_N_M)
+            let mut pin = vertex_pin(&mesh, v as u32, goal, CLAMP_N_M);
+            // The pull of a clamp pin stretched over the 11 mm down to the floor's thickness, so
+            // the pin is closed and presses at full strength from the first step.
+            pin.pull_n = CLAMP_N_M * 0.011;
+            pin
         })
         .collect();
     let mut solver = scene_solver(vec![lower, upper], vec![], SolverSettings::FITTING);
@@ -222,7 +226,7 @@ fn pair_stiffnesses(solver: &mut Solver) -> Vec<(Vec<u32>, f64)> {
 #[test]
 fn a_pair_next_to_a_stiff_cloth_pin_gets_a_larger_stiffness_than_without_the_pin() {
     // Pass: a 40 mm square 1.5 mm above a 100 mm square, its vertex nearest its centre pinned to
-    // the centre of the lower square at 100,000 N/m on both sides, gives every pair that holds the
+    // the centre of the lower square at 100,000 N/m, gives every pair that holds the
     // pinned vertex a larger barrier stiffness than the same pair in the same scene with no pin,
     // and at least one such pair exists.
     let scene = |pinned: bool| {
@@ -238,9 +242,7 @@ fn a_pair_next_to_a_stiff_cloth_pin_gets_a_larger_stiffness_than_without_the_pin
                 weights,
             };
             let middle = nearest_vertex(&mesh, dvec2(20.0, 20.0));
-            upper
-                .pins
-                .push(vertex_pin(&mesh, middle, goal, CLAMP_N_M, CLAMP_N_M));
+            upper.pins.push(vertex_pin(&mesh, middle, goal, CLAMP_N_M));
         }
         scene_solver(vec![lower, upper], vec![], SolverSettings::NORMAL)
     };

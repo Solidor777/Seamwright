@@ -3,7 +3,7 @@
 
 use glam::{DMat3, DVec3, dvec3};
 
-use super::{ClothPull, ClothSpot, PinSpring, PullStep};
+use super::{ClothPull, ClothSpot, Guide, PinSpring};
 
 /// The finite difference step, metres.
 const H: f64 = 1.0e-6;
@@ -29,66 +29,120 @@ fn dense_matrix(blocks: &[(u32, u32, DMat3)], n: usize) -> Vec<Vec<DMat3>> {
     matrix
 }
 
-/// The gradient of `spring` at `x` summed per vertex, newtons.
-fn spring_gradient(spring: &PinSpring, x: &[DVec3], place: DVec3) -> Vec<DVec3> {
-    let mut dense = vec![DVec3::ZERO; x.len()];
-    for (vertex, share) in spring.gradient(x, place) {
+/// The gradient shares `shares` summed per vertex of `n` vertices, newtons.
+fn dense_gradient(shares: &[(u32, DVec3)], n: usize) -> Vec<DVec3> {
+    let mut dense = vec![DVec3::ZERO; n];
+    for &(vertex, share) in shares {
         dense[vertex as usize] += share;
     }
     dense
 }
 
-#[test]
-fn pin_spring_gradient_and_hessian_match_finite_differences_at_an_interior_point() {
-    let spring = PinSpring {
-        held: interior(),
-        strength_n_m: 1000.0,
-    };
-    let x = positions();
-    let held = spring.held.point(&x);
-    // The place 0.5 mm and 300 mm from the held point.
-    for offset in [dvec3(0.0003, -0.0004, 0.0), dvec3(0.18, 0.24, 0.0)] {
-        let place = held + offset;
-        let gradient = spring_gradient(&spring, &x, place);
-        let matrix = dense_matrix(&spring.hessian(), x.len());
-        for vertex in 0..x.len() {
-            for axis in 0..3 {
-                let mut step = DVec3::ZERO;
-                step[axis] = H;
-                let (mut plus, mut minus) = (x.clone(), x.clone());
-                plus[vertex] += step;
-                minus[vertex] -= step;
-                let numeric =
-                    (spring.energy(&plus, place) - spring.energy(&minus, place)) / (2.0 * H);
-                let analytic = gradient[vertex][axis];
+/// Asserts that `gradient` and `blocks`, taken at `x` (metres), match central differences of
+/// `energy` and of `shares` (the gradient as a function of the positions), each block within
+/// `limit` (newtons per metre).
+fn assert_derivatives(
+    x: &[DVec3],
+    energy: impl Fn(&[DVec3]) -> f64,
+    shares: impl Fn(&[DVec3]) -> Vec<(u32, DVec3)>,
+    blocks: &[(u32, u32, DMat3)],
+    limit: f64,
+    case: &str,
+) {
+    let n = x.len();
+    let gradient = dense_gradient(&shares(x), n);
+    let matrix = dense_matrix(blocks, n);
+    for vertex in 0..n {
+        for axis in 0..3 {
+            let mut offset = DVec3::ZERO;
+            offset[axis] = H;
+            let (mut plus, mut minus) = (x.to_vec(), x.to_vec());
+            plus[vertex] += offset;
+            minus[vertex] -= offset;
+            let numeric = (energy(&plus) - energy(&minus)) / (2.0 * H);
+            let analytic = gradient[vertex][axis];
+            assert!(
+                (numeric - analytic).abs() < 1e-6 * (1.0 + analytic.abs()),
+                "{case} vertex {vertex} axis {axis}: {numeric} vs {analytic}"
+            );
+            let up = dense_gradient(&shares(&plus), n);
+            let down = dense_gradient(&shares(&minus), n);
+            for (other, (a, b)) in up.iter().zip(&down).enumerate() {
+                let column = (*a - *b) / (2.0 * H);
+                let analytic = matrix[other][vertex].col(axis);
                 assert!(
-                    (numeric - analytic).abs() < 1e-6 * (1.0 + analytic.abs()),
-                    "vertex {vertex} axis {axis}: {numeric} vs {analytic}"
+                    (column - analytic).length() < limit,
+                    "{case} blocks ({other}, {vertex}) axis {axis}: {column} vs {analytic}"
                 );
-                let up = spring_gradient(&spring, &plus, place);
-                let down = spring_gradient(&spring, &minus, place);
-                for (other, (a, b)) in up.iter().zip(&down).enumerate() {
-                    let column = (*a - *b) / (2.0 * H);
-                    let analytic = matrix[other][vertex].col(axis);
-                    assert!(
-                        (column - analytic).length() < 1e-5 * spring.strength_n_m,
-                        "blocks ({other}, {vertex}) axis {axis}: {column} vs {analytic}"
-                    );
-                }
             }
         }
     }
 }
 
+/// A spring on the point of `interior` to a place `offset` from it at `positions`, metres, with a
+/// rest length of `rest` times that distance.
+fn spring(offset: DVec3, rest: f64, strength_n_m: f64) -> PinSpring {
+    let held = interior();
+    PinSpring {
+        place_m: held.point(&positions()) + offset,
+        held,
+        strength_n_m,
+        rest_m: rest * offset.length(),
+    }
+}
+
+/// Asserts the derivatives of `spring` at `positions`.
+fn assert_spring_derivatives(spring: &PinSpring, limit: f64) {
+    assert_derivatives(
+        &positions(),
+        |x| spring.energy(x),
+        |x| spring.gradient(x).to_vec(),
+        &spring.hessian(&positions()),
+        limit,
+        "spring",
+    );
+}
+
+#[test]
+fn pin_spring_gradient_and_hessian_match_finite_differences_at_an_interior_point() {
+    // The place 0.5 mm and 300 mm from the held point.
+    for offset in [dvec3(0.0003, -0.0004, 0.0), dvec3(0.18, 0.24, 0.0)] {
+        assert_spring_derivatives(&spring(offset, 0.0, 1000.0), 1e-2);
+    }
+}
+
 #[test]
 fn the_pin_energy_is_half_the_strength_times_the_squared_distance() {
-    let spring = PinSpring {
-        held: interior(),
-        strength_n_m: 200.0,
-    };
-    let x = positions();
-    let e = spring.energy(&x, spring.held.point(&x) + dvec3(0.0, 0.0, 0.1));
+    let spring = spring(dvec3(0.0, 0.0, 0.1), 0.0, 200.0);
+    let e = spring.energy(&positions());
     assert!((e - 1.0).abs() < 1e-12);
+}
+
+#[test]
+fn a_spring_with_a_rest_length_has_the_derivatives_of_its_energy() {
+    let spring = spring(dvec3(0.018, 0.024, 0.0), 0.5, 1000.0);
+    assert_spring_derivatives(&spring, 1e-5 * 1000.0);
+}
+
+#[test]
+fn a_spring_shorter_than_its_rest_length_keeps_only_the_matrix_along_the_gap() {
+    let k = 1000.0;
+    let offset = dvec3(0.018, 0.024, 0.0);
+    let spring = spring(offset, 2.0, k);
+    let n = -offset.normalize();
+    let along = DMat3::from_cols(n * n.x, n * n.y, n * n.z);
+    let weights = spring.held.weights.to_array();
+    for (row, column, block) in spring.hessian(&positions()) {
+        let weight = |v: u32| weights[spring.held.vertices.iter().position(|&h| h == v).unwrap()];
+        let want = along * (k * weight(row) * weight(column));
+        for axis in 0..3 {
+            let off = (block.col(axis) - want.col(axis)).length();
+            assert!(
+                off < 1e-9 * k,
+                "({row}, {column}) axis {axis}: off by {off}"
+            );
+        }
+    }
 }
 
 /// The positions of six vertices, metres: the corners of a tilted triangle about 10 cm across, then
@@ -104,18 +158,20 @@ fn positions() -> Vec<DVec3> {
     ]
 }
 
-/// A pull with the held point `held` and the target point in the triangle of vertices 0, 1 and 2.
-fn pull(held: ClothSpot, held_n_m: f64, target_n_m: f64, thickness_m: f64) -> ClothPull {
+/// A pull with the held point `held` and the target point in the triangle of vertices 0, 1 and 2,
+/// with no guide.
+fn pull(held: ClothSpot, strength_n_m: f64, thickness_m: f64, rest_m: f64) -> ClothPull {
     ClothPull {
         held,
         target: ClothSpot {
             vertices: [0, 1, 2],
             weights: dvec3(0.2, 0.3, 0.5),
         },
-        held_n_m,
-        target_n_m,
+        strength_n_m,
         thickness_m,
         side: 1.0,
+        rest_m,
+        guide: None,
     }
 }
 
@@ -131,28 +187,13 @@ fn held_spots() -> [ClothSpot; 4] {
     ]
 }
 
-/// The goals of a step that started 2 mm from `x` along every axis.
-fn step_of(pull: &ClothPull, x: &[DVec3]) -> PullStep {
-    let start: Vec<DVec3> = x.iter().map(|p| *p + DVec3::splat(0.002)).collect();
-    pull.step(dvec3(0.05, 0.04, 0.07), &start)
-}
-
-/// The gradient of `pull` at `x` summed per vertex, newtons.
-fn dense_gradient(pull: &ClothPull, x: &[DVec3], step: &PullStep) -> Vec<DVec3> {
-    let mut dense = vec![DVec3::ZERO; x.len()];
-    for (vertex, share) in pull.gradient(x, step) {
-        dense[vertex as usize] += share;
-    }
-    dense
-}
-
-/// The pulls under test: each held point of `held_spots` with each ordering of the strengths.
-fn cases() -> Vec<ClothPull> {
+/// The pulls under test: each held point of `held_spots` at two strengths, with no rest length and
+/// with one of 5 mm.
+fn cases(thickness_m: f64) -> Vec<ClothPull> {
     let mut cases = Vec::new();
     for held in held_spots() {
-        for (held_n_m, target_n_m) in [(700.0, 300.0), (300.0, 700.0), (500.0, 500.0), (0.0, 400.0)]
-        {
-            cases.push(pull(held, held_n_m, target_n_m, 0.002));
+        for (strength_n_m, rest_m) in [(700.0, 0.0), (300.0, 0.005)] {
+            cases.push(pull(held, strength_n_m, thickness_m, rest_m));
         }
     }
     cases
@@ -161,9 +202,8 @@ fn cases() -> Vec<ClothPull> {
 #[test]
 fn the_cloth_pull_gradient_matches_finite_differences_also_with_shared_vertices() {
     let x = positions();
-    for pull in cases() {
-        let step = step_of(&pull, &x);
-        let gradient = dense_gradient(&pull, &x, &step);
+    for pull in cases(0.002) {
+        let gradient = dense_gradient(&pull.gradient(&x), x.len());
         for vertex in 0..x.len() {
             for axis in 0..3 {
                 let mut offset = DVec3::ZERO;
@@ -171,14 +211,13 @@ fn the_cloth_pull_gradient_matches_finite_differences_also_with_shared_vertices(
                 let (mut plus, mut minus) = (x.clone(), x.clone());
                 plus[vertex] += offset;
                 minus[vertex] -= offset;
-                let numeric = (pull.energy(&plus, &step) - pull.energy(&minus, &step)) / (2.0 * H);
+                let numeric = (pull.energy(&plus) - pull.energy(&minus)) / (2.0 * H);
                 let analytic = gradient[vertex][axis];
                 assert!(
                     (numeric - analytic).abs() < 1e-6 * (1.0 + analytic.abs()),
-                    "held {:?} strengths {} {} vertex {vertex} axis {axis}: {numeric} vs {analytic}",
+                    "held {:?} rest {} vertex {vertex} axis {axis}: {numeric} vs {analytic}",
                     pull.held.vertices,
-                    pull.held_n_m,
-                    pull.target_n_m
+                    pull.rest_m
                 );
             }
         }
@@ -186,12 +225,10 @@ fn the_cloth_pull_gradient_matches_finite_differences_also_with_shared_vertices(
 }
 
 #[test]
-fn with_equal_strengths_the_forces_on_the_vertices_sum_to_zero_and_so_do_their_moments() {
+fn the_pull_forces_on_the_vertices_sum_to_zero_and_so_do_their_moments() {
     let x = positions();
-    for held in held_spots() {
-        let pull = pull(held, 800.0, 800.0, 0.002);
-        let step = step_of(&pull, &x);
-        let forces = pull.gradient(&x, &step);
+    for pull in cases(0.002) {
+        let forces = pull.gradient(&x);
         let force: DVec3 = forces.iter().map(|(_, share)| -*share).sum();
         let moment: DVec3 = forces
             .iter()
@@ -209,38 +246,40 @@ fn with_equal_strengths_the_forces_on_the_vertices_sum_to_zero_and_so_do_their_m
 #[test]
 fn the_cloth_pull_matrix_is_the_derivative_of_the_gradient_when_the_gap_is_linear() {
     // With no offset along the normal the gap is linear in the positions, so the Gauss-Newton
-    // matrix and the matrices of the two excess springs are the exact derivative of the gradient,
-    // also with unequal strengths.
+    // matrix is the exact derivative of the gradient while the gap is longer than the rest length.
+    for pull in cases(0.0) {
+        let x = positions();
+        assert!(pull.gap(&x).length() > pull.rest_m, "the gap is too short");
+        assert_derivatives(
+            &x,
+            |x| pull.energy(x),
+            |x| pull.gradient(x),
+            &pull.hessian(&x),
+            1e-5 * pull.strength_n_m,
+            &format!("held {:?} rest {}", pull.held.vertices, pull.rest_m),
+        );
+    }
+}
+
+#[test]
+fn the_guide_has_the_derivatives_of_its_energy() {
     let x = positions();
-    let strengths = [(600.0, 600.0), (700.0, 300.0), (300.0, 700.0)];
-    let cases = held_spots().map(|held| strengths.map(|(h, t)| pull(held, h, t, 0.0)));
-    for pull in cases.into_iter().flatten() {
-        let step = step_of(&pull, &x);
-        let n = x.len();
-        let matrix = dense_matrix(&pull.hessian(&x), n);
-        for vertex in 0..n {
-            for axis in 0..3 {
-                let mut offset = DVec3::ZERO;
-                offset[axis] = H;
-                let (mut plus, mut minus) = (x.clone(), x.clone());
-                plus[vertex] += offset;
-                minus[vertex] -= offset;
-                let difference: Vec<DVec3> = dense_gradient(&pull, &plus, &step)
-                    .iter()
-                    .zip(dense_gradient(&pull, &minus, &step))
-                    .map(|(a, b)| (*a - b) / (2.0 * H))
-                    .collect();
-                for (other, column) in difference.iter().enumerate() {
-                    let analytic = matrix[other][vertex].col(axis);
-                    assert!(
-                        (*column - analytic).length() < 1e-5 * pull.held_n_m.min(pull.target_n_m),
-                        "held {:?} strengths {} {} blocks ({other}, {vertex}) axis {axis}: {column} vs {analytic}",
-                        pull.held.vertices,
-                        pull.held_n_m,
-                        pull.target_n_m
-                    );
-                }
-            }
-        }
+    for held in held_spots() {
+        let mut pull = pull(held, 0.0, 0.002, 0.0);
+        let direction = dvec3(0.6, 0.0, 0.8);
+        pull.guide = Some(Guide {
+            direction,
+            split: 0.25,
+            start_m: pull.guide_value(&x, 0.25, direction) - 0.01,
+            strength_n_m: 1000.0,
+        });
+        assert_derivatives(
+            &x,
+            |x| pull.energy(x),
+            |x| pull.gradient(x),
+            &pull.hessian(&x),
+            1e-5 * 1000.0,
+            &format!("held {:?}", pull.held.vertices),
+        );
     }
 }

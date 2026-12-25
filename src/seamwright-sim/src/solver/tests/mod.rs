@@ -4,6 +4,7 @@
 mod bad_start;
 mod cantilever;
 mod card;
+mod closing;
 mod cloth_friction;
 mod cube;
 mod elements;
@@ -40,22 +41,22 @@ pub(super) fn nearest_vertex(mesh: &PieceMesh, at: DVec2) -> u32 {
         .expect("a mesh has a vertex")
 }
 
-/// A pin that holds the vertex `vertex` of `mesh` and pulls it toward `goal` with the strengths
-/// `held_n_m` and `target_n_m`.
+/// A pin of `strength_n_m` that holds the vertex `vertex` of `mesh` and pulls it toward `goal`, with
+/// an even split and no pull from an earlier run.
 pub(super) fn vertex_pin(
     mesh: &PieceMesh,
     vertex: u32,
     goal: PinGoal,
-    held_n_m: f64,
-    target_n_m: f64,
+    strength_n_m: f64,
 ) -> SimPin {
     let (corners, weights) = locate(mesh, mesh.vertices[vertex as usize]);
     SimPin {
         corners,
         weights,
         goal,
-        strength_n_m: held_n_m,
-        target_strength_n_m: target_n_m,
+        strength_n_m,
+        split: 0.5,
+        pull_n: 0.0,
     }
 }
 
@@ -92,7 +93,6 @@ pub(super) fn piece(
                 mesh,
                 i as u32,
                 PinGoal::Point(positions[i]),
-                DEFAULT_PIN_STRENGTH_N_M,
                 DEFAULT_PIN_STRENGTH_N_M,
             )
         })

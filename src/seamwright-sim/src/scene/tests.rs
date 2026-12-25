@@ -75,14 +75,16 @@ fn sim_scene_binds_each_pin_to_the_cloth_at_its_anchor_with_its_strength() {
                 weights: a.1,
                 goal: PinGoal::Point(at_a),
                 strength_n_m: 100.0,
-                target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+                split: 0.5,
+                pull_n: 0.0,
             },
             SimPin {
                 corners: b.0,
                 weights: b.1,
                 goal: PinGoal::Point(at_b),
                 strength_n_m: 5000.0,
-                target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+                split: 0.5,
+                pull_n: 0.0,
             },
         ]
     );
