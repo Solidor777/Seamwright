@@ -16,6 +16,7 @@ mod parallel;
 mod pins;
 mod profile;
 mod pull;
+mod slope;
 mod sphere;
 mod stepping;
 mod timing;
