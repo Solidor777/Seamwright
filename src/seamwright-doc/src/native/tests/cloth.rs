@@ -9,7 +9,7 @@ use crate::cloth::{self, ClothKinds, ClothView, DEFAULT_PIN_STRENGTH_N_M, PinVie
 use crate::fixtures::{cloth_catalog, insert_rect_piece, msg, p, pattern_catalog, square_cloth};
 use crate::{
     Catalog, EditError, Editor, HistoryDiscardReason, KindSchema, LoadWarning, Namespace, ObjectId,
-    ParamDef, ParamSchema, ParamType, ParamValues, SectionSchema, Value, native,
+    ParamDef, ParamSchema, ParamType, ParamValues, SectionSchema, Unit, Value, native,
 };
 
 /// An editor holding a square piece, its cloth and two pins, with the cloth's positions edited
@@ -35,7 +35,8 @@ fn draped_editor() -> (Editor, ObjectId, ObjectId, Vec<ObjectId>) {
                     to: None,
                     at: held,
                     strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
-                    target_strength_n_m: 400.0,
+                    split_percent: 25.0,
+                    pull_n: 2.5,
                 };
                 pins.push(tx.insert(&kinds.pin, pin.values())?);
             }
@@ -93,7 +94,7 @@ fn cloth_and_pins_round_trip_through_the_native_format() {
     );
     let held = PinView::read(loaded.document.object(pins[1]).unwrap()).unwrap();
     assert_eq!(held.at, DVec3::new(100.0, 0.0, 250.0));
-    assert_eq!(held.target_strength_n_m, 400.0);
+    assert_eq!((held.split_percent, held.pull_n), (25.0, 2.5));
     assert_eq!(loaded.history.undo_len(), editor.history().undo_len());
 }
 
@@ -205,6 +206,86 @@ fn version_one_catalog() -> std::sync::Arc<Catalog> {
     std::sync::Arc::new(catalog)
 }
 
+/// A catalog with the simulation section at version 2, whose pin kind holds a strength on each side.
+fn version_two_catalog() -> std::sync::Arc<Catalog> {
+    let mut catalog = (*pattern_catalog()).clone();
+    catalog
+        .add_section(SectionSchema::new(
+            Namespace::new(cloth::NAMESPACE).unwrap(),
+            2,
+        ))
+        .unwrap();
+    let def = |name: &str, ty, default| ParamDef {
+        name: p(name),
+        label: name.to_owned(),
+        ty,
+        default,
+    };
+    let piece = ParamType::Ref {
+        kinds: vec![crate::KindId::parse(crate::pattern::KIND_PIECE).unwrap()],
+        optional: false,
+    };
+    let strength = |name: &str| {
+        let ty = ParamType::Number {
+            unit: Unit::NewtonPerMetre,
+            min: 0.0,
+            max: 100_000.0,
+        };
+        let default = Value::Number {
+            value: 1_000.0,
+            unit: Unit::NewtonPerMetre,
+        };
+        def(name, ty, Some(default))
+    };
+    let params = ParamSchema::new(vec![
+        def("piece", piece, None),
+        strength("strength"),
+        strength("target_strength"),
+    ])
+    .unwrap();
+    catalog
+        .add_kind(KindSchema {
+            id: ClothKinds::new().pin,
+            label: "Pin".to_owned(),
+            params,
+        })
+        .unwrap();
+    std::sync::Arc::new(catalog)
+}
+
+/// A file of version 2 opens each pin with its strength on the piece and the default split.
+#[test]
+fn a_version_two_file_opens_each_pin_with_one_strength_and_a_split() {
+    let old = version_two_catalog();
+    // (strength, target_strength) stored and (strength_n_m, split_percent) opened.
+    let cases = [(200.0, 600.0, 200.0, 50.0), (5.0, 1000.0, 5.0, 50.0)];
+    for (stored, stored_target, strength, split) in cases {
+        let mut editor = Editor::new(old.clone());
+        let pin = editor
+            .edit(&msg("sim.edit"), None, |tx| {
+                let piece = insert_rect_piece(tx, DVec2::ZERO, dvec2(100.0, 100.0), "Square");
+                let number = |value| Value::Number {
+                    value,
+                    unit: Unit::NewtonPerMetre,
+                };
+                let values = ParamValues::from([
+                    (p("piece"), Value::Ref(Some(piece))),
+                    (p("strength"), number(stored)),
+                    (p("target_strength"), number(stored_target)),
+                ]);
+                tx.insert(&ClothKinds::new().pin, values)
+            })
+            .unwrap();
+        let bytes = native::write(editor.document(), None, None, &old).unwrap();
+        let loaded = native::read(&bytes, &cloth_catalog()).unwrap();
+        let view = PinView::read(loaded.document.object(pin).unwrap()).unwrap();
+        assert_eq!(
+            (view.strength_n_m, view.split_percent, view.pull_n),
+            (strength, split, 0.0)
+        );
+    }
+}
+
 /// A file saved with the earlier pin layout opens its pins as space pins at the default strengths,
 /// and its history is dropped with the warning for a migrated section.
 #[test]
@@ -228,7 +309,7 @@ fn a_version_one_file_opens_its_pins_as_space_pins_at_default_strength() {
     assert_eq!(view.to, None);
     assert_eq!(view.at, DVec3::new(10.0, 20.0, 30.0));
     assert_eq!(view.strength_n_m, DEFAULT_PIN_STRENGTH_N_M);
-    assert_eq!(view.target_strength_n_m, DEFAULT_PIN_STRENGTH_N_M);
+    assert_eq!((view.split_percent, view.pull_n), (50.0, 0.0));
     assert_eq!(loaded.history.undo_len(), 0);
     assert_eq!(
         loaded.warnings,

@@ -3,10 +3,7 @@
 
 use glam::{DVec2, DVec3, dvec2};
 
-use super::{
-    ClothError, ClothKinds, ClothView, DEFAULT_PIN_STRENGTH_N_M, PinView, cloth_fits,
-    migrate_section,
-};
+use super::{ClothError, ClothKinds, ClothView, PinView, cloth_fits, migrate_section};
 use crate::fixtures::{cloth_catalog, insert_polygon_piece, insert_rect_piece, msg, square_cloth};
 use crate::pattern::PatternGeometry;
 use crate::scene::{SceneKinds, default_values};
@@ -46,7 +43,8 @@ fn cloth_and_pin_values_round_trip_through_their_views() {
         to: None,
         at: DVec3::new(1.0, 2.0, 3.0),
         strength_n_m: 250.0,
-        target_strength_n_m: 125.0,
+        split_percent: 25.0,
+        pull_n: 2.5,
     };
     let values = pin.values();
     let id = editor
@@ -144,8 +142,8 @@ fn insert_default(editor: &mut Editor, kind: &KindId) -> ObjectId {
         .unwrap()
 }
 
-/// A pin with the target `to` and the strength `strength_n_m` on `piece`; the target strength is
-/// 750 newtons per metre.
+/// A pin with the target `to` and the strength `strength_n_m` on `piece`, at a split of 50 percent
+/// with no pull.
 fn pin_on(piece: ObjectId, to: Option<ObjectId>, strength_n_m: f64) -> PinView {
     PinView {
         piece,
@@ -153,7 +151,8 @@ fn pin_on(piece: ObjectId, to: Option<ObjectId>, strength_n_m: f64) -> PinView {
         to,
         at: DVec3::new(1.0, 2.0, 3.0),
         strength_n_m,
-        target_strength_n_m: 750.0,
+        split_percent: 50.0,
+        pull_n: 0.0,
     }
 }
 
@@ -166,28 +165,26 @@ fn insert_pin(editor: &mut Editor, pin: &PinView) -> Result<PinView, EditError> 
     Ok(PinView::read(editor.document().object(id).unwrap()).unwrap())
 }
 
-/// A pin stores the primitive it is pinned to, the point in that primitive's frame and both strengths.
+/// A pin stores the primitive it is pinned to, the point in that primitive's frame, its strength,
+/// split and pull.
 #[test]
-fn a_pin_reads_its_target_point_and_strengths() {
+fn a_pin_reads_its_target_point_strength_split_and_pull() {
     let (mut editor, piece) = square_editor(DVec2::ZERO);
     let cube = insert_default(&mut editor, &SceneKinds::new().cube);
-    let view = insert_pin(&mut editor, &pin_on(piece, Some(cube), 250.0)).unwrap();
+    let mut pin = pin_on(piece, Some(cube), 250.0);
+    pin.split_percent = 25.0;
+    pin.pull_n = 2.5;
+    let view = insert_pin(&mut editor, &pin).unwrap();
+    assert_eq!((view.to, view.at), (Some(cube), DVec3::new(1.0, 2.0, 3.0)));
     assert_eq!(
-        view,
-        PinView {
-            piece,
-            anchor: DVec2::ZERO,
-            to: Some(cube),
-            at: DVec3::new(1.0, 2.0, 3.0),
-            strength_n_m: 250.0,
-            target_strength_n_m: 750.0,
-        }
+        (view.strength_n_m, view.split_percent, view.pull_n),
+        (250.0, 25.0, 2.5)
     );
 }
 
-/// A pin inserted with only its piece has no target and the default strength.
+/// A pin inserted with only its piece has no target, the default strength and split and no pull.
 #[test]
-fn a_pin_without_a_target_reads_as_a_space_pin_at_default_strength() {
+fn a_pin_without_a_target_reads_as_a_space_pin_at_the_default_strength_and_split() {
     let (mut editor, piece) = square_editor(DVec2::ZERO);
     let values = ParamValues::from([(ParamName::new("piece").unwrap(), Value::Ref(Some(piece)))]);
     let id = editor
@@ -197,38 +194,42 @@ fn a_pin_without_a_target_reads_as_a_space_pin_at_default_strength() {
         .unwrap();
     let view = PinView::read(editor.document().object(id).unwrap()).unwrap();
     assert_eq!(view.to, None);
-    assert_eq!(view.strength_n_m, DEFAULT_PIN_STRENGTH_N_M);
-    assert_eq!(view.target_strength_n_m, DEFAULT_PIN_STRENGTH_N_M);
+    assert_eq!(
+        (view.strength_n_m, view.split_percent, view.pull_n),
+        (1000.0, 50.0, 0.0)
+    );
 }
 
-/// A strength of 0 and one of 100,000 newtons per metre are accepted, on either side of the pin.
+/// A strength of 0 and one of 100,000 newtons per metre are accepted, and a split of 0 and one of
+/// 100 percent.
 #[test]
-fn a_pin_accepts_either_strength_at_zero_and_at_one_hundred_thousand() {
+fn a_pin_accepts_strength_and_split_at_both_ends_of_their_ranges() {
     let (mut editor, piece) = square_editor(DVec2::ZERO);
     for strength in [0.0, 100_000.0] {
-        let mut pin = pin_on(piece, None, strength);
-        assert_eq!(
-            insert_pin(&mut editor, &pin).unwrap().strength_n_m,
-            strength
-        );
-        pin.strength_n_m = 1.0;
-        pin.target_strength_n_m = strength;
+        let pin = pin_on(piece, None, strength);
         let read = insert_pin(&mut editor, &pin).unwrap();
-        assert_eq!(read.target_strength_n_m, strength);
+        assert_eq!(read.strength_n_m, strength);
+    }
+    for split in [0.0, 100.0] {
+        let mut pin = pin_on(piece, None, 1.0);
+        pin.split_percent = split;
+        let read = insert_pin(&mut editor, &pin).unwrap();
+        assert_eq!(read.split_percent, split);
     }
 }
 
-/// A strength below 0 or above 100,000 newtons per metre is refused on either side of the pin and
-/// leaves the document alone.
+/// A strength or a split outside its range is refused and leaves the document alone.
 #[test]
-fn a_pin_strength_outside_zero_to_one_hundred_thousand_is_refused() {
+fn a_pin_strength_or_split_outside_its_range_is_refused() {
     let (mut editor, piece) = square_editor(DVec2::ZERO);
     let before = editor.document().clone();
-    for strength in [-0.5, 100_001.0] {
-        let mut pin = pin_on(piece, None, strength);
+    for strength in [-1.0, 100_001.0] {
+        let pin = pin_on(piece, None, strength);
         assert!(insert_pin(&mut editor, &pin).is_err());
-        pin.strength_n_m = 1.0;
-        pin.target_strength_n_m = strength;
+    }
+    for split in [-1.0, 101.0] {
+        let mut pin = pin_on(piece, None, 1.0);
+        pin.split_percent = split;
         assert!(insert_pin(&mut editor, &pin).is_err());
     }
     assert_eq!(editor.document().content(), before.content());
@@ -287,16 +288,16 @@ fn migrating_version_one_renames_held_to_at() {
     assert_eq!(migrated["objects"][1], cloth);
 }
 
-/// The strength on the target of a pin applies only while the pin's `to` refers to a piece.
+/// The split of a pin applies only while the pin's `to` refers to a piece.
 #[test]
-fn the_target_strength_applies_only_to_a_piece_target() {
+fn the_split_applies_only_to_a_piece_target() {
     let pin = ClothKinds::new().pin;
     let catalog = cloth_catalog();
     let schema = &catalog.kind(&pin).unwrap().params;
     let name = |text: &str| ParamName::new(text).unwrap();
     let piece = KindId::parse("pattern.piece").unwrap();
     assert_eq!(
-        schema.applies_to(&name("target_strength")),
+        schema.applies_to(&name("split")),
         Some((&name("to"), &[piece][..]))
     );
     assert!(schema.applies_to(&name("strength")).is_none());

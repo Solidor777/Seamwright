@@ -6,7 +6,8 @@
 //! and internal contours, and the draped world positions in millimetres. A `sim.pin` object
 //! stores the held spot (the anchor on the piece in pattern millimetres), what the pin is pinned
 //! to (a primitive, another piece or nothing for a point in space), the pinned point in the frame of
-//! that target in millimetres, and the pull strengths on both sides in newtons per metre. Typed views read both
+//! that target in millimetres, one strength in newtons per metre, the split (the share of the gap the
+//! held piece travels, in percent) and the pull in newtons. Typed views read both
 //! kinds, [`migrate_section`] reads the layout of an older file, and [`cloth_fits`] decides whether
 //! a stored mesh still lies on its piece, which the file reader uses to drop a stale mesh.
 
@@ -26,17 +27,22 @@ mod tests;
 pub const NAMESPACE: &str = "sim";
 
 /// The version of the simulation section as stored in a file.
-pub const SECTION_VERSION: u32 = 2;
+pub const SECTION_VERSION: u32 = 3;
 
 /// The strength a new pin pulls with, in newtons per metre.
 pub const DEFAULT_PIN_STRENGTH_N_M: f64 = 1_000.0;
 
-/// The smallest strength a pin may store, in newtons per metre. A strength of 0 leaves that side of
-/// the pin unpulled.
+/// The smallest strength a pin may store, in newtons per metre.
 pub const MIN_PIN_STRENGTH_N_M: f64 = 0.0;
 
 /// The largest strength a pin may store, in newtons per metre.
 pub const MAX_PIN_STRENGTH_N_M: f64 = 100_000.0;
+
+/// The split a new pin has: the share of the gap the held piece travels, in percent.
+pub const DEFAULT_PIN_SPLIT_PERCENT: f64 = 50.0;
+
+/// The largest split a pin may store, in percent.
+pub const MAX_PIN_SPLIT_PERCENT: f64 = 100.0;
 
 /// The id of the cloth kind.
 pub const KIND_CLOTH: &str = "sim.cloth";
@@ -179,6 +185,14 @@ fn strength_value(value: f64) -> Value {
     }
 }
 
+/// A pull of `value` newtons as a stored number.
+fn pull_value(value: f64) -> Value {
+    Value::Number {
+        value,
+        unit: Unit::Newton,
+    }
+}
+
 /// The schemas of the cloth kind and the pin kind, in that order.
 ///
 /// The cloth lists hold at most [`MAX_MESH_ITEMS`] items; a reference to a piece has no default.
@@ -239,24 +253,30 @@ pub fn kind_schemas() -> Vec<KindSchema> {
                 ),
                 def(
                     "strength",
-                    "Strength on piece",
+                    "Strength",
                     strength_type(),
                     Some(strength_value(DEFAULT_PIN_STRENGTH_N_M)),
                 ),
                 def(
-                    "target_strength",
-                    "Strength on target",
-                    strength_type(),
-                    Some(strength_value(DEFAULT_PIN_STRENGTH_N_M)),
+                    "split",
+                    "Split on piece (%)",
+                    ParamType::Number {
+                        unit: Unit::Dimensionless,
+                        min: 0.0,
+                        max: MAX_PIN_SPLIT_PERCENT,
+                    },
+                    Some(Value::number(DEFAULT_PIN_SPLIT_PERCENT)),
                 ),
+                // Any type keeps the pull out of the property panel, which lists editable types only.
+                def("pull", "Pull", ParamType::Any, Some(pull_value(0.0))),
             ],
             group(
                 KIND_PIN,
                 "Pin",
-                &["piece", "anchor", "to", "at", "strength", "target_strength"],
+                &["piece", "anchor", "to", "at", "strength", "split", "pull"],
             ),
         ),
-        "target_strength",
+        "split",
         "to",
     );
     vec![
@@ -493,7 +513,7 @@ impl ClothView {
 /// ```
 /// use glam::{DVec2, DVec3};
 /// use seamwright_doc::ObjectId;
-/// use seamwright_doc::cloth::{DEFAULT_PIN_STRENGTH_N_M, PinView};
+/// use seamwright_doc::cloth::{DEFAULT_PIN_SPLIT_PERCENT, DEFAULT_PIN_STRENGTH_N_M, PinView};
 ///
 /// let pin = PinView {
 ///     piece: ObjectId::from_raw(1).unwrap(),
@@ -501,7 +521,8 @@ impl ClothView {
 ///     to: None,
 ///     at: DVec3::Z,
 ///     strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
-///     target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+///     split_percent: DEFAULT_PIN_SPLIT_PERCENT,
+///     pull_n: 0.0,
 /// };
 /// assert_eq!(pin.at.z, 1.0);
 /// ```
@@ -516,11 +537,13 @@ pub struct PinView {
     /// The pinned point in millimetres, in the frame of the target: the world for no target, the
     /// primitive's own frame for a primitive, the target piece's pattern plane (z is 0) for a piece.
     pub at: DVec3,
-    /// How strongly the pin pulls its spot toward its place, in newtons per metre.
+    /// The one strength of the pin, in newtons per metre.
     pub strength_n_m: f64,
-    /// How strongly a pin pinned to a piece pulls that piece's triangle toward the held spot, in
-    /// newtons per metre. A pin to a primitive or to space does not read it.
-    pub target_strength_n_m: f64,
+    /// The share of the gap the held piece travels, in percent. It applies to a pin pinned to a
+    /// piece.
+    pub split_percent: f64,
+    /// The pull stored with the pin, in newtons.
+    pub pull_n: f64,
 }
 
 impl PinView {
@@ -558,7 +581,8 @@ impl PinView {
     /// assert_eq!(view.at, glam::DVec3::ZERO);
     /// assert_eq!(view.to, None);
     /// assert_eq!(view.strength_n_m, cloth::DEFAULT_PIN_STRENGTH_N_M);
-    /// assert_eq!(view.target_strength_n_m, cloth::DEFAULT_PIN_STRENGTH_N_M);
+    /// assert_eq!(view.split_percent, cloth::DEFAULT_PIN_SPLIT_PERCENT);
+    /// assert_eq!(view.pull_n, 0.0);
     /// ```
     pub fn read(object: &Object) -> Result<PinView, ClothError> {
         check_kind(object, KIND_PIN)?;
@@ -575,22 +599,21 @@ impl PinView {
             Value::Point3(point) => *point,
             _ => return Err(ClothError::BadValue { param: "at" }),
         };
-        let strength = |param: &'static str| match value(object, param)? {
-            Value::Number {
-                value,
-                unit: Unit::NewtonPerMetre,
-            } => Ok(*value),
+        let number_in = |param: &'static str, expected: Unit| match value(object, param)? {
+            Value::Number { value, unit } if *unit == expected => Ok(*value),
             _ => Err(ClothError::BadValue { param }),
         };
-        let strength_n_m = strength("strength")?;
-        let target_strength_n_m = strength("target_strength")?;
+        let strength_n_m = number_in("strength", Unit::NewtonPerMetre)?;
+        let split_percent = number_in("split", Unit::Dimensionless)?;
+        let pull_n = number_in("pull", Unit::Newton)?;
         Ok(PinView {
             piece,
             anchor,
             to,
             at,
             strength_n_m,
-            target_strength_n_m,
+            split_percent,
+            pull_n,
         })
     }
 
@@ -601,7 +624,7 @@ impl PinView {
     /// ```
     /// use glam::{DVec2, DVec3};
     /// use seamwright_doc::ObjectId;
-    /// use seamwright_doc::cloth::{DEFAULT_PIN_STRENGTH_N_M, PinView};
+    /// use seamwright_doc::cloth::{DEFAULT_PIN_SPLIT_PERCENT, DEFAULT_PIN_STRENGTH_N_M, PinView};
     ///
     /// let pin = PinView {
     ///     piece: ObjectId::from_raw(1).unwrap(),
@@ -609,9 +632,10 @@ impl PinView {
     ///     to: None,
     ///     at: DVec3::Z,
     ///     strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
-    ///     target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+    ///     split_percent: DEFAULT_PIN_SPLIT_PERCENT,
+    ///     pull_n: 0.0,
     /// };
-    /// assert_eq!(pin.values().len(), 6);
+    /// assert_eq!(pin.values().len(), 7);
     /// ```
     pub fn values(&self) -> ParamValues {
         ParamValues::from([
@@ -620,20 +644,19 @@ impl PinView {
             (name("to"), Value::Ref(self.to)),
             (name("at"), Value::Point3(self.at)),
             (name("strength"), strength_value(self.strength_n_m)),
-            (
-                name("target_strength"),
-                strength_value(self.target_strength_n_m),
-            ),
+            (name("split"), Value::number(self.split_percent)),
+            (name("pull"), pull_value(self.pull_n)),
         ])
     }
 }
 
 /// Brings the stored simulation section of an older file up to the current layout.
 ///
-/// A section of version 1 stores a pin's pinned point as `held`; this renames that member to `at`
-/// in the values of every stored `sim.pin` object and leaves the rest of the entry unchanged. The
-/// pin's `to`, `strength` and `target_strength` then take their defaults, so the pin reads as a
-/// space pin at the default strengths.
+/// A section of version 1 stores a pin's pinned point as `held`, and a section of version 2 stores a
+/// second strength, `target_strength`. In the values of every stored `sim.pin` object this renames
+/// `held` to `at`, removes `target_strength` and leaves the rest of the entry unchanged. A member the
+/// stored pin lacks takes its default: a version-1 pin reads as a space pin at the default strength,
+/// and every older pin has the default split and no pull.
 ///
 /// # Errors
 ///
@@ -663,11 +686,14 @@ pub fn migrate_section(
         if object.get("kind") != Some(&serde_json::Value::from(KIND_PIN)) {
             continue;
         }
-        if let Some(values) = object
+        let Some(values) = object
             .get_mut("values")
             .and_then(serde_json::Value::as_object_mut)
-            && let Some(held) = values.remove("held")
-        {
+        else {
+            continue;
+        };
+        values.remove("target_strength");
+        if let Some(held) = values.remove("held") {
             values.insert("at".to_owned(), held);
         }
     }

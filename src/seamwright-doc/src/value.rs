@@ -30,10 +30,12 @@ pub enum Unit {
     Radian,
     /// A stiffness or pull strength in newtons per metre.
     NewtonPerMetre,
+    /// A force in newtons.
+    Newton,
 }
 
 impl Unit {
-    /// The unit's symbol: empty for a plain number, `mm`, `rad` or `N/m`.
+    /// The unit's symbol: empty for a plain number, `mm`, `rad`, `N/m` or `N`.
     ///
     /// # Examples
     ///
@@ -49,6 +51,7 @@ impl Unit {
             Unit::Millimetre => "mm",
             Unit::Radian => "rad",
             Unit::NewtonPerMetre => "N/m",
+            Unit::Newton => "N",
         }
     }
 }
