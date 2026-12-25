@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The run control of the Simulate command: one cloth run per document, on its own thread.
 //!
+//! A run writes the positions of the stored cloth and the pull of each pin, and nothing else.
+//!
 //! A run is started by `sim.simulate`, which installs a pending edit on the document. Before any
 //! command edits the document the pending edit stops the run's worker and writes the cloth the
 //! worker reached as an undo step, joined to the open gesture when the edit belongs to one. Once per interface frame [`SimControl::sync`] restarts
@@ -20,10 +22,12 @@ use seamwright_doc::{
     Document, EditError, Editor, GestureId, Message, ObjectId, ParamName, Transaction, Value,
 };
 
+use crate::fabric::COTTON;
 use crate::full_speed::FullSpeed;
 use crate::mesh::{PieceRings, piece_rings};
+use crate::place::resolve_pins;
 use crate::rule::{flatten, particle_distance_of};
-use crate::sim_mod::{MSG_NO_PIECE, command_id, has_piece, qn};
+use crate::sim_mod::{MSG_NO_PIECE, command_id, has_piece, newtons, qn};
 use crate::{
     ClothSolverRegistry, FlatMeshes, Grab, SimMode, Snapshot, SolverChoice, Worker, piece_cloths,
     rigid_motion, sim_scene,
@@ -41,6 +45,8 @@ enum Write {
     Positions(ObjectId, Vec<DVec3>),
     /// Stores the cloth of a piece that had none.
     Insert(ClothView),
+    /// Sets the pull, newtons, of the pin object.
+    Pull(ObjectId, f64),
 }
 
 /// The run of one document.
@@ -170,11 +176,19 @@ fn same_shape(
         })
 }
 
-/// The writes that bring the stored cloth of `document` to the positions of `last`: one per
-/// piece whose positions differ from its current cloth.
+/// The writes that bring the stored cloth and pins of `document` to `last`: one per piece whose
+/// positions differ from its current cloth, and one per pin whose stored pull differs from the
+/// pull it has reached. `document` is the one the run's scene is built from, so its pins resolve
+/// in the order of `last.pin_pulls_n`.
 fn writes_for(document: &Document, last: &Snapshot) -> Vec<Write> {
     let geometry = PatternGeometry::build(document);
     let cloths = piece_cloths(document, &geometry, &mut FlatMeshes::new());
+    let pulls = resolve_pins(document, &cloths, COTTON.thickness_m * 1000.0)
+        .into_iter()
+        .flatten()
+        .zip(&last.pin_pulls_n)
+        .filter(|((_, pin), pull_n)| pin.pull_n != **pull_n)
+        .map(|((id, _), pull_n)| Write::Pull(id, *pull_n));
     last.pieces
         .iter()
         .filter_map(|(piece, positions)| {
@@ -193,6 +207,7 @@ fn writes_for(document: &Document, last: &Snapshot) -> Vec<Write> {
                 }),
             })
         })
+        .chain(pulls)
         .collect()
 }
 
@@ -211,6 +226,13 @@ fn apply(tx: &mut Transaction<'_>, writes: Vec<Write>) -> Result<(), EditError> 
             }
             Write::Insert(view) => {
                 tx.insert(&kinds.cloth, view.values())?;
+            }
+            Write::Pull(id, pull_n) => {
+                tx.set(
+                    id,
+                    &ParamName::new("pull").expect("pull is a parameter name"),
+                    newtons(pull_n),
+                )?;
             }
         }
     }

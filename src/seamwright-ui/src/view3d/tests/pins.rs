@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the pin tool of the 3D view through the window: the two clicks of the tool and what
 //! each pins to, cancelling a started pin, how a pin is drawn, a pin added while the cloth runs,
-//! and the two strengths typed in the property panel.
+//! and the strength and split typed in the property panel.
 
 use std::time::{Duration, Instant};
 
 use glam::{DVec2, DVec3, dvec3};
 use seamwright_cmd::CommandId;
-use seamwright_doc::cloth::{ClothKinds, DEFAULT_PIN_STRENGTH_N_M, PinView};
+use seamwright_doc::cloth::{
+    ClothKinds, DEFAULT_PIN_SPLIT_PERCENT, DEFAULT_PIN_STRENGTH_N_M, PinView,
+};
 use seamwright_doc::scene::solid_of;
 use seamwright_doc::{KindId, ObjectId, ParamValues, Value};
 use seamwright_render::view3d::{Camera, SceneLine};
@@ -19,6 +21,9 @@ use crate::fixtures::{Shell, piece_bounds, undo_len, value_of};
 use crate::view3d::{CMD_GIZMO_MOVE, CMD_PIN_TOOL};
 use seamwright_doc::view::ViewCamera;
 use seamwright_sim::Snapshot;
+
+/// The label of the pin's split in the property panel.
+const SPLIT: &str = "Split on piece (%)";
 
 /// The pins of the active document.
 fn pins_of(shell: &Shell) -> Vec<PinView> {
@@ -333,7 +338,7 @@ fn the_first_click_on_cloth_starts_a_pin_and_adds_nothing() {
 }
 
 /// A second click on a sphere pins the held point to the sphere at the clicked point of its
-/// surface, held in the sphere's own frame, with the default strengths and in one undo step.
+/// surface, held in the sphere's own frame, with the default strength and split and in one undo step.
 #[test]
 fn a_second_click_on_a_sphere_pins_the_spot_to_the_sphere() {
     let (mut shell, middle) = started_shell();
@@ -345,7 +350,7 @@ fn a_second_click_on_a_sphere_pins_the_spot_to_the_sphere() {
     assert_eq!(pin.piece, piece);
     assert_eq!(pin.to, Some(sphere));
     assert_eq!(pin.strength_n_m, DEFAULT_PIN_STRENGTH_N_M);
-    assert_eq!(pin.target_strength_n_m, DEFAULT_PIN_STRENGTH_N_M);
+    assert_eq!(pin.split_percent, DEFAULT_PIN_SPLIT_PERCENT);
     let open = shell.app().session().active_document().unwrap();
     let solid = solid_of(open.editor().document().object(sphere).unwrap()).unwrap();
     let held = solid.to_world().transform_point3(pin.at);
@@ -454,8 +459,8 @@ fn turning_the_tool_off_cancels_a_started_pin() {
     assert!(pins_of(&shell).is_empty());
 }
 
-/// With the pin tool on, a click on a pin selects it, and the property panel shows both of its
-/// strengths in newtons per metre.
+/// With the pin tool on, a click on a pin selects it, and the property panel shows its strength
+/// in newtons per metre and its split.
 #[test]
 fn clicking_a_pin_with_the_pin_tool_selects_it() {
     let mut shell = pin_shell();
@@ -466,12 +471,8 @@ fn clicking_a_pin_with_the_pin_tool_selects_it() {
     click_world(&mut shell, held);
     assert_eq!(selected(&shell), vec![pin]);
     shell.step();
-    for label in ["Strength on piece", "Strength on target"] {
-        assert_eq!(
-            shell.field_text(label).as_deref(),
-            Some("1000.000 N/m"),
-            "{label}"
-        );
+    for (label, text) in [("Strength", "1000.000 N/m"), (SPLIT, "50.000")] {
+        assert_eq!(shell.field_text(label).as_deref(), Some(text), "{label}");
     }
 }
 
@@ -633,69 +634,61 @@ fn shell_with_selected_pin() -> (Shell, ObjectId) {
     (shell, pin)
 }
 
-/// Typing the strength on the piece changes that side alone, in one undo step.
+/// Typing the strength leaves the split alone, in one undo step.
 #[test]
-fn the_strength_on_the_piece_is_typed_in_the_property_panel() {
+fn the_strength_is_typed_in_the_property_panel() {
     let (mut shell, _) = shell_with_selected_pin();
     let steps = undo_len(&shell);
-    shell.enter_value("Strength on piece", "500");
+    shell.enter_value("Strength", "500");
     let pin = the_pin(&shell);
     assert_eq!(pin.strength_n_m, 500.0);
-    assert_eq!(pin.target_strength_n_m, DEFAULT_PIN_STRENGTH_N_M);
+    assert_eq!(pin.split_percent, DEFAULT_PIN_SPLIT_PERCENT);
     assert_eq!(undo_len(&shell), steps + 1);
 }
 
-/// Typing the strength on the target changes that side alone, in one undo step.
+/// Typing the split leaves the strength alone, in one undo step.
 #[test]
-fn the_strength_on_the_target_is_typed_in_the_property_panel() {
+fn the_split_is_typed_in_the_property_panel() {
     let (mut shell, _) = shell_with_selected_pin();
     let steps = undo_len(&shell);
-    shell.enter_value("Strength on target", "250");
+    shell.enter_value(SPLIT, "25");
     let pin = the_pin(&shell);
-    assert_eq!(pin.target_strength_n_m, 250.0);
+    assert_eq!(pin.split_percent, 25.0);
     assert_eq!(pin.strength_n_m, DEFAULT_PIN_STRENGTH_N_M);
     assert_eq!(undo_len(&shell), steps + 1);
 }
 
-/// Typing 0 in either strength is accepted: 0 is the lowest strength, which leaves that side
-/// unpulled.
+/// Typing 0 in the strength or the split is accepted: 0 is the lowest value of each.
 #[test]
-fn typing_a_strength_of_zero_sets_it_in_one_undo_step() {
+fn typing_zero_sets_it_in_one_undo_step() {
     let (mut shell, _) = shell_with_selected_pin();
-    for (label, other) in [
-        ("Strength on piece", "Strength on target"),
-        ("Strength on target", "Strength on piece"),
+    let defaults = (DEFAULT_PIN_STRENGTH_N_M, DEFAULT_PIN_SPLIT_PERCENT);
+    for (label, expected) in [
+        ("Strength", (0.0, DEFAULT_PIN_SPLIT_PERCENT)),
+        (SPLIT, (DEFAULT_PIN_STRENGTH_N_M, 0.0)),
     ] {
         let steps = undo_len(&shell);
         shell.enter_value(label, "0");
         let pin = the_pin(&shell);
-        let (typed, kept) = if label == "Strength on piece" {
-            (pin.strength_n_m, pin.target_strength_n_m)
-        } else {
-            (pin.target_strength_n_m, pin.strength_n_m)
-        };
-        assert_eq!(typed, 0.0, "{label}");
+        assert_eq!((pin.strength_n_m, pin.split_percent), expected, "{label}");
         assert_eq!(undo_len(&shell), steps + 1, "{label}");
-        assert_ne!(kept, 0.0, "{other} stays");
         shell.press("Mod+Z");
-        assert_eq!(the_pin(&shell).strength_n_m, DEFAULT_PIN_STRENGTH_N_M);
-        assert_eq!(
-            the_pin(&shell).target_strength_n_m,
-            DEFAULT_PIN_STRENGTH_N_M
-        );
+        let pin = the_pin(&shell);
+        assert_eq!((pin.strength_n_m, pin.split_percent), defaults);
     }
 }
 
-/// A strength typed below 0 or above 100,000 N/m is held to the range, as any typed number is.
+/// A strength typed below 0 or above 100,000 N/m, and a split typed below 0 or above 100 percent,
+/// are held to their ranges, as any typed number is.
 #[test]
-fn a_typed_strength_outside_the_range_is_held_to_the_range() {
+fn a_typed_value_outside_the_range_is_held_to_the_range() {
     let (mut shell, _) = shell_with_selected_pin();
-    shell.enter_value("Strength on piece", "-1");
+    shell.enter_value("Strength", "-1");
     assert_eq!(the_pin(&shell).strength_n_m, 0.0);
-    shell.enter_value("Strength on piece", "200000");
+    shell.enter_value("Strength", "200000");
     assert_eq!(the_pin(&shell).strength_n_m, 100_000.0);
-    shell.enter_value("Strength on target", "-1");
-    assert_eq!(the_pin(&shell).target_strength_n_m, 0.0);
-    shell.enter_value("Strength on target", "200000");
-    assert_eq!(the_pin(&shell).target_strength_n_m, 100_000.0);
+    shell.enter_value(SPLIT, "-1");
+    assert_eq!(the_pin(&shell).split_percent, 0.0);
+    shell.enter_value(SPLIT, "200");
+    assert_eq!(the_pin(&shell).split_percent, 100.0);
 }

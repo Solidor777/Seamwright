@@ -12,14 +12,14 @@ use seamwright_cmd::builtin::{
     CMD_CLOSE, CMD_OPEN, CMD_REDO, CMD_SAVE_AS, CMD_TRANSFORM, CMD_UNDO,
 };
 use seamwright_cmd::{CheckKind, CommandId, DocumentHandle, Session};
-use seamwright_doc::cloth::{ClothKinds, ClothView};
+use seamwright_doc::cloth::{ClothKinds, ClothView, PinView};
 use seamwright_doc::pattern::{PatternGeometry, PieceView};
 use seamwright_doc::{GestureId, KindId, ObjectId, ParamName, ParamValues, QualifiedName, Value};
 
 use super::CMD_SIMULATE;
 use crate::fixtures::{
-    add_pin, add_rectangle, document, run, select, sim_session, snapshot, stored_positions,
-    try_run, undo_len,
+    add_pin, add_rectangle, document, pin_view, run, select, sim_session, snapshot,
+    stored_positions, try_run, undo, undo_len,
 };
 use crate::sim_mod::MSG_NO_PIECE;
 use crate::worker::tests::{FAILING, failing, failing_reason};
@@ -804,4 +804,52 @@ fn a_new_choice_applies_to_the_next_run() {
     let seen = s.control.snapshot(s.handle).unwrap();
     assert_eq!(seen.solver.to_string(), FAILING);
     drop(held);
+}
+
+/// A running document with one 100 millimetre square piece held by a pin 100 millimetres above
+/// one of its corners, waited on until it rests. Returns the session, the control, the piece and
+/// the pin, with the undo depth and the pin from before the run started.
+fn pinned_and_settled() -> (Session, SimControl, ObjectId, ObjectId, usize, PinView) {
+    let control = SimControl::new();
+    let mut session = sim_session(&control);
+    let piece = add_rectangle(&mut session, 100.0, 100.0);
+    let (anchor, corner) = {
+        let document = document(&session);
+        let geometry = PatternGeometry::build(document);
+        let cloths = piece_cloths(document, &geometry, &mut FlatMeshes::new());
+        (cloths[0].mesh.vertices[0], cloths[0].positions[0])
+    };
+    let pin = add_pin(&mut session, piece, anchor, corner + DVec3::Y * 100.0);
+    let (steps, before) = (undo_len(&session), pin_view(&session, pin));
+    run(&mut session, CMD_SIMULATE, &[]);
+    let handle = session.active().unwrap();
+    wait_until(&control, handle, |snapshot| snapshot.settled);
+    (session, control, piece, pin, steps, before)
+}
+
+#[test]
+fn a_run_writes_each_pins_pull_with_the_cloth_in_one_undo_step() {
+    let (mut session, _control, _piece, pin, steps, before) = pinned_and_settled();
+    run(&mut session, CMD_SIMULATE, &[]);
+    assert_eq!(undo_len(&session), steps + 1);
+    let stored = pin_view(&session, pin);
+    assert!(stored.pull_n > 0.0, "{} N", stored.pull_n);
+    assert_eq!(
+        PinView {
+            pull_n: 0.0,
+            ..stored
+        },
+        before
+    );
+    undo(&mut session);
+    assert_eq!(pin_view(&session, pin).pull_n, 0.0);
+    assert!(cloths(&session).is_empty());
+}
+
+#[test]
+fn a_pin_added_while_simulating_finds_the_earlier_pins_pull_stored() {
+    let (mut session, _control, piece, first, _steps, before) = pinned_and_settled();
+    let second = add_pin(&mut session, piece, before.anchor, before.at);
+    assert!(pin_view(&session, first).pull_n > 0.0);
+    assert_eq!(pin_view(&session, second).pull_n, 0.0);
 }

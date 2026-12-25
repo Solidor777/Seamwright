@@ -4,7 +4,9 @@
 
 use glam::{DVec2, DVec3, dvec2, dvec3};
 use seamwright_cmd::Session;
-use seamwright_doc::cloth::{DEFAULT_PIN_STRENGTH_N_M, KIND_PIN, PinView};
+use seamwright_doc::cloth::{
+    DEFAULT_PIN_SPLIT_PERCENT, DEFAULT_PIN_STRENGTH_N_M, KIND_PIN, PinView,
+};
 use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::scene::solid_of;
 use seamwright_doc::{ObjectId, Value};
@@ -119,7 +121,8 @@ fn add_pin(
         to,
         at,
         strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
-        target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+        split_percent: DEFAULT_PIN_SPLIT_PERCENT,
+        pull_n: 0.0,
     };
     insert_sim(session, KIND_PIN, &pin.values());
     let kind = seamwright_doc::KindId::parse(KIND_PIN).unwrap();

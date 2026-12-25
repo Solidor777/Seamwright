@@ -386,7 +386,7 @@ fn running_set_param_with_a_particle_distance_outside_5_to_50_mm_is_refused() {
 }
 
 /// The label of the pin parameter that applies only to a pin on a piece.
-const TARGET_STRENGTH: &str = "Strength on target";
+const SPLIT: &str = "Split on piece (%)";
 
 /// A shell with a 100 mm square piece and, for each of `targets`, a pin of the piece pinned to a
 /// new object of that kind (`"piece"` stands for a second piece, `"sphere"` for a sphere, `""`
@@ -420,34 +420,34 @@ fn pins_shell(targets: &[&str]) -> (Shell, Vec<ObjectId>) {
     (shell, pins)
 }
 
-/// A pin to a sphere and a pin in space show the strength on the target greyed out with its value.
+/// A pin to a sphere and a pin in space show the split greyed out with its value.
 #[test]
-fn a_pin_not_on_a_piece_shows_its_target_strength_greyed_out() {
+fn a_pin_not_on_a_piece_shows_its_split_greyed_out() {
     let (mut shell, pins) = pins_shell(&["sphere", ""]);
     for pin in pins {
         shell.select(&[pin]);
         shell.step();
-        assert!(shell.has(TARGET_STRENGTH));
-        assert!(!shell.is_enabled(TARGET_STRENGTH));
-        assert_eq!(shell.field_number(TARGET_STRENGTH), Some(1000.0));
-        assert!(shell.is_enabled("Strength on piece"));
+        assert!(shell.has(SPLIT));
+        assert!(!shell.is_enabled(SPLIT));
+        assert_eq!(shell.field_number(SPLIT), Some(50.0));
+        assert!(shell.is_enabled("Strength"));
     }
 }
 
 /// A pin to a piece shows it enabled, and typing a value changes it in one undo step.
 #[test]
-fn a_pin_on_a_piece_takes_a_typed_target_strength() {
+fn a_pin_on_a_piece_takes_a_typed_split() {
     let (mut shell, pins) = pins_shell(&["piece"]);
     shell.select(&pins);
     shell.step();
-    assert!(shell.is_enabled(TARGET_STRENGTH));
+    assert!(shell.is_enabled(SPLIT));
     let steps = undo_len(&shell);
-    shell.enter_value(TARGET_STRENGTH, "250");
+    shell.enter_value(SPLIT, "25");
     assert_eq!(
-        value_of(&shell, pins[0], "target_strength"),
+        value_of(&shell, pins[0], "split"),
         Value::Number {
-            value: 250.0,
-            unit: Unit::NewtonPerMetre
+            value: 25.0,
+            unit: Unit::Dimensionless
         }
     );
     assert_eq!(undo_len(&shell), steps + 1);
@@ -459,10 +459,10 @@ fn a_mixed_selection_greys_out_the_row_unless_it_applies_to_all() {
     let (mut shell, pins) = pins_shell(&["piece", "sphere"]);
     shell.select(&pins);
     shell.step();
-    assert!(!shell.is_enabled(TARGET_STRENGTH));
+    assert!(!shell.is_enabled(SPLIT));
     shell.select(&pins[..1]);
     shell.step();
-    assert!(shell.is_enabled(TARGET_STRENGTH));
+    assert!(shell.is_enabled(SPLIT));
 }
 
 /// The window widths, in points, the panel layout tests run at: the property panel is a fifth of
@@ -552,10 +552,10 @@ fn a_narrow_property_panel_scrolls_sideways_to_the_end_of_its_rows() {
     for (width, narrow) in [(700.0, true), (1600.0, false)] {
         shell.resize(width, 800.0);
         let area = shell.app().dock().panel_rect(&panel).unwrap();
-        let before = shell.rect_of("Strength on piece");
+        let before = shell.rect_of("Strength");
         assert_eq!(before.max.x > area.max.x, narrow, "{before:?} in {area:?}");
         scroll_panel_right(&mut shell, area);
-        let after = shell.rect_of("Strength on piece");
+        let after = shell.rect_of("Strength");
         assert!(after.max.x <= area.max.x, "{after:?} in {area:?}");
         assert_eq!(after.max.x < before.max.x, narrow);
     }
@@ -640,7 +640,8 @@ fn rows_the_user_can_never_edit_are_not_shown() {
     shell.select(&[pin]);
     shell.step();
     assert!(!shell.has("Pinned to"));
-    assert!(shell.has("Strength on piece"));
+    assert!(shell.has("Strength"));
+    assert!(!shell.has("Pull"));
     let (shell, _) = piece_shell();
     assert!(!shell.has("Internal shapes"));
     assert!(!shell.has("Outline"));

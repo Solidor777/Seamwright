@@ -3,9 +3,9 @@
 
 use glam::{DVec2, DVec3};
 use seamwright_cmd::CommandError;
-use seamwright_doc::cloth::{DEFAULT_PIN_STRENGTH_N_M, SECTION_VERSION};
+use seamwright_doc::cloth::{DEFAULT_PIN_SPLIT_PERCENT, DEFAULT_PIN_STRENGTH_N_M, SECTION_VERSION};
 use seamwright_doc::pattern::PieceView;
-use seamwright_doc::{KindId, Namespace, Value};
+use seamwright_doc::{KindId, Namespace, ObjectId, Unit, Value};
 
 use super::{MSG_NO_PIECE, MSG_NOT_A_PIECE};
 use seamwright_cmd::{CheckKind, CommandId};
@@ -84,6 +84,51 @@ fn reset_leaves_pins_where_they_are() {
     assert_eq!(pin_view(&session, pin), before);
 }
 
+/// Adds a pin on `piece` pinned to `to`, stores a pull of `pull_n` newtons in it and returns
+/// its id.
+fn pulling_pin(
+    session: &mut seamwright_cmd::Session,
+    piece: ObjectId,
+    to: Option<ObjectId>,
+    pull_n: f64,
+) -> ObjectId {
+    let pin = add_pin_to(session, piece, DVec2::ZERO, to, DVec3::ZERO);
+    let pull = Value::Number {
+        value: pull_n,
+        unit: Unit::Newton,
+    };
+    run(
+        session,
+        "seamwright.set_param",
+        &[
+            ("objects", Value::RefList(vec![pin])),
+            ("param", Value::Text("pull".to_owned())),
+            ("value", pull),
+        ],
+    );
+    pin
+}
+
+#[test]
+fn reset_drops_the_pull_of_every_pin_on_or_to_a_piece_it_resets() {
+    let mut session = document_session();
+    let [reset, other, third] = [(); 3].map(|()| add_rectangle(&mut session, 50.0, 50.0));
+    drape(&mut session, reset);
+    let holding = pulling_pin(&mut session, reset, None, 3.0);
+    let pinned_to = pulling_pin(&mut session, other, Some(reset), 4.0);
+    let apart = pulling_pin(&mut session, other, Some(third), 5.0);
+    select(&mut session, &[reset]);
+    let steps = undo_len(&session);
+    run(&mut session, "sim.reset", &[]);
+    let pulls = |session: &seamwright_cmd::Session| {
+        [holding, pinned_to, apart].map(|pin| pin_view(session, pin).pull_n)
+    };
+    assert_eq!(pulls(&session), [0.0, 0.0, 5.0]);
+    assert_eq!(undo_len(&session), steps + 1);
+    undo(&mut session);
+    assert_eq!(pulls(&session), [3.0, 4.0, 5.0]);
+}
+
 #[test]
 fn reset_is_disabled_without_a_piece() {
     let mut session = document_session();
@@ -121,6 +166,10 @@ fn add_pin_inserts_a_pin_and_undo_removes_it() {
             DEFAULT_PIN_STRENGTH_N_M
         )
     );
+    assert_eq!(
+        (view.split_percent, view.pull_n),
+        (DEFAULT_PIN_SPLIT_PERCENT, 0.0)
+    );
     undo(&mut session);
     assert_eq!(document(&session).content(), before.content());
 }
@@ -142,7 +191,8 @@ fn add_pin_with_a_target_inserts_it_at_default_strengths_and_undo_removes_it() {
     assert_eq!(view.to, Some(target));
     assert_eq!(view.at, DVec3::new(3.0, 4.0, 0.0));
     assert_eq!(view.strength_n_m, DEFAULT_PIN_STRENGTH_N_M);
-    assert_eq!(view.target_strength_n_m, DEFAULT_PIN_STRENGTH_N_M);
+    assert_eq!(view.split_percent, DEFAULT_PIN_SPLIT_PERCENT);
+    assert_eq!(view.pull_n, 0.0);
     undo(&mut session);
     assert_eq!(document(&session).content(), before.content());
 }
@@ -255,11 +305,11 @@ fn picking_a_mode_records_no_undo_step_and_leaves_the_document_unmodified() {
 }
 
 #[test]
-fn the_sim_section_is_version_two_with_a_migration() {
+fn the_sim_section_is_version_three_with_a_migration() {
     let session = sim_session(&SimControl::new());
     let catalog = session.registry().catalog();
     let section = catalog.section(&Namespace::new("sim").unwrap()).unwrap();
     assert_eq!(section.version, SECTION_VERSION);
-    assert_eq!(section.version, 2);
+    assert_eq!(section.version, 3);
     assert!(section.migrate.is_some());
 }

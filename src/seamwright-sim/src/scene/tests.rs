@@ -2,7 +2,9 @@
 //! Tests of the solver scene built from a document.
 
 use glam::{DVec2, DVec3};
-use seamwright_doc::cloth::{DEFAULT_PIN_STRENGTH_N_M, KIND_PIN, PinView};
+use seamwright_doc::cloth::{
+    DEFAULT_PIN_SPLIT_PERCENT, DEFAULT_PIN_STRENGTH_N_M, KIND_PIN, PinView,
+};
 use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::scene::solid_of;
 
@@ -40,7 +42,8 @@ fn space_pin(
         to: None,
         at,
         strength_n_m,
-        target_strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
+        split_percent: DEFAULT_PIN_SPLIT_PERCENT,
+        pull_n: 0.0,
     }
 }
 
@@ -62,7 +65,10 @@ fn sim_scene_binds_each_pin_to_the_cloth_at_its_anchor_with_its_strength() {
     let inside = inside[0] * 0.2 + inside[1] * 0.3 + inside[2] * 0.5;
     let anchors = [mesh.vertices[first], inside];
     for (anchor, at, strength) in [(anchors[0], at_a, 100.0), (anchors[1], at_b, 5000.0)] {
-        let pin = space_pin(piece, anchor, at, strength);
+        let mut pin = space_pin(piece, anchor, at, strength);
+        if at == at_b {
+            (pin.split_percent, pin.pull_n) = (25.0, 2.0);
+        }
         insert_sim(&mut session, KIND_PIN, &pin.values());
     }
     let scene = sim_scene(document(&session), &cloths);
@@ -83,8 +89,8 @@ fn sim_scene_binds_each_pin_to_the_cloth_at_its_anchor_with_its_strength() {
                 weights: b.1,
                 goal: PinGoal::Point(at_b),
                 strength_n_m: 5000.0,
-                split: 0.5,
-                pull_n: 0.0,
+                split: 0.25,
+                pull_n: 2.0,
             },
         ]
     );

@@ -35,6 +35,8 @@ pub struct Snapshot {
     /// order); a pin to a point has 1, which its place does not read. `pin_places` takes these to
     /// draw each pin on the side the solver keeps.
     pub pin_sides: Vec<f64>,
+    /// The pull each pin has reached, newtons, in the order of `pin_sides`.
+    pub pin_pulls_n: Vec<f64>,
     /// The id of the solver whose method steps the cloth: the picked one, or
     /// [`SOLVER_PROCESSOR`] once there is a `fallback`.
     pub solver: QualifiedName,
@@ -315,6 +317,7 @@ fn snapshot_of(solver: &dyn ClothSolver, source: &Source, steps: u64) -> Snapsho
         time_s: solver.time_s(),
         steps,
         pin_sides: solver.pin_sides(),
+        pin_pulls_n: solver.pin_pulls_n(),
         solver: id,
         fallback,
     }

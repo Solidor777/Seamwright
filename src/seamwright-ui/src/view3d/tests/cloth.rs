@@ -282,6 +282,7 @@ fn a_snapshot_of_another_mesh_is_not_drawn() {
         time_s: 0.0,
         steps: 1,
         pin_sides: vec![],
+        pin_pulls_n: vec![],
         solver: QualifiedName::parse(SOLVER_PROCESSOR).unwrap(),
         fallback: None,
     };
@@ -318,6 +319,7 @@ fn a_new_snapshot_changes_only_the_positions_number() {
         time_s: 0.0,
         steps: 1,
         pin_sides: vec![],
+        pin_pulls_n: vec![],
         solver: QualifiedName::parse(SOLVER_PROCESSOR).unwrap(),
         fallback: None,
     };

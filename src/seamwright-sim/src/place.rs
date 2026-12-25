@@ -272,8 +272,8 @@ pub(crate) fn resolve(
             weights: held_weights,
             goal,
             strength_n_m: pin.strength_n_m,
-            split: 0.5,
-            pull_n: 0.0,
+            split: pin.split_percent / 100.0,
+            pull_n: pin.pull_n,
         },
     ))
 }
