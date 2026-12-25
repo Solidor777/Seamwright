@@ -43,7 +43,7 @@ A step with no move at all has no speed, so it counts as calm and a jammed run c
 
 ## Iteration rule per mode
 
-No rule of its own: Normal keeps 4 Newton iterations and CG tolerance 5e-3, Fitting and Animation run up to 40 at 1e-6 and stop when converged, a cloth pin raises the limit to 40 (`references/solver.md`). A step that the swept check cuts counts as converged only when the full direction is short enough.
+No rule of its own: Normal keeps 4 Newton iterations and CG tolerance 5e-3, Fitting runs up to 40 at 1e-6 and Animation up to 8 at 1e-3, each stopping when converged, a cloth pin raises the limit to 40 (`references/solver.md`). A step counts as converged only when the full Newton direction is short enough, not the move made.
 
 ## Stiffness
 

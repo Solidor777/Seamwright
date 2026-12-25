@@ -85,7 +85,7 @@ const SETTLE_WINDOW_S: f64 = 0.25;
 /// The stiffness of the spring from a grabbed vertex to its target, newtons per metre.
 pub const GRAB_STIFFNESS_N_M: f64 = 50.0;
 
-/// A step ends when no vertex moves farther than this in one Newton iteration, metres.
+/// A step ends when no vertex's move in the full Newton direction is this long, metres.
 const UPDATE_TOLERANCE_M: f64 = 1e-5;
 
 /// The most Newton iterations of a step of a scene that holds a pin between two cloths, in every
@@ -940,12 +940,9 @@ impl Solver {
     /// swept check of its move, and a backtracking line search (Armijo constant 1e-4, at most 12
     /// halvings) that starts from the share the check allows. A share of 0 ends the step's Newton
     /// loop with the positions unchanged. The loop runs at most the settings' Newton iterations, or
-    /// 40 in a scene with a cloth-to-cloth pin. The step ends
-    /// when the largest vertex update is below 1e-5 metres; after an iteration whose move the
-    /// swept check cut, when the longest vertex move of the full Newton direction is below 1e-5
-    /// metres; in a scene with a cloth-to-cloth pin, when the longest vertex move of the full
-    /// Newton direction is below 0.024 m/s times the time step in Normal and below 1e-5 metres in
-    /// the other settings.
+    /// 40 in a scene with a cloth-to-cloth pin. The step ends when the longest vertex move of the
+    /// full Newton direction, before the line search and the swept check shorten it, is below 1e-5
+    /// metres; in a scene with a cloth-to-cloth pin in Normal, below 0.024 m/s times the time step.
     ///
     /// A step covers its whole time when the swept check allows the whole move to the prediction,
     /// when its last Newton direction is within the stop tolerance above, or when no move was
@@ -1065,29 +1062,19 @@ impl Solver {
             }
             let alpha = self.line_search(&x, &dx, &gradient, &data, fraction);
             left *= 1.0 - alpha;
-            let mut largest = 0.0_f64;
             let mut largest_direction = 0.0_f64;
             {
                 seamwright_prof::scope!(SIM, "update");
                 for (p, d) in x.iter_mut().zip(&dx) {
                     *p += alpha * *d;
-                    largest = largest.max((alpha * *d).length());
                     largest_direction = largest_direction.max(d.length());
                 }
             }
-            // A step with a cloth pin, and an iteration whose move the swept check cut, end on the
-            // full Newton direction, which a short line search step or a cut move does not hide
-            // (Li et al. 2020, "Incremental Potential Contact", section 4.2). An uncut iteration of
-            // a scene with no cloth pin keeps the test on the move it made.
-            let longest = if holds_pull || fraction < 1.0 {
-                largest_direction
-            } else {
-                largest
-            };
-            if longest < converged_move_m {
-                if largest_direction < converged_move_m {
-                    left = 0.0;
-                }
+            // The step ends on the full Newton direction, not on the move made: the line search and
+            // the swept check shorten the move of every vertex together, so a short move does not
+            // show convergence (Li et al. 2020, "Incremental Potential Contact", section 4.2).
+            if largest_direction < converged_move_m {
+                left = 0.0;
                 break;
             }
         }
