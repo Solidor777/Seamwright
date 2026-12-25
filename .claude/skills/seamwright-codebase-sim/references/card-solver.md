@@ -30,7 +30,7 @@
 
 ## Measured speed
 
-Whole step (`solver.step`), milliseconds, on one fast discrete card (Vulkan). Release build with the `profile` feature, execution-speed throttling off, machine shared with other work. Each value is the median of three runs of the average of steps 41 to 60, after 40 Normal steps solved on the processor. The square is 500 mm, over the cube; the stack is five 200 mm squares. No pins.
+Whole step (`solver.step`), milliseconds, on one fast discrete card (Vulkan). Release build with the `profile` feature, execution-speed throttling off, machine shared with other work. Each value is the median of three runs of the average of steps 41 to 60, after 40 Normal steps solved on the processor. The square is 500 mm, over the cube; the stack is five 200 mm squares. No pins. The Animation rows are of 40 Newton iterations and a CG tolerance of 1e-6 at 1/480 s, not of the mode's limits.
 
 | Mode | Scene | Vertices | Processor | Card |
 |---|---|---|---|---|
