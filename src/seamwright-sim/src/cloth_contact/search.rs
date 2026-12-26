@@ -95,7 +95,7 @@ fn in_tasks<R: Send>(
 
 /// One box for each vertex, edge and triangle.
 #[derive(Debug)]
-struct Boxes {
+pub(super) struct Boxes {
     /// The box of each vertex.
     vertices: Vec<Aabb>,
     /// The box of each edge.
@@ -106,7 +106,7 @@ struct Boxes {
 
 /// Lists of element indices, one list for each of a run of elements, in one allocation.
 #[derive(Debug, Default)]
-struct Rows {
+pub(super) struct Rows {
     /// Where each list ends in `items`.
     ends: Vec<usize>,
     /// The lists, one after another.
@@ -145,14 +145,21 @@ impl Rows {
 pub(super) struct Candidates {
     /// The boxes the set is built from, grown by `CANDIDATE_SKIN_M`.
     reach: Boxes,
+    /// The pairs of the set.
+    lists: NearLists,
+}
+
+/// Ascending lists of the elements to test against each vertex or edge.
+#[derive(Debug)]
+pub(super) struct NearLists {
     /// For each vertex, triangles.
-    vertex_triangles: Rows,
+    pub(super) vertex_triangles: Rows,
     /// For each vertex, edges.
-    vertex_edges: Rows,
+    pub(super) vertex_edges: Rows,
     /// For each vertex, smaller vertices.
-    vertex_vertices: Rows,
+    pub(super) vertex_vertices: Rows,
     /// For each edge, edges after it.
-    edge_edges: Rows,
+    pub(super) edge_edges: Rows,
 }
 
 impl Candidates {
@@ -312,10 +319,12 @@ impl ClothContact {
         let [triangles, edges, vertices] = rows.map(|parts| Rows::join(parts.into_iter()));
         Candidates {
             reach,
-            vertex_triangles: triangles,
-            vertex_edges: edges,
-            vertex_vertices: vertices,
-            edge_edges: Rows::join(by_edge.into_iter()),
+            lists: NearLists {
+                vertex_triangles: triangles,
+                vertex_edges: edges,
+                vertex_vertices: vertices,
+                edge_edges: Rows::join(by_edge.into_iter()),
+            },
         }
     }
 
@@ -365,7 +374,7 @@ impl ClothContact {
                 let mut toi = LOOK_AHEAD;
                 for v in vertices {
                     let query = &boxes.vertices[v];
-                    for &t in set.vertex_triangles.row(v) {
+                    for &t in set.lists.vertex_triangles.row(v) {
                         if !query.overlaps(&boxes.triangles[t as usize]) {
                             continue;
                         }
@@ -389,7 +398,7 @@ impl ClothContact {
                 let mut toi = LOOK_AHEAD;
                 for e in edges {
                     let edge = self.edges[e];
-                    for &u in set.edge_edges.row(e) {
+                    for &u in set.lists.edge_edges.row(e) {
                         if !boxes.edges[e].overlaps(&boxes.edges[u as usize]) {
                             continue;
                         }
@@ -514,66 +523,75 @@ impl ClothContact {
     /// not exclude it; an element with a position that is not finite forms no pair.
     pub(crate) fn find_pairs(&self, x: &[DVec3]) -> Vec<ContactPair> {
         let margin_m = self.reach_m() / 2.0;
-        let (offset_m, width_m) = (self.closest_m(), self.barrier_width_m());
         let boxes = self.boxes(x.len(), |element| element_box(x, element, margin_m));
-        let search = |set: &Candidates| {
-            let from_vertices = in_tasks(x.len(), ELEMENTS_PER_TASK, |vertices| {
-                let mut pairs = Vec::new();
-                for i in vertices {
-                    let query = &boxes.vertices[i];
-                    let v = i as u32;
-                    for &t in set.vertex_triangles.row(i) {
-                        if query.overlaps(&boxes.triangles[t as usize]) {
-                            let triangle = self.triangles[t as usize];
-                            pairs.extend(point_face(v, triangle, x, offset_m, width_m));
-                        }
-                    }
-                    for &e in set.vertex_edges.row(i) {
-                        if query.overlaps(&boxes.edges[e as usize]) {
-                            pairs.extend(point_edge(
-                                v,
-                                self.edges[e as usize],
-                                &self.edge_triangles[e as usize],
-                                &self.triangles,
-                                x,
-                                offset_m,
-                                width_m,
-                            ));
-                        }
-                    }
-                    for &u in set.vertex_vertices.row(i) {
-                        if query.overlaps(&boxes.vertices[u as usize]) {
-                            let around = Around {
-                                edges: &self.vertex_edges[u as usize],
-                                faces: &self.vertex_triangles[u as usize],
-                                all_edges: &self.edges,
-                                all_faces: &self.triangles,
-                            };
-                            pairs.extend(point_point(v, u, &around, x, offset_m, width_m));
-                        }
+        self.with_candidates(&boxes, |set| self.pairs_from(x, &boxes, &set.lists))
+    }
+
+    /// The pairs of `lists` whose boxes overlap and that the rules of `proximity` accept at the
+    /// positions `x` (metres, one per vertex): those of each vertex in turn (triangles, edges,
+    /// vertices), then those of each edge, each list in its own order.
+    pub(super) fn pairs_from(
+        &self,
+        x: &[DVec3],
+        boxes: &Boxes,
+        lists: &NearLists,
+    ) -> Vec<ContactPair> {
+        let (offset_m, width_m) = (self.closest_m(), self.barrier_width_m());
+        let from_vertices = in_tasks(x.len(), ELEMENTS_PER_TASK, |vertices| {
+            let mut pairs = Vec::new();
+            for i in vertices {
+                let query = &boxes.vertices[i];
+                let v = i as u32;
+                for &t in lists.vertex_triangles.row(i) {
+                    if query.overlaps(&boxes.triangles[t as usize]) {
+                        let triangle = self.triangles[t as usize];
+                        pairs.extend(point_face(v, triangle, x, offset_m, width_m));
                     }
                 }
-                pairs
-            });
-            let from_edges = in_tasks(self.edges.len(), ELEMENTS_PER_TASK, |edges| {
-                let mut pairs = Vec::new();
-                for e in edges {
-                    let edge = self.edges[e];
-                    for &u in set.edge_edges.row(e) {
-                        if boxes.edges[e].overlaps(&boxes.edges[u as usize]) {
-                            let other = self.edges[u as usize];
-                            pairs.extend(edge_edge(edge, other, x, offset_m, width_m));
-                        }
+                for &e in lists.vertex_edges.row(i) {
+                    if query.overlaps(&boxes.edges[e as usize]) {
+                        pairs.extend(point_edge(
+                            v,
+                            self.edges[e as usize],
+                            &self.edge_triangles[e as usize],
+                            &self.triangles,
+                            x,
+                            offset_m,
+                            width_m,
+                        ));
                     }
                 }
-                pairs
-            });
-            from_vertices
-                .into_iter()
-                .chain(from_edges)
-                .flatten()
-                .collect()
-        };
-        self.with_candidates(&boxes, search)
+                for &u in lists.vertex_vertices.row(i) {
+                    if query.overlaps(&boxes.vertices[u as usize]) {
+                        let around = Around {
+                            edges: &self.vertex_edges[u as usize],
+                            faces: &self.vertex_triangles[u as usize],
+                            all_edges: &self.edges,
+                            all_faces: &self.triangles,
+                        };
+                        pairs.extend(point_point(v, u, &around, x, offset_m, width_m));
+                    }
+                }
+            }
+            pairs
+        });
+        let from_edges = in_tasks(self.edges.len(), ELEMENTS_PER_TASK, |edges| {
+            let mut pairs = Vec::new();
+            for e in edges {
+                let edge = self.edges[e];
+                for &u in lists.edge_edges.row(e) {
+                    if boxes.edges[e].overlaps(&boxes.edges[u as usize]) {
+                        let other = self.edges[u as usize];
+                        pairs.extend(edge_edge(edge, other, x, offset_m, width_m));
+                    }
+                }
+            }
+            pairs
+        });
+        from_vertices
+            .into_iter()
+            .chain(from_edges)
+            .flatten()
+            .collect()
     }
 }

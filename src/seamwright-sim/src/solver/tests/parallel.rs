@@ -271,7 +271,7 @@ fn assembly_gives_the_bits_of_the_element_loop_in_pools_of_one_two_and_seven_thr
     // enough for eight tasks, equal bit for bit those of the plain loop over elements whether the tasks run
     // in a pool of one, two or seven threads.
     let want = {
-        let solver = wide_scene();
+        let mut solver = wide_scene();
         let data = solver.step_data();
         let (gradient, matrix) = assemble_oracle(&solver, &deformed(&data), &data);
         (vector_bits(&gradient), matrix.entry_bits())
