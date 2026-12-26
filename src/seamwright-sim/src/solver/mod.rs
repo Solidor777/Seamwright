@@ -152,8 +152,9 @@ pub struct SimPin {
     pub goal: PinGoal,
     /// The stiffness of the pin, newtons per metre, one value for both sides of a cloth goal.
     pub strength_n_m: f64,
-    /// The share, 0 to 1, of the level part of the starting gap that the held point travels while a
-    /// pin to cloth closes; a cloth target travels the rest. A point goal never reads it.
+    /// The share, 0 to 1, of the pull of a pin to cloth that goes to the held point: of twice the
+    /// spring's force, the held point feels this share and the target point the rest, except near
+    /// the aim, where both feel the spring's force. A point goal never reads it.
     pub split: f64,
     /// The pull the pin starts with, newtons, kept from an earlier run; 0 for a pin that has not
     /// run.
@@ -180,11 +181,6 @@ pub enum PinGoal {
 struct SolverPin {
     /// How the pin pulls: with the held point and the rest length, which it alone stores.
     force: PinForce,
-    /// The share of the level part of the starting gap that the held point travels, 0 to 1.
-    split: f64,
-    /// The time the steps have covered since the rest length reached 0, seconds; counted while the
-    /// pin has a guide.
-    faded_s: f64,
     /// The pull at the end of the last step, newtons; before the first step, the one the pin was
     /// given.
     pull_n: f64,
@@ -260,6 +256,9 @@ struct StepData {
     /// The contacts at points inside mesh edges and triangles, found again before each Newton
     /// iteration from that iteration's positions; empty at the start of a step.
     elements: Vec<ElementContact>,
+    /// The uneven part of every pin to cloth at the start positions (`ClothPull::uneven`): each
+    /// vertex and the negated force on it, newtons; empty at the start of a step.
+    uneven: Vec<(u32, DVec3)>,
     /// The cloth-on-cloth pairs that feel the barrier, found again before each Newton iteration
     /// from that iteration's positions, with the stiffness worked out in that iteration; empty at
     /// the start of a step.
@@ -569,7 +568,7 @@ impl Solver {
                             thickness_m: scene.fabric.thickness_m,
                             side: 1.0,
                             rest_m: 0.0,
-                            guide: None,
+                            split: pin.split,
                         })
                     }
                 };
@@ -582,8 +581,6 @@ impl Solver {
                 }
                 pins.push(SolverPin {
                     force,
-                    split: pin.split,
-                    faded_s: 0.0,
                     pull_n: pin.pull_n,
                 });
             }
@@ -878,7 +875,7 @@ impl Solver {
     /// last 60 steps at a time step of 1/240 s, or 120 at 1/480 s, so the turning point of an
     /// oscillation never counts as rest. A step counts once whatever time it covers, so these
     /// steps can cover less than 0.25 s. False before that many steps have run, and while a pin is
-    /// closing its gap or has a guide.
+    /// closing its gap.
     ///
     /// # Examples
     ///
@@ -980,10 +977,14 @@ impl Solver {
         seamwright_prof::scope!(SIM, "solver.step");
         let h = self.step_time_s();
         choose_sides(&mut self.pins, &self.x, self.fabric.thickness_m, true);
+        // Read before the rest lengths shorten, so it is the uneven part of the pull the last step
+        // ended with. Read after, it holds a force the spring gives up as the step closes the gap.
+        let uneven = self.uneven_forces();
         for pin in &mut self.pins {
             pin.close(&self.x, h);
         }
         let mut data = self.step_data();
+        data.uneven = uneven;
         let mut x = data.first.clone();
         // The share of the step's time the moves so far leave uncovered; a move that the swept check
         // or the line search shortens leaves part of it.
@@ -1146,6 +1147,13 @@ impl Solver {
         self.contact.crossing_count(&self.x)
     }
 
+    /// The uneven part of every pin to cloth at the current positions and rest lengths: each vertex
+    /// and the negated force on it, newtons.
+    fn uneven_forces(&self) -> Vec<(u32, DVec3)> {
+        let pulls = self.pins.iter().filter_map(SolverPin::pull);
+        pulls.flat_map(|pull| pull.uneven(&self.x)).collect()
+    }
+
     /// The time the next step is to cover, seconds: the settings' time step and what the last step
     /// missed.
     fn step_time_s(&self) -> f64 {
@@ -1204,6 +1212,7 @@ impl Solver {
             targets,
             friction,
             elements: Vec::new(),
+            uneven: Vec::new(),
             pairs: Vec::new(),
         }
     }
@@ -1245,6 +1254,9 @@ impl Solver {
                 PinForce::Pull(pull) => pull.energy(x),
                 PinForce::Spring(spring) => spring.energy(x),
             };
+        }
+        for (vertex, share) in &data.uneven {
+            energy += share.dot(x[*vertex as usize]);
         }
         for (triangle, membrane) in &self.membranes {
             energy += membrane.energy(triangle.map(|v| x[v as usize]));
@@ -1311,6 +1323,9 @@ impl Solver {
                         add_pin_blocks(&mut matrix, pull.hessian(x), slots);
                     }
                 }
+            }
+            for (vertex, share) in &data.uneven {
+                gradient[*vertex as usize] += *share;
             }
         }
         {

@@ -8,19 +8,25 @@ A pin to cloth aims one thickness off its target triangle's plane, on the side w
 
 ## A pin is a spring with a rest length
 
-`energy::pin`: E = k (|g| - L)^2 / 2, with g the gap: the held point less its place (`PinSpring`), or less the target point and the thickness along the target's normal (`ClothPull`, at the positions being solved). Both sides of a cloth pin feel this one spring of the one strength k, and its forces sum to zero over the two. L = 0 is the plain spring. The held triangle may share vertices with its target or be the same triangle. The matrix declares the pairs of every vertex a pin writes when it is built, and the contact stiffness of a cloth pair counts the cloth pins' blocks, guide included (`references/cloth-contact.md`).
+`energy::pin`: E = k (|g| - L)^2 / 2, with g the gap: the held point less its place (`PinSpring`), or less the target point and the thickness along the target's normal (`ClothPull`, at the positions being solved). Both sides of a cloth pin feel this one spring of the one strength k, and its forces sum to zero over the two; an uneven split adds to them (below). L = 0 is the plain spring. The held triangle may share vertices with its target or be the same triangle. The matrix declares the pairs of every vertex a pin writes when it is built, and the contact stiffness of a cloth pair counts the cloth pins' blocks (`references/cloth-contact.md`).
 
 `solver::closing` sets L:
 
 - When the solver is built, L = max(0, |g| - pull / k), and |g| when k is 0. The stored pull therefore gives a rebuilt solver the force the last run ended with, and resting cloth stays put.
 - Before each step, L = max(0, min(L, |g|) - 250 mm/s times the time the step is to cover).
-- A `ClothPull` that starts with L above 0 and a level (horizontal) part of g of at least 1 mm gets a `Guide` along that level direction d: it holds (1 - split) a + split b (a the held point, b the target point) at its first value along d, with stiffness k while L is above 0, fading to 0 over 0.25 s after. The guide is an outside force: its forces do not sum to zero.
 - At the end of a step the pin's pull is k (|g| - L), not below 0 (`Solver::pin_pulls_n`, `Snapshot::pin_pulls_n`). The run's pending edit (`control`) writes it to the pin's `pull`, in the undo step of the cloth, for each pin whose stored value differs. `sim.reset` sets it to 0 N on the pins holding or pinned to a reset piece.
-- `is_settled` is false while any pin has L above 0 or a guide.
+- `is_settled` is false while any pin has L above 0.
 
 A file of an older `sim` section opens each pin with its one `strength`, no second strength, split 50 and pull 0 (`cloth::migrate_section` and the schema defaults).
 
-Limits of the guide, from how it is built: it resists cloth that moves along d while it holds, also when the whole cloth moves that way; the split applies to the level part of the gap only, so a sloping gap meets it in part and a vertical gap gets no guide.
+## The split
+
+A split s (0 to 1, the held side's share) shares the pull of a `ClothPull` in whatever direction the gap points. With F the spring's force and c a smooth step of |g|, 0 up to 2 mm (`UNEVEN_FREE_M`) and 1 from 4 mm (`UNEVEN_FULL_M`), the held side feels (1 + (2s - 1)c)F and the target (1 - (2s - 1)c)F: 2sF and 2(1 - s)F while the pin closes, equal forces at the target. `ClothPull::uneven` gives the part above the spring; it is empty at s = 0.5, and a pin to a point or a primitive has none.
+
+- **Worked out once per step, before the rest length shortens** (`Solver::uneven_forces`, called in `step` before `SolverPin::close`), from where the last step left the spots, and held for the step as a constant force with a linear energy. It is the derivative of no energy, and nothing of it is kept for the next step. Taken after L shortens, a trial ran away in its first step.
+- **It adds nothing to the matrix**, also not to the elastic blocks the contact stiffness reads. Counted there, a pair on the floor pinned by 30 pins of 100,000 N/m at split 0 ran away (44.6 m/s); left out, it comes to rest.
+- **It does not sum to zero over the two sides**, so an uneven pin moves the pair's centre of mass while it closes.
+- **At split 0 nothing pulls the held piece**, so a hung piece can drop away from its target; at 1 nothing pulls the target.
 
 ## The iteration rule of a scene with a cloth pin
 

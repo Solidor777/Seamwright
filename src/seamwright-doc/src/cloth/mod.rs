@@ -6,8 +6,8 @@
 //! and internal contours, and the draped world positions in millimetres. A `sim.pin` object
 //! stores the held spot (the anchor on the piece in pattern millimetres), what the pin is pinned
 //! to (a primitive, another piece or nothing for a point in space), the pinned point in the frame of
-//! that target in millimetres, one strength in newtons per metre, the split (the share of the gap the
-//! held piece travels, in percent) and the pull in newtons. Typed views read both
+//! that target in millimetres, one strength in newtons per metre, the split (the share of the pull
+//! that goes to the held piece, in percent) and the pull in newtons. Typed views read both
 //! kinds, [`migrate_section`] reads the layout of an older file, and [`cloth_fits`] decides whether
 //! a stored mesh still lies on its piece, which the file reader uses to drop a stale mesh.
 
@@ -38,7 +38,7 @@ pub const MIN_PIN_STRENGTH_N_M: f64 = 0.0;
 /// The largest strength a pin may store, in newtons per metre.
 pub const MAX_PIN_STRENGTH_N_M: f64 = 100_000.0;
 
-/// The split a new pin has: the share of the gap the held piece travels, in percent.
+/// The split a new pin has: the share of the pull that goes to the held piece, in percent.
 pub const DEFAULT_PIN_SPLIT_PERCENT: f64 = 50.0;
 
 /// The largest split a pin may store, in percent.
@@ -539,8 +539,8 @@ pub struct PinView {
     pub at: DVec3,
     /// The one strength of the pin, in newtons per metre.
     pub strength_n_m: f64,
-    /// The share of the gap the held piece travels, in percent. It applies to a pin pinned to a
-    /// piece.
+    /// The share of the pull that goes to the held piece, in percent. It applies to a pin pinned
+    /// to a piece.
     pub split_percent: f64,
     /// The pull stored with the pin, in newtons.
     pub pull_n: f64,

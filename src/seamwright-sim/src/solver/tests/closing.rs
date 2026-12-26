@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Pins that start away from their goal: they close at 250 mm/s, share a level gap between two
+//! Pins that start away from their goal: they close at 250 mm/s, share their pull between two
 //! cloths by their split, keep their pull across a rebuilt solver and hold a run unsettled while
 //! they close.
 
@@ -110,10 +110,10 @@ fn level_pin(side_mm: f64, at: DVec2, to: DVec2, strength_n_m: f64) -> SimPin {
 }
 
 #[test]
-fn a_run_does_not_settle_while_a_pin_is_closing_or_its_guide_fades() {
+fn a_run_does_not_settle_while_a_pin_is_closing() {
     // Pass: two clamped level 100 mm squares 150 mm apart, the second pinned from its middle to the
     // middle of the first at strength 0, are not settled after 130 steps (the pin closes in 144)
-    // or after 180 (its guide fades for 60 more), and are settled after 230.
+    // and are settled after 150.
     let first = level_piece(100.0, 100.0, 0.0, 0.0, true);
     let mut second = level_piece(100.0, 100.0, 150.0, 0.0, true);
     second.piece = ObjectId::from_raw(2).unwrap();
@@ -130,8 +130,7 @@ fn a_run_does_not_settle_while_a_pin_is_closing_or_its_guide_fades() {
         solver.is_settled()
     };
     assert!(!settled_at(130));
-    assert!(!settled_at(180));
-    assert!(settled_at(230));
+    assert!(settled_at(150));
 }
 
 /// The pattern point of the upper square that each of the 30 pins of a pair holds, millimetres.
@@ -201,22 +200,17 @@ fn assert_closed_flat(positions: &[Vec<DVec3>], height_mm: f64) {
 }
 
 #[test]
-fn a_pair_on_the_floor_closes_its_pins_flat_and_by_its_split() {
-    // Pass: of two squares on the floor, the upper pinned to the lower 60 mm along by 30 pins of
-    // split 0.25, the upper's points travel 0.22 to 0.28 of the gap in 240 steps; every pin's points
-    // end less than 1 mm apart in the ground plane and each piece spans less than 6 mm in height.
-    let mut solver = scene_solver(pair(2.0, 3.8, 0.25, true), vec![], SolverSettings::NORMAL);
-    let start = pair_spots(&solver.positions_mm());
-    step_pair(&mut solver);
-    let positions = solver.positions_mm();
-    let (mut held_travel, mut target_travel) = (0.0, 0.0);
-    for ((held, target), (held_start, target_start)) in pair_spots(&positions).iter().zip(&start) {
-        held_travel += held.x - held_start.x;
-        target_travel += target.x - target_start.x;
+fn a_pair_on_the_floor_closes_its_pins_flat_and_comes_to_rest_at_uneven_splits() {
+    // Pass: of two squares on the floor, the upper pinned to the lower 60 mm along by 30 pins, at
+    // the splits 0.25 and 1, the run is settled after 240 steps; every pin's points end less than
+    // 1 mm apart in the ground plane and each piece spans less than 6 mm in height.
+    for split in [0.25, 1.0] {
+        let pieces = pair(2.0, 3.8, split, true);
+        let mut solver = scene_solver(pieces, vec![], SolverSettings::NORMAL);
+        step_pair(&mut solver);
+        assert!(solver.is_settled(), "split {split}: not settled");
+        assert_closed_flat(&solver.positions_mm(), 6.0);
     }
-    let share = held_travel / (held_travel - target_travel);
-    assert!((0.22..0.28).contains(&share), "share {share}");
-    assert_closed_flat(&positions, 6.0);
 }
 
 /// The height of the centre of mass of every vertex of `solver`, millimetres.

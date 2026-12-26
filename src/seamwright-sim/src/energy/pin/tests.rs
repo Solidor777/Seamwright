@@ -3,7 +3,7 @@
 
 use glam::{DMat3, DVec3, dvec3};
 
-use super::{ClothPull, ClothSpot, Guide, PinSpring};
+use super::{ClothPull, ClothSpot, PinSpring};
 
 /// The finite difference step, metres.
 const H: f64 = 1.0e-6;
@@ -159,7 +159,7 @@ fn positions() -> Vec<DVec3> {
 }
 
 /// A pull with the held point `held` and the target point in the triangle of vertices 0, 1 and 2,
-/// with no guide.
+/// with an even split.
 fn pull(held: ClothSpot, strength_n_m: f64, thickness_m: f64, rest_m: f64) -> ClothPull {
     ClothPull {
         held,
@@ -171,7 +171,7 @@ fn pull(held: ClothSpot, strength_n_m: f64, thickness_m: f64, rest_m: f64) -> Cl
         thickness_m,
         side: 1.0,
         rest_m,
-        guide: None,
+        split: 0.5,
     }
 }
 
@@ -261,25 +261,55 @@ fn the_cloth_pull_matrix_is_the_derivative_of_the_gradient_when_the_gap_is_linea
     }
 }
 
+/// The sum of `shares` over the vertices of `spot`, newtons.
+fn spot_share(shares: &[(u32, DVec3)], spot: &ClothSpot) -> DVec3 {
+    let of_spot = shares.iter().filter(|(v, _)| spot.vertices.contains(v));
+    of_spot.map(|(_, share)| *share).sum()
+}
+
 #[test]
-fn the_guide_has_the_derivatives_of_its_energy() {
+fn the_split_shares_the_pull_between_the_two_sides_in_a_sloping_direction() {
+    // Pass: over a gap longer than 4 mm that is neither level nor upright, with F the force of the
+    // spring, the spring and the uneven part together pull the held corners by 2 s F and the target
+    // corners by 2 (1 - s) F the other way, at splits s of 1, 0.25 and 0.
     let x = positions();
-    for held in held_spots() {
-        let mut pull = pull(held, 0.0, 0.002, 0.0);
-        let direction = dvec3(0.6, 0.0, 0.8);
-        pull.guide = Some(Guide {
-            direction,
-            split: 0.25,
-            start_m: pull.guide_value(&x, 0.25, direction) - 0.01,
-            strength_n_m: 1000.0,
-        });
-        assert_derivatives(
-            &x,
-            |x| pull.energy(x),
-            |x| pull.gradient(x),
-            &pull.hessian(&x),
-            1e-5 * 1000.0,
-            &format!("held {:?}", pull.held.vertices),
+    let mut pull = pull(interior(), 700.0, 0.002, 0.005);
+    let gap = pull.gap(&x);
+    let slope = gap.y.abs() / gap.length();
+    assert!((0.1..0.9).contains(&slope), "the gap {gap} does not slope");
+    let force = 700.0 * (gap - 0.005 * gap.normalize());
+    for split in [1.0, 0.25, 0.0] {
+        pull.split = split;
+        let mut shares = pull.gradient(&x);
+        shares.extend(pull.uneven(&x));
+        let held = spot_share(&shares, &pull.held);
+        let target = spot_share(&shares, &pull.target);
+        let limit = 1e-12 * force.length();
+        assert!(
+            (held - 2.0 * split * force).length() < limit,
+            "split {split}: the held side feels {held} of {force}"
         );
+        assert!(
+            (target + 2.0 * (1.0 - split) * force).length() < limit,
+            "split {split}: the target side feels {target} of {force}"
+        );
+    }
+}
+
+#[test]
+fn the_uneven_part_of_a_pull_is_gone_at_the_target() {
+    // Pass: with no rest length and a split of 1, the held side's uneven part over its strength
+    // times its distance from the aim is 0 at 1.99 mm, 0.5 at 3 mm and 1 at 4.01 mm.
+    let mut pull = pull(interior(), 700.0, 0.002, 0.0);
+    pull.split = 1.0;
+    for (distance_m, want) in [(0.00199, 0.0), (0.003, 0.5), (0.00401, 1.0)] {
+        let mut x = positions();
+        let shift = distance_m * dvec3(0.6, 0.0, 0.8) - pull.gap(&x);
+        for corner in pull.held.vertices {
+            x[corner as usize] += shift;
+        }
+        let held = spot_share(&pull.uneven(&x), &pull.held).length();
+        let share = held / (700.0 * distance_m);
+        assert!((share - want).abs() < 1e-9, "{share} at {distance_m} m");
     }
 }

@@ -13,31 +13,48 @@ A pin joins a spot of cloth to a point, a primitive or another spot of cloth. Cl
 
 1. **Closing.** Every pin starts at the gap it finds and closes at 250 mm per second of simulated time. A pin 300 mm away takes 1.2 s. When it has closed it is the plain spring it is today: a load F at rest leaves it open by F / strength.
 2. **Strength.** One value per pin, 0 to 100,000 N/m, 1,000 by default. Both sides of a pin between cloths feel the same pull.
-3. **Split.** A percentage from 0 to 100, 50 by default: the share of the gap that the bound cloth (the piece the pin holds) travels; the target cloth travels the rest. It is shown greyed out, and is not read, for a pin to a point or a primitive.
-4. **Where the split applies.** It steers sideways (horizontal) travel only, while the pin closes and for 0.25 s after. How far each side moves up or down is left to gravity and to what holds the cloth, so falling cloth keeps falling while its pins close. On a sloping gap the split is met in part; on a vertical gap it has no effect.
+3. **Split.** A percentage from 0 to 100, 50 by default: the share of the pull that goes to the bound cloth (the piece the pin holds); the target cloth gets the rest. At 50 both sides feel the same pull. At 25 the bound cloth feels half of it and the target cloth one and a half times it; at 0 the bound cloth feels none and the target cloth twice it. It is shown greyed out, and is not read, for a pin to a point or a primitive.
+4. **Where the split applies.** It shares the pull in whatever direction the pin points, level, sloping or upright, and it steers nothing. The uneven part fades out near the target: it is whole from 4 mm away and gone from 2 mm, where both sides feel the same pull again, so two closed pieces have no uneven force left between them. How far each side moves follows from the pull, the weight, friction and what holds the cloth. At 0 a bound piece that hangs only from its pins can fall, since nothing pulls it.
 5. **Stop, save and reopen.** Stopping Simulate, editing, saving and reopening keep each pin's pull, so cloth that hangs from a weak pin stays where it rests. A pin whose cloth was moved away since closes the new distance gradually.
-6. **Sleep.** A run does not go to sleep while a pin is closing or its guide is fading.
+6. **Sleep.** A run does not go to sleep while a pin is closing.
+7. **No force is kept.** Each step works the pull out from where the cloth is and from the rest length. No force is stored between steps or added up.
 
 ## Goals and non-goals
 
-Goals: flat, unbunched cloth at the pins; a step cost near that of a scene without pins; the chosen split for level gaps.
+Goals: flat, unbunched cloth at the pins; a step cost near that of a scene without pins; a pull shared by the chosen split in every direction.
 
-Non-goals: a split of vertical travel; a split held after the pin has closed; a closing speed the user can set.
+Non-goals: an exact share of the travel; a split held after the pin has closed; a closing speed the user can set.
 
 ## Approaches considered
 
-- **Rest length that shrinks, with a sideways guide (chosen).** Measured on two 300 mm squares: 10 to 13 ms a step against about 390 ms, no crossings, falling pairs level with a free pair, shares within 0.014 of the split.
-- **Guide along the whole gap.** Meets the split on sloping gaps too, but holds falling cloth in the air for the whole closing time and throws it sideways at 1 to 3.5 m/s when the gap slopes. Rejected.
-- **Damper in place of the guide's spring.** Needs a strength of its own to be chosen, and drifts under friction. Rejected.
-- **No guide.** On the floor the upper piece makes 96 percent of the movement whatever the split says. Rejected.
+Readings on two 300 mm cotton squares in Normal mode at 1,000 N/m, unless said. A speed is the highest of any vertex relative to the centre of mass of the pair.
+
+- **Equal spring, and an uneven part that fades at the target (chosen).** Falling with 30 pins every split is calm and closes in 0.23 s, at 0.35 to 0.50 m/s; on the floor every split is at rest within 0.7 s; a gap that slopes at 45 degrees closes at every split at 0.3 to 0.9 m/s.
+- **A sideways guide that holds where the two points meet.** Meets the split of a level gap within 0.014, but it is a force from outside the two pieces that steers the cloth, has no effect on an upright gap and meets a sloping gap in part. Rejected: a pin is to act as a force along its own direction only.
+- **The same guide along the whole gap.** Holds falling cloth in the air for the whole closing time and throws it sideways at 1 to 3.5 m/s when the gap slopes. Rejected.
+- **The whole pull ends at the target, the equal part too.** Runs away when falling at splits 0 and 100, and leaves the spots 3.0 to 6.1 mm apart. Rejected.
+- **An uneven part with no fade.** Two closed pieces keep a force between them that pushes the pair along. Rejected.
+- **The uneven part worked out again in every solver pass.** Runs away for a hanging piece at split 0 and for 30 pins from 3,000 N/m. Rejected for the value worked out once per step.
+- **The uneven part taken after the rest length shortens.** Runs away in the first step. Rejected.
+- **The true matrix of the uneven part.** Calm in most scenes tried, but the matrix is not symmetric, so it needs a second kind of linear solver on the processor and the card. Not built.
+- **The uneven part counted in the stiffness of the contact between cloths.** Runs away at 100,000 N/m on the floor (44.6 m/s at split 0) where leaving it out rests. Rejected.
+- **No split.** On the floor the upper piece makes 96 percent of the movement. Rejected.
 
 ## Physics
 
 - Per pin, a rest length L in metres. At the start of a run L = max(0, gap - T / k), with T the stored pull in newtons and k the strength; T is 0 for a pin that has never run, and L is the gap when k is 0. At the start of each step L = max(0, min(L, gap) - 0.25 m/s x the time the step is to cover).
 - Spring energy k (|g| - L)^2 / 2, with g the gap vector: for a pin between cloths, the held point less the target point and the collision thickness off the target on the held side, at the step's own positions; for any other pin, the held point less its place. Matrix k (n n^T + max(0, 1 - L / |g|)(I - n n^T)) through the gap's derivatives, with n = g / |g|; it is positive semi-definite. With L = 0 it is the plain spring.
-- Guide, for a pin between cloths only: d is the unit horizontal part of the gap at the start of the run; with no horizontal part worth a direction (under 1 mm) there is no guide. With s the split as a fraction, a the held point and b the target point, c = (1 - s) a + s b. Energy k_g ((c - c0) . d)^2 / 2 with c0 the value of c at the start of the run, k_g = k while L > 0, falling linearly to 0 over 0.25 s after L reaches 0. The two trial shares follow from this: s = 0 leaves the held side in place and s = 1 moves it the whole way.
-- The guide is part of the matrix that the barrier stiffness is read from.
-- A run always starts with every velocity at zero, so a pair never meets a new guide while it moves.
+- Uneven part, for a pin between cloths only. With s the split as a fraction, F = k max(0, |g| - L) the force of the spring and c a smooth step of |g|, 0 up to 2 mm and 1 from 4 mm, the held side feels (1 + (2s - 1) c) F and the target side (1 - (2s - 1) c) F, both along the gap. While the pin closes that is 2 s F and 2 (1 - s) F. The 2 mm is the distance at which the push between two cloths starts.
+- The two sides of the uneven part do not sum to zero, so it is the derivative of no energy. It is worked out once per step, from where the last step left the spots and before the rest length shortens, and held for the step as a constant force with a linear energy. It adds nothing to any matrix.
+- An uneven part held for a whole step is an explicit force: a light spot that a strong pin pulls can overshoot within the step. The faults below follow from this (inferred: a trial at a quarter of the step was calm where the full step ran away).
+
+### Known faults
+
+Listed in `docs/OPEN_BUGS.md` with their readings; speeds are peaks relative to the pair.
+
+- **Pinned to cloth that lies on a cube or a sphere.** At 1,000 N/m an uneven split throws the pieces: up to 18 to 20 m/s on a cube, up to 7.8 m/s on a sphere. The sideways guide kept the same scenes under 2.4 m/s. A split of 50 reaches 3.8 m/s on the cube, and there 30 pins stay up to 5.4 mm open after 1.1 s.
+- **Few pins, one piece straight above the other, both falling.** The pieces jump as the pins close: 7.5 m/s with three pins over 200 mm at split 100. The motion then dies away.
+- **100,000 N/m.** On a cube the uneven splits reach 3.5 to 10.7 m/s and 50 reaches 6.4 m/s. Falling and on the floor the splits read stay under 3.5 m/s.
 
 ## Data
 
@@ -52,7 +69,7 @@ The excess part of `ClothPull`, its frozen goals (`PullStep`) and `target_streng
 
 ## Tests
 
-Lean: one test per situation. Closing time and a flat pair (a pair on the floor and a falling pair); the split on the floor; a weak pin that rests, stops and restarts without moving; a pin to a primitive that closes gradually; the migration; the greyed split field; the derivative checks of the new energies. Existing pin tests that rely on an instant pull or on two strengths are changed or cut.
+Lean: one test per situation. Closing time and a flat pair (a pair on the floor at splits 25 and 100 and a falling pair at 50); the pull shared by the split in a sloping direction, and its uneven part gone at the target; a weak pin that rests, stops and restarts without moving; a pin to a primitive that closes gradually; the migration; the greyed split field; the derivative checks of the new energies. Existing pin tests that rely on an instant pull or on two strengths are changed or cut.
 
 ## Left to the builder
 

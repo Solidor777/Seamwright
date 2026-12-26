@@ -29,11 +29,14 @@
 //! 2006, "Numerical Optimization", section 10.3), with H the second derivative by g, which is
 //! symmetric and positive semi-definite.
 //!
-//! A pull that is closing may have a [`Guide`], which fixes where along one level direction d the
-//! two points meet: with a the held point, b the target point and s the split, it holds
-//! c = (1 - s) a + s b at its first value c0 along d, E = k_g ((c - c0) . d)^2 / 2. The held point
-//! then travels the share s of the gap along d. It is a force from outside the two spots, so it
-//! does not sum to zero over them.
+//! A split s shares the pull of a [`ClothPull`] between its two sides, in whatever direction the gap
+//! points. With F the force the spring gives each side, the held side feels (1 + (2 s - 1) c) F and
+//! the target side (1 - (2 s - 1) c) F, where c rises from 0 at `UNEVEN_FREE_M` from the aim to 1
+//! at `UNEVEN_FULL_M`. Far from the aim the two sides so feel 2 s F and 2 (1 - s) F, and near it
+//! equal forces, so two touching spots have no force left that pushes the pair along. The part
+//! above the spring, [`ClothPull::uneven`], does not sum to zero over the two sides, so it is the
+//! derivative of no energy: the solver works it out once per step and holds it for that step, a
+//! constant force with a linear energy.
 
 use glam::{DMat3, DVec3};
 
@@ -151,16 +154,20 @@ impl PinSpring {
     }
 }
 
-/// The hold on where the two points of a closing [`ClothPull`] meet along one direction.
-pub(crate) struct Guide {
-    /// The unit direction it holds along.
-    pub(crate) direction: DVec3,
-    /// The share of the gap along the direction that the held point travels, 0 to 1.
-    pub(crate) split: f64,
-    /// The value it holds, metres: `ClothPull::guide_value` when it is made.
-    pub(crate) start_m: f64,
-    /// The spring stiffness, newtons per metre.
-    pub(crate) strength_n_m: f64,
+/// The distance from its aim up to which a held point feels no uneven part of its pull, metres: the
+/// distance at which the push between two cloths starts. That push can hold a spot off its aim, and
+/// an uneven part that lasted there would push the pair along without end.
+const UNEVEN_FREE_M: f64 = 0.002;
+
+/// The distance from its aim from which a held point feels the whole uneven part of its pull,
+/// metres.
+const UNEVEN_FULL_M: f64 = 0.004;
+
+/// The share of the uneven part of a pull that acts at `distance_m` metres from the aim: 0 up to
+/// `UNEVEN_FREE_M`, 1 from `UNEVEN_FULL_M`, and the cubic with level ends between them.
+fn uneven_share(distance_m: f64) -> f64 {
+    let t = ((distance_m - UNEVEN_FREE_M) / (UNEVEN_FULL_M - UNEVEN_FREE_M)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// The pull between a held point of cloth and a point of another triangle, or of the same one.
@@ -178,13 +185,21 @@ pub(crate) struct ClothPull {
     pub(crate) side: f64,
     /// The rest length, metres.
     pub(crate) rest_m: f64,
-    /// The guide, while the pull has one.
-    pub(crate) guide: Option<Guide>,
+    /// The share of the pull that goes to the held side, 0 to 1; the target side gets the rest.
+    pub(crate) split: f64,
 }
 
 /// The cross product matrix of `a`: `skew(a) * b == a.cross(b)`.
 fn skew(a: DVec3) -> DMat3 {
     DMat3::from_cols(a.cross(DVec3::X), a.cross(DVec3::Y), a.cross(DVec3::Z))
+}
+
+/// The force `pull` (newtons) on a gap mapped to the vertices through the rows `rows` of the gap's
+/// derivative: each vertex and its share, newtons.
+fn row_shares(rows: &[(u32, DMat3)], pull: DVec3) -> Vec<(u32, DVec3)> {
+    rows.iter()
+        .map(|(vertex, jacobian)| (*vertex, jacobian.transpose() * pull))
+        .collect()
 }
 
 /// The target triangle of a pull at some positions.
@@ -225,25 +240,21 @@ impl ClothPull {
         self.held.point(x) - triangle.point - self.offset_m() * triangle.normal
     }
 
-    /// direction . ((1 - split) a + split b) at the positions `x` (metres), with a the held point
-    /// and b the target point, metres.
-    pub(crate) fn guide_value(&self, x: &[DVec3], split: f64, direction: DVec3) -> f64 {
-        direction.dot((1.0 - split) * self.held.point(x) + split * self.target.point(x))
-    }
-
-    /// The energy at the positions `x` (metres), joules.
+    /// The energy of the spring at the positions `x` (metres), joules.
     pub(crate) fn energy(&self, x: &[DVec3]) -> f64 {
-        let mut energy = self.strength_n_m * spring_energy(self.gap(x), self.rest_m);
-        if let Some(guide) = &self.guide {
-            let value = self.guide_value(x, guide.split, guide.direction) - guide.start_m;
-            energy += 0.5 * guide.strength_n_m * value * value;
-        }
-        energy
+        self.strength_n_m * spring_energy(self.gap(x), self.rest_m)
     }
 
     /// The gap of the held point from its place on the target and its derivative with respect to
-    /// each vertex it depends on, merged so that a vertex appears once.
-    fn gap_rows(&self, x: &[DVec3]) -> (DVec3, Vec<(u32, DMat3)>) {
+    /// each vertex it depends on, merged so that a vertex appears once. The part of the derivative
+    /// that comes from the held point is multiplied by `held_factor` and the part that comes from
+    /// the target triangle by `target_factor`.
+    fn gap_rows(
+        &self,
+        x: &[DVec3],
+        held_factor: f64,
+        target_factor: f64,
+    ) -> (DVec3, Vec<(u32, DMat3)>) {
         let triangle = self.triangle(x);
         let gap = self.gap(x);
         let [e1, e2] = triangle.edges;
@@ -262,13 +273,14 @@ impl ClothPull {
         let held = self.held.weights.to_array().into_iter().enumerate();
         let mut rows: Vec<(u32, DMat3)> = held
             .map(|(corner, weight)| {
-                let block = DMat3::from_diagonal(DVec3::splat(weight));
+                let block = DMat3::from_diagonal(DVec3::splat(held_factor * weight));
                 (self.held.vertices[corner], block)
             })
             .collect();
         for (corner, weight) in self.target.weights.to_array().into_iter().enumerate() {
-            let block = DMat3::from_diagonal(DVec3::splat(-weight))
-                - project * cross_derivative[corner] * turn;
+            let block = (DMat3::from_diagonal(DVec3::splat(-weight))
+                - project * cross_derivative[corner] * turn)
+                * target_factor;
             let vertex = self.target.vertices[corner];
             match rows.iter_mut().find(|row| row.0 == vertex) {
                 Some(row) => row.1 += block,
@@ -278,51 +290,40 @@ impl ClothPull {
         (gap, rows)
     }
 
-    /// The weight of `vertex` in the point the guide of split `split` holds.
-    fn guide_weight(&self, vertex: u32, split: f64) -> f64 {
-        let of = |spot: &ClothSpot| -> f64 {
-            let corners = spot.vertices.iter().zip(spot.weights.to_array());
-            corners.filter(|(v, _)| **v == vertex).map(|(_, w)| w).sum()
-        };
-        (1.0 - split) * of(&self.held) + split * of(&self.target)
-    }
-
     /// The derivative of the energy with respect to the positions of the vertices it depends on,
     /// newtons: the vertex and its share. Each vertex appears once.
     pub(crate) fn gradient(&self, x: &[DVec3]) -> Vec<(u32, DVec3)> {
-        let (gap, rows) = self.gap_rows(x);
-        let pull = self.strength_n_m * spring_pull(gap, self.rest_m);
-        let mut shares: Vec<(u32, DVec3)> = rows
-            .iter()
-            .map(|(vertex, jacobian)| (*vertex, jacobian.transpose() * pull))
-            .collect();
-        if let Some(guide) = &self.guide {
-            let value = self.guide_value(x, guide.split, guide.direction) - guide.start_m;
-            let force = guide.strength_n_m * value * guide.direction;
-            for (vertex, share) in &mut shares {
-                *share += self.guide_weight(*vertex, guide.split) * force;
-            }
+        let (gap, rows) = self.gap_rows(x, 1.0, 1.0);
+        row_shares(&rows, self.strength_n_m * spring_pull(gap, self.rest_m))
+    }
+
+    /// The part of the pull that the split adds to the spring's equal forces, at the positions `x`
+    /// (metres), as the negated force on each vertex it acts on, newtons: the vertex and its share.
+    /// Each vertex appears once. Empty at a split of 0.5, where the spring's forces are the whole
+    /// pull. A gap shorter than the rest length has none.
+    pub(crate) fn uneven(&self, x: &[DVec3]) -> Vec<(u32, DVec3)> {
+        let excess = 2.0 * self.split - 1.0;
+        if excess == 0.0 {
+            return Vec::new();
         }
-        shares
+        let (gap, rows) = self.gap_rows(x, excess, -excess);
+        let distance_m = gap.length();
+        let size_n =
+            self.strength_n_m * uneven_share(distance_m) * (distance_m - self.rest_m).max(0.0);
+        row_shares(&rows, size_n * gap.normalize_or_zero())
     }
 
     /// The Newton matrix of the energy at the positions `x` (metres) as blocks (row vertex, column
-    /// vertex, block) in newtons per metre: the Gauss-Newton form of the spring and the matrix of
-    /// the guide, over the upper triangle of the rows of the gap's derivative. Only one of each
-    /// mirrored pair is listed; the matrix is symmetric.
+    /// vertex, block) in newtons per metre: the Gauss-Newton form of the spring over the upper
+    /// triangle of the rows of the gap's derivative. Only one of each mirrored pair is listed; the
+    /// matrix is symmetric.
     pub(crate) fn hessian(&self, x: &[DVec3]) -> Vec<(u32, u32, DMat3)> {
-        let (gap, rows) = self.gap_rows(x);
+        let (gap, rows) = self.gap_rows(x, 1.0, 1.0);
         let inner = spring_matrix(gap, self.rest_m) * self.strength_n_m;
         let mut blocks = Vec::new();
         for (a, (va, ja)) in rows.iter().enumerate() {
             for (vb, jb) in &rows[a..] {
-                let mut block = ja.transpose() * inner * *jb;
-                if let Some(guide) = &self.guide {
-                    let weights =
-                        self.guide_weight(*va, guide.split) * self.guide_weight(*vb, guide.split);
-                    block += outer(guide.direction) * (guide.strength_n_m * weights);
-                }
-                blocks.push((*va, *vb, block));
+                blocks.push((*va, *vb, ja.transpose() * inner * *jb));
             }
         }
         blocks
