@@ -11,6 +11,8 @@ use super::{
     CLAMP_N_M, assert_clean_step, cube_on_the_ground, level_piece, nearest_vertex, piece,
     rectangle, steps_to_settle, vertex_pin,
 };
+use crate::cloth_contact::card::CardContact;
+use crate::cloth_contact::card::tests::shared_run;
 use crate::cloth_solver::ClothSolver;
 use crate::fabric::COTTON;
 use crate::linear::PcgReport;
@@ -140,7 +142,7 @@ fn square_over_the_cube(height_mm: f64) -> SimScene {
 
 /// Five squares of side 200 mm and `particle_mm` particles stacked 20 mm apart, each shifted 7 mm
 /// and 5 mm from the one below.
-fn stack_of_five(particle_mm: f64) -> SimScene {
+pub(super) fn stack_of_five(particle_mm: f64) -> SimScene {
     let mesh = rectangle(200.0, 200.0, particle_mm);
     let pieces = (0u32..5)
         .map(|k| {
@@ -165,7 +167,7 @@ fn stack_of_five(particle_mm: f64) -> SimScene {
 
 /// Two squares of side 200 mm hung 100 mm apart, each by the middle of its top edge, the second
 /// pinned centre to centre to the first at `CLAMP_N_M`.
-fn two_hung_squares() -> SimScene {
+pub(super) fn two_hung_squares() -> SimScene {
     let mesh = rectangle(200.0, 200.0, 20.0);
     let hung = |z_mm: f64| {
         piece(
@@ -197,10 +199,9 @@ fn the_card_solves_each_kind_of_scene_to_the_asked_residual() {
 
 /// The most a vertex of the card's drape may lie from the processor's, millimetres. At 34 mm
 /// particles the processor's runs at solve tolerances of 5e-7, 1e-6 and 2e-6 end within 0.0000001 mm
-/// of each other, and the card's runs at 1e-6, on a discrete card and on a software adapter, within
-/// 0.0000001 mm of the processor's. A card that stops its solves at 0.5 ends 0.028 mm away, on either
-/// adapter. The particle distance matters: of the whole millimetres from 30 to 50, such a card ends
-/// outside this limit on a discrete card only at 30 and 34.
+/// of each other, and a discrete card's run, with its solves and its contact work, within
+/// 0.000003 mm of the processor's. The limit does not tell a sloppy solve from a close one: a card
+/// that stops its solves at 0.5 ends 0.0003 mm away.
 const DRAPE_TOLERANCE_MM: f64 = 0.01;
 
 /// The scene is the stack of five because its shape at rest does not hang on the solve's last
@@ -213,9 +214,14 @@ fn the_card_drapes_as_the_processor_does() {
     let limit = 1000;
     let mut processor = Solver::with_settings(stack_of_five(34.0), SolverSettings::FITTING);
     steps_to_settle(&mut processor, limit).expect("the processor's run settles");
-    let cg = Arc::new(Mutex::new(card_cg()));
-    let linear = Box::new(Shared(Arc::clone(&cg)));
-    let mut card = Solver::with_linear(stack_of_five(34.0), SolverSettings::FITTING, linear);
+    let run = shared_run();
+    let cg = Arc::new(Mutex::new(CardCg::new(Arc::clone(&run))));
+    let mut card = Solver::with_parts(
+        stack_of_five(34.0),
+        SolverSettings::FITTING,
+        Box::new(Shared(Arc::clone(&cg))),
+        Box::new(CardContact::new(run)),
+    );
     for _ in 0..limit {
         card.step();
         assert_clean_step(&card);

@@ -114,6 +114,24 @@ fn pairs_at_the_edge_of_the_reach_are_found_far_from_the_middle() {
     assert_eq!(found.iter().map(pair_key).collect::<Vec<_>>(), want);
 }
 
+#[test]
+fn a_list_longer_than_its_buffer_gives_the_same_pairs() {
+    // Pass: two parallel 200 mm squares 1.5 mm apart, searched again after the pair list is cut
+    // to one pair, give the pairs of the processor's search, and more than one.
+    let mesh = square(200.0);
+    let (contact, x) = scene(&mesh, &[&|p| turned(p, 0.0), &|p| turned(p, 1.5e-3)]);
+    let run = shared_run();
+    let mut card = CardContact::new(Arc::clone(&run));
+    // The buffers are built by the first search.
+    card.pairs(&contact, &x);
+    card.set_pair_capacity(1);
+    let found = card.pairs(&contact, &x);
+    assert!(run.failure().is_none(), "{:?}", run.failure());
+    let want: Vec<_> = contact.find_pairs(&x).iter().map(pair_key).collect();
+    assert!(want.len() > 1);
+    assert_eq!(found.iter().map(pair_key).collect::<Vec<_>>(), want);
+}
+
 /// The smallest vertex-triangle and edge-edge distance between the two pieces of `contact` at
 /// `x`, metres, each piece holding half the vertices.
 fn smallest_distance(contact: &ClothContact, x: &[DVec3]) -> f64 {

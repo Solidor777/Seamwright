@@ -257,6 +257,16 @@ impl CardContact {
         }
     }
 
+    /// Cuts the pair list of the built buffers to `capacity` pairs.
+    #[cfg(test)]
+    fn set_pair_capacity(&mut self, capacity: u32) {
+        let buffers = self.buffers.as_mut().expect("the buffers are built");
+        assert!(
+            buffers.set_pair_capacity(capacity).is_ok(),
+            "the pair list fits the device"
+        );
+    }
+
     /// What the processor does after `error`: a failure is one of the run.
     fn refused(&self, error: CardError) {
         if let CardError::Failed(detail) = error {

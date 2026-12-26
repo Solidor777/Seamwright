@@ -359,6 +359,15 @@ impl CardBuffers {
         Ok(buffers)
     }
 
+    /// Replaces the pair list with one that holds `capacity` pairs, at least 1.
+    #[cfg(test)]
+    pub(super) fn set_pair_capacity(&mut self, capacity: u32) -> Result<(), CardError> {
+        (self.pairs, self.read_back) = pair_buffers(&self.device, u64::from(capacity))?;
+        self.capacity = capacity;
+        self.last_count = 0;
+        self.bind()
+    }
+
     /// Whether the buffers are on `device`.
     pub(super) fn are_on(&self, device: &Arc<CardDevice>) -> bool {
         Arc::ptr_eq(&self.device, device)
