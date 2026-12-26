@@ -15,7 +15,7 @@ use crate::cloth_solver::ClothSolver;
 use crate::fabric::COTTON;
 use crate::linear::PcgReport;
 use crate::linear::card::tests::{shared_device, with_own_device};
-use crate::linear::card::{CardCg, GraphicsCard, MSG_CARD_FAILED, card_tolerance};
+use crate::linear::card::{CardCg, CardRun, GraphicsCard, MSG_CARD_FAILED, card_tolerance};
 use crate::place::locate;
 use crate::settings::SolverSettings;
 use crate::sim_mod::qn;
@@ -23,7 +23,12 @@ use crate::solver::{LinearSolver, PinGoal, ProcessorCg, SimPiece, SimScene, Solv
 
 /// A card solver over the device the tests share.
 fn card_cg() -> CardCg {
-    CardCg::new(Arc::new(GraphicsCard::of(shared_device())))
+    card_cg_on(Arc::new(GraphicsCard::of(shared_device())))
+}
+
+/// A card solver of its own run on `card`.
+fn card_cg_on(card: Arc<GraphicsCard>) -> CardCg {
+    CardCg::new(Arc::new(CardRun::new(card)))
 }
 
 /// A card solver that the test still reads after the cloth solver has taken it.
@@ -233,6 +238,22 @@ fn the_card_drapes_as_the_processor_does() {
 }
 
 #[test]
+fn a_normal_solve_without_a_cloth_pin_takes_one_inner_solve() {
+    let cg = Arc::new(Mutex::new(card_cg()));
+    let linear = Box::new(Shared(Arc::clone(&cg)));
+    // The squares land on each other within these steps.
+    let mut solver = Solver::with_linear(stack_of_five(20.0), SolverSettings::NORMAL, linear);
+    for _ in 0..65 {
+        solver.step();
+    }
+    let cg = cg.lock().unwrap();
+    assert!(cg.asked() > 0);
+    assert_eq!(cg.redone(), 0);
+    // A second solve follows only where the 64-bit check finds the first one short.
+    assert!(cg.inner_solves() <= cg.asked() + cg.asked() / 10);
+}
+
+#[test]
 fn a_solve_the_card_does_not_finish_is_done_again_by_the_processor() {
     // The square starts at the collision thickness over the cube, so it is in contact at once.
     let mut limited = card_cg();
@@ -279,7 +300,7 @@ fn a_card_lost_during_a_run_leaves_the_run_on_the_processor() {
         let mut solver = Solver::with_linear(
             square_over_the_cube(210.0),
             SolverSettings::NORMAL,
-            Box::new(CardCg::new(Arc::clone(&card))),
+            Box::new(card_cg_on(Arc::clone(&card))),
         );
         for _ in 0..45 {
             solver.step();
