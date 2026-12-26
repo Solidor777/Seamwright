@@ -1,6 +1,6 @@
 # Cloth-on-cloth contact
 
-Cloth against cloth, within a piece and between pieces, on the CPU solver. Method: the cubic barrier and swept check of Ando 2024, "A Cubic Barrier with Elasticity-Inclusive Dynamic Stiffness" (ACM Transactions on Graphics 43, 6), through its open reference solver ppf-contact-solver.
+Cloth against cloth, within a piece and between pieces, on the built-in solver, with the pair search and swept check on the processor or on a graphics card. Method: the cubic barrier and swept check of Ando 2024, "A Cubic Barrier with Elasticity-Inclusive Dynamic Stiffness" (ACM Transactions on Graphics 43, 6), through its open reference solver ppf-contact-solver.
 
 ## Module map (`src/seamwright-sim/src/cloth_contact/`)
 
@@ -8,6 +8,7 @@ Cloth against cloth, within a piece and between pieces, on the CPU solver. Metho
 |---|---|---|
 | `mod.rs` | `ClothContact`, `ContactPair`, `ActivePair` (energy and blocks of a pair), the rest-shape and link exclusions, the constants | own |
 | `search.rs` | candidate set, pair search (`find_pairs`), swept check (`sweep_fraction`), start scan (`scan_start`), `crossing_count` (tests only) | own |
+| `card/` | the pair search and swept check on a graphics card: `CardContact` (`mod.rs`), `kernels.rs`, `contact.wgsl` (below) | own |
 | `grid.rs` | uniform grid over element boxes (hashing as Teschner et al. 2003) | own |
 | `proximity.rs` | which pairs form and their weights, multiplicity and friction flag | translated, `contact.cu` |
 | `barrier.rs` | stiffness of a pair, gradient and Hessian along the gap | translated, `barrier.cu` |
@@ -24,7 +25,8 @@ Translated files keep their headers; `docs/PROVENANCE.md` names the commit and `
 |---|---|---|
 | T, where the barrier starts to push | the fabric's `thickness_m` (COTTON: 2 mm) | `Fabric` |
 | C, the closest distance | T / 2 | `ClothContact::new` |
-| floor | `GAP_FLOOR_M` 1e-8 m above C, in the swept check only | `mod.rs` |
+| floor, processor | `GAP_FLOOR_M` 1e-8 m above C, in the swept check only | `mod.rs` |
+| floor, card | `LEAST_FLOOR_M` 3e-6 m above C, or the search's widening where that is larger (M above about 3.1 m), in the card's swept check only: a 32-bit distance does not resolve the processor's floor | `card/mod.rs` |
 | barrier width | T - C | |
 | look-ahead, gap reduction, iteration limit of the swept check | 1.25, 0.01, 4096 | the reference's defaults |
 | candidate skin | `CANDIDATE_SKIN_M` 5 mm | `search.rs` |
@@ -40,6 +42,20 @@ Excluded pairs: elements that share a vertex; elements of one piece closer than 
 5. Finish: velocity and clock use the covered part of the time step. A step that converges covers all of it.
 
 A step with no move at all has no speed, so it counts as calm and a jammed run can read as settled; the scene tests assert `held_iterations` stays 0.
+
+## The two geometries
+
+`Solver` asks a `ContactGeometry` (`solver/contact_geometry.rs`) its two questions: `pairs` (those of `find_pairs`, same order and weights) and `safe_share` (may be smaller than `sweep_fraction`, exactly 1.0 when nothing limits). `ProcessorContact` is the default; `Solver::with_parts` takes another. One geometry serves one `ClothContact` for its whole life. The start scan stays on the processor.
+
+**Lists and the rule loop.** A pair search reads a `NearLists` (ascending lists: vertex to triangles, edges and smaller vertices; edge to later edges). The processor's comes from its candidate set, the card's from `near_lists`, which sorts the card's unordered two-word pairs (kind in the top two bits of the first) and drops the excluded ones. `ClothContact::pairs_from` is the one loop that turns lists into pairs (box overlap, then `proximity`), so equal lists after the box test give bit-equal pairs.
+
+**Card search** (scope `card.near`, no list kept between calls). Positions go as 32-bit numbers relative to the middle of the cloth's bounding box. The card builds uniform grids over triangles, edges and vertices and lists each pair of the four kinds that shares no vertex and lies within reach + `WIDENING` x M, M being the largest absolute coordinate in that frame. `WIDENING` is 16 x 2^-24: rounding moves a point by at most sqrt(3) x 2^-24 x M, so a distance of two elements by about 3.5 x 2^-24 x M, and 16 is more than four times that.
+
+**Card swept check** (`card.sweep`). Vertex-triangle and edge-edge only, in 32 bits, each pair centred and rescaled; an edge pair also takes the distances of its ends. The move is sent as a move, and M takes in the looked-ahead positions. A result that is not a number or is negative counts as no move. The card alone gives the share.
+
+**Exclusion table** (`card.exclusions`). The card's swept check cannot apply the pair rules, so the processor builds a table from `excluded` at the first swept check: per vertex the triangles, and per edge the later edges, that may never touch it and share no vertex with it (pairs close in the flat pattern and linked pairs). The kernel looks a pair up by bisection. The search does not read it.
+
+**Where the processor answers instead:** a mesh with no triangle; positions that are not finite in the search (`safe_share` gives 0.0 for those); and card trouble (`card-solver.md`). A card run whose card answers builds no candidate set.
 
 ## Iteration rule per mode
 
@@ -57,7 +73,7 @@ No rule of its own: Normal keeps 4 Newton iterations and CG tolerance 5e-3, Fitt
 
 `scan_start` runs when a `Solver` is built. It links the vertices of every vertex-triangle and edge-edge pair at C or closer and of every edge crossing a triangle. Elements with linked vertices take no part in contact for the life of that solver (no push, no swept check). A new run builds a new solver, so cloth that has come apart joins contact then. A crossed start can stay crossed, lock or jump; no message is shown.
 
-## Search and candidates
+## Search and candidates (processor)
 
 The search and the swept check share a candidate set (a neighbour list after Verlet 1967): pairs not excluded whose boxes, grown by the skin, overlap. It serves while every box stays inside its grown box after one common shift, so cloth moving as a whole keeps it. A result does not depend on which set is at hand. Loops over it run in tasks of `ELEMENTS_PER_TASK` (2048) elements, the build in tasks of `BUILD_ELEMENTS_PER_TASK` (128). Pairs come out in a fixed order: each vertex in turn, then each edge against later edges.
 
