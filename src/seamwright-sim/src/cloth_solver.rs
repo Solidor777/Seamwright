@@ -11,6 +11,7 @@ use glam::DVec3;
 use seamwright_cmd::RegistryError;
 use seamwright_doc::{Message, QualifiedName};
 
+use crate::cloth_contact::card::CardContact;
 use crate::linear::card::{CardCg, CardRun, GraphicsCard};
 use crate::{Grab, SimMode, SimScene, Solver, SolverSettings, StepReport};
 
@@ -323,8 +324,9 @@ impl ClothSolverRegistry {
                 prefer_from: card_prefer_from,
                 start: Arc::new(move |scene, settings| {
                     let run = Arc::new(CardRun::new(Arc::clone(&card)));
-                    let linear = Box::new(CardCg::new(run));
-                    Box::new(Solver::with_linear(scene, settings, linear))
+                    let linear = Box::new(CardCg::new(Arc::clone(&run)));
+                    let geometry = Box::new(CardContact::new(run));
+                    Box::new(Solver::with_parts(scene, settings, linear, geometry))
                 }),
             })
             .expect("the built-in ids differ");

@@ -10,6 +10,8 @@ use std::pin::pin;
 use std::sync::{Arc, OnceLock, mpsc};
 use std::task::{Context, Poll, Waker};
 
+use crate::cloth_contact::card::ContactKernels;
+
 /// The most iterations in one submission. The state is read back after each, so a solve that has
 /// ended wastes at most the rest of one submission.
 const BATCH: u32 = 32;
@@ -53,15 +55,17 @@ pub(crate) fn block_on<F: Future>(f: F) -> F::Output {
 /// A graphics device with the pipelines of the solve.
 pub(crate) struct CardDevice {
     /// The device.
-    device: wgpu::Device,
+    pub(crate) device: wgpu::Device,
     /// Its queue.
-    queue: wgpu::Queue,
+    pub(crate) queue: wgpu::Queue,
     /// One pipeline per entry of `ENTRIES`.
     pipelines: [wgpu::ComputePipeline; 7],
     /// The layout of the buffers of one system.
     layout: wgpu::BindGroupLayout,
     /// The first error or loss of the device.
     failure: Arc<OnceLock<String>>,
+    /// The kernels of cloth contact, compiled at the first contact call.
+    contact: OnceLock<ContactKernels>,
 }
 
 /// The buffers of one row structure. `group` keeps alive those that are not named here.
@@ -115,7 +119,7 @@ pub(crate) struct InnerSolve {
 }
 
 /// A storage binding of the kernels at `binding`.
-fn storage(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
+pub(crate) fn storage(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::COMPUTE,
@@ -178,11 +182,18 @@ impl CardDevice {
             pipelines,
             layout,
             failure,
+            contact: OnceLock::new(),
         };
         match card.failure.get() {
             Some(text) => Err(text.clone()),
             None => Ok(card),
         }
+    }
+
+    /// The kernels of cloth contact, compiled by the first call.
+    pub(crate) fn contact_kernels(&self) -> &ContactKernels {
+        self.contact
+            .get_or_init(|| ContactKernels::new(&self.device))
     }
 
     /// Destroys the device.
@@ -312,7 +323,7 @@ impl CardDevice {
             first = false;
             encoder.copy_buffer_to_buffer(&system.state, 0, &system.state_read, 0, STATE_BYTES);
             self.queue.submit([encoder.finish()]);
-            let state = self.read(&system.state_read)?;
+            let state = self.read(&system.state_read, STATE_BYTES)?;
             let done = state[3];
             iterations = state[4];
             match done {
@@ -326,7 +337,7 @@ impl CardDevice {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         encoder.copy_buffer_to_buffer(&system.vectors, 0, &system.x_read, 0, residual_at);
         self.queue.submit([encoder.finish()]);
-        let x = self.read(&system.x_read)?;
+        let x = self.read(&system.x_read, residual_at)?;
         Ok(InnerSolve {
             end,
             iterations,
@@ -335,9 +346,9 @@ impl CardDevice {
     }
 
     /// A buffer of `size` bytes.
-    fn buffer(&self, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
+    pub(crate) fn buffer(&self, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
         self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("card solve"),
+            label: Some("card"),
             size,
             usage,
             mapped_at_creation: false,
@@ -345,23 +356,24 @@ impl CardDevice {
     }
 
     /// Writes `words` into `to` from the byte `offset`, ahead of the next submission.
-    fn write(&self, to: &wgpu::Buffer, offset: u64, words: impl Iterator<Item = u32>) {
+    pub(crate) fn write(&self, to: &wgpu::Buffer, offset: u64, words: impl Iterator<Item = u32>) {
         let bytes: Vec<u8> = words.flat_map(u32::to_le_bytes).collect();
         self.queue.write_buffer(to, offset, &bytes);
     }
 
     /// The stored failure of the device, if there is one.
-    fn healthy(&self) -> Result<(), CardError> {
+    pub(crate) fn healthy(&self) -> Result<(), CardError> {
         match self.failure.get() {
             Some(text) => Err(CardError::Failed(text.clone())),
             None => Ok(()),
         }
     }
 
-    /// The words of a mappable buffer, once the card has finished everything submitted.
-    fn read(&self, from: &wgpu::Buffer) -> Result<Vec<u32>, CardError> {
+    /// The words of the first `bytes` bytes of a mappable buffer, once the card has finished
+    /// everything submitted.
+    pub(crate) fn read(&self, from: &wgpu::Buffer, bytes: u64) -> Result<Vec<u32>, CardError> {
         let (send, receive) = mpsc::channel();
-        from.map_async(wgpu::MapMode::Read, .., move |mapped| {
+        from.map_async(wgpu::MapMode::Read, ..bytes, move |mapped| {
             // The receiver is gone only when the wait below has already failed.
             drop(send.send(mapped));
         });
@@ -376,7 +388,7 @@ impl CardDevice {
             .map_err(|error| CardError::Failed(error.to_string()))?
             .map_err(|error| CardError::Failed(error.to_string()))?;
         let words = from
-            .get_mapped_range(..)
+            .get_mapped_range(..bytes)
             .map_err(|error| CardError::Failed(error.to_string()))?
             .as_chunks::<4>()
             .0

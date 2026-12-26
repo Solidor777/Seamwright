@@ -37,7 +37,7 @@ mod tests;
 
 /// The box of the element with the given `vertices` (at most 3), grown by `margin_m` metres; a box
 /// that is not finite when a position is not finite.
-fn element_box(x: &[DVec3], vertices: &[u32], margin_m: f64) -> Aabb {
+pub(super) fn element_box(x: &[DVec3], vertices: &[u32], margin_m: f64) -> Aabb {
     let mut points = [DVec3::ZERO; 3];
     for (point, &v) in points.iter_mut().zip(vertices) {
         *point = x[v as usize];
@@ -47,7 +47,7 @@ fn element_box(x: &[DVec3], vertices: &[u32], margin_m: f64) -> Aabb {
 
 /// The box of the element with the given `vertices` (at most 3) over its positions at `x` and at
 /// `y`, grown by `margin_m` metres; a box that is not finite when a position is not finite.
-fn swept_box(x: &[DVec3], y: &[DVec3], vertices: &[u32], margin_m: f64) -> Aabb {
+pub(super) fn swept_box(x: &[DVec3], y: &[DVec3], vertices: &[u32], margin_m: f64) -> Aabb {
     let mut points = [DVec3::ZERO; 6];
     for (pair, &v) in points.as_chunks_mut::<2>().0.iter_mut().zip(vertices) {
         pair[0] = x[v as usize];
@@ -62,7 +62,7 @@ fn swept_box(x: &[DVec3], y: &[DVec3], vertices: &[u32], margin_m: f64) -> Aabb 
 /// saves. Chosen from profiles of drapes of about 800 and 6,000 vertices.
 const ELEMENTS_PER_TASK: usize = 2048;
 /// The elements one task takes of the loop that builds a candidate set.
-const BUILD_ELEMENTS_PER_TASK: usize = 128;
+pub(super) const BUILD_ELEMENTS_PER_TASK: usize = 128;
 
 /// How far a candidate set reaches past the boxes it is built from, on every side, metres: the
 /// skin of the neighbour list of Verlet 1967, "Computer Experiments on Classical Fluids". A wider
@@ -76,7 +76,7 @@ const COVER_GUARD_M: f64 = 1.0e-9;
 /// The results of `run` over runs of `per_task` indices that make up `0..count`, in index order.
 /// The runs are tasks on `rayon`'s pool; a count under twice `per_task` is one run on the calling
 /// thread.
-fn in_tasks<R: Send>(
+pub(super) fn in_tasks<R: Send>(
     count: usize,
     per_task: usize,
     run: impl Fn(Range<usize>) -> R + Sync,
@@ -104,18 +104,30 @@ pub(super) struct Boxes {
     triangles: Vec<Aabb>,
 }
 
+impl Boxes {
+    /// The largest side of any finite box, metres.
+    pub(super) fn largest_side(&self) -> f64 {
+        [&self.vertices, &self.edges, &self.triangles]
+            .into_iter()
+            .flatten()
+            .filter(|b| b.is_finite())
+            .fold(0.0, |largest, b| largest.max((b.max - b.min).max_element()))
+    }
+}
+
 /// Lists of element indices, one list for each of a run of elements, in one allocation.
 #[derive(Debug, Default)]
+#[cfg_attr(test, derive(PartialEq))]
 pub(super) struct Rows {
     /// Where each list ends in `items`.
-    ends: Vec<usize>,
+    pub(super) ends: Vec<usize>,
     /// The lists, one after another.
-    items: Vec<u32>,
+    pub(super) items: Vec<u32>,
 }
 
 impl Rows {
     /// Appends a list of the indices of `items`.
-    fn push(&mut self, items: impl Iterator<Item = u32>) {
+    pub(super) fn push(&mut self, items: impl Iterator<Item = u32>) {
         self.items.extend(items);
         self.ends.push(self.items.len());
     }
@@ -127,7 +139,7 @@ impl Rows {
     }
 
     /// The lists of `parts`, in order.
-    fn join(parts: impl Iterator<Item = Rows>) -> Rows {
+    pub(super) fn join(parts: impl Iterator<Item = Rows>) -> Rows {
         let mut all = Rows::default();
         for part in parts {
             let offset = all.items.len();
@@ -151,6 +163,7 @@ pub(super) struct Candidates {
 
 /// Ascending lists of the elements to test against each vertex or edge.
 #[derive(Debug)]
+#[cfg_attr(test, derive(PartialEq))]
 pub(super) struct NearLists {
     /// For each vertex, triangles.
     pub(super) vertex_triangles: Rows,
@@ -224,7 +237,7 @@ fn edge_crosses_triangle(a: DVec3, b: DVec3, t: [DVec3; 3]) -> bool {
 impl ClothContact {
     /// The boxes of `vertex_count` vertices, of every edge and of every triangle, each as
     /// `box_of` gives it for the element's vertices.
-    fn boxes(&self, vertex_count: usize, box_of: impl Fn(&[u32]) -> Aabb) -> Boxes {
+    pub(super) fn boxes(&self, vertex_count: usize, box_of: impl Fn(&[u32]) -> Aabb) -> Boxes {
         Boxes {
             vertices: (0..vertex_count as u32).map(|v| box_of(&[v])).collect(),
             edges: self.edges.iter().map(|e| box_of(e)).collect(),

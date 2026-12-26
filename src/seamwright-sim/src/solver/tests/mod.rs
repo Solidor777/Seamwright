@@ -4,6 +4,7 @@
 mod bad_start;
 mod cantilever;
 mod card;
+mod card_contact;
 mod closing;
 mod cloth_friction;
 mod cube;
