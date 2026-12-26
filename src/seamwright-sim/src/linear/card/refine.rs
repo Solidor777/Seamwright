@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Iterative refinement of the card's 32-bit solve (Higham 2002, "Accuracy and Stability of
 //! Numerical Algorithms", chapter 12): the residual is taken in 64-bit, the card solves for the
-//! correction to a tenth of it, and the correction is added in 64-bit until the residual meets the
-//! request's tolerance. Each residual also takes the net force off every piece (`BodyMoves`), which
-//! the card's solve does not deflate. The matrix is sent only when a residual does not meet the
-//! tolerance.
+//! correction, and the correction is added in 64-bit until the residual meets the request's
+//! tolerance. An inner solve lowers the residual to a tenth, except the first one of a loose request
+//! without a pin between cloths, which aims at the tolerance itself. Each residual also takes the
+//! net force off every piece (`BodyMoves`), which the card's solve does not deflate. The matrix is
+//! sent only when a residual does not meet the tolerance.
 
 use std::sync::Arc;
 
 use glam::DVec3;
 use seamwright_doc::Message;
 
+use super::CardRun;
 use super::device::{CardDevice, CardError, CardSystem, InnerEnd};
 use super::rows::Rows;
-use super::{GraphicsCard, card_failed};
 use crate::linear::{BodyMoves, PcgReport, norm};
 use crate::prof::SIM;
 use crate::solver::{LinearSolver, ProcessorCg, SolveRequest};
@@ -24,13 +25,19 @@ use crate::solver::{LinearSolver, ProcessorCg, SolveRequest};
 /// twice that, rounded up to a multiple of 32.
 const MAX_ITERATIONS: u32 = 7040;
 
-/// The most inner solves of one solve. Each lowers the residual about tenfold, and on a fast
-/// discrete card (Vulkan) a solve that meets its tolerance needs at most 8, at 650 to 24,543
-/// vertices. The limit is twice that.
+/// The most inner solves of one solve. On a fast discrete card (Vulkan) a solve whose inner solves
+/// each lower the residual about tenfold needs at most 8 of them to meet its tolerance, at 650 to
+/// 24,543 vertices. The limit is twice that.
 const MAX_INNER_SOLVES: u32 = 16;
 
-/// The factor by which an inner solve lowers the residual it is given.
+/// The factor by which an inner solve lowers the residual it is given, the first one of a loose
+/// request without a pin between cloths apart.
 const REDUCTION: f32 = 0.1;
+
+/// The tightest tolerance whose first inner solve aims at the tolerance itself, where no pin joins
+/// two cloths. A 32-bit solve met 5e-3 in one go on every system tried, and at 1e-4 it missed the
+/// tolerance on 9 of 20 systems of a stack of five.
+const ONE_SOLVE_TOLERANCE: f64 = 5e-3;
 
 /// The residual norm over the right-hand-side norm that the card's solve of `request` reaches: at
 /// most 1e-5 where a pin joins two cloths, else the request's own. A 200 mm square pinned across
@@ -57,14 +64,12 @@ struct Kept {
 /// The conjugate gradient solve on the card, with the processor's solve where the card's does not
 /// finish.
 pub(crate) struct CardCg {
-    /// The card.
-    card: Arc<GraphicsCard>,
+    /// The card as the run uses it.
+    run: Arc<CardRun>,
     /// The rows of the last matrix, on the card.
     kept: Option<Kept>,
     /// The solve used where the card's does not finish.
     processor: ProcessorCg,
-    /// Why the card is not used any more, once it has failed.
-    failure: Option<Message>,
     /// The most card iterations of one solve.
     max_iterations: u32,
     /// The solves done again by the processor.
@@ -73,21 +78,30 @@ pub(crate) struct CardCg {
     /// The row structures built.
     #[cfg(test)]
     rows_built: usize,
+    /// The solves whose first residual did not meet the tolerance.
+    #[cfg(test)]
+    asked: usize,
+    /// The inner solves the card ran.
+    #[cfg(test)]
+    inner_solves: usize,
 }
 
 impl CardCg {
-    /// A solver on `card`.
-    pub(crate) fn new(card: Arc<GraphicsCard>) -> CardCg {
+    /// A solver on the card of `run`.
+    pub(crate) fn new(run: Arc<CardRun>) -> CardCg {
         CardCg {
-            card,
+            run,
             kept: None,
             processor: ProcessorCg,
-            failure: None,
             max_iterations: MAX_ITERATIONS,
             #[cfg(test)]
             redone: 0,
             #[cfg(test)]
             rows_built: 0,
+            #[cfg(test)]
+            asked: 0,
+            #[cfg(test)]
+            inner_solves: 0,
         }
     }
 
@@ -103,23 +117,32 @@ impl CardCg {
         self.rows_built
     }
 
+    /// The solves whose first residual did not meet the tolerance.
+    #[cfg(test)]
+    pub(crate) fn asked(&self) -> usize {
+        self.asked
+    }
+
+    /// The inner solves the card ran.
+    #[cfg(test)]
+    pub(crate) fn inner_solves(&self) -> usize {
+        self.inner_solves
+    }
+
     /// Limits the card iterations of one solve to `max_iterations`.
     #[cfg(test)]
     pub(crate) fn set_max_iterations(&mut self, max_iterations: u32) {
         self.max_iterations = max_iterations;
     }
 
-    /// Sends the matrix of `request` to the card, building the row structure when the kept one
-    /// does not fit it.
-    fn send(&mut self, request: &SolveRequest<'_>) -> Result<&Kept, CardError> {
+    /// Sends the matrix of `request` to the card and gives the buffers that hold it, which are
+    /// the kept ones when their row structure fits and new ones when it does not.
+    fn send(&mut self, request: &SolveRequest<'_>) -> Result<Kept, CardError> {
         let kept = match self.kept.take() {
             Some(kept) if kept.rows.fits(request.matrix) => kept,
             _ => {
                 seamwright_prof::scope!(SIM, "card.rows");
-                let device = self.card.device().map_err(|message| {
-                    self.failure = Some(message);
-                    CardError::Failed(String::new())
-                })?;
+                let device = self.run.device()?;
                 let rows = Rows::new(request.matrix);
                 let system = device.system(&rows.starts, &rows.columns)?;
                 #[cfg(test)]
@@ -133,7 +156,6 @@ impl CardCg {
                 }
             }
         };
-        let kept = self.kept.insert(kept);
         {
             seamwright_prof::scope!(SIM, "card.send");
             let values = kept.rows.values(request.matrix);
@@ -167,7 +189,12 @@ impl CardCg {
         if size <= target {
             return Ok(Some(0));
         }
-        let kept = self.send(request)?;
+        #[cfg(test)]
+        {
+            self.asked += 1;
+        }
+        let sent = self.send(request)?;
+        let kept = self.kept.insert(sent);
         let mut previous = f64::INFINITY;
         let mut iterations = 0;
         let mut inner_solves = 0;
@@ -186,16 +213,29 @@ impl CardCg {
                 .flat_map(|v| (*v / size).to_array())
                 .map(|v| v as f32)
                 .collect();
+            let one_solve = inner_solves == 0
+                && request.tolerance >= ONE_SOLVE_TOLERANCE
+                && !request.cloth_pins;
+            // `size` is above `target`, so the factor is below 1.
+            let reduction = if one_solve {
+                (target / size) as f32
+            } else {
+                REDUCTION
+            };
             let inner = {
                 seamwright_prof::scope!(SIM, "card.inner");
                 kept.device
-                    .solve(&kept.system, &unit, REDUCTION, max_iterations - iterations)?
+                    .solve(&kept.system, &unit, reduction, max_iterations - iterations)?
             };
             if matches!(inner.end, InnerEnd::Broke) {
                 return Ok(None);
             }
             iterations += inner.iterations;
             inner_solves += 1;
+            #[cfg(test)]
+            {
+                self.inner_solves += 1;
+            }
             for (x, step) in x.iter_mut().zip(inner.x.as_chunks::<3>().0) {
                 *x += size * DVec3::new(step[0].into(), step[1].into(), step[2].into());
             }
@@ -210,7 +250,10 @@ impl CardCg {
 impl LinearSolver for CardCg {
     fn solve(&mut self, request: &SolveRequest<'_>, x: &mut [DVec3]) -> PcgReport {
         seamwright_prof::scope!(SIM, "card.solve");
-        if self.failure.is_none() {
+        if self.run.failure().is_some() {
+            // The failure may come from other work of the run; the buffers hold its device.
+            self.kept = None;
+        } else {
             match self.refine(request, x) {
                 Ok(Some(iterations)) => {
                     return PcgReport {
@@ -221,9 +264,8 @@ impl LinearSolver for CardCg {
                 Ok(None) | Err(CardError::TooLarge) => {}
                 Err(CardError::Failed(detail)) => {
                     // A card that gave no device has its reason already.
-                    self.failure.get_or_insert_with(|| card_failed(detail));
+                    self.run.fail(detail);
                     self.kept = None;
-                    self.card.forget();
                 }
             }
         }
@@ -235,7 +277,8 @@ impl LinearSolver for CardCg {
         self.processor.solve(request, x)
     }
 
+    /// The reason the run's card failed, also when other work of the run met the failure.
     fn fallback(&self) -> Option<Message> {
-        self.failure.clone()
+        self.run.failure().cloned()
     }
 }

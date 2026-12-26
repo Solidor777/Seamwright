@@ -11,7 +11,7 @@ use glam::DVec3;
 use seamwright_cmd::RegistryError;
 use seamwright_doc::{Message, QualifiedName};
 
-use crate::linear::card::{CardCg, GraphicsCard};
+use crate::linear::card::{CardCg, CardRun, GraphicsCard};
 use crate::{Grab, SimMode, SimScene, Solver, SolverSettings, StepReport};
 
 #[cfg(test)]
@@ -322,7 +322,8 @@ impl ClothSolverRegistry {
                 test: Arc::new(move || tested.machine_test()),
                 prefer_from: card_prefer_from,
                 start: Arc::new(move |scene, settings| {
-                    let linear = Box::new(CardCg::new(Arc::clone(&card)));
+                    let run = Arc::new(CardRun::new(Arc::clone(&card)));
+                    let linear = Box::new(CardCg::new(run));
                     Box::new(Solver::with_linear(scene, settings, linear))
                 }),
             })
