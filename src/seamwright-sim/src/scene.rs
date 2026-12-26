@@ -16,9 +16,9 @@ mod tests;
 /// primitive of `document` as a solid in object order, and the cotton fabric.
 ///
 /// A `sim.pin` pulls the point of its piece's cloth at its anchor toward its place with a
-/// spring of the pin's strength, and for a pin to another piece or spot of cloth the target
-/// triangle is pulled back with the pin's target strength; two pins on one point both pull. A pin whose piece or target
-/// piece has no cloth in `cloths` is left out.
+/// spring of the pin's one strength. For a pin to another piece or spot of cloth the same spring
+/// pulls the target triangle back, so both sides feel the same pull. Two pins on one point both
+/// pull. A pin whose piece or target piece has no cloth in `cloths` is left out.
 ///
 /// # Examples
 ///

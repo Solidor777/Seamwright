@@ -175,7 +175,7 @@ fn add_pin_inserts_a_pin_and_undo_removes_it() {
 }
 
 #[test]
-fn add_pin_with_a_target_inserts_it_at_default_strengths_and_undo_removes_it() {
+fn add_pin_with_a_target_inserts_it_at_the_default_strength_and_split_and_undo_removes_it() {
     let mut session = document_session();
     let piece = add_rectangle(&mut session, 100.0, 60.0);
     let target = add_rectangle(&mut session, 50.0, 50.0);

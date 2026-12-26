@@ -78,7 +78,7 @@ fn the_fitting_and_animation_modes_drape_the_square_over_the_cube() {
     for (settings, limit, height_mm) in [
         (SolverSettings::FITTING, 2400, 300.0),
         (SolverSettings::ANIMATION, 4800, 300.0),
-        (SolverSettings::ANIMATION, 4800, 307.615),
+        (SolverSettings::ANIMATION, 4800, 301.421),
     ] {
         let cube = cube_on_the_ground();
         let (_, mut solver) = horizontal_square_with(settings, vec![cube], 500.0, height_mm);

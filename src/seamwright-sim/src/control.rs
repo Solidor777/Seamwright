@@ -39,7 +39,8 @@ mod tests;
 /// The id of the command that turns the cloth run of the active document on or off.
 pub const CMD_SIMULATE: &str = "sim.simulate";
 
-/// One change a run writes: the new positions of a stored cloth, or a new stored cloth.
+/// One change a run writes: the new positions of a stored cloth, a new stored cloth, or the pull
+/// of a pin.
 enum Write {
     /// Sets the world positions, millimetres, of the stored cloth object.
     Positions(ObjectId, Vec<DVec3>),

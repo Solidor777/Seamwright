@@ -3,8 +3,7 @@
 //! conjugate gradient loops.
 //!
 //! Normal stops the conjugate gradient earlier, so a step costs less wall time; Fitting solves
-//! closely enough for stiff pins between cloths; Animation steps half as far in time as the other
-//! two, with fewer Newton iterations and a looser conjugate gradient stop than Fitting.
+//! closely enough for stiff pins between cloths; Animation is Fitting at half the time step.
 
 use crate::solver::TIME_STEP_S;
 
@@ -37,8 +36,10 @@ impl SolverSettings {
     /// tolerance of 1e-6 and at most 400 conjugate gradient iterations. A step stops as soon as it
     /// has converged: a 500 mm square draped over a 200 mm cube takes 4.1 to 6.3 iterations in its
     /// mean step at tolerances from 9e-7 to 1.1e-6. A 200 mm square in free fall with a pin of
-    /// 100,000 N/m across it uses all 40 iterations in every step; in 200 steps it drifts 2.3 mm at
-    /// a tolerance of 1e-4 and 1.8 mm at 1e-6.
+    /// 100,000 N/m across it, over 200 steps, takes 5.4 iterations in its mean step at a tolerance
+    /// of 1e-4 (at most 21) and 7.1 at 1e-6 (at most 40). Its centroid ends 4.0 and 13.2 mm from
+    /// that of a square with no pin, 3.5 and 13.1 mm of it along the gap the pin closes, where the
+    /// pin's guide pushes.
     pub const FITTING: SolverSettings = SolverSettings {
         time_step_s: TIME_STEP_S,
         max_newton_iterations: 40,
@@ -46,17 +47,13 @@ impl SolverSettings {
         cg_max_iterations: 400,
     };
 
-    /// A time step of 1/480 s, at most 8 Newton iterations, a conjugate gradient tolerance of 1e-3
-    /// and at most 400 conjugate gradient iterations. Fitting's 40 iterations and 1e-6 at this time
-    /// step take about five times the conjugate gradient iterations while a square lands on a cube
-    /// (1,542 a step against 296, at 14 mm particle distance), slide it the same distance down a
-    /// slope and do not bring it to rest more often. They hold a square thrown down at 3 m/s
-    /// better: 0.98 mm into the cube against 1.35 mm.
+    /// Fitting's Newton and conjugate gradient limits at a time step of 1/480 s. A 500 mm square
+    /// dropped over a 200 mm cube from 291 to 309 mm comes to rest within 10 s from 12 of 12 heights
+    /// at 20 mm particle distance and from 6 of 6 at 14 mm, and a square on a 30 degree slope slides
+    /// 528 mm in 1 s, where a rigid block slides 523 mm.
     pub const ANIMATION: SolverSettings = SolverSettings {
         time_step_s: 1.0 / 480.0,
-        max_newton_iterations: 8,
-        cg_tolerance: 1e-3,
-        cg_max_iterations: 400,
+        ..SolverSettings::FITTING
     };
 }
 

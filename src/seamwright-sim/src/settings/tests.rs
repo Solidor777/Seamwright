@@ -31,14 +31,12 @@ fn normal_is_four_newton_solves_with_a_loose_conjugate_gradient_stop() {
 }
 
 #[test]
-fn animation_is_eight_newton_solves_at_half_the_time_step() {
+fn animation_is_fitting_at_half_the_time_step() {
     assert_eq!(
         SolverSettings::ANIMATION,
         SolverSettings {
             time_step_s: 1.0 / 480.0,
-            max_newton_iterations: 8,
-            cg_tolerance: 1e-3,
-            cg_max_iterations: 400,
+            ..SolverSettings::FITTING
         }
     );
 }
