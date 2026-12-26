@@ -2,13 +2,13 @@
 //! The conjugate gradient solve on a graphics card, in 32-bit numbers, with the residual and the
 //! correction of each piece in 64-bit on the processor.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use seamwright_doc::{Message, ParamName, Value};
 
 use crate::cloth_solver::MachineTest;
 use crate::sim_mod::qn;
-use device::{CardDevice, block_on};
+use device::CardDevice;
 
 pub(crate) mod device;
 mod refine;
@@ -33,62 +33,63 @@ fn card_failed(detail: String) -> Message {
     Message::new(qn(MSG_CARD_FAILED)).with_arg(name, Value::Text(detail))
 }
 
-/// The fastest adapter of the machine's primary graphics interfaces, if it has one.
-fn best_adapter() -> Option<wgpu::Adapter> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::PRIMARY,
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
-    let options = wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::HighPerformance,
-        ..wgpu::RequestAdapterOptions::default()
-    };
-    block_on(instance.request_adapter(&options)).ok()
-}
-
-/// A device on the adapter of `best_adapter`.
-fn open_best() -> Result<CardDevice, Message> {
-    match best_adapter() {
-        // A software adapter runs the kernels on the processor, slower than the processor's own
-        // solve.
-        Some(adapter) if adapter.get_info().device_type != wgpu::DeviceType::Cpu => {
-            CardDevice::open(&adapter).map_err(card_failed)
-        }
-        _ => Err(Message::new(qn(MSG_NO_CARD))),
-    }
-}
-
 /// The graphics card of the machine, with the one device every run shares.
+///
+/// The card creates no instance and asks for no adapter of its own: creating and releasing those
+/// on one thread while another does the same can fault inside a graphics driver, so it solves on
+/// the adapters it is offered.
 pub(crate) struct GraphicsCard {
+    /// The adapters offered, in the order offered.
+    adapters: OnceLock<Vec<wgpu::Adapter>>,
     /// The device, once opened.
     device: Mutex<Option<Arc<CardDevice>>>,
 }
 
 impl GraphicsCard {
-    /// The machine's card, with no device opened yet.
+    /// The machine's card, with no adapter offered and no device opened yet.
     pub(crate) fn new() -> GraphicsCard {
         GraphicsCard {
+            adapters: OnceLock::new(),
             device: Mutex::new(None),
         }
     }
 
-    /// What the machine's adapter allows, asked without opening a device. A discrete card suits
-    /// the solve; a software adapter and a machine with no adapter cannot run it.
+    /// Takes the adapters the card may solve on. The first offer is kept.
+    pub(crate) fn offer(&self, adapters: &[wgpu::Adapter]) {
+        self.adapters.get_or_init(|| adapters.to_vec());
+    }
+
+    /// The first discrete adapter offered, else the first other hardware adapter. A software
+    /// adapter runs the kernels on the processor, slower than the processor's own solve, and the
+    /// GL backend is not taken.
+    fn adapter(&self) -> Option<&wgpu::Adapter> {
+        let hardware = || {
+            self.adapters.get().into_iter().flatten().filter(|adapter| {
+                let info = adapter.get_info();
+                info.device_type != wgpu::DeviceType::Cpu && info.backend != wgpu::Backend::Gl
+            })
+        };
+        hardware()
+            .find(|adapter| adapter.get_info().device_type == wgpu::DeviceType::DiscreteGpu)
+            .or_else(|| hardware().next())
+    }
+
+    /// What the card's adapter allows, asked without opening a device. A discrete card suits the
+    /// solve; with no hardware adapter offered it cannot run.
     pub(crate) fn machine_test(&self) -> MachineTest {
-        match best_adapter().map(|adapter| adapter.get_info().device_type) {
+        match self.adapter().map(|adapter| adapter.get_info().device_type) {
             Some(wgpu::DeviceType::DiscreteGpu) => MachineTest::Suited,
-            None | Some(wgpu::DeviceType::Cpu) => {
-                MachineTest::Unusable(Message::new(qn(MSG_NO_CARD)))
-            }
+            None => MachineTest::Unusable(Message::new(qn(MSG_NO_CARD))),
             Some(_) => MachineTest::Usable,
         }
     }
 
     /// A card whose device is `device`.
     #[cfg(test)]
-    pub(crate) fn of(device: CardDevice) -> GraphicsCard {
+    pub(crate) fn of(device: Arc<CardDevice>) -> GraphicsCard {
         GraphicsCard {
-            device: Mutex::new(Some(Arc::new(device))),
+            adapters: OnceLock::new(),
+            device: Mutex::new(Some(device)),
         }
     }
 
@@ -107,7 +108,10 @@ impl GraphicsCard {
         if let Some(device) = shared.as_ref() {
             return Ok(Arc::clone(device));
         }
-        let device = Arc::new(open_best()?);
+        let adapter = self
+            .adapter()
+            .ok_or_else(|| Message::new(qn(MSG_NO_CARD)))?;
+        let device = Arc::new(CardDevice::open(adapter).map_err(card_failed)?);
         *shared = Some(Arc::clone(&device));
         Ok(device)
     }

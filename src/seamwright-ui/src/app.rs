@@ -2663,13 +2663,6 @@ impl eframe::App for ShellWindow {
 /// ```
 pub fn run(config: ShellConfig) -> Result<(), ShellError> {
     let mut app = ShellApp::new(config)?;
-    // The solvers' machine tests open the graphics driver, so they run here, off the interface
-    // thread, and the first run does not wait for them.
-    let solvers = app.sim.solvers();
-    std::thread::Builder::new()
-        .name("seamwright-solver-probe".to_owned())
-        .spawn(move || solvers.probe_all())
-        .expect("the operating system starts the solver probe thread");
     let title = app.strings().text(Text::AppTitle).to_owned();
     let viewport = egui::ViewportBuilder::default()
         .with_title(title.clone())
@@ -2682,6 +2675,11 @@ pub fn run(config: ShellConfig) -> Result<(), ShellError> {
     };
     let create: eframe::AppCreator<'_> = Box::new(move |creation| {
         app.gpu = gpu::attach(creation.wgpu_render_state.as_ref());
+        // The graphics card's solver takes its adapters from the window: a second enumeration
+        // beside the window's device can fault inside a graphics driver.
+        if let Some(state) = &creation.wgpu_render_state {
+            app.sim.solvers().offer_adapters(&state.available_adapters);
+        }
         let render = creation.wgpu_render_state.as_ref().map(|state| {
             let ctx = creation.egui_ctx.clone();
             let repaint = Arc::new(move || ctx.request_repaint());

@@ -14,16 +14,16 @@ use super::{
 use crate::cloth_solver::ClothSolver;
 use crate::fabric::COTTON;
 use crate::linear::PcgReport;
-use crate::linear::card::tests::open_device;
+use crate::linear::card::tests::{shared_device, with_own_device};
 use crate::linear::card::{CardCg, GraphicsCard, MSG_CARD_FAILED, card_tolerance};
 use crate::place::locate;
 use crate::settings::SolverSettings;
 use crate::sim_mod::qn;
 use crate::solver::{LinearSolver, PinGoal, ProcessorCg, SimPiece, SimScene, SolveRequest, Solver};
 
-/// A card solver over a device of its own.
+/// A card solver over the device the tests share.
 fn card_cg() -> CardCg {
-    CardCg::new(Arc::new(GraphicsCard::of(open_device())))
+    CardCg::new(Arc::new(GraphicsCard::of(shared_device())))
 }
 
 /// A card solver that the test still reads after the cloth solver has taken it.
@@ -274,25 +274,27 @@ fn the_rows_are_built_once_while_the_pairs_stay_the_same() {
 
 #[test]
 fn a_card_lost_during_a_run_leaves_the_run_on_the_processor() {
-    let card = Arc::new(GraphicsCard::of(open_device()));
-    let mut solver = Solver::with_linear(
-        square_over_the_cube(210.0),
-        SolverSettings::NORMAL,
-        Box::new(CardCg::new(Arc::clone(&card))),
-    );
-    for _ in 0..45 {
-        solver.step();
-    }
-    assert_eq!(ClothSolver::fallback(&solver), None);
-    card.lose_device();
-    let time_at_loss = solver.time_s();
-    for _ in 0..10 {
-        solver.step();
-        assert_clean_step(&solver);
-    }
-    let fallback = ClothSolver::fallback(&solver).expect("the loss is reported");
-    assert_eq!(*fallback.key(), qn(MSG_CARD_FAILED));
-    assert!(solver.time_s() > time_at_loss);
+    with_own_device(|device| {
+        let card = Arc::new(GraphicsCard::of(device));
+        let mut solver = Solver::with_linear(
+            square_over_the_cube(210.0),
+            SolverSettings::NORMAL,
+            Box::new(CardCg::new(Arc::clone(&card))),
+        );
+        for _ in 0..45 {
+            solver.step();
+        }
+        assert_eq!(ClothSolver::fallback(&solver), None);
+        card.lose_device();
+        let time_at_loss = solver.time_s();
+        for _ in 0..10 {
+            solver.step();
+            assert_clean_step(&solver);
+        }
+        let fallback = ClothSolver::fallback(&solver).expect("the loss is reported");
+        assert_eq!(*fallback.key(), qn(MSG_CARD_FAILED));
+        assert!(solver.time_s() > time_at_loss);
+    });
 }
 
 /// Answers every request with `ProcessorCg` and records the card's target for it.

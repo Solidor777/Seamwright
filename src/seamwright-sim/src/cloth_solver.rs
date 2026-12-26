@@ -277,6 +277,8 @@ pub struct ClothSolverRegistry {
     /// The solvers in the order added; the first is the processor's, which every pick can fall
     /// back on.
     entries: Vec<Entry>,
+    /// The card of the built-in graphics card solver.
+    card: Arc<GraphicsCard>,
 }
 
 impl Default for ClothSolverRegistry {
@@ -296,8 +298,11 @@ impl ClothSolverRegistry {
     /// assert_eq!(ClothSolverRegistry::builtin().solvers().count(), 2);
     /// ```
     pub fn builtin() -> ClothSolverRegistry {
+        // One card, so every run shares its device.
+        let card = Arc::new(GraphicsCard::new());
         let mut registry = ClothSolverRegistry {
             entries: Vec::new(),
+            card: Arc::clone(&card),
         };
         registry
             .register(ClothSolverDef {
@@ -309,8 +314,6 @@ impl ClothSolverRegistry {
                 start: Arc::new(|scene, settings| Box::new(Solver::with_settings(scene, settings))),
             })
             .expect("an empty registry takes every id");
-        // One card, so every run shares its device.
-        let card = Arc::new(GraphicsCard::new());
         let tested = Arc::clone(&card);
         registry
             .register(ClothSolverDef {
@@ -326,6 +329,25 @@ impl ClothSolverRegistry {
             })
             .expect("the built-in ids differ");
         registry
+    }
+
+    /// Gives the graphics card solver the adapters it may solve on: the first discrete one in
+    /// the order given, else the first other hardware one, never one of the GL backend. Until
+    /// adapters are offered it cannot run. The first offer is kept, and so is the result of a
+    /// machine test, so offer before the first pick or test of the card.
+    ///
+    /// The registry creates no `wgpu::Instance`; the program that owns one enumerates the
+    /// adapters.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_sim::ClothSolverRegistry;
+    ///
+    /// ClothSolverRegistry::builtin().offer_adapters(&[]);
+    /// ```
+    pub fn offer_adapters(&self, adapters: &[wgpu::Adapter]) {
+        self.card.offer(adapters);
     }
 
     /// Adds a solver. An id already registered is refused.
@@ -397,19 +419,6 @@ impl ClothSolverRegistry {
     /// ```
     pub fn test(&self, id: &QualifiedName) -> Option<&MachineTest> {
         self.entry(id).map(Entry::tested)
-    }
-
-    /// Runs every machine test that has not run.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// seamwright_sim::ClothSolverRegistry::builtin().probe_all();
-    /// ```
-    pub fn probe_all(&self) {
-        for entry in &self.entries {
-            entry.tested();
-        }
     }
 
     /// The solver for a run of a scene of `vertices` cloth vertices in `mode`.

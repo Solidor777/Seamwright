@@ -9,7 +9,7 @@ use seamwright_prof::SessionConfig;
 use super::*;
 use crate::canvas::gpu::{CanvasRenderer, Layer, ViewUniform};
 use crate::canvas::{CanvasScene, FillVertex, Rgba, Viewport};
-use crate::fixtures::{gpu_device, request_device};
+use crate::fixtures::{gpu_device, with_bare_device};
 
 /// The format of the offscreen target.
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -304,8 +304,7 @@ fn a_group_that_is_not_recorded_writes_no_timestamps() {
 
 #[test]
 fn a_device_without_the_features_has_no_timer() {
-    let (device, queue) = request_device(None);
-    assert!(GpuTimer::new(&device, &queue).is_none());
+    with_bare_device(|device, queue| assert!(GpuTimer::new(device, queue).is_none()));
 }
 
 /// A frame whose commands are never submitted (a window skips a frame when it has no image to

@@ -1,34 +1,57 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the conjugate gradient solve on a graphics card, over chains of vertices.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use super::device::{CardDevice, CardError, InnerEnd, InnerSolve, block_on};
 
-/// A new device: on a hardware adapter, else on the software adapter.
-pub(crate) fn open_device() -> CardDevice {
-    let instance = wgpu::Instance::default();
-    for force_fallback_adapter in [false, true] {
-        let options = wgpu::RequestAdapterOptions {
-            force_fallback_adapter,
-            ..wgpu::RequestAdapterOptions::default()
-        };
-        let Ok(adapter) = block_on(instance.request_adapter(&options)) else {
-            continue;
-        };
-        if let Ok(device) = CardDevice::open(&adapter) {
-            let info = adapter.get_info();
-            eprintln!("card tests on {} ({:?})", info.name, info.backend);
-            return device;
+/// Held while a test opens or releases a device: two openings or releases that overlap can fault
+/// inside a graphics driver.
+static DEVICES: Mutex<()> = Mutex::new(());
+
+/// The one adapter of the test process and the device its tests share on it, which is never
+/// released. The adapter is a hardware one, else the software one.
+fn shared() -> &'static (wgpu::Adapter, Arc<CardDevice>) {
+    static SHARED: OnceLock<(wgpu::Adapter, Arc<CardDevice>)> = OnceLock::new();
+    SHARED.get_or_init(|| {
+        let _devices = device_lock();
+        let instance = wgpu::Instance::default();
+        for force_fallback_adapter in [false, true] {
+            let options = wgpu::RequestAdapterOptions {
+                force_fallback_adapter,
+                ..wgpu::RequestAdapterOptions::default()
+            };
+            let Ok(adapter) = block_on(instance.request_adapter(&options)) else {
+                continue;
+            };
+            if let Ok(device) = CardDevice::open(&adapter) {
+                let info = adapter.get_info();
+                eprintln!("card tests on {} ({:?})", info.name, info.backend);
+                return (adapter, Arc::new(device));
+            }
         }
-    }
-    panic!("no GPU adapter; on Linux install the Mesa software Vulkan driver");
+        panic!("no GPU adapter; on Linux install the Mesa software Vulkan driver");
+    })
 }
 
-/// The device the tests of the inner solve share, opened once per process.
-fn device() -> Arc<CardDevice> {
-    static DEVICE: OnceLock<Arc<CardDevice>> = OnceLock::new();
-    Arc::clone(DEVICE.get_or_init(|| Arc::new(open_device())))
+/// The lock a test holds while it opens or releases a device.
+fn device_lock() -> MutexGuard<'static, ()> {
+    DEVICES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The device the tests share.
+pub(crate) fn shared_device() -> Arc<CardDevice> {
+    Arc::clone(&shared().1)
+}
+
+/// Gives `use_device` a device that no other test uses, for a test that loses it. No other test
+/// opens or releases a device until it returns, so it must release every hold on the device and
+/// must not call `shared_device`.
+pub(crate) fn with_own_device(use_device: impl FnOnce(Arc<CardDevice>)) {
+    let (adapter, _) = shared();
+    let _devices = device_lock();
+    let device = CardDevice::open(adapter).unwrap_or_else(|text| panic!("{text}"));
+    use_device(Arc::new(device));
 }
 
 /// The rows of a chain of vertices.
@@ -98,7 +121,7 @@ fn accepted<T>(result: Result<T, CardError>) -> T {
 
 /// One inner solve of `rows` with the right-hand side `rhs`.
 fn solve(rows: &Chain, rhs: &[f32], reduction: f32, max_iterations: u32) -> InnerSolve {
-    let device = device();
+    let device = shared_device();
     let system = accepted(device.system(&rows.starts, &rows.columns));
     accepted(device.send_matrix(&system, &rows.values));
     accepted(device.solve(&system, rhs, reduction, max_iterations))
@@ -157,6 +180,6 @@ fn solves_on_one_device_from_several_threads_all_read_their_answer() {
 fn a_matrix_larger_than_a_buffer_binding_is_refused() {
     // 3,728,271 blocks of 36 bytes, with the inverse of the one diagonal block, pass the default
     // binding size of 134,217,728 bytes.
-    let refused = device().system(&[0, 3_728_271], &vec![0; 3_728_271]);
+    let refused = shared_device().system(&[0, 3_728_271], &vec![0; 3_728_271]);
     assert!(matches!(refused, Err(CardError::TooLarge)));
 }

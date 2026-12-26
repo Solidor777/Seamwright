@@ -211,11 +211,10 @@ Each crate is added at the task that first needs it. No other dependency is adde
 - The threads the program starts:
   - The window thread: the operating system's events, the interface pass, every document edit and the painting.
   - `seamwright-sim`, one for each document with a run on, started by `Worker::start`. It owns its `ClothSolver` and never touches a document.
-  - `seamwright-solver-probe`, started by the shell's `run`. It runs the machine test of every registered cloth solver (`ClothSolverRegistry::probe_all`) and ends. A pick that needs a test's result before the thread has it runs or waits for the test on the window thread.
   - `seamwright-mcp`, started by the MCP server's `start_limited` while remote control is on. It serves the control layer to other programs.
   - `file-picker`, started by the executable's `run_on_thread` for as long as a native file dialog is open.
   - `seamwright-render`, one while the window has a GPU, started by `RenderThread::start` from the shell's `run` and ended when the window exits. It turns each 3D scene the window thread hands over into GPU buffers of its own, through clones of the toolkit's device and queue, and publishes the newest set. A set is drawn only for the document it was made from. It reads no document. A set of buffers is written again only when nothing else holds it.
-- The simulation crate opens a graphics device of its own, apart from the window's, so that a long solve does not wait in the window's queue. A worker thread opens it at the first solve that needs the card, and the runs share it.
+- The simulation crate opens a graphics device of its own, apart from the window's, so that a long solve does not wait in the window's queue. The device is on an adapter the window offers (`ClothSolverRegistry::offer_adapters`), and the crate creates no graphics instance of its own. A worker thread opens it at the first solve that needs the card, and the runs share it.
 - Work is split into tasks on `rayon`'s global pool, with its default number of threads (the machine's logical processors). The program has one pool. A loop is split with `rayon`'s parallel iterators or `join`.
 - A task never takes a lock that the thread waiting for it holds, never reads a file, and waits for another task only through `rayon`'s `join` and scopes.
 - A parallel loop is one scope timer on the thread that asked for it. Code that runs in a task opens no scope timer.

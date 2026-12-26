@@ -3,9 +3,13 @@
 //! Simulate is on, and a fallback with its reason, once; and of choosing the graphics card in the
 //! preferences and simulating with it.
 
+use std::future::Future;
+use std::pin::pin;
 use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
+use eframe::wgpu;
 use glam::{DVec3, dvec2};
 use seamwright_doc::{Message, ParamName, ParamValues, QualifiedName, Value};
 use seamwright_sim::{
@@ -193,12 +197,25 @@ fn a_fallback_is_said_once_with_its_reason() {
     stop(&mut shell);
 }
 
+/// The adapters of the machine's primary graphics interfaces, which the window offers to the
+/// solvers in the program.
+fn adapters() -> Vec<wgpu::Adapter> {
+    let instance = wgpu::Instance::default();
+    let listed = pin!(instance.enumerate_adapters(wgpu::Backends::PRIMARY));
+    match listed.poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(adapters) => adapters,
+        Poll::Pending => panic!("a native instance lists its adapters at once"),
+    }
+}
+
 /// The card is picked and Simulate clicked as a person does it. A machine with a card steps the
 /// cloth on it; a machine without one says so and steps it on the processor.
 #[test]
 fn choosing_the_graphics_card_in_preferences_simulates_with_it() {
     let height_mm = 400.0;
     let mut shell = Shell::start();
+    // The shell has no window to offer them.
+    shell.app().sim().solvers().offer_adapters(&adapters());
     level_piece(&mut shell, 500.0, height_mm);
     shell.run_command("scene.add_cube");
 

@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::future::Future;
 use std::pin::pin;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::task::{Context, Poll, Waker};
 
 use glam::{DVec2, dvec2};
@@ -25,9 +25,14 @@ thread_local! {
     static POLLED_DEVICE: RefCell<Option<wgpu::Device>> = const { RefCell::new(None) };
 }
 
-/// The device and queue every test shares; requesting one per test stalls the test process when
-/// many are requested at once.
-static DEVICE: OnceLock<(wgpu::Device, wgpu::Queue)> = OnceLock::new();
+/// Held while a test opens or releases a device: two openings or releases that overlap can fault
+/// inside a graphics driver.
+static DEVICES: Mutex<()> = Mutex::new(());
+
+/// The one adapter of the test process, with the device and queue every test shares, which are
+/// never released; requesting a device per test stalls the test process when many are requested
+/// at once.
+static SHARED: OnceLock<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> = OnceLock::new();
 
 /// Picks the features a device asks for from the features its adapter has.
 pub(crate) type FeaturePick = fn(wgpu::Features) -> wgpu::Features;
@@ -42,36 +47,64 @@ fn shared_features() -> Option<FeaturePick> {
     pick
 }
 
-/// Requests a device from the first adapter wgpu offers, then from the fallback (software)
-/// adapter, once per process; remembers it for `block_on` on this thread.
+/// The adapter and device of `SHARED`: the first adapter wgpu offers that gives a device, else
+/// the fallback (software) adapter, taken once per process.
+fn shared() -> &'static (wgpu::Adapter, wgpu::Device, wgpu::Queue) {
+    SHARED.get_or_init(|| {
+        let _devices = device_lock();
+        let instance = wgpu::Instance::default();
+        for force_fallback_adapter in [false, true] {
+            let options = wgpu::RequestAdapterOptions {
+                force_fallback_adapter,
+                ..wgpu::RequestAdapterOptions::default()
+            };
+            let Ok(adapter) = block_on(instance.request_adapter(&options)) else {
+                continue;
+            };
+            if let Ok((device, queue)) = open(&adapter, shared_features()) {
+                return (adapter, device, queue);
+            }
+        }
+        panic!("no GPU adapter; on Linux install the Mesa software Vulkan driver");
+    })
+}
+
+/// The lock a test holds while it opens or releases a device.
+fn device_lock() -> MutexGuard<'static, ()> {
+    DEVICES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A device of `adapter` with the features `features` picks from those of the adapter, or none
+/// without a pick.
+fn open(
+    adapter: &wgpu::Adapter,
+    features: Option<FeaturePick>,
+) -> Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError> {
+    let descriptor = wgpu::DeviceDescriptor {
+        required_features: features
+            .map_or_else(wgpu::Features::empty, |pick| pick(adapter.features())),
+        ..wgpu::DeviceDescriptor::default()
+    };
+    block_on(adapter.request_device(&descriptor))
+}
+
+/// The device and queue every test shares; remembers the device for `block_on` on this thread.
 pub(crate) fn gpu_device() -> (wgpu::Device, wgpu::Queue) {
-    let (device, queue) = DEVICE.get_or_init(|| request_device(shared_features()));
+    let (_, device, queue) = shared();
     POLLED_DEVICE.with(|d| *d.borrow_mut() = Some(device.clone()));
     (device.clone(), queue.clone())
 }
 
-/// Requests a device from the first adapter wgpu offers, then from the fallback adapter. The
-/// device has the features `features` picks from those of its adapter, or none without a pick.
-pub(crate) fn request_device(features: Option<FeaturePick>) -> (wgpu::Device, wgpu::Queue) {
-    let instance = wgpu::Instance::default();
-    for force_fallback_adapter in [false, true] {
-        let options = wgpu::RequestAdapterOptions {
-            force_fallback_adapter,
-            ..wgpu::RequestAdapterOptions::default()
-        };
-        let Ok(adapter) = block_on(instance.request_adapter(&options)) else {
-            continue;
-        };
-        let descriptor = wgpu::DeviceDescriptor {
-            required_features: features
-                .map_or_else(wgpu::Features::empty, |pick| pick(adapter.features())),
-            ..wgpu::DeviceDescriptor::default()
-        };
-        if let Ok(pair) = block_on(adapter.request_device(&descriptor)) {
-            return pair;
-        }
-    }
-    panic!("no GPU adapter; on Linux install the Mesa software Vulkan driver");
+/// Gives `use_device` a device with no features, which is released before any other test may open
+/// a device.
+#[cfg(feature = "profile")]
+pub(crate) fn with_bare_device(use_device: impl FnOnce(&wgpu::Device, &wgpu::Queue)) {
+    let (adapter, ..) = shared();
+    let _devices = device_lock();
+    let (device, queue) = open(adapter, None).expect("the shared adapter gives a second device");
+    use_device(&device, &queue);
+    // Released while the lock is held.
+    drop((device, queue));
 }
 
 /// Runs `f` to completion by polling it with a no-op waker and polling the thread's device

@@ -11,6 +11,8 @@ use super::{
     ClothSolver, ClothSolverDef, ClothSolverRegistry, MachineTest, SOLVER_GRAPHICS_CARD,
     SOLVER_PROCESSOR, SolverChoice,
 };
+use crate::linear::card::MSG_NO_CARD;
+use crate::sim_mod::qn;
 use crate::{SimMode, Solver};
 
 /// The id of the solver the tests add.
@@ -109,6 +111,15 @@ fn a_chosen_solver_the_machine_cannot_run_gives_the_processor_and_the_reason() {
     let picked = registry_with(def).pick(&choice, SimMode::Fitting, 1000);
     assert_eq!(picked.def.id.to_string(), SOLVER_PROCESSOR);
     assert_eq!(picked.fallback, Some(reason));
+}
+
+#[test]
+fn the_card_with_no_adapter_offered_gives_the_processor_and_the_reason() {
+    let choice = SolverChoice::Solver(QualifiedName::parse(SOLVER_GRAPHICS_CARD).unwrap());
+    let picked = ClothSolverRegistry::builtin().pick(&choice, SimMode::Fitting, 1000);
+    assert_eq!(picked.def.id.to_string(), SOLVER_PROCESSOR);
+    let reason = picked.fallback.expect("the reason is given");
+    assert_eq!(*reason.key(), qn(MSG_NO_CARD));
 }
 
 #[test]
