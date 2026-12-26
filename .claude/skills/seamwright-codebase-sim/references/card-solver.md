@@ -5,7 +5,7 @@
 - **Registry** (`cloth_solver`). `ClothSolverDef` holds an id, a label, a machine `test` (`MachineTest`: `Suited`, `Usable`, `Unusable(Message)`), `prefer_from` (cloth vertices per `SimMode`, `None` for never) and `start`. `ClothSolverRegistry::builtin` holds `sim.processor` (first; every pick can fall back on it) and `sim.graphics_card`; `register` appends and refuses a repeated id. A mod's entry comes in through the shell's `ShellConfig::with_cloth_solver`.
 - **Machine tests** run at most once per entry: `test` and `pick` run one, or wait for one, when they need it. The card's test reads the offered adapters, so the adapters are offered before the first test.
 - **`pick(choice, mode, vertices)`.** A chosen solver is taken unless its test says `Unusable`, which gives the processor's solver and the reason. Automatic, and a chosen id no entry has, take the `Suited` solver with the largest `prefer_from` the scene reaches, else the processor's, and test only solvers the scene reaches. It does not look at pins.
-- **The card's entry.** The card's adapter is the first discrete one in the order offered, else the first other hardware one, never a CPU adapter or a GL one. The test opens no device: discrete is `Suited`, no such adapter is `Unusable` (`sim.no_graphics_card`), any other is `Usable` (runs only when chosen). Automatic takes it from 2,500 vertices in Normal, 2,000 in Fitting and 2,500 in Animation.
+- **The card's entry.** The card's adapter is the first discrete one in the order offered, else the first other hardware one, never a CPU adapter or a GL one. The test opens no device: discrete is `Suited`, no such adapter is `Unusable` (`sim.no_graphics_card`), any other is `Usable` (runs only when chosen). Automatic takes it from 2,000 vertices in Normal, 2,000 in Fitting and 1,500 in Animation.
 - **Linear solve** (`solver/linear_solve.rs`). `SolveRequest` and `LinearSolver` (`solve`, `fallback`). Both built-in entries run the shared `Solver`; the card's passes a `CardCg` and a `CardContact` (the contact geometry, `cloth-contact.md`) of one `CardRun` to `Solver::with_parts`.
 - **`linear/card`.** `mod.rs`: `GraphicsCard`, one per registry, so the runs share one device, opened at the first call that needs it on an adapter from `ClothSolverRegistry::offer_adapters`. The crate creates no `wgpu::Instance` outside tests: the window offers the adapters of its own instance, because overlapping openings or releases of instances and devices on two threads fault in some drivers. The first offer is kept. `CardRun`: the card as one run uses it, holding the run's first failure. `device.rs` and `kernels.wgsl`: `CardDevice`, which also keeps the contact kernels once compiled, and the 32-bit block Jacobi conjugate gradient, in submissions of up to 32 iterations, on wgpu's default limits with no features. `rows.rs`: block sparse rows. `refine.rs`: `CardCg`, which takes the residual and each piece's net force in 64-bit and asks the card for a correction until the tolerance is met. An inner solve aims at a tenth of the residual, except the first one of a request at a tolerance of `ONE_SOLVE_TOLERANCE` (5e-3, Normal's) or looser with no cloth pin, which aims at the tolerance itself.
 - **`cloth_contact/card`.** `mod.rs` (`CardContact`, the frame of the 32-bit positions, the exclusion table, the ordering of the card's list), `kernels.rs` (`ContactKernels`, `CardBuffers`) and `contact.wgsl`.
@@ -40,24 +40,21 @@
 
 ## Measured speed
 
-Whole step (`solver.step`), milliseconds, on one fast discrete card (Vulkan). Release build with the `profile` feature, execution-speed throttling off, machine shared with other work. Each value is the median of three runs of the average of steps 41 to 60, after 40 Normal steps solved on the processor. The square is 500 mm, over the cube; the stack is five 200 mm squares. No pins.
+Whole step (`solver.step`), milliseconds, processor / card, on one fast discrete card (Vulkan), with the card doing the linear solve and the contact work. Release build with the `profile` feature, machine shared with other work. Each value is the median of three runs of the average of steps 41 to 60 (Normal) or 41 to 45 (Fitting and Animation), after 40 Normal steps solved on the processor. The square is 500 mm, over the cube; the stack is five 200 mm squares. No pins. Rows up to 2,128 vertices ran on all 24 logical processors of the machine; rows from 2,521 up on 16 of them, where the processor's step read about 7 percent longer on the one scene compared (square, Normal, 1,576 vertices). No scene above 6,000 vertices was read.
 
-| Mode | Scene | Vertices | Processor | Card |
+| Scene | Vertices | Normal | Fitting | Animation |
 |---|---|---|---|---|
-| Normal | square | 2,521 | 91.0 | 87.9 |
-| Normal | square | 5,897 | 250.8 | 201.4 |
-| Normal | stack | 2,575 | 382.4 | 258.3 |
-| Normal | stack | 5,920 | 1109.5 | 617.5 |
-| Fitting | square | 2,521 | 1922.4 | 1480.6 |
-| Fitting | square | 5,897 | 6175.5 | 3614.0 |
-| Fitting | stack | 2,575 | 1163.9 | 382.1 |
-| Fitting | stack | 5,920 | 4184.7 | 879.0 |
-| Animation | square | 2,521 | 1079.8 | 1006.0 |
-| Animation | square | 5,897 | 4684.3 | 2056.3 |
-| Animation | stack | 2,575 | 738.6 | 299.6 |
-| Animation | stack | 5,920 | 2934.8 | 698.6 |
+| square | 650 | 17.7 / 27.3 | 158.2 / 336.2 | 58.3 / 124.9 |
+| square | 1,576 | 45.6 / 47.2 | 676.7 / 724.9 | 386.9 / 368.6 |
+| square | 2,128 | 73.2 / 61.6 | 1299.8 / 1008.1 | 533.1 / 500.7 |
+| square | 2,521 | 91.9 / 69.9 | 1942.8 / 1415.3 | 1257.7 / 944.1 |
+| square | 5,897 | 305.9 / 134.2 | 5977.9 / 2576.8 | 3071.1 / 1218.8 |
+| stack | 715 | 46.5 / 43.0 | 101.0 / 102.1 | 67.3 / 71.9 |
+| stack | 1,405 | 153.7 / 93.3 | 427.8 / 214.7 | 244.1 / 148.5 |
+| stack | 2,575 | 420.4 / 186.9 | 1594.3 / 397.3 | 843.0 / 229.4 |
+| stack | 5,920 | 1151.2 / 439.3 | 4884.2 / 774.4 | 2873.8 / 542.5 |
 
-In Normal on the square, the step outside `card.solve` is about half of the card's step at both sizes.
+The sizes Automatic takes the card from are the larger crossing of the two scenes in each mode, rounded up to a multiple of 500: the square crosses at 1,653 (Normal), 1,680 (Fitting) and 1,495 (Animation, 5 under its step), the stack at 722 and 773 in Fitting and Animation and at or below 715 in Normal. The square has no cloth pairs in the measured Animation steps, and none or four in the Fitting ones. In Normal on the square, the step outside `card.solve` is about two fifths of the card's step at 2,521 and 5,897 vertices.
 
 ## Repeating the measurement
 

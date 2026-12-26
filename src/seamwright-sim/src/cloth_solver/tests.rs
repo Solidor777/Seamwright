@@ -74,9 +74,9 @@ fn the_card_is_preferred_from_its_measured_size() {
         .solvers()
         .find(|def| def.id.to_string() == SOLVER_GRAPHICS_CARD)
         .unwrap();
-    assert_eq!((card.prefer_from)(SimMode::Normal), Some(2500));
+    assert_eq!((card.prefer_from)(SimMode::Normal), Some(2000));
     assert_eq!((card.prefer_from)(SimMode::Fitting), Some(2000));
-    assert_eq!((card.prefer_from)(SimMode::Animation), Some(2500));
+    assert_eq!((card.prefer_from)(SimMode::Animation), Some(1500));
 }
 
 #[test]
