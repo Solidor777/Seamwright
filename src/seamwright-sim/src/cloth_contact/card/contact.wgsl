@@ -1,4 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
+// File: distance.hpp, accd.hpp
+// Code: Claude Code and Codex
+// Review: Ryoichi Ando (the original's contact address is left out here)
+// License: Apache v2.0
+// Translated to WGSL, by way of their Rust translations, from src/cpp/contact/distance.hpp and src/cpp/contact/accd.hpp of ppf-contact-solver (https://github.com/st-tech/ppf-contact-solver, commit 5708074184c1e3cd206b08982ada63311f32b6c4); this file changes the original.
+//
 // The pairs of cloth elements near each other and the smallest time of impact of a move, in
 // 32-bit numbers. Positions and moves are metres, relative to the middle of the cloth's bounding
 // box.

@@ -14,4 +14,5 @@
 | src/seamwright-sim/src/cloth_contact/barrier.rs | ppf-contact-solver, branch sigasia-2024, commit 5708074184c1e3cd206b08982ada63311f32b6c4, file src/cpp/barrier/barrier.cu, translated to Rust | Apache-2.0 |
 | src/seamwright-sim/src/cloth_contact/accd.rs | ppf-contact-solver, branch sigasia-2024, commit 5708074184c1e3cd206b08982ada63311f32b6c4, file src/cpp/contact/accd.hpp, translated to Rust | Apache-2.0 |
 | src/seamwright-sim/src/cloth_contact/friction.rs | ppf-contact-solver, branch sigasia-2024, commit 5708074184c1e3cd206b08982ada63311f32b6c4, file src/cpp/energy/model/friction.hpp, translated to Rust | Apache-2.0 |
+| src/seamwright-sim/src/cloth_contact/card/contact.wgsl | ppf-contact-solver, branch sigasia-2024, commit 5708074184c1e3cd206b08982ada63311f32b6c4, files src/cpp/contact/distance.hpp and src/cpp/contact/accd.hpp, parts translated to WGSL | Apache-2.0 |
 | src/seamwright-sim/src/cloth_contact/LICENSE-APACHE-2.0.txt | ppf-contact-solver, file LICENSE | licence text |
