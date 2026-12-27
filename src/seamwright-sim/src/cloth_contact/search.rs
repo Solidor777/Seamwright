@@ -93,6 +93,18 @@ pub(super) fn in_tasks<R: Send>(
         .collect()
 }
 
+/// How much nearer than it starts a listed pair may come once it is at the gap floor, metres:
+/// above what rounding does to a 64-bit distance with coordinates of a few metres (one unit in
+/// the last place of 3 m is 4.4e-16 m).
+const SWEEP_ROUNDING_M: f64 = 1.0e-14;
+
+/// The settings of the swept check.
+const SWEEP_PARAMS: CcdParams = CcdParams {
+    line_search_max_t: LOOK_AHEAD,
+    ccd_reduction: GAP_REDUCTION,
+    ccd_max_iter: SWEEP_MAX_ITERATIONS,
+};
+
 /// One box for each vertex, edge and triangle.
 #[derive(Debug)]
 pub(super) struct Boxes {
@@ -365,11 +377,6 @@ impl ClothContact {
             .collect();
         let next: Vec<DVec3> = x.iter().zip(dx).map(|(p, d)| *p + *d).collect();
         let boxes = self.boxes(x.len(), |element| swept_box(x, &ahead, element, margin_m));
-        let params = CcdParams {
-            line_search_max_t: LOOK_AHEAD,
-            ccd_reduction: GAP_REDUCTION,
-            ccd_max_iter: SWEEP_MAX_ITERATIONS,
-        };
         // The offset of a pair at distance `d0`, or none when it already lies within `closest_m`.
         let offset_of = |d0: f64| {
             if d0 <= closest_m {
@@ -391,18 +398,7 @@ impl ClothContact {
                         if !query.overlaps(&boxes.triangles[t as usize]) {
                             continue;
                         }
-                        let triangle = self.triangles[t as usize];
-                        let p = x[v];
-                        let [t0, t1, t2] = triangle.map(|i| x[i as usize]);
-                        let distance = point_triangle_squared_dist(&[p, t0, t1, t2]).sqrt();
-                        let offset_m = offset_of(distance)?;
-                        toi = toi.min(point_triangle_ccd(
-                            [p, next[v]],
-                            [t0, t1, t2],
-                            triangle.map(|i| next[i as usize]),
-                            offset_m,
-                            &params,
-                        ));
+                        toi = toi.min(self.vertex_triangle_toi(x, &next, v, t, offset_of)?);
                     }
                 }
                 Some(toi)
@@ -410,22 +406,11 @@ impl ClothContact {
             let from_edges = in_tasks(self.edges.len(), ELEMENTS_PER_TASK, |edges| {
                 let mut toi = LOOK_AHEAD;
                 for e in edges {
-                    let edge = self.edges[e];
                     for &u in set.lists.edge_edges.row(e) {
                         if !boxes.edges[e].overlaps(&boxes.edges[u as usize]) {
                             continue;
                         }
-                        let other = self.edges[u as usize];
-                        let ends = [edge[0], edge[1], other[0], other[1]];
-                        let [a0, a1, b0, b1] = ends.map(|i| x[i as usize]);
-                        let distance = edge_edge_squared_dist(&[a0, a1, b0, b1]).sqrt();
-                        let offset_m = offset_of(distance)?;
-                        toi = toi.min(edge_edge_ccd(
-                            [a0, a1, b0, b1],
-                            ends.map(|i| next[i as usize]),
-                            offset_m,
-                            &params,
-                        ));
+                        toi = toi.min(self.edge_edge_toi(x, &next, e, u, offset_of)?);
                     }
                 }
                 Some(toi)
@@ -437,6 +422,86 @@ impl ClothContact {
         };
         let toi = self.with_candidates(&boxes, sweep);
         toi.map_or(0.0, |toi| (toi / LOOK_AHEAD).min(1.0))
+    }
+
+    /// The smallest time of impact, in units of the move and at most `LOOK_AHEAD`, of the listed
+    /// pairs, in 64-bit; none when one of them already lies within `closest_m`. A pair stops no
+    /// nearer than `closest_m + GAP_FLOOR_M`; one that starts less than `SWEEP_ROUNDING_M` above
+    /// that level or below it stops no more than `SWEEP_ROUNDING_M` nearer than it starts, and
+    /// never at `closest_m`. So every pair above `closest_m` starts with a gap above its offset
+    /// that 64-bit numbers resolve, or with its whole gap above `closest_m`.
+    ///
+    /// A pair is its kind (bits 30 and 31: 0 vertex and triangle, 3 edge and edge) with the first
+    /// element, then the second element. The positions `x` and moves `dx` (metres) are finite.
+    pub(super) fn listed_toi(&self, x: &[DVec3], dx: &[DVec3], pairs: &[[u32; 2]]) -> Option<f64> {
+        let next: Vec<DVec3> = x.iter().zip(dx).map(|(p, d)| *p + *d).collect();
+        let closest_m = self.closest_m();
+        let offset_of = |d0: f64| {
+            (d0 > closest_m)
+                .then(|| (d0 - SWEEP_ROUNDING_M).clamp(closest_m, closest_m + GAP_FLOOR_M))
+        };
+        let tasks = in_tasks(pairs.len(), ELEMENTS_PER_TASK, |range| {
+            let mut toi = LOOK_AHEAD;
+            for &[first, other] in &pairs[range] {
+                let element = (first & 0x3fff_ffff) as usize;
+                toi = toi.min(match first >> 30 {
+                    0 => self.vertex_triangle_toi(x, &next, element, other, offset_of)?,
+                    _ => self.edge_edge_toi(x, &next, element, other, offset_of)?,
+                });
+            }
+            Some(toi)
+        });
+        tasks
+            .into_iter()
+            .try_fold(LOOK_AHEAD, |smallest, task| Some(smallest.min(task?)))
+    }
+
+    /// The time of impact of vertex `v` and triangle `t` moving from `x` to `next` (metres), in
+    /// units of the move, with the offset that `offset_of` gives for their starting distance
+    /// (metres); none when it gives none.
+    fn vertex_triangle_toi(
+        &self,
+        x: &[DVec3],
+        next: &[DVec3],
+        v: usize,
+        t: u32,
+        offset_of: impl Fn(f64) -> Option<f64>,
+    ) -> Option<f64> {
+        let triangle = self.triangles[t as usize];
+        let p = x[v];
+        let [t0, t1, t2] = triangle.map(|i| x[i as usize]);
+        let distance = point_triangle_squared_dist(&[p, t0, t1, t2]).sqrt();
+        let offset_m = offset_of(distance)?;
+        Some(point_triangle_ccd(
+            [p, next[v]],
+            [t0, t1, t2],
+            triangle.map(|i| next[i as usize]),
+            offset_m,
+            &SWEEP_PARAMS,
+        ))
+    }
+
+    /// The time of impact of the edges `e` and `u` moving from `x` to `next` (metres), in units
+    /// of the move, with the offset as for `vertex_triangle_toi`.
+    fn edge_edge_toi(
+        &self,
+        x: &[DVec3],
+        next: &[DVec3],
+        e: usize,
+        u: u32,
+        offset_of: impl Fn(f64) -> Option<f64>,
+    ) -> Option<f64> {
+        let (edge, other) = (self.edges[e], self.edges[u as usize]);
+        let ends = [edge[0], edge[1], other[0], other[1]];
+        let [a0, a1, b0, b1] = ends.map(|i| x[i as usize]);
+        let distance = edge_edge_squared_dist(&[a0, a1, b0, b1]).sqrt();
+        let offset_m = offset_of(distance)?;
+        Some(edge_edge_ccd(
+            [a0, a1, b0, b1],
+            ends.map(|i| next[i as usize]),
+            offset_m,
+            &SWEEP_PARAMS,
+        ))
     }
 
     /// Links, for the life of the contact data, the vertices of every pair of elements that

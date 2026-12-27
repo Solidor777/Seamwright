@@ -15,6 +15,11 @@
 // entries scattered. A pair is taken once, in the first cell that both boxes touch. The swept
 // check is the additive check of Ando 2024, "A Cubic Barrier with Elasticity-Inclusive Dynamic
 // Stiffness". Closest points are as in Ericson 2005, "Real-Time Collision Detection", 5.1.
+//
+// A 32-bit distance does not tell which side of the closest distance a nearby pair is on. The
+// swept check therefore lists a pair that starts within twice the floor above the closest
+// distance for the processor, which checks it in 64 bits, and takes a time of impact only for
+// the others, which it stops one floor above the closest distance.
 
 struct Params {
     vertices: u32,
@@ -58,7 +63,7 @@ struct Params {
 @group(0) @binding(4) var<storage, read_write> counts: array<atomic<u32>>;
 // Per entry: the element and its packed cell.
 @group(0) @binding(5) var<storage, read_write> entries: array<vec2<u32>>;
-// Word 0: the pairs found. Word 1: the bits of the smallest time of impact.
+// Word 0: the pairs listed. Word 1: the bits of the smallest time of impact.
 @group(0) @binding(6) var<storage, read_write> result: array<atomic<u32>>;
 // Per pair: the kind (bits 30 and 31) with the first element, then the second element.
 @group(0) @binding(7) var<storage, read_write> pairs: array<vec2<u32>>;
@@ -69,6 +74,8 @@ const LOOK_AHEAD: f32 = 1.25;
 const GAP_REDUCTION: f32 = 0.01;
 // The most advances of the swept check for one pair.
 const SWEEP_MAX_ITERATIONS: u32 = 4096u;
+// The time of impact that stands for a pair too near the closest distance for 32 bits.
+const TOO_NEAR: f32 = -1.0;
 
 const VERTEX_TRIANGLE: u32 = 0u;
 const VERTEX_EDGE: u32 = 1u;
@@ -310,8 +317,9 @@ fn squared(kind: u32, x: array<vec3<f32>, 4>) -> f32 {
 }
 
 // The first time, in units of the move and at most LOOK_AHEAD, at which the distance of a vertex
-// and triangle or of two edges falls to the offset plus the reduction; worked out about the pair's
-// centre at a size near 1.
+// and triangle or of two edges falls to the offset plus the reduction, the offset being the floor
+// above the closest distance; worked out about the pair's centre at a size near 1. TOO_NEAR for a
+// pair that starts within twice the floor above the closest distance.
 fn time_of_impact(kind: u32, v: vec4<u32>) -> f32 {
     var x: array<vec3<f32>, 4>;
     var d: array<vec3<f32>, 4>;
@@ -332,7 +340,7 @@ fn time_of_impact(kind: u32, v: vec4<u32>) -> f32 {
         size = max(size, max(max(a.x, max(a.y, a.z)), max(b.x, max(b.y, b.z))));
     }
     // Four vertices at one point touch.
-    if (size == 0.0) { return 0.0; }
+    if (size == 0.0) { return TOO_NEAR; }
     let scale = 0.99 / size;
     for (var k = 0u; k < 4u; k++) {
         x[k] *= scale;
@@ -340,10 +348,8 @@ fn time_of_impact(kind: u32, v: vec4<u32>) -> f32 {
     }
     let start = sqrt(squared(kind, x));
     let distance = start / scale;
-    if (!(distance > P.closest)) { return 0.0; }
-    var offset = P.closest + P.floor_m;
-    if (distance <= offset) { offset = P.closest; }
-    offset *= scale;
+    if (!(distance > P.closest + 2.0 * P.floor_m)) { return TOO_NEAR; }
+    let offset = (P.closest + P.floor_m) * scale;
     var u = 0.0;
     for (var i = 0u; i < 4u; i++) {
         for (var j = i + 1u; j < 4u; j++) {
@@ -395,11 +401,23 @@ fn excluded(kind: u32, first: u32, other: u32) -> bool {
     return false;
 }
 
-// Lists the pair when it lies within the reach, or in a swept check takes its time of impact.
+// Appends the pair to the list; past its capacity the pair is only counted.
+fn list_pair(kind: u32, first: u32, other: u32) {
+    let slot = atomicAdd(&result[0], 1u);
+    if (slot < P.capacity) { pairs[slot] = vec2((kind << 30u) | first, other); }
+}
+
+// Lists the pair when it lies within the reach. In a swept check it takes the pair's time of
+// impact, or lists a pair that is too near for one.
 fn visit(kind: u32, first: u32, other: u32, v: vec4<u32>) {
     if (P.swept == 1u) {
         if (excluded(kind, first, other)) { return; }
-        var bits = bitcast<u32>(time_of_impact(kind, v));
+        let toi = time_of_impact(kind, v);
+        if (toi == TOO_NEAR) {
+            list_pair(kind, first, other);
+            return;
+        }
+        var bits = bitcast<u32>(toi);
         // A NaN and a negative number have bits above those of LOOK_AHEAD; a float comparison
         // may be compiled as if there were no NaN.
         if (bits > bitcast<u32>(LOOK_AHEAD)) { bits = 0u; }
@@ -409,10 +427,7 @@ fn visit(kind: u32, first: u32, other: u32, v: vec4<u32>) {
     let origin = place(v.x);
     var x: array<vec3<f32>, 4>;
     for (var k = 0u; k < 4u; k++) { x[k] = place(v[k]) - origin; }
-    if (squared(kind, x) < P.reach * P.reach) {
-        let slot = atomicAdd(&result[0], 1u);
-        if (slot < P.capacity) { pairs[slot] = vec2((kind << 30u) | first, other); }
-    }
+    if (squared(kind, x) < P.reach * P.reach) { list_pair(kind, first, other); }
 }
 
 // Visits each element of the grid whose box overlaps the box of the element `own`, the `first`

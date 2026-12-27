@@ -8,7 +8,7 @@ Cloth against cloth, within a piece and between pieces, on the built-in solver, 
 |---|---|---|
 | `mod.rs` | `ClothContact`, `ContactPair`, `ActivePair` (energy and blocks of a pair), the rest-shape and link exclusions, the constants | own |
 | `search.rs` | candidate set, pair search (`find_pairs`), swept check (`sweep_fraction`), start scan (`scan_start`), `crossing_count` (tests only) | own |
-| `card/` | the pair search and swept check on a graphics card: `CardContact` (`mod.rs`), `kernels.rs`, `contact.wgsl` (below) | own |
+| `card/` | the pair search and swept check on a graphics card: `CardContact` (`mod.rs`), `kernels.rs`, `contact.wgsl` (below) | own; `contact.wgsl` holds translations of parts of `distance.hpp` and `accd.hpp` |
 | `grid.rs` | uniform grid over element boxes (hashing as Teschner et al. 2003) | own |
 | `proximity.rs` | which pairs form and their weights, multiplicity and friction flag | translated, `contact.cu` |
 | `barrier.rs` | stiffness of a pair, gradient and Hessian along the gap | translated, `barrier.cu` |
@@ -26,7 +26,8 @@ Translated files keep their headers; `docs/PROVENANCE.md` names the commit and `
 | T, where the barrier starts to push | the fabric's `thickness_m` (COTTON: 2 mm) | `Fabric` |
 | C, the closest distance | T / 2 | `ClothContact::new` |
 | floor, processor | `GAP_FLOOR_M` 1e-8 m above C, in the swept check only | `mod.rs` |
-| floor, card | `LEAST_FLOOR_M` 3e-6 m above C, or the search's widening where that is larger (M above about 3.1 m), in the card's swept check only: a 32-bit distance does not resolve the processor's floor | `card/mod.rs` |
+| floor, card | `LEAST_FLOOR_M` 3e-6 m, or the search's widening where that is larger (M above about 3.1 m), in the card's swept check only: a 32-bit distance does not resolve the processor's floor | `card/mod.rs` |
+| listed pairs' rounding slack | `SWEEP_ROUNDING_M` 1e-14 m | `search.rs` |
 | barrier width | T - C | |
 | look-ahead, gap reduction, iteration limit of the swept check | 1.25, 0.01, 4096 | the reference's defaults |
 | candidate skin | `CANDIDATE_SKIN_M` 5 mm | `search.rs` |
@@ -51,7 +52,9 @@ A step with no move at all has no speed, so it counts as calm and a jammed run c
 
 **Card search** (scope `card.near`, no list kept between calls). Positions go as 32-bit numbers relative to the middle of the cloth's bounding box. The card builds uniform grids over triangles, edges and vertices and lists each pair of the four kinds that shares no vertex and lies within reach + `WIDENING` x M, M being the largest absolute coordinate in that frame. `WIDENING` is 16 x 2^-24: rounding moves a point by at most sqrt(3) x 2^-24 x M, so a distance of two elements by about 3.5 x 2^-24 x M, and 16 is more than four times that.
 
-**Card swept check** (`card.sweep`). Vertex-triangle and edge-edge only, in 32 bits, each pair centred and rescaled; an edge pair also takes the distances of its ends. The move is sent as a move, and M takes in the looked-ahead positions. A result that is not a number or is negative counts as no move. The card alone gives the share.
+**Card swept check** (`card.sweep`). Vertex-triangle and edge-edge only, in 32 bits, each pair centred and rescaled; an edge pair also takes the distances of its ends. The move is sent as a move, and M takes in the looked-ahead positions. A result that is not a number or is negative counts as no move.
+
+**Pairs near the closest distance.** The card decides a vertex-triangle or edge-edge pair that starts more than twice the floor above the closest distance, and stops it one floor above it. A pair that starts nearer is listed for the processor, which checks it in 64-bit: it stops no nearer than 0.01 micrometre above the closest distance, or, starting less than 1e-14 m above that level or below it, no more than 1e-14 m nearer than it starts. The list is the search's pair buffer, grown and the check run again when it does not fit. `ClothContact::listed_toi` checks the listed pairs, and the share is the smaller of the two results. A 32-bit distance does not tell which side of C such a pair is on. The slack is there because a pair that stops at a level from above can end within rounding of it, where the swept check allows no move, also one that parts the pair; `sweep_fraction` itself has no slack.
 
 **Exclusion table** (`card.exclusions`). The card's swept check cannot apply the pair rules, so the processor builds a table from `excluded` at the first swept check: per vertex the triangles, and per edge the later edges, that may never touch it and share no vertex with it (pairs close in the flat pattern and linked pairs). The kernel looks a pair up by bisection. The search does not read it.
 
