@@ -58,7 +58,7 @@ A step with no move at all has no speed, so it counts as calm and a jammed run c
 
 **Exclusion table** (`card.exclusions`). The card's swept check cannot apply the pair rules, so the processor builds a table from `excluded` at the first swept check: per vertex the triangles, and per edge the later edges, that may never touch it and share no vertex with it (pairs close in the flat pattern and linked pairs). The kernel looks a pair up by bisection. The search does not read it.
 
-**Where the processor answers instead:** a mesh with no triangle; positions that are not finite in the search (`safe_share` gives 0.0 for those); and card trouble (`card-solver.md`). A card run whose card answers builds no candidate set.
+**Where the processor answers instead:** a mesh with no triangle; positions that are not finite in the search (`safe_share` gives 0.0 for those); and card trouble (`card-solver.md`); after a failure of the run `CardContact` drops its buffers and exclusion table and builds neither again. A card run whose card answers builds no candidate set.
 
 ## Iteration rule per mode
 

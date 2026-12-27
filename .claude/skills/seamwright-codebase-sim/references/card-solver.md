@@ -15,7 +15,7 @@
 ## Card trouble
 
 - **One failure per run.** `CardRun` keeps the first failure of the linear solve or of the contact work. After it neither asks the card again, no second device is opened in that run, and both `CardCg::fallback` and the snapshot give that one reason.
-- **The card fails** (`CardError::Failed`): no device can be opened, or the device reports an error or is lost. The shared device is dropped so that a later run opens a new one. The processor answers the call that met the failure and every later one.
+- **The card fails** (`CardError::Failed`): no device can be opened, or the device reports an error or is lost. The shared device is dropped so that a later run opens a new one. The processor answers the call that met the failure and every later one. `CardCg` and `CardContact` each drop their buffers, which hold the device, at their first call after the failure, and prepare nothing for the card from then on.
 - **One solve does not finish:** the inner solve breaks (curvature not above 0), the residual stops falling, the answer is not finite, the iteration or inner-solve limit is reached, or the matrix passes a device limit (`CardError::TooLarge`). The processor redoes that solve from zero, and the next solve asks the card again. Nothing is reported.
 - **Contact work passes a device limit** (`TooLarge`): the processor answers that call, the card is asked again at the next, and nothing is reported.
 - The device is shared by runs, and another thread's poll can run a mapping callback, so `CardDevice::read` waits for the answer with `recv`.

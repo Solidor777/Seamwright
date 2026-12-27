@@ -270,6 +270,17 @@ impl CardContact {
         );
     }
 
+    /// Whether the run's card has failed. It then drops the buffers, which hold the failed
+    /// device, and the table, so that no device is kept beside one that another run opens.
+    fn let_go_after_failure(&mut self) -> bool {
+        let failed = self.run.failure().is_some();
+        if failed {
+            self.buffers = None;
+            self.table = None;
+        }
+        failed
+    }
+
     /// What the processor does after `error`: a failure is one of the run.
     fn refused(&self, error: CardError) {
         if let CardError::Failed(detail) = error {
@@ -327,7 +338,10 @@ impl CardContact {
 impl ContactGeometry for CardContact {
     fn pairs(&mut self, contact: &ClothContact, x: &[DVec3]) -> Vec<ContactPair> {
         // A position that is not finite would give the kernels cell ranges without end.
-        if contact.triangles.is_empty() || x.iter().any(|p| !p.is_finite()) {
+        if self.let_go_after_failure()
+            || contact.triangles.is_empty()
+            || x.iter().any(|p| !p.is_finite())
+        {
             return contact.find_pairs(x);
         }
         let margin_m = contact.reach_m() / 2.0;
@@ -365,10 +379,11 @@ impl ContactGeometry for CardContact {
     }
 
     fn safe_share(&mut self, contact: &ClothContact, x: &[DVec3], dx: &[DVec3]) -> f64 {
+        let failed = self.let_go_after_failure();
         if x.iter().chain(dx).any(|p| !p.is_finite()) {
             return 0.0;
         }
-        if contact.triangles.is_empty() {
+        if failed || contact.triangles.is_empty() {
             return contact.sweep_fraction(x, dx);
         }
         match self.sweep(contact, x, dx) {

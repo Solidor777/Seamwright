@@ -228,6 +228,29 @@ fn a_pair_as_close_as_the_processor_leaves_it_can_part() {
 }
 
 #[test]
+fn after_a_failure_the_contact_work_lets_go_of_the_card() {
+    // Pass: once the run's card has failed, the next call drops the buffers, which hold the
+    // device, and the table, and a search and a swept check give the processor's answers and
+    // build neither.
+    let mesh = square(100.0);
+    let (contact, x) = scene(&mesh, &[&|p| turned(p, 0.0), &|p| turned(p, 1.5e-3)]);
+    let dx = vec![DVec3::ZERO; x.len()];
+    let run = shared_run();
+    let mut card = CardContact::new(Arc::clone(&run));
+    card.pairs(&contact, &x);
+    card.safe_share(&contact, &x, &dx);
+    assert!(run.failure().is_none(), "{:?}", run.failure());
+    assert!(card.buffers.is_some() && card.table.is_some());
+    run.fail("lost".to_owned());
+    let found = card.pairs(&contact, &x);
+    assert!(card.buffers.is_none() && card.table.is_none());
+    let want: Vec<_> = contact.find_pairs(&x).iter().map(pair_key).collect();
+    assert_eq!(found.iter().map(pair_key).collect::<Vec<_>>(), want);
+    assert_eq!(card.safe_share(&contact, &x, &dx), 1.0);
+    assert!(card.buffers.is_none() && card.table.is_none());
+}
+
+#[test]
 fn the_cards_list_is_ordered_the_same_in_pools_of_one_two_and_seven_threads() {
     // Pass: a fixed shuffled list of pair words of all four kinds, over a mesh with more rows than
     // two tasks take, gives equal lists in every pool.
