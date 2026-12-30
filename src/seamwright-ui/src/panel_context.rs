@@ -12,11 +12,11 @@ use seamwright_cmd::{
     ToolInput,
 };
 use seamwright_doc::view::ViewState;
-use seamwright_doc::{GestureId, ParamValues};
+use seamwright_doc::{GestureId, KindId, ParamValues};
 
 use crate::slots::SlotState;
 use crate::unit_overrides::UnitOverrides;
-use crate::{DisplayUnits, Icon, LengthUnit, NavigationMap, Strings, labels, menu};
+use crate::{DisplayUnits, Icon, KindDetails, LengthUnit, NavigationMap, Strings, labels, menu};
 
 #[cfg(test)]
 mod tests;
@@ -86,6 +86,8 @@ pub(crate) struct PanelEnv<'a> {
     pub(crate) interface: &'a InterfaceSettings,
     /// The active member of each tool slot.
     pub(crate) slots: &'a SlotState,
+    /// What the properties show beside the values of an object, for each kind that has it.
+    pub(crate) kind_details: &'a BTreeMap<KindId, KindDetails>,
 }
 
 /// Draws the rows of a panel with `add` inside the scroll area that every panel of rows shares, so
@@ -246,6 +248,8 @@ pub struct PanelContext<'a> {
     interface: &'a InterfaceSettings,
     /// The active member of each tool slot.
     slots: &'a SlotState,
+    /// What the properties show beside the values of an object, for each kind that has it.
+    kind_details: &'a BTreeMap<KindId, KindDetails>,
     /// Whether the pane is the one the keyboard chose or the pointer last clicked.
     focused: bool,
     /// Whether the pane received the focus by keyboard and the view has not yet been told.
@@ -278,6 +282,7 @@ impl<'a> PanelContext<'a> {
             keys_blocked: env.keys_blocked,
             interface: env.interface,
             slots: env.slots,
+            kind_details: env.kind_details,
             focused: focus.focused,
             focus_requested: focus.requested,
             frame_request: focus.frame,
@@ -616,12 +621,18 @@ impl<'a> PanelContext<'a> {
             keys_blocked: self.keys_blocked,
             interface: self.interface,
             slots: self.slots,
+            kind_details: self.kind_details,
         }
     }
 
     /// The interface settings a command's start function reads, such as the canvas snap step.
     pub(crate) fn interface(&self) -> &InterfaceSettings {
         self.interface
+    }
+
+    /// What the properties show beside the values of an object of `kind`, if a mod registered it.
+    pub(crate) fn kind_details(&self, kind: &KindId) -> Option<&'a KindDetails> {
+        self.kind_details.get(kind)
     }
 
     /// The name of `command` as menus show it, or `None` for a command no mod registered.

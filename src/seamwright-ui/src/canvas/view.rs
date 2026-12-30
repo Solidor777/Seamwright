@@ -1006,7 +1006,7 @@ impl CanvasView {
             .active_document()
             .map_or_else(Vec::new, |open| {
                 let editor = open.editor();
-                list_rows(editor.document(), cx.strings(), editor.catalog()).0
+                list_rows(editor.document(), cx.strings(), editor.catalog()).pieces
             })
     }
 

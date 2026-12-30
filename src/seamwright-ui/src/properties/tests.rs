@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the property panel, driven through the shell's accessibility tree.
 
-use glam::{DVec2, DVec3};
+use glam::{DVec2, DVec3, dvec2};
 use seamwright_cmd::{CommandId, PanelId};
+use seamwright_doc::sewing::SeamView;
 use seamwright_doc::{ObjectId, ParamName, ParamValues, Unit, Value};
 
 use crate::LengthUnit;
 use crate::editors::{ParamEdit, set_param_args};
 use crate::fixtures::{
-    Placed, Shell, object_ids, pattern_geometry, shell_rect, undo_len, value_of,
+    Placed, Shell, active_document, object_ids, pattern_geometry, shell_first_edge, shell_rect,
+    shell_sew, undo_len, value_of,
 };
 use crate::property_heading::rows_by_property;
 
@@ -681,4 +683,33 @@ fn the_three_axis_fields_share_a_line_at_the_default_width() {
             assert_eq!((x.min.y, y.min.y), (y.min.y, z.min.y), "{row}");
         }
     }
+}
+
+#[test]
+fn the_properties_of_a_seam_show_both_lengths_and_reverse_it() {
+    let mut shell = Shell::start();
+    let pieces = [(0.0, 100.0), (200.0, 104.0)]
+        .map(|(x, width)| shell_rect(&mut shell, dvec2(x, 0.0), dvec2(width, 100.0)));
+    let sides = pieces.map(|piece| shell_first_edge(&shell, piece));
+    let seam = shell_sew(&mut shell, sides);
+    shell.app_mut().preferences_mut().units.length = LengthUnit::Centimetre;
+    shell.select(&[seam]);
+    assert!(shell.has("Length A: 10.000 cm"));
+    assert!(shell.has("Length B: 10.400 cm"));
+    assert!(shell.has("Difference: 0.400 cm"));
+
+    let side_b = |shell: &Shell| {
+        let document = active_document(shell);
+        let object = document.object(seam).unwrap();
+        SeamView::read(object).unwrap().sides[1]
+    };
+    let before = side_b(&shell);
+    shell.click("Reverse");
+    let after = side_b(&shell);
+    assert_eq!((after.from, after.to), (before.to, before.from));
+    assert_eq!(after.forward, !before.forward);
+
+    assert!(shell.is_enabled("Reverse"));
+    shell.click("Locked");
+    assert!(!shell.is_enabled("Reverse"));
 }

@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use seamwright_cmd::control::{ControlHandle, control_channel};
 use seamwright_cmd::{Action, CheckKind, CommandDef, CommandId, PanelId, Registry, ToolId};
-use seamwright_doc::{NameError, Namespace, ParamType, QualifiedName};
+use seamwright_doc::{
+    Document, KindId, Message, NameError, Namespace, ObjectId, ParamType, QualifiedName,
+};
 
 use crate::top_bar::{BarEntries, BarGroup, BarItem};
 use crate::{Icon, PanelContext, sections};
@@ -242,9 +244,9 @@ pub enum UiRegistryError {
     /// The menu section is not one the menus have.
     #[error("the menu section `{0}` does not exist")]
     UnknownSection(String),
-    /// The command or tool already sits in a menu, the command already has a toolbar button, or
-    /// the button already has hold choices. The payload is the id of the command or
-    /// tool.
+    /// The command or tool already sits in a menu, the command already has a toolbar button,
+    /// the button already has hold choices, or the kind already has details. The payload is the id
+    /// of the command, tool or kind.
     #[error("`{0}` is placed twice")]
     DuplicatePlacement(String),
     /// A slot was registered with no members. The payload is the panel whose grid it was for.
@@ -473,6 +475,57 @@ impl UiRegistrar<'_> {
             return Err(UiRegistryError::DuplicateView(panel.clone()));
         }
         self.ui.views.insert(panel.clone(), factory);
+        Ok(())
+    }
+
+    /// Registers what the properties show for one selected object of the kind `kind`.
+    ///
+    /// Each command of `details` must be registered in the engine registry (`UnknownCommand`). A
+    /// kind takes one entry (`DuplicatePlacement`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::builtin::builtin_registry;
+    /// use seamwright_doc::KindId;
+    /// use seamwright_ui::{KindDetails, UiMod, UiRegistrar, UiRegistry, UiRegistryError};
+    ///
+    /// struct Notes;
+    ///
+    /// impl UiMod for Notes {
+    ///     fn namespace(&self) -> &str {
+    ///         "notes"
+    ///     }
+    ///
+    ///     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
+    ///         let kind = KindId::parse("notes.note").unwrap();
+    ///         let details = KindDetails {
+    ///             lines: |_document, _object| Vec::new(),
+    ///             commands: Vec::new(),
+    ///         };
+    ///         registrar.kind_details(&kind, details)
+    ///     }
+    /// }
+    ///
+    /// let registry = builtin_registry().unwrap();
+    /// UiRegistry::build(&registry, &[&Notes as &dyn UiMod]).unwrap();
+    /// ```
+    pub fn kind_details(
+        &mut self,
+        kind: &KindId,
+        details: KindDetails,
+    ) -> Result<(), UiRegistryError> {
+        if let Some(unknown) = details
+            .commands
+            .iter()
+            .find(|command| self.registry.command(command).is_none())
+        {
+            return Err(UiRegistryError::UnknownCommand(unknown.clone()));
+        }
+        if self.ui.kind_details.contains_key(kind) {
+            return Err(UiRegistryError::DuplicatePlacement(kind.to_string()));
+        }
+        self.ui.kind_details.insert(kind.clone(), details);
         Ok(())
     }
 
@@ -1180,6 +1233,29 @@ struct Placement {
     action: Action,
 }
 
+/// What the properties show for one object of a kind beside its editable values.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_cmd::CommandId;
+/// use seamwright_cmd::builtin::CMD_REVERSE_SEAM;
+/// use seamwright_ui::KindDetails;
+///
+/// let details = KindDetails {
+///     lines: |_document, _object| Vec::new(),
+///     commands: vec![CommandId::parse(CMD_REVERSE_SEAM).unwrap()],
+/// };
+/// assert_eq!(details.commands.len(), 1);
+/// ```
+#[derive(Debug, Clone)]
+pub struct KindDetails {
+    /// Lines of text about the object.
+    pub lines: fn(&Document, ObjectId) -> Vec<Message>,
+    /// Commands on the selected object, as buttons.
+    pub commands: Vec<CommandId>,
+}
+
 /// What the interface mods contribute: the view of each panel and the entries of each section.
 ///
 /// # Examples
@@ -1196,6 +1272,8 @@ struct Placement {
 pub struct UiRegistry {
     /// The view factory of each panel that has one.
     views: BTreeMap<PanelId, PanelViewFactory>,
+    /// What the properties show beside the values of an object, for each kind that has it.
+    kind_details: BTreeMap<KindId, KindDetails>,
     /// The entries each section holds, in the order `build` fixes. A section with no entry has
     /// no key.
     sections: BTreeMap<MenuSection, Vec<Action>>,
@@ -1486,6 +1564,11 @@ impl UiRegistry {
             BarGroup::Start => &bar.start,
             BarGroup::End => &bar.end,
         }
+    }
+
+    /// What the properties show for each kind that has details.
+    pub(crate) fn details_by_kind(&self) -> &BTreeMap<KindId, KindDetails> {
+        &self.kind_details
     }
 
     /// The names of every dropdown of every top bar.

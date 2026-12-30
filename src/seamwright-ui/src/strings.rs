@@ -194,6 +194,8 @@ define_texts! {
     ObjectsPrimitives => "objects.primitives",
     /// The name of an object row that has no name. Placeholders: `kind`, `number`.
     ObjectsNumbered => "objects.numbered",
+    /// The heading of the seams in the object list.
+    ObjectsSeams => "objects.seams",
     /// The entry that sets a property back to its default value.
     PropertiesResetToDefault => "properties.reset_to_default",
     /// The entry of a property's unit list that follows the Units preference. Placeholder: `unit`,
@@ -910,6 +912,15 @@ impl Strings {
     /// ```
     pub fn command_label(&self, command: &CommandDef) -> String {
         self.label(&format!("command.{}", command.id), &command.label)
+    }
+
+    /// The text of the button of `command` in the properties: the text of `button.<id>`, else the
+    /// command's name.
+    pub(crate) fn button_label(&self, command: &CommandDef) -> String {
+        self.label(
+            &format!("button.{}", command.id),
+            &self.command_label(command),
+        )
     }
 
     /// The name of a top bar dropdown: the text of `bar.<name>`, else `label`.

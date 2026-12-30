@@ -16,22 +16,25 @@ use seamwright_cmd::builtin::pattern::{
     TOOL_INTERNAL_POLYGON, TOOL_INTERNAL_RECTANGLE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON,
     TOOL_RECTANGLE, TOOL_ROUND_CORNER,
 };
-use seamwright_cmd::builtin::{TOOL_FREE_SEW, TOOL_SEW};
+use seamwright_cmd::builtin::{CMD_REVERSE_SEAM, TOOL_FREE_SEW, TOOL_SEW};
 use seamwright_cmd::{
     CheckKind, CommandContext, CommandDef, CommandError, CommandId, DockSide, InterfaceSettings,
-    KeyChord, Mod, PanelContent, PanelDef, PanelId, Registrar, RegistryError, Selection, Session,
-    ToolId,
+    KeyChord, MessageDef, Mod, PanelContent, PanelDef, PanelId, Registrar, RegistryError,
+    Selection, Session, ToolId,
 };
+use seamwright_doc::pattern::PatternGeometry;
 use seamwright_doc::pattern::measure::DistanceMode;
+use seamwright_doc::sewing::{SeamView, SewingKinds};
 use seamwright_doc::{
-    ChoiceOption, ParamDef, ParamName, ParamSchema, ParamType, ParamValues, SchemaError, Unit,
-    Value,
+    ChoiceOption, Document, Message, ObjectId, ParamDef, ParamName, ParamSchema, ParamType,
+    ParamValues, QualifiedName, SchemaError, Unit, Value,
 };
 
 use crate::units::display_number;
 use crate::view_mod::CMD_FOCUS;
 use crate::{
-    BarGroup, DisplayUnits, Icon, PanelEdge, Strings, Text, UiMod, UiRegistrar, UiRegistryError,
+    BarGroup, DisplayUnits, Icon, KindDetails, PanelEdge, Strings, Text, UiMod, UiRegistrar,
+    UiRegistryError,
 };
 
 /// The pick-mode buttons at the top of the canvas's grid. Each shows as pressed while its mode is
@@ -64,6 +67,40 @@ const GRID_COMMANDS: [(&str, Icon); 6] = [
     (CMD_SPLIT_SEGMENT, Icon::SCISSORS),
     (CMD_ADD_POINT_AT_INTERSECTION, Icon::CROSSHAIRS),
 ];
+
+/// The messages of the lines the properties show for a seam, each with its English text: the
+/// length of side A, the length of side B and the difference of the two, in that order. The
+/// argument `length` of each is a length in millimetres.
+const SEAM_LINES: [(&str, &str); 3] = [
+    ("canvas.seam_length_a", "Length A: {length}"),
+    ("canvas.seam_length_b", "Length B: {length}"),
+    ("canvas.seam_length_difference", "Difference: {length}"),
+];
+
+/// The name of a message key of `SEAM_LINES`.
+fn seam_line_key(key: &str) -> QualifiedName {
+    QualifiedName::parse(key).expect("the seam message keys are qualified names")
+}
+
+/// The lines the properties show for the seam `id`: the lengths of its two sides and their
+/// difference. None for a seam of which a side cannot be read.
+fn seam_lines_of(document: &Document, id: ObjectId) -> Vec<Message> {
+    let lengths = document
+        .object(id)
+        .and_then(|object| SeamView::read(object).ok())
+        .and_then(|seam| seam.lengths_mm(&PatternGeometry::build(document)));
+    let Some([a, b]) = lengths else {
+        return Vec::new();
+    };
+    let length = ParamName::new("length").expect("the argument name is a valid name");
+    SEAM_LINES
+        .iter()
+        .zip([a, b, (a - b).abs()])
+        .map(|(&(key, _), mm)| {
+            Message::new(seam_line_key(key)).with_arg(length.clone(), Value::mm(mm))
+        })
+        .collect()
+}
 
 mod drag;
 mod guides;
@@ -959,6 +996,9 @@ impl Mod for CanvasMod {
         registrar.command(self.set_snap_step())?;
         registrar.command(self.set_nudge_steps())?;
         registrar.command(self.set_distance_display())?;
+        for (key, english) in SEAM_LINES {
+            registrar.message(MessageDef::new(seam_line_key(key), english))?;
+        }
         let id = PanelId::parse(PANEL_CANVAS).expect("the panel id constant is a qualified name");
         registrar.panel(PanelDef {
             id,
@@ -1001,6 +1041,13 @@ impl UiMod for CanvasUiMod {
         let shared = self.shared.clone();
         let factory = Arc::new(move || Box::new(CanvasView::new(shared.clone())) as _);
         registrar.panel_view(&panel, factory)?;
+        let reverse = CommandId::parse(CMD_REVERSE_SEAM)
+            .expect("the command id constants are qualified names");
+        let details = KindDetails {
+            lines: seam_lines_of,
+            commands: vec![reverse],
+        };
+        registrar.kind_details(&SewingKinds::new().seam, details)?;
         let grid_snap = CommandId::parse(CMD_TOGGLE_GRID_SNAP)
             .expect("the command id constants are qualified names");
         registrar.bar_toggle(&panel, BarGroup::End, &grid_snap, Icon::MAGNET)?;

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The object list panel view: the active document's pieces and primitives under two headings,
-//! sharing the one selection with the pattern canvas and the 3D view.
+//! The object list panel view: the active document's pieces, primitives and seams, each under a
+//! heading, sharing the one selection with the pattern canvas and the 3D view.
 
 use egui::Ui;
 use seamwright_cmd::Selection;
 use seamwright_doc::pattern::PatternKinds;
 use seamwright_doc::scene::SceneKinds;
+use seamwright_doc::sewing::SewingKinds;
 use seamwright_doc::{Catalog, Document, KindId, ObjectId, ParamName, Value};
 
 use crate::panel_context::{follow_focus, scrolled_rows};
@@ -23,23 +24,35 @@ pub(crate) struct ListRow {
     pub(crate) text: String,
 }
 
-/// The rows of the pieces and the rows of the primitives of `document`, each in object id
-/// order. A piece row shows its name when it is not empty; any other row shows the kind's label
-/// and the object's 1-based position among the objects of that kind.
-pub(crate) fn list_rows(
-    document: &Document,
-    strings: &Strings,
-    catalog: &Catalog,
-) -> (Vec<ListRow>, Vec<ListRow>) {
+/// The rows of the object list, by heading.
+pub(crate) struct ListRows {
+    /// The rows of the pieces.
+    pub(crate) pieces: Vec<ListRow>,
+    /// The rows of the primitives.
+    pub(crate) primitives: Vec<ListRow>,
+    /// The rows of the seams.
+    pub(crate) seams: Vec<ListRow>,
+}
+
+/// The rows of the pieces, primitives and seams of `document`, each list in object id order. A
+/// piece row shows its name when it is not empty; any other row shows the kind's label and the
+/// object's 1-based position among the objects of that kind.
+pub(crate) fn list_rows(document: &Document, strings: &Strings, catalog: &Catalog) -> ListRows {
     let piece_kind = PatternKinds::new().piece;
     let primitive_kinds = SceneKinds::new();
+    let seam_kind = SewingKinds::new().seam;
     let name = ParamName::new("name").expect("the piece name parameter is a valid name");
     let mut seen: Vec<(KindId, usize)> = Vec::new();
-    let (mut pieces, mut primitives) = (Vec::new(), Vec::new());
+    let mut rows = ListRows {
+        pieces: Vec::new(),
+        primitives: Vec::new(),
+        seams: Vec::new(),
+    };
     for object in document.objects() {
         let kind = object.kind();
         let is_piece = *kind == piece_kind;
-        if !is_piece && !primitive_kinds.contains(kind) {
+        let is_seam = *kind == seam_kind;
+        if !is_piece && !is_seam && !primitive_kinds.contains(kind) {
             continue;
         }
         let number = match seen.iter_mut().find(|(seen_kind, _)| seen_kind == kind) {
@@ -71,12 +84,14 @@ pub(crate) fn list_rows(
             text,
         };
         if is_piece {
-            pieces.push(row);
+            rows.pieces.push(row);
+        } else if is_seam {
+            rows.seams.push(row);
         } else {
-            primitives.push(row);
+            rows.primitives.push(row);
         }
     }
-    (pieces, primitives)
+    rows
 }
 
 /// The name `row_names` gives the piece `id`, as the object list shows it.
@@ -139,7 +154,11 @@ impl PanelView for ObjectListView {
         let Some(open) = cx.session().active_document() else {
             return;
         };
-        let (pieces, primitives) = list_rows(
+        let ListRows {
+            pieces,
+            primitives,
+            seams,
+        } = list_rows(
             open.editor().document(),
             cx.strings(),
             open.editor().catalog(),
@@ -148,11 +167,21 @@ impl PanelView for ObjectListView {
         let headings = [
             cx.strings().text(Text::ObjectsPieces).to_owned(),
             cx.strings().text(Text::ObjectsPrimitives).to_owned(),
+            cx.strings().text(Text::ObjectsSeams).to_owned(),
         ];
-        let order: Vec<ObjectId> = pieces.iter().chain(&primitives).map(|row| row.id).collect();
+        let order: Vec<ObjectId> = pieces
+            .iter()
+            .chain(&primitives)
+            .chain(&seams)
+            .map(|row| row.id)
+            .collect();
         let mut clicked = None;
         scrolled_rows(ui, |ui| {
-            for (heading, rows) in headings.iter().zip([&pieces, &primitives]) {
+            for (heading, rows) in headings.iter().zip([&pieces, &primitives, &seams]) {
+                // The heading of the seams shows only while there is a seam.
+                if rows.is_empty() && std::ptr::eq(rows, &seams) {
+                    continue;
+                }
                 ui.strong(heading);
                 for row in rows {
                     let selected = selection.contains(&row.id);

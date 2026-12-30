@@ -45,6 +45,16 @@ fn bar_keys() -> Vec<String> {
     names.iter().map(|name| format!("bar.{name}")).collect()
 }
 
+/// The keys of the property buttons of the interface registry the program starts with.
+fn button_keys() -> Vec<String> {
+    let shell = Shell::start();
+    let details = shell.app().ui_registry().details_by_kind().values();
+    let commands = details.flat_map(|details| &details.commands);
+    commands
+        .map(|command| format!("button.{command}"))
+        .collect()
+}
+
 /// The table in `json`.
 fn table(json: &str) -> StringTable {
     StringTable::parse(json).unwrap()
@@ -330,6 +340,7 @@ fn the_english_table_has_no_unused_keys() {
         .map(|t| t.key().to_string())
         .chain(registry_keys(&program_registry()))
         .chain(bar_keys())
+        .chain(button_keys())
         .chain(solver_keys())
         .collect();
     let en = builtin_tables()
