@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The icon Windows shows for the executable file: the bitmap forms of the SVG in
+// seamwright-ui, at 16, 24, 32, 48 and 256 pixels.
+1 ICON "app-icon.ico"

@@ -11,9 +11,9 @@
 ## Milestone 9: GPU solver and cloth self-collision
 
 - Weigh the multicolour Gauss-Seidel preconditioner for the CPU solver with the GPU solver method; the threading design's record holds its numbers.
-- Move contact, the swept check, assembly and the energy test of the GPU solver to the graphics card.
+- Move assembly, stiffness and the energy test of the GPU solver to the graphics card.
 - Reach a Normal-mode step of 4.2 ms on a piece of 637 vertices by making the CPU solver's own step faster; it measures 18 to 27 ms at 650 vertices.
-- Speed up contact, assembly and the rest of the step outside the linear solve; they take half or more of a Normal step on one sheet at 2,500 to 5,900 vertices.
+- Speed up contact, assembly and the rest of the step outside the linear solve; with the graphics card solver they take about two fifths of a Normal step on one sheet at 2,500 to 5,900 vertices.
 - Add accuracy tests that compare GPU results with the reference solver on the standard scenes.
 - Add high-resolution drape for final output.
 - Exit: a shirt at fine particle distance simulates at interactive rate, does not pass through itself, and matches the reference solver within a stated tolerance.

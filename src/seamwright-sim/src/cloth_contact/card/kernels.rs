@@ -57,7 +57,7 @@ const SCAN_BLOCK: u32 = 256;
 const PAIRS_PER_VERTEX: u64 = 32;
 /// The fewest pairs read back together with their number.
 const LEAST_PREFIX: u32 = 1024;
-/// The bytes of the result: the number of pairs and the smallest time of impact.
+/// The bytes of the result: the number of listed pairs and the smallest time of impact.
 const RESULT_BYTES: u64 = 8;
 
 /// The pipelines of the contact kernels on one device.
@@ -230,7 +230,7 @@ pub(super) struct CardBuffers {
     buckets: wgpu::Buffer,
     /// The entries of every grid.
     entries: wgpu::Buffer,
-    /// The number of pairs and the smallest time of impact.
+    /// The number of listed pairs and the smallest time of impact.
     result: wgpu::Buffer,
     /// The pairs.
     pairs: wgpu::Buffer,
@@ -238,8 +238,8 @@ pub(super) struct CardBuffers {
     read_back: wgpu::Buffer,
     /// The pairs that `pairs` holds.
     capacity: u32,
-    /// The pairs the last search found.
-    last_count: u32,
+    /// The pairs the last search and the last swept check listed.
+    last_counts: [u32; 2],
     /// Where the exclusion table lies, once it is sent.
     table: Option<TableOffsets>,
     /// For each grid and level, the buffers as the kernels bind them.
@@ -350,7 +350,7 @@ impl CardBuffers {
             pairs,
             read_back,
             capacity: capacity as u32,
-            last_count: 0,
+            last_counts: [0; 2],
             table: None,
             groups: Default::default(),
             device,
@@ -364,7 +364,7 @@ impl CardBuffers {
     pub(super) fn set_pair_capacity(&mut self, capacity: u32) -> Result<(), CardError> {
         (self.pairs, self.read_back) = pair_buffers(&self.device, u64::from(capacity))?;
         self.capacity = capacity;
-        self.last_count = 0;
+        self.last_counts = [0; 2];
         self.bind()
     }
 
@@ -547,15 +547,45 @@ impl CardBuffers {
         points: &[[f32; 4]],
         values: &CallValues,
     ) -> Result<Vec<u32>, CardError> {
+        let mut words = self.run_queries(points, values, false)?;
+        words.drain(..2);
+        Ok(words)
+    }
+
+    /// The swept check: the smallest time of impact of the pairs the card decides, in units of the
+    /// move, at most the look ahead, and the pairs too near the closest distance for it to decide,
+    /// as `search` gives pairs. `points` as for `search`. The exclusion table must have been sent.
+    pub(super) fn sweep(
+        &mut self,
+        points: &[[f32; 4]],
+        values: &CallValues,
+    ) -> Result<(f32, Vec<u32>), CardError> {
+        let mut words = self.run_queries(points, values, true)?;
+        let toi = f32::from_bits(words[1]);
+        words.drain(..2);
+        Ok((toi, words))
+    }
+
+    /// Runs the queries of a search, or of a swept check when `swept`, again with a longer pair
+    /// list when the pairs do not fit it. Gives the two words of the result, then two words for
+    /// each listed pair.
+    fn run_queries(
+        &mut self,
+        points: &[[f32; 4]],
+        values: &CallValues,
+        swept: bool,
+    ) -> Result<Vec<u32>, CardError> {
+        let queries: &[_] = if swept { &SWEEP } else { &SEARCH };
         loop {
-            self.send(points, values, false);
-            let expected = self.last_count.saturating_add(self.last_count / 4);
+            self.send(points, values, swept);
+            let last_count = self.last_counts[usize::from(swept)];
+            let expected = last_count.saturating_add(last_count / 4);
             let prefix = expected.max(LEAST_PREFIX).min(self.capacity);
             let mut encoder = self
                 .device
                 .device
                 .create_command_encoder(&Default::default());
-            self.record(&mut encoder, &SEARCH);
+            self.record(&mut encoder, queries);
             encoder.copy_buffer_to_buffer(&self.result, 0, &self.read_back, 0, RESULT_BYTES);
             let prefix_bytes = 8 * u64::from(prefix);
             encoder.copy_buffer_to_buffer(
@@ -594,29 +624,9 @@ impl CardBuffers {
                     .device
                     .read(&self.read_back, RESULT_BYTES + 8 * u64::from(count))?;
             }
-            self.last_count = count;
+            self.last_counts[usize::from(swept)] = count;
             words.truncate(2 + 2 * count as usize);
-            words.drain(..2);
             return Ok(words);
         }
-    }
-
-    /// The smallest time of impact of the swept check, in units of the move, at most the look
-    /// ahead. `points` as for `search`. The exclusion table must have been sent.
-    pub(super) fn sweep(
-        &mut self,
-        points: &[[f32; 4]],
-        values: &CallValues,
-    ) -> Result<f32, CardError> {
-        self.send(points, values, true);
-        let mut encoder = self
-            .device
-            .device
-            .create_command_encoder(&Default::default());
-        self.record(&mut encoder, &SWEEP);
-        encoder.copy_buffer_to_buffer(&self.result, 0, &self.read_back, 0, RESULT_BYTES);
-        self.device.queue.submit([encoder.finish()]);
-        let words = self.device.read(&self.read_back, RESULT_BYTES)?;
-        Ok(f32::from_bits(words[1]))
     }
 }

@@ -5,8 +5,11 @@
 //! The card lists every pair of elements that share no vertex and lie within a slightly widened
 //! reach; the processor takes out the pairs the pair rules exclude, orders the rest and applies the
 //! rules of `ClothContact::pairs_from`, so the pairs equal those of `ClothContact::find_pairs`.
-//! The swept check keeps every vertex-triangle and edge-edge pair above the closest distance by a
-//! floor wide enough for 32-bit rounding. Positions are sent relative to the middle of the cloth's
+//! In the swept check the card decides a vertex-triangle or edge-edge pair that starts more than
+//! twice the floor above the closest distance, and stops it one floor above it. A pair that starts
+//! nearer is listed for the processor, which checks it in 64-bit by `ClothContact::listed_toi`,
+//! since 32 bits do not tell which side of the closest distance it is on. Positions are sent
+//! relative to the middle of the cloth's
 //! bounding box and a move as a move, which keeps the numbers small. Where the card cannot answer,
 //! the processor does.
 
@@ -30,8 +33,8 @@ pub(crate) mod tests;
 pub(crate) use kernels::ContactKernels;
 use kernels::{CallValues, CardBuffers, TableWords};
 
-/// The smallest gap a swept check keeps above the closest distance, metres: above what rounding
-/// does to a 32-bit distance with coordinates of a few metres.
+/// The least floor of the card's swept check, metres: above what rounding does to a 32-bit
+/// distance with coordinates of a few metres.
 const LEAST_FLOOR_M: f64 = 3.0e-6;
 
 /// The share of the largest coordinate by which the search looks past the reach, dimensionless:
@@ -267,6 +270,17 @@ impl CardContact {
         );
     }
 
+    /// Whether the run's card has failed. It then drops the buffers, which hold the failed
+    /// device, and the table, so that no device is kept beside one that another run opens.
+    fn let_go_after_failure(&mut self) -> bool {
+        let failed = self.run.failure().is_some();
+        if failed {
+            self.buffers = None;
+            self.table = None;
+        }
+        failed
+    }
+
     /// What the processor does after `error`: a failure is one of the run.
     fn refused(&self, error: CardError) {
         if let CardError::Failed(detail) = error {
@@ -275,13 +289,13 @@ impl CardContact {
     }
 
     /// The smallest time of impact of the move `dx` from `x` (metres, finite), in units of the
-    /// move.
+    /// move; 0.0 when a pair already lies within the closest distance.
     fn sweep(
         &mut self,
         contact: &ClothContact,
         x: &[DVec3],
         dx: &[DVec3],
-    ) -> Result<f32, CardError> {
+    ) -> Result<f64, CardError> {
         let table = self.table.get_or_insert_with(|| {
             seamwright_prof::scope!(SIM, "card.exclusions");
             ExclusionTable::new(contact, x.len())
@@ -313,14 +327,21 @@ impl CardContact {
             };
             buffers.send_table(&contact.triangles, &contact.edges, &words)?;
         }
-        buffers.sweep(&frame.points, &values)
+        let (card_toi, words) = buffers.sweep(&frame.points, &values)?;
+        let near = words.as_chunks::<2>().0;
+        Ok(contact
+            .listed_toi(x, dx, near)
+            .map_or(0.0, |near_toi| near_toi.min(f64::from(card_toi))))
     }
 }
 
 impl ContactGeometry for CardContact {
     fn pairs(&mut self, contact: &ClothContact, x: &[DVec3]) -> Vec<ContactPair> {
         // A position that is not finite would give the kernels cell ranges without end.
-        if contact.triangles.is_empty() || x.iter().any(|p| !p.is_finite()) {
+        if self.let_go_after_failure()
+            || contact.triangles.is_empty()
+            || x.iter().any(|p| !p.is_finite())
+        {
             return contact.find_pairs(x);
         }
         let margin_m = contact.reach_m() / 2.0;
@@ -358,14 +379,15 @@ impl ContactGeometry for CardContact {
     }
 
     fn safe_share(&mut self, contact: &ClothContact, x: &[DVec3], dx: &[DVec3]) -> f64 {
+        let failed = self.let_go_after_failure();
         if x.iter().chain(dx).any(|p| !p.is_finite()) {
             return 0.0;
         }
-        if contact.triangles.is_empty() {
+        if failed || contact.triangles.is_empty() {
             return contact.sweep_fraction(x, dx);
         }
         match self.sweep(contact, x, dx) {
-            Ok(toi) => (f64::from(toi) / LOOK_AHEAD).min(1.0),
+            Ok(toi) => (toi / LOOK_AHEAD).min(1.0),
             Err(error) => {
                 self.refused(error);
                 contact.sweep_fraction(x, dx)

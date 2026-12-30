@@ -2644,6 +2644,12 @@ impl eframe::App for ShellWindow {
     }
 }
 
+/// The window's icon: the 256 pixel bitmap of `assets/app-icon/app-icon.svg`.
+fn window_icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../assets/app-icon/app-icon-256.png"))
+        .expect("the built-in window icon is a PNG")
+}
+
 /// Opens the window and runs the shell in it until the user quits.
 ///
 /// The window is titled with the program's name and opens 1280 by 800 logical pixels large.
@@ -2666,7 +2672,8 @@ pub fn run(config: ShellConfig) -> Result<(), ShellError> {
     let title = app.strings().text(Text::AppTitle).to_owned();
     let viewport = egui::ViewportBuilder::default()
         .with_title(title.clone())
-        .with_inner_size(WINDOW_SIZE);
+        .with_inner_size(WINDOW_SIZE)
+        .with_icon(window_icon());
     let options = eframe::NativeOptions {
         viewport,
         depth_buffer: 32,

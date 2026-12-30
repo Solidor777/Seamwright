@@ -6,7 +6,7 @@
 
 ## Linear solve
 
-`Solver::step` asks its `LinearSolver` (`solver/linear_solve.rs`) for each Newton solve, passing a `SolveRequest` (matrix, right-hand side, each piece's vertex range, tolerance, iteration limit, whether a pin joins two cloths). `ProcessorCg`, the default, is the conjugate gradient below; `CardCg` is the graphics card's (`card-solver.md`).
+`Solver::step` asks its `LinearSolver` (`solver/linear_solve.rs`) for each Newton solve, passing a `SolveRequest` (matrix, right-hand side, each piece's vertex range, tolerance, iteration limit, whether a pin joins two cloths). `ProcessorCg`, the default, is the conjugate gradient below; `CardCg` is the graphics card's (`card-solver.md`). The pairs and the safe share come through the other interface, `ContactGeometry` (`cloth-contact.md`).
 
 `linear`: a block-sparse 3 by 3 matrix over a `BlockPattern`, with a list of pair blocks for blocks outside the pattern (contact). `pcg(matrix, rhs, dx, bodies, tolerance, max)` is conjugate gradients with a block symmetric Gauss-Seidel preconditioner, deflated by one constant translation per axis and body (Nicolaides 1987; Saad et al. 2000), where a body is one piece's vertex range. The net residual force on each body is zero up to rounding, so a loose tolerance leaves no push on a piece as a whole. `linear/tests.rs` pins blocks added below the diagonal against a dense matrix, the row lists and the sweeps against lists built on each call.
 
@@ -24,4 +24,4 @@ The groups `sim` and `mesh` are declared in the `prof` module. The worker wraps 
 - `newton`: `contact.search` (element contacts with solids), `contact.pairs` (cloth pairs), `assemble` (`assemble.inertia_contact`, `.elements`, `.pins`, `.grab`, `.membrane` with `membrane.compute` and `membrane.add`, `.bending`, `.pairs`), `linear.solve` (`linear.setup`, `.multiply`, `.precondition`, `.deflate`), `contact.sweep`, `line_search` (`energy`), `update`;
 - `finish_step`.
 
-`contact.candidates` appears inside the search or sweep that rebuilds the candidate set. Code inside a task opens no scope. New solver work gets a `seamwright_prof::scope!` of its own; `solver/tests/profile.rs` checks the tree. Taking and reading a profile: prof skill.
+`contact.candidates` appears inside the search or sweep that rebuilds the candidate set. With the card's geometry, `contact.pairs` holds `card.near` (boxes, sending, the search and reading back) and `card.order` (the lists), then the rule loop outside both; `contact.sweep` holds `card.sweep` and, at its first call, `card.exclusions`. Code inside a task opens no scope. New solver work gets a `seamwright_prof::scope!` of its own; `solver/tests/profile.rs` checks the tree. Taking and reading a profile: prof skill.

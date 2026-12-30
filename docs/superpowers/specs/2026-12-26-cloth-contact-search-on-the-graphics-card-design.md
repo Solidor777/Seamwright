@@ -24,7 +24,7 @@ All on one fast discrete card (Vulkan), or on the processor in 32-bit arithmetic
 ## Approaches
 | Way | Trade-off | Outcome |
 |---|---|---|
-| The card finds every pair that might touch and the processor applies the exact rules to those; the card alone gives the safe share of the move | The pairs and forces are the processor's own, so one reference stays true. The list comes back each Newton iteration. | Chosen |
+| The card finds every pair that might touch and the processor applies the exact rules to those; the card gives the safe share of the move, with the processor checking the pairs too near the closest distance for 32 bits | The pairs and forces are the processor's own, so one reference stays true. The list comes back each Newton iteration. | Chosen |
 | The card applies the pair rules too | Less work left on the processor. Pairs near an edge end differ from the processor's, and 32-bit distances enter the forces. It fits the later part, when the matrix is built on the card. | Not chosen |
 | Build the matrix on the card first | The largest gain on layered cloth. It needs 32-bit stiffness and an answer for Fitting's tolerance at the same time as the search. | After this part |
 
@@ -32,7 +32,7 @@ All on one fast discrete card (Vulkan), or on the processor in 32-bit arithmetic
 - **One interface for contact geometry,** beside the one for the linear solve: the pairs near each other at given positions, and the largest safe share of a move. The processor's present search is one implementation and the card's the other. Newton, stiffness, friction, assembly and the energy test are shared.
 - **One device.** The card's contact work uses the device the card's linear solve holds. A second device is never opened: overlapping openings crash the graphics driver.
 - **Search.** A uniform grid over triangles and edges is built on the card at every search; no candidate list is kept. The reach is widened by more than the rounding of 32-bit distances, so the list holds every pair the processor would find. The processor puts the list in a fixed order, works the distances out in 64 bits and applies its own rules. All kinds of pair are covered.
-- **Swept check.** On the card, in 32 bits: each pair is centred and rescaled, an edge pair also takes the distances of its ends, and the smallest kept gap is 3 micrometres. Pairs that the scan at the start of a run marks as already touching are left out on the card as on the processor. A result that is not a number counts as no move.
+- **Swept check.** On the card, in 32 bits: each pair is centred and rescaled, an edge pair also takes the distances of its ends, and the floor is 3 micrometres. The card decides a vertex-triangle or edge-edge pair that starts more than twice the floor above the closest distance, and stops it one floor above it. A pair that starts nearer is listed for the processor, which checks it in 64-bit: it stops no nearer than 0.01 micrometre above the closest distance, or, starting less than 1e-14 m above that level or below it, no more than 1e-14 m nearer than it starts. Pairs that the scan at the start of a run marks as already touching are left out on the card as on the processor. A result that is not a number counts as no move.
 - **A list that does not fit** is counted, the buffer grows and the search runs again. No pair is ever dropped.
 - **Linear solve in Normal.** The first solve aims at the tolerance asked for, not at a tenth of the residual. The 64-bit check after it stays, and a further solve follows only if the check fails. Pinned scenes and the other modes keep their tolerances.
 - **Automatic.** The sizes from which it prefers the card are measured again on whole steps.
@@ -43,7 +43,7 @@ All on one fast discrete card (Vulkan), or on the processor in 32-bit arithmetic
 
 ## Tests
 - On captured states of each kind of scene, the pairs with the card equal the processor's, after its rules.
-- Two sheets driven together at the smallest kept gap, and a fast fall onto cloth, do not cross; the count is the processor's.
+- Two sheets pressed together to the smallest gap, and a fast fall onto cloth, do not cross; the count is the processor's.
 - A list larger than its buffer gives the same pairs.
 - The stack of five with the card stays within 0.01 mm of the processor's shape; the existing test covers this with the new parts in use.
 - A forced failure in the contact work: the run goes on with the processor.
