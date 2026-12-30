@@ -63,7 +63,7 @@ A run writes `sewn` and `pulls` in the same undo step as the cloth, for each sea
 ## The 3D view, the object list and the properties
 
 - Each side is a line `SEAM_LIFT_MM` (0.5 mm) off both faces of the cloth, straight between ties. A selected seam takes the 3D view's selection colour, else the warning colour when Check Seams flags it, else its own.
-- A click picks a pin first, then an unlocked seam within `SEAM_REACH_PT` (6 points) and at most `SEAM_BEHIND_MM` (5 mm) behind the nearest cloth or solid, then cloth or a primitive. There is no right-click menu for a seam in 3D.
+- A click picks a pin first, then an unlocked seam within `SEAM_REACH_PT` (6 points) and at most `SEAM_BEHIND_MM` (5 mm) behind the nearest cloth or solid, then cloth or a primitive. A right-click picks in the same order, and on a seam its menu has Reverse Seam and Delete.
 - The object list shows a "Seams" heading with "Seam n" rows while the document has a seam.
 - The properties of one seam show Length A, Length B, Difference and a Reverse button (disabled for a locked seam) through `UiRegistrar::kind_details(kind, KindDetails)`.
 - Find point: `FindPlace::Seam` (2D line) and `FindPlace::ClothSeam` (3D, JSON `cloth_seam`), each with seam, side and share `at`; neither is found while seams are hidden.
