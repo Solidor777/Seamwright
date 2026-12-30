@@ -846,7 +846,7 @@
     "param.tool.pattern.round_corner.curvature": "Curvature",
     "param.tool.pattern.round_corner.length": "Length",
     "message.pattern.prompt_polygon_first": "Click to place the first point.",
-    "message.pattern.prompt_polygon_next": "Click to add a corner, drag for a curve handle, Alt+click for a curve point. Click the first point or press Enter to close.",
+    "message.pattern.prompt_polygon_next": "Click to add a corner, drag for a curve handle, Alt+click for a curve point. Double click, press Enter or click the first point to close.",
     "message.pattern.prompt_shape_first": "Drag a shape, or click its first corner. Shift keeps it square or round. Alt draws from the centre.",
     "message.pattern.prompt_shape_second": "Click the opposite corner.",
     "message.pattern.prompt_paste_here": "Click where the copy goes.",

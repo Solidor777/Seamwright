@@ -104,8 +104,10 @@ pub(crate) enum CanvasRequest {
     SelectPrevious,
     /// Send a click at the pointer to the running tool, when the pointer is over the canvas.
     PlaceAtPointer,
-    /// Choose what a click picks.
+    /// Choose what a click picks, and put away the running tool.
     SetMode(CanvasMode),
+    /// Forget the button the running tool is holding.
+    DropToolGesture,
     /// Show or hide the grid.
     ToggleGrid,
     /// Make the grid spacing follow the zoom, or stop it.

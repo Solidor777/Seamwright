@@ -44,6 +44,8 @@ pub(crate) enum PanelEffect {
     ToolInput(ToolInput),
     /// Cancel the running tool.
     CancelTool,
+    /// Confirm the running tool, when its prompt takes a confirmation.
+    DoubleClick,
     /// Cancel a gesture: restore the document as it was before the gesture's first run.
     CancelGesture(GestureId),
     /// Make this the view state of the active document. It is no document edit: no undo step and
@@ -582,6 +584,12 @@ impl<'a> PanelContext<'a> {
     /// ```
     pub fn cancel_tool(&mut self) {
         self.effects.push(PanelEffect::CancelTool);
+    }
+
+    /// Asks the shell to confirm the running tool, when its prompt takes a confirmation by then:
+    /// the second click of a double-click, which may follow the first click in the same frame.
+    pub(crate) fn double_click(&mut self) {
+        self.effects.push(PanelEffect::DoubleClick);
     }
 
     /// Asks the shell to cancel `gesture` after the frame, restoring the document as it was

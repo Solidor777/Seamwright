@@ -21,7 +21,7 @@ use seamwright_cmd::recovery::{CrashedRun, RecoveryStore};
 use seamwright_cmd::{
     Action, CommandDef, CommandError, CommandId, DocumentHandle, InterfaceSettings, Key, Keymap,
     Mod, OpenDocument, PanelId, PickKind, Platform, RegistryError, Session, ToolError, ToolId,
-    ToolInput,
+    ToolInput, ToolProgress,
 };
 use seamwright_doc::{KindId, ParamName, ParamType, ParamValues, QualifiedName, Value};
 use seamwright_render::view3d::RenderThread;
@@ -437,7 +437,7 @@ pub struct ShellApp {
     /// belonged to the field.
     text_was_focused: bool,
     /// Whether a widget that cancels its drag on Escape was being dragged at the end of the last
-    /// frame; an Escape press then belongs to that drag and does not end the running tool.
+    /// frame; an Escape press then belongs to that drag and does not reach the running tool.
     escape_claimed: bool,
     /// The latest pointer position, in screen points, or `None` while the pointer is outside the
     /// window.
@@ -1857,10 +1857,11 @@ impl ShellApp {
     /// non-text widget does not stop a shortcut, except that a plain Space goes to a widget that
     /// has the keyboard focus and starts nothing, and a plain arrow key starts nothing while a
     /// pop-up menu is open.
-    /// While a tool runs, Escape cancels it, unless a drag that Escape cancels is running (a number
-    /// field, a ruler strip or the 3D view's drag), which then keeps the press; and Enter confirms
-    /// it when its prompt takes a confirmation, and Backspace sends the take-back input when its prompt takes one, even
-    /// when a non-text widget has the focus; that widget then does not see the press. Every
+    /// While a tool runs, Escape acts on it (`escape_tool`), unless a drag that Escape cancels is
+    /// running (a number field, a ruler strip or the 3D view's drag), which then keeps the press;
+    /// and Enter confirms it when its prompt takes a confirmation, and Backspace sends the
+    /// take-back input when its prompt takes one, even when a non-text widget has the focus; that
+    /// widget then does not see the press. Every
     /// other press is looked up in the keymap, with the panel the pointer is over, or the focused
     /// panel when the pointer is over no pane, so a shortcut limited to a panel starts only there.
     /// A press that starts something is removed from
@@ -1901,25 +1902,14 @@ impl ShellApp {
                     continue;
                 }
             }
-            if self.session.active_tool().is_some() {
+            if let Some(active) = self.session.active_tool().cloned() {
                 let accepts = |pick: &PickKind| {
                     let prompt = self.session.tool_prompt();
                     prompt.is_some_and(|prompt| prompt.accepts.contains(pick))
                 };
                 let (confirm, back) = (accepts(&PickKind::Confirm), accepts(&PickKind::Back));
                 if chord == plain(Key::Escape) {
-                    if !self.escape_claimed {
-                        let registry = self.session.registry();
-                        let active = self.session.active_tool();
-                        let steps_back = back
-                            && active
-                                .and_then(|tool| registry.tool(tool))
-                                .is_some_and(|def| def.escape_steps_back);
-                        self.apply(if steps_back {
-                            PanelEffect::ToolInput(ToolInput::Back)
-                        } else {
-                            PanelEffect::CancelTool
-                        });
+                    if !self.escape_claimed && self.escape_tool(&active, back) {
                         used.push(index);
                     }
                     continue;
@@ -2038,6 +2028,68 @@ impl ShellApp {
         Ok(())
     }
 
+    /// Gives the running tool `input` and reports a failure in the status bar. A tool of a panel's
+    /// grid that finishes, whether or not its command succeeds, starts again.
+    fn tool_input(&mut self, input: ToolInput) {
+        let Some(running) = self.session.active_tool().cloned() else {
+            return;
+        };
+        let result = self.session.tool_input(input);
+        let finished = matches!(
+            result,
+            Ok(ToolProgress::Finished) | Err(ToolError::Command(_))
+        );
+        if let Err(error) = result {
+            self.report_tool_failure(&self.tool_name(&running), &error);
+        }
+        if finished && self.ui_registry.is_grid_tool(&running) {
+            self.restart_tool(&running);
+        }
+    }
+
+    /// Starts `tool` at its first prompt with the options the user last gave it, and reports a
+    /// failure in the status bar.
+    fn restart_tool(&mut self, tool: &ToolId) {
+        let Some(def) = self.session.registry().tool(tool) else {
+            return;
+        };
+        let options = self.tool_bar.options_for(def);
+        self.tool_bar.clear_pending();
+        if let Err(error) = self.launch_tool(tool, &options) {
+            self.report_tool_failure(&self.tool_name(tool), &error);
+        }
+    }
+
+    /// Does what Escape asks of the running tool `tool`, whose prompt takes a step back when
+    /// `back` holds, and returns whether the key is used up. A tool of a panel's grid stays on: it
+    /// drops what was begun, and with nothing begun the key is left for the views. Any other tool
+    /// ends.
+    fn escape_tool(&mut self, tool: &ToolId, back: bool) -> bool {
+        let registry = self.session.registry();
+        let def = registry.tool(tool);
+        if back && def.is_some_and(|def| def.escape_steps_back) {
+            self.apply(PanelEffect::ToolInput(ToolInput::Back));
+            return true;
+        }
+        if !self.ui_registry.is_grid_tool(tool) {
+            self.apply(PanelEffect::CancelTool);
+            return true;
+        }
+        // A press the canvas holds for the tool is part of the action that Escape drops.
+        self.canvas.post(CanvasRequest::DropToolGesture);
+        // Begun means that the prompt differs from the one a fresh start shows.
+        let begun = def.is_some_and(|def| {
+            let options = def.options.resolve(&self.tool_bar.options_for(def));
+            options.is_ok_and(|options| {
+                Some((def.create)(&options).prompt()) != self.session.tool_prompt()
+            })
+        });
+        if begun {
+            self.restart_tool(tool);
+        }
+        begun
+    }
+
     /// Does one thing a panel view asked for. A failure is reported in the status bar.
     fn apply(&mut self, effect: PanelEffect) {
         match effect {
@@ -2053,11 +2105,11 @@ impl ShellApp {
                     self.session.set_selection(active, selection);
                 }
             }
-            PanelEffect::ToolInput(input) => {
-                let running = self.session.active_tool().cloned();
-                if let Err(error) = self.session.tool_input(input) {
-                    let name = running.map(|tool| self.tool_name(&tool));
-                    self.report_tool_failure(&name.unwrap_or_default(), &error);
+            PanelEffect::ToolInput(input) => self.tool_input(input),
+            PanelEffect::DoubleClick => {
+                let prompt = self.session.tool_prompt();
+                if prompt.is_some_and(|prompt| prompt.accepts.contains(&PickKind::Confirm)) {
+                    self.tool_input(ToolInput::Confirm);
                 }
             }
             PanelEffect::CancelTool => {

@@ -9,6 +9,9 @@
 //! modifier. The press and release positions are then snapped, unless Mod is held or the prompt
 //! asks for no snapping; a freehand stroke's samples are not snapped.
 //!
+//! The second click of a double-click is no pointer input: it is reported as a double-click, so
+//! the two clicks give the tool one position.
+//!
 //! While the prompt accepts an object pick instead, a primary click picks the nearest object of
 //! the asked kinds, whatever the canvas mode, and sends it as one object input; a click that
 //! finds nothing sends nothing.
@@ -23,7 +26,7 @@ use seamwright_doc::pattern::{PatternGeometry, PatternKinds};
 use seamwright_render::canvas::snap::constrain_angle;
 use seamwright_render::canvas::{PickFilter, Viewport, pick, target_id};
 
-use super::select::{CLICK_SLOP_POINTS, tolerance_mm, world_of};
+use super::select::{CLICK_SLOP_POINTS, ClickPairs, tolerance_mm, world_of};
 use super::snapping::Snapper;
 
 /// The distance the pointer moves between two samples of a stroke, in screen points.
@@ -50,6 +53,16 @@ pub(super) struct ToolFrame<'a> {
     pub(super) active: bool,
     /// Snaps the positions the gesture sends.
     pub(super) snap: Snapper<'a>,
+    /// The time of the frame, in seconds.
+    pub(super) time: f64,
+}
+
+/// One thing a frame's pointer events ask of the running tool.
+pub(super) enum ToolPick {
+    /// An input for the tool.
+    Input(ToolInput),
+    /// The second click of a double-click, which ends an action that has any number of picks.
+    DoubleClick,
 }
 
 /// A held primary button.
@@ -80,6 +93,8 @@ pub(super) struct ToolState {
     press: Option<Press>,
     /// Where the primary button went down while the prompt asks for an object, on screen.
     object_press: Option<Pos2>,
+    /// Tells a double-click from two clicks of a pointer pick.
+    clicks: ClickPairs,
 }
 
 /// The kinds of the first object pick of `prompt`, or `None` when the prompt takes no object.
@@ -128,14 +143,21 @@ pub(super) fn constrain(anchor: Option<DVec2>, shift: bool, point: DVec2) -> DVe
 }
 
 impl ToolState {
-    /// Reads the events of `frame` and returns the tool inputs they complete, oldest first.
+    /// Forgets the held button, so that its release sends nothing.
+    pub(super) fn drop_gesture(&mut self) {
+        self.press = None;
+        self.object_press = None;
+    }
+
+    /// Reads the events of `frame` and returns what they ask of the tool, oldest first.
     ///
     /// A press that moves less than the click slop before its release is a click: both of its
     /// positions are the press. Anything else is a drag.
-    pub(super) fn update(&mut self, frame: &ToolFrame<'_>) -> Vec<ToolInput> {
+    pub(super) fn update(&mut self, frame: &ToolFrame<'_>) -> Vec<ToolPick> {
         let Some((stream, anchor, snap)) = frame.prompt.and_then(pointer_pick) else {
             self.press = None;
-            return self.object_inputs(frame);
+            let inputs = self.object_inputs(frame).into_iter();
+            return inputs.map(ToolPick::Input).collect();
         };
         self.object_press = None;
         let mut inputs = Vec::new();
@@ -185,7 +207,13 @@ impl ToolState {
                         let gesture = (modifiers, command);
                         let snap = frame.snap;
                         let pointer = finish(frame.view, frame.rect, snap, press, *pos, gesture);
-                        inputs.push(ToolInput::Pointer(pointer));
+                        let double =
+                            !pointer.dragged && self.clicks.completes_pair(*pos, frame.time);
+                        inputs.push(if double {
+                            ToolPick::DoubleClick
+                        } else {
+                            ToolPick::Input(ToolInput::Pointer(pointer))
+                        });
                     }
                 }
                 _ => {}

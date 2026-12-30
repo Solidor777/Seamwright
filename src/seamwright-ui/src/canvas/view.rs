@@ -40,7 +40,7 @@ use super::select::{
 use super::settings::CanvasSettings;
 use super::shared::{Backend, CanvasMode, CanvasRequest, CanvasShared, CanvasStatus};
 use super::snapping::{Feedback, Snapper, Source, mod_held, shift_held};
-use super::tool_input::{ToolFrame, ToolState, constrain, pointer_pick};
+use super::tool_input::{ToolFrame, ToolPick, ToolState, constrain, pointer_pick};
 use super::transform_frame::{FrameInput, FrameState};
 use super::walk::WalkState;
 use super::{CMD_ZOOM_FIT, command_id, param_name, zoom_percent_text, zoom_to_params};
@@ -370,7 +370,9 @@ impl CanvasView {
                         self.walk.clear();
                     }
                     self.mode = mode;
+                    cx.cancel_tool();
                 }
+                CanvasRequest::DropToolGesture => self.tool.drop_gesture(),
                 CanvasRequest::WalkStep { forward } => {
                     let step = self.shared.settings().nudge_step;
                     self.walk.step(if forward { step } else { -step });
@@ -804,9 +806,13 @@ impl CanvasView {
             pointer: self.pointer_over_canvas(ui, response),
             active: self.pan_from.is_none(),
             snap: Snapper::new(geometry.as_deref(), &self.view, &settings, held),
+            time: ui.input(|input| input.time),
         };
-        for input in self.tool.update(&frame) {
-            cx.tool_input(input);
+        for pick in self.tool.update(&frame) {
+            match pick {
+                ToolPick::Input(input) => cx.tool_input(input),
+                ToolPick::DoubleClick => cx.double_click(),
+            }
         }
     }
 

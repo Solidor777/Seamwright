@@ -45,7 +45,7 @@ use super::grab::GrabDrag;
 use super::paint::paint_gpu;
 use super::pins::{PinClick, StartedPin, first_click, second_click};
 use super::readout::readout_text;
-use super::{CMD_PIN_TOOL, HiddenHandles, View3dShared, View3dTool, after_click, next_number};
+use super::{HiddenHandles, View3dShared, View3dTool, after_click, next_number};
 use crate::canvas::{CLICK_SLOP_POINTS, CanvasSettings, CanvasShared, wheel_factor};
 use crate::document_area::{paste_entry, selection_entries, show_context_menu_opened};
 use crate::menu::plain_entry;
@@ -1297,10 +1297,6 @@ impl PanelView for View3dView {
                     }
                 }
                 None if self.started.is_some() => self.started = None,
-                None if self.shared.pin_on() => cx.invoke(
-                    CommandId::parse(CMD_PIN_TOOL)
-                        .expect("the command id constant is a qualified name"),
-                ),
                 None => {}
             }
         }

@@ -78,6 +78,8 @@ fn a_tool_button_starts_its_tool_and_shows_pressed_while_it_runs() {
     assert_eq!(shell.is_checked("Polygon Piece"), Some(false));
     assert_eq!(undo_len(&shell), 0);
     shell.press("Escape");
+    assert_eq!(shell.is_checked("Freehand Piece"), Some(true));
+    shell.click("Polygon Piece");
     assert_eq!(shell.is_checked("Freehand Piece"), Some(false));
 }
 

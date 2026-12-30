@@ -20,6 +20,7 @@ mod points;
 mod seams;
 mod selection;
 mod snapping;
+mod stays;
 mod tools;
 mod transform;
 mod transform_panel;

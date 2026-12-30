@@ -181,11 +181,6 @@ fn a_slot_holds_tools_and_shows_the_one_started_last() {
     shell.click("Plain");
     assert_eq!(running(&shell), Some(tool_id("probe.plain")));
     assert!(shows_icon(&shell, "Plain", Icon::PERSON_WALKING));
-    shell.press("Escape");
-    assert_eq!(running(&shell), None);
-    shell.click("Plain");
-    assert_eq!(running(&shell), Some(tool_id("probe.plain")));
-    shell.press("Escape");
 
     shell.control(ControlRequest::SetTool {
         tool: "probe.step".into(),
@@ -196,8 +191,8 @@ fn a_slot_holds_tools_and_shows_the_one_started_last() {
     assert!(shows_icon(&shell, "Step", Icon::SHIRT));
 }
 
-/// Escape takes back a click of a tool that says so and ends it when no click is left; it ends any
-/// other tool at once.
+/// Escape takes back a click of a tool that says so and drops what any other tool has begun; the
+/// tool stays on.
 #[test]
 fn escape_takes_back_a_step_when_the_tool_says_so() {
     let mut shell = probe_shell();
@@ -208,14 +203,15 @@ fn escape_takes_back_a_step_when_the_tool_says_so() {
     assert_eq!(running(&shell), Some(tool_id("probe.step")));
     assert!(!holds_a_click(&shell));
     shell.press("Escape");
-    assert_eq!(running(&shell), None);
+    assert_eq!(running(&shell), Some(tool_id("probe.step")));
 
     shell.secondary_click("Step");
     shell.click("Plain");
     shell.canvas_click(dvec2(20.0, 20.0));
     assert!(holds_a_click(&shell));
     shell.press("Escape");
-    assert_eq!(running(&shell), None);
+    assert_eq!(running(&shell), Some(tool_id("probe.plain")));
+    assert!(!holds_a_click(&shell));
 }
 
 /// Over a refused target the status bar gives the reason in place of the prompt and the preview is

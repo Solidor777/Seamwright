@@ -904,7 +904,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         (PROMPT_POLYGON_FIRST, "Click to place the first point."),
         (
             PROMPT_POLYGON_NEXT,
-            "Click to add a corner, drag for a curve handle, Alt+click for a curve point. Click the first point or press Enter to close.",
+            "Click to add a corner, drag for a curve handle, Alt+click for a curve point. Double click, press Enter or click the first point to close.",
         ),
         (
             PROMPT_SHAPE_FIRST,
