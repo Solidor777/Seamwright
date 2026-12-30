@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use seamwright_cmd::{
-    CommandDef, DockSide, Mod, PanelContent, PanelDef, PanelId, Registrar, Registry, RegistryError,
+    CommandDef, CommandId, DockSide, Mod, PanelContent, PanelDef, PanelId, Registrar, Registry,
+    RegistryError,
 };
 
 use super::*;
@@ -13,6 +14,11 @@ use crate::{Icon, UiMod, UiRegistrar, UiRegistryError};
 /// The command `id`.
 fn cmd(id: &str) -> CommandId {
     CommandId::parse(id).unwrap()
+}
+
+/// The action that runs the command `id`.
+fn act(id: &str) -> Action {
+    Action::Command(cmd(id))
 }
 
 /// An engine mod with the panel `slot.grid` and the commands `slot.first`, `slot.second` and
@@ -55,8 +61,8 @@ impl UiMod for SlotMod {
         registrar.panel_toolbar_slot(
             &panel,
             &[
-                (cmd("slot.first"), Icon::CUBE),
-                (cmd("slot.second"), Icon::SPHERE),
+                (act("slot.first"), Icon::CUBE),
+                (act("slot.second"), Icon::SPHERE),
             ],
         )
     }
@@ -68,12 +74,12 @@ impl UiMod for SlotMod {
 fn the_first_member_is_active_until_another_member_runs() {
     let registry = Registry::from_mods([&Commands as &dyn Mod]).unwrap();
     let ui = UiRegistry::build(&registry, &[&SlotMod as &dyn UiMod]).unwrap();
-    let (a, b) = (cmd("slot.first"), cmd("slot.second"));
+    let (a, b) = (act("slot.first"), act("slot.second"));
     let members = ui.toolbar_slot(&a);
     let mut state = SlotState::default();
     assert_eq!(state.active(&a, members).0, a);
     state.ran(&b, &ui);
     assert_eq!(state.active(&a, members).0, b);
-    state.ran(&cmd("slot.alone"), &ui);
+    state.ran(&act("slot.alone"), &ui);
     assert_eq!(state.active(&a, members).0, b);
 }

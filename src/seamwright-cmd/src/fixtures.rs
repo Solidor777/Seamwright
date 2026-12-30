@@ -161,6 +161,7 @@ impl Tool for SegmentTool {
         });
         Preview {
             shapes: shapes.into_iter().collect(),
+            ..Preview::default()
         }
     }
 
@@ -351,6 +352,8 @@ impl Mod for GeoMod {
             options: ParamSchema::new(vec![closed]).unwrap().grouped_as_options(),
             values: ParamSchema::empty(),
             places_at_pointer: false,
+            tip: String::new(),
+            escape_steps_back: false,
             finishes_without_click: |_| false,
             command: cmd("geo.add_segment"),
             create: Arc::new(|_options| Box::new(SegmentTool { first: None })),
@@ -487,6 +490,8 @@ impl Mod for GeoMod {
             options: ParamSchema::empty(),
             values: ParamSchema::empty(),
             places_at_pointer: false,
+            tip: String::new(),
+            escape_steps_back: false,
             finishes_without_click: |_| false,
             command: cmd("geo.add_marker"),
             create: Arc::new(|_options| Box::new(TraceTool { points: Vec::new() })),

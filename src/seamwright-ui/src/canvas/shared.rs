@@ -9,6 +9,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use glam::DVec2;
+use seamwright_doc::Message;
 use seamwright_doc::pattern::measure::{AlongLengths, DistanceMode, WalkPose};
 use seamwright_render::canvas::{PickTarget, PieceStyle, Viewport};
 use seamwright_render::view3d::{GizmoAxes, PivotMode};
@@ -79,6 +80,9 @@ pub(crate) struct CanvasStatus {
     pub(crate) walk_reverse: bool,
     /// Whether the walking piece is reflected.
     pub(crate) walk_mirror: bool,
+    /// Why a click of the running tool at the pointer would be refused, or `None` when it would
+    /// not.
+    pub(crate) refused: Option<Message>,
 }
 
 /// One thing a canvas command asks of the canvas.
