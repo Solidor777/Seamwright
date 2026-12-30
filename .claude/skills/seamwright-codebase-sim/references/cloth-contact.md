@@ -32,7 +32,7 @@ Translated files keep their headers; `docs/PROVENANCE.md` names the commit and `
 | look-ahead, gap reduction, iteration limit of the swept check | 1.25, 0.01, 4096 | the reference's defaults |
 | candidate skin | `CANDIDATE_SKIN_M` 5 mm | `search.rs` |
 
-Excluded pairs: elements that share a vertex; elements of one piece closer than T in the flat pattern (so the two sides of a slot narrower than T do not collide); linked vertices.
+Excluded pairs: elements that share a vertex; elements of one piece closer than T in the flat pattern (so the two sides of a slot narrower than T do not collide); linked vertices (by the start scan, or by the ties of a seam: `linked_pairs` in `solver/ties.rs`).
 
 ## Order of work in a step
 
@@ -68,7 +68,7 @@ No rule of its own: Normal keeps 4 Newton iterations and CG tolerance 5e-3, Fitt
 
 ## Stiffness
 
-`barrier::compute_stiffness`: the quadratic form, along the pair's weighted gap direction, of the elastic blocks (cloth pins at the start-of-step positions, membrane, hinges; not inertia, point pins, the grab or solid contact), plus vertex mass over the gap squared on the diagonal. The second term's unit does not match the first, as in the reference. Zero when the pair is at C or closer. The Hessian acts along the gap only (positive semi-definite). A cloth pin that waits counts with its whole strength along its gap, not with the secant of the solve: at the start positions its rest length is `Reel::from_m`, where `Reel::matrix` gives k (read 1,000 N/m where the secant is 169).
+`barrier::compute_stiffness`: the quadratic form, along the pair's weighted gap direction, of the elastic blocks (cloth pins and seam ties at the start-of-step positions, membrane, hinges; not inertia, point pins, the grab or solid contact), plus vertex mass over the gap squared on the diagonal. The second term's unit does not match the first, as in the reference. Zero when the pair is at C or closer. The Hessian acts along the gap only (positive semi-definite). A cloth pin that waits counts with its whole strength along its gap, not with the secant of the solve: at the start positions its rest length is `Reel::from_m`, where `Reel::matrix` gives k (read 1,000 N/m where the secant is 169).
 
 ## Friction
 
@@ -76,7 +76,7 @@ No rule of its own: Normal keeps 4 Newton iterations and CG tolerance 5e-3, Fitt
 
 ## Start scan
 
-`scan_start` runs when a `Solver` is built. It links the vertices of every vertex-triangle and edge-edge pair at C or closer and of every edge crossing a triangle. Elements with linked vertices take no part in contact for the life of that solver (no push, no swept check). A new run builds a new solver, so cloth that has come apart joins contact then. A crossed start can stay crossed, lock or jump; no message is shown.
+`scan_start` runs when a `Solver` is built. It links the vertices of every vertex-triangle and edge-edge pair at C or closer and of every edge crossing a triangle. The same build links the vertices round each seam tie's two places (`linked_pairs`). Elements with linked vertices take no part in contact for the life of that solver (no push, no swept check). A new run builds a new solver, so cloth that has come apart joins contact then. A crossed start can stay crossed, lock or jump; no message is shown.
 
 ## Search and candidates (processor)
 
@@ -86,7 +86,7 @@ The pair search forms point-face, point-edge, point-point and edge-edge pairs; t
 
 ## Testing
 
-Test-only counters on `Solver`: `most_pairs` (last step), `held_iterations` (no safe move), `cut_iterations`, `marked_pairs` (start links), `crossing_count`. Scenes use `assert_clean_step`, `level_piece` and `scene_solver` (`references/tests.md`). The crossing test is private to the crate, so window tests cannot use it.
+Test-only counters on `Solver`: `most_pairs` (last step), `held_iterations` (no safe move), `cut_iterations`, `marked_pairs` (the vertex pairs linked when the solver was built: start scan and seam ties), `crossing_count`. Scenes without seams use `assert_clean_step` (it asserts no linked pair), and scenes use `level_piece` and `scene_solver` (`references/tests.md`). The crossing test is private to the crate, so window tests cannot use it.
 
 ## Gotchas
 

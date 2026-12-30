@@ -6,12 +6,10 @@ use std::time::{Duration, Instant};
 use glam::DVec3;
 use seamwright_cmd::CheckKind;
 use seamwright_cmd::CommandId;
-use seamwright_doc::cloth::{ClothKinds, ClothView};
-use seamwright_doc::pattern::{PatternGeometry, PieceView};
+use seamwright_doc::cloth::ClothKinds;
 use seamwright_doc::{KindId, ObjectId, Value};
 use seamwright_sim::{
-    CMD_MODE_ANIMATION, CMD_MODE_FITTING, CMD_MODE_NORMAL, CMD_RESET, CMD_SIMULATE, FlatMeshes,
-    SimMode, flat_positions, piece_cloths,
+    CMD_MODE_ANIMATION, CMD_MODE_FITTING, CMD_MODE_NORMAL, CMD_RESET, CMD_SIMULATE, SimMode,
 };
 
 use super::{Before, Case};
@@ -100,23 +98,12 @@ fn stopped_with_one_step(shell: &Shell, before: &Before) -> bool {
         && Before::of(shell).undo_len == before.undo_len.map(|n| n + 1)
 }
 
-/// Whether the one stored cloth equals the flat positions of its piece at its placement.
-fn cloth_is_flat(shell: &Shell, _before: &Before) -> bool {
+/// Whether no cloth is stored, so the piece is drawn flat at its placement.
+fn no_cloth_stored(shell: &Shell, _before: &Before) -> bool {
     let open = shell.app().session().active_document().unwrap();
-    let document = open.editor().document();
-    let piece = the_piece(shell);
-    let geometry = PatternGeometry::build(document);
-    let placement = PieceView::read(document.object(piece).unwrap())
-        .unwrap()
-        .placement;
-    let flat = piece_cloths(document, &geometry, &mut FlatMeshes::new())
-        .into_iter()
-        .find(|cloth| cloth.piece == piece)
-        .map(|cloth| flat_positions(&cloth.mesh, &placement));
     let kinds = ClothKinds::new();
-    let mut stored = document.objects_of_kind(&kinds.cloth);
-    let cloth = stored.next().map(|object| ClothView::read(object).unwrap());
-    stored.next().is_none() && cloth.map(|cloth| cloth.positions) == flat
+    let mut stored = open.editor().document().objects_of_kind(&kinds.cloth);
+    stored.next().is_none()
 }
 
 /// Puts the square over the cube with the mode Fitting on.
@@ -169,7 +156,7 @@ pub(super) fn cases() -> Vec<Case> {
         Case::new(CMD_RESET)
             .grid_only()
             .setup(stored_drape)
-            .check(cloth_is_flat),
+            .check(no_cloth_stored),
         Case::new(CMD_MODE_NORMAL)
             .grid_hold(CMD_SIMULATE)
             .setup(square_with_fitting_on)

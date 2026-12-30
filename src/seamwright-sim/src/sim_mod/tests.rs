@@ -4,20 +4,20 @@
 use glam::{DVec2, DVec3};
 use seamwright_cmd::CommandError;
 use seamwright_doc::cloth::{DEFAULT_PIN_SPLIT_PERCENT, DEFAULT_PIN_STRENGTH_N_M, SECTION_VERSION};
-use seamwright_doc::pattern::{PatternGeometry, PieceView};
+use seamwright_doc::pattern::{PatternGeometry, SideGeom};
 use seamwright_doc::{KindId, Namespace, ObjectId, Unit, Value};
 
 use super::{MSG_NO_PIECE, MSG_NOT_A_PIECE};
 use seamwright_cmd::{CheckKind, CommandId};
 
 use super::{CMD_MODE_ANIMATION, CMD_MODE_FITTING, CMD_MODE_NORMAL};
-use crate::SimControl;
 use crate::SimMode;
 use crate::fixtures::{
     add_pin, add_pin_to, add_rectangle, cloth_view, document, document_session, drape,
-    draped_piece, draped_position, pin_view, run, seam_view, select, sew, sim_session, snapshot,
-    store_seam_run, try_run, undo, undo_len,
+    draped_piece, draped_position, edge_side, pin_view, run, seam_view, select, sew, sim_session,
+    snapshot, store_seam_run, try_run, undo, undo_len,
 };
+use crate::{FlatMeshes, SimControl, piece_cloths};
 
 fn failed_with(error: &CommandError, key: &str) -> bool {
     matches!(error, CommandError::Failed(message) if message.key().to_string() == key)
@@ -30,13 +30,8 @@ fn reset_puts_the_selected_piece_flat_and_undo_restores_the_drape() {
     let steps = undo_len(&session);
     run(&mut session, "sim.reset", &[]);
     assert_eq!(undo_len(&session), steps + 1);
-    let placement = PieceView::read(document(&session).object(piece).unwrap())
-        .unwrap()
-        .placement;
-    let view = cloth_view(&session, cloth);
-    for (vertex, position) in view.vertices.iter().zip(&view.positions) {
-        assert_eq!(*position, placement.to_world(*vertex));
-    }
+    assert!(document(&session).object(cloth).is_none());
+    assert!(document(&session).object(piece).is_some());
     undo(&mut session);
     assert_eq!(document(&session).content(), before.content());
     let kept = cloth_view(&session, cloth);
@@ -51,11 +46,8 @@ fn reset_with_no_selection_resets_every_piece() {
     select(&mut session, &[]);
     run(&mut session, "sim.reset", &[]);
     for (piece, cloth) in [(first, first_cloth), (second, second_cloth)] {
-        let placement = PieceView::read(document(&session).object(piece).unwrap())
-            .unwrap()
-            .placement;
-        let view = cloth_view(&session, cloth);
-        assert_eq!(view.positions[0], placement.to_world(view.vertices[0]));
+        assert!(document(&session).object(piece).is_some());
+        assert!(document(&session).object(cloth).is_none());
     }
 }
 
@@ -68,11 +60,7 @@ fn reset_with_a_selected_piece_leaves_the_others_draped() {
     run(&mut session, "sim.reset", &[]);
     let kept = cloth_view(&session, first_cloth);
     assert_eq!(kept.positions[0], draped_position(kept.vertices[0]));
-    let placement = PieceView::read(document(&session).object(second).unwrap())
-        .unwrap()
-        .placement;
-    let flat = cloth_view(&session, second_cloth);
-    assert_eq!(flat.positions[0], placement.to_world(flat.vertices[0]));
+    assert!(document(&session).object(second_cloth).is_none());
     assert!(document(&session).object(first).is_some());
 }
 
@@ -318,6 +306,42 @@ fn the_sim_section_is_version_three_with_a_migration() {
 fn has_no_record(session: &seamwright_cmd::Session, id: ObjectId) -> bool {
     let seam = seam_view(session, id);
     !seam.sewn && seam.pulls_n.is_empty()
+}
+
+/// The longest distance along the 450 mm edge of `piece` between two vertices of its cloth on it,
+/// millimetres.
+fn widest_spacing_mm(session: &seamwright_cmd::Session, piece: ObjectId) -> f64 {
+    let side = edge_side(session, piece, 450.0);
+    let document = document(session);
+    let geometry = PatternGeometry::build(document);
+    let side = SideGeom::read(&geometry, &side).unwrap();
+    let cloths = piece_cloths(document, &geometry, &mut FlatMeshes::new());
+    let cloth = cloths.iter().find(|cloth| cloth.piece == piece).unwrap();
+    let mut shares: Vec<f64> = cloth.mesh.vertices[..cloth.mesh.boundary]
+        .iter()
+        .map(|&vertex| side.closest(vertex))
+        .filter(|&(_, distance_mm)| distance_mm < 0.01)
+        .map(|(share, _)| share)
+        .collect();
+    shares.sort_by(f64::total_cmp);
+    let widest = shares.windows(2).map(|pair| pair[1] - pair[0]);
+    widest.fold(0.0, f64::max) * side.length_mm()
+}
+
+#[test]
+fn reset_gives_a_piece_sewn_after_its_drape_the_finer_edge() {
+    let mut session = document_session();
+    let long = add_rectangle(&mut session, 450.0, 100.0);
+    let short = add_rectangle(&mut session, 300.0, 100.0);
+    let cloth = drape(&mut session, long);
+    drape(&mut session, short);
+    sew(&mut session, long, 450.0, short, 300.0);
+    // The 20 mm of the piece, then a third of the 20 mm parts of the shorter side.
+    assert!(widest_spacing_mm(&session, long) > 19.0);
+    run(&mut session, "sim.reset", &[]);
+    assert!(document(&session).object(cloth).is_none());
+    let spacing = widest_spacing_mm(&session, long);
+    assert!(spacing < 10.0 + 1e-6, "{spacing} mm between vertices");
 }
 
 #[test]

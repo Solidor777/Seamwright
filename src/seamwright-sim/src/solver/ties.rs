@@ -298,8 +298,10 @@ impl Seams {
 
     /// At the run's time `time_s` seconds, ends the sewing of each group whose ties are closed or
     /// have stopped coming shorter: its seams are then sewn and its vertices get their weight back
-    /// in `gravity`, the acceleration of each vertex, metres per second squared.
-    pub(super) fn look(&mut self, time_s: f64, gravity: &mut [f64]) {
+    /// in `gravity`, the acceleration of each vertex, metres per second squared. Returns whether
+    /// any group got its weight back.
+    pub(super) fn look(&mut self, time_s: f64, gravity: &mut [f64]) -> bool {
+        let groups = self.sewing.len();
         let (ties, seams) = (&self.ties, &mut self.seams);
         self.sewing.retain_mut(|group| {
             let closed = group.ties.iter().all(|&t| ties[t].reel.rest_m == 0.0);
@@ -321,6 +323,7 @@ impl Seams {
             }
             false
         });
+        self.sewing.len() < groups
     }
 
     /// Whether no group is being sewn and every open tie waits at its limit.
@@ -345,7 +348,7 @@ impl Seams {
 
 /// A label for each of `pieces` pieces: the pieces that ties of `seams` join, directly or through
 /// others, share one.
-pub(crate) fn group_labels(seams: &[SimSeam], pieces: usize) -> Vec<usize> {
+fn group_labels(seams: &[SimSeam], pieces: usize) -> Vec<usize> {
     let mut label: Vec<usize> = (0..pieces).collect();
     for tie in seams.iter().flat_map(|seam| &seam.ties) {
         let [kept, joined] = tie.ends.map(|end| label[end.piece]);
@@ -356,6 +359,19 @@ pub(crate) fn group_labels(seams: &[SimSeam], pieces: usize) -> Vec<usize> {
     label
 }
 
+/// The group of each of `pieces` pieces, as a label the pieces that ties of `seams` join,
+/// directly or through others, share, and the labels of the groups that have a seam not yet sewn.
+pub(crate) fn unsewn_groups(seams: &[SimSeam], pieces: usize) -> (Vec<usize>, BTreeSet<usize>) {
+    let label = group_labels(seams, pieces);
+    let unsewn = seams
+        .iter()
+        .filter(|seam| !seam.sewn)
+        .filter_map(|seam| seam.ties.first())
+        .map(|tie| label[tie.ends[0].piece])
+        .collect();
+    (label, unsewn)
+}
+
 /// The groups of the pieces that `seams` join that have a seam not yet sewn. `states` and `ties`
 /// are the seams and ties made from `seams`, and `ranges` holds the vertices of each piece.
 fn sewing_groups(
@@ -364,14 +380,9 @@ fn sewing_groups(
     ties: &[Tie],
     ranges: &[Range<usize>],
 ) -> Vec<Sewing> {
-    let label = group_labels(seams, ranges.len());
+    let (label, unsewn) = unsewn_groups(seams, ranges.len());
     let group_of = |seam: &SimSeam| seam.ties.first().map(|tie| label[tie.ends[0].piece]);
-    let groups: BTreeSet<usize> = seams
-        .iter()
-        .filter(|seam| !seam.sewn)
-        .filter_map(group_of)
-        .collect();
-    groups
+    unsewn
         .into_iter()
         .map(|group| {
             let own: Vec<usize> = (0..seams.len())

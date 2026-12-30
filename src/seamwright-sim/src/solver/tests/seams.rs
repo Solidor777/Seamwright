@@ -265,6 +265,54 @@ fn a_belt_too_short_for_its_post_gets_its_gravity_back() {
     assert!(widest > 50.0, "the widest tie is {widest} mm long");
 }
 
+/// Two level 300 mm squares 800 mm above the floor, 100 mm apart, each clamped along its outer
+/// edge, their facing edges sewn: the seam cannot close.
+fn squares_held_apart() -> SimScene {
+    let mesh = rectangle(300.0, 300.0, 20.0);
+    let left = piece(
+        &mesh,
+        |p| dvec3(p.x - 350.0, 800.0, 150.0 - p.y),
+        |p| p.x < 0.001,
+    );
+    let right = piece(
+        &mesh,
+        |p| dvec3(p.x + 50.0, 800.0, 150.0 - p.y),
+        |p| p.x > 299.999,
+    );
+    let pieces = vec![left, right];
+    let seam = sew(
+        &pieces,
+        1,
+        Edge(0, dvec2(300.0, 0.0), dvec2(300.0, 300.0)),
+        Edge(1, dvec2(0.0, 0.0), dvec2(0.0, 300.0)),
+    );
+    scene(pieces, Vec::new(), vec![seam])
+}
+
+#[test]
+fn a_seam_that_cannot_close_lets_its_cloth_fall() {
+    // Pass: within 3 s the seam is sewn while a tie is still longer than 50 mm. The run is then
+    // not at rest, and 0.25 s later the lowest vertex is more than 10 mm lower.
+    let scene = squares_held_apart();
+    let mut solver = normal(&scene);
+    while solver.time_s() < 3.0 && !all_sewn(&solver) {
+        solver.step();
+    }
+    assert!(all_sewn(&solver));
+    let widest = widest_mm(&solver, &scene);
+    assert!(widest > 50.0, "the widest tie is {widest} mm long");
+    assert!(!solver.is_settled(), "at rest as gravity returns");
+    let lowest_mm = |solver: &Solver| {
+        let positions = solver.positions_mm();
+        let heights = positions.iter().flatten().map(|p| p.y);
+        heights.fold(f64::INFINITY, f64::min)
+    };
+    let (before, time_s) = (lowest_mm(&solver), solver.time_s());
+    run_until(&mut solver, time_s + 0.25);
+    let fallen = before - lowest_mm(&solver);
+    assert!(fallen > 10.0, "the cloth fell {fallen} mm");
+}
+
 #[test]
 fn a_seam_that_was_sewn_starts_with_gravity() {
     // Pass: a run that starts from the belt's finished run keeps each open tie's pull within 5

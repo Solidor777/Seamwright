@@ -62,7 +62,7 @@ mod linear_solve;
 mod ties;
 
 use elements::ElementContact;
-pub(crate) use ties::group_labels;
+pub(crate) use ties::unsewn_groups;
 use ties::{Seams, linked_pairs};
 
 pub(crate) use contact_geometry::{ContactGeometry, ProcessorContact};
@@ -1175,10 +1175,11 @@ impl Solver {
             tie.record(&self.x);
         }
         self.time_s += covered_s;
-        self.seams.look(self.time_s, &mut self.gravity);
+        let weighted = self.seams.look(self.time_s, &mut self.gravity);
         self.missed_s = (h - covered_s).min(self.settings.time_step_s);
         self.kinetic = self.kinetic_energy();
-        self.calm_steps = if self.kinetic < SETTLE_J_PER_KG {
+        // Cloth that was calm without weight says nothing about cloth with it.
+        self.calm_steps = if !weighted && self.kinetic < SETTLE_J_PER_KG {
             self.calm_steps + 1
         } else {
             0

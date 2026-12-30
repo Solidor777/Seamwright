@@ -8,8 +8,9 @@
 //! Ando 2024, "A Cubic Barrier with Elasticity-Inclusive Dynamic Stiffness" (ACM Transactions on
 //! Graphics 43, 6). Elements that share a vertex, or that lie within the collision thickness of
 //! each other in the flat pattern of one piece, are excluded: they touch in the rest shape. So are
-//! elements with vertices linked by the scan of the start positions: cloth that starts closer than
-//! the barrier's offset, or crossed, is left out of contact for the life of the contact data.
+//! elements with linked vertices, for the life of the contact data. Two things link vertices: the
+//! scan of the start positions, for cloth that starts closer than the barrier's offset or crossed,
+//! and the ties of seams, for the cloth round each tie's two places.
 
 use std::sync::Mutex;
 
@@ -165,8 +166,8 @@ pub(crate) struct ClothContact {
     rest: Vec<DVec3>,
     /// The piece that each vertex belongs to.
     piece_of: Vec<u32>,
-    /// The pairs of vertices whose elements may never touch because they start too close or
-    /// crossed: the smaller index first, sorted, without repeats.
+    /// The linked pairs of vertices, whose elements may never touch: they start too close or
+    /// crossed, or a seam ties them. The smaller index first, sorted, without repeats.
     links: Vec<(u32, u32)>,
     /// The candidate pairs of the last search or swept check that had to find them; none before
     /// the first and after the links change.

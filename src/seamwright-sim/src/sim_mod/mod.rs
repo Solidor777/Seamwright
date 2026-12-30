@@ -23,10 +23,8 @@ use seamwright_doc::{
 
 use crate::SimMode;
 use crate::control::{SimControl, simulate_def};
-use crate::flat_positions;
 use crate::linear::card::{MSG_CARD_FAILED, MSG_NO_CARD};
-use crate::mesh::PieceMesh;
-use crate::rule::{clear_seam_runs, cloths_of, keep_cloth_in_step, placement_of};
+use crate::rule::{clear_seam_runs, cloths_of, keep_cloth_in_step};
 
 #[cfg(test)]
 mod tests;
@@ -88,8 +86,8 @@ pub(crate) fn newtons(pull_n: f64) -> Value {
 }
 
 /// Puts the cloth of the selected pieces, or of every piece when none is selected, back to flat
-/// at its placement: the stored mesh is kept and its positions return to the flat positions. Pins
-/// stay where they are. A pin whose held or target piece is one of these has its pull set to
+/// at its placement: their stored cloth is removed, so each piece is meshed afresh and takes the
+/// finer edge a seam asks for. Pins stay where they are. A pin whose held or target piece is one of these has its pull set to
 /// 0 N, so a pin that was held back does not pull at full strength at once. Each seam with a side
 /// on one of these pieces is then not sewn and holds no pulls.
 fn reset(context: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), CommandError> {
@@ -125,20 +123,8 @@ fn reset(context: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), 
         }
         for piece in targets {
             clear_seam_runs(tx, &geometry, piece)?;
-            let Some(placement) = placement_of(tx.document(), piece) else {
-                continue;
-            };
-            for (id, view) in cloths_of(tx.document(), piece) {
-                let mesh = PieceMesh {
-                    vertices: view.vertices,
-                    triangles: view.triangles,
-                    boundary: view.boundary,
-                };
-                let positions = flat_positions(&mesh, &placement)
-                    .into_iter()
-                    .map(Value::Point3)
-                    .collect();
-                tx.set(id, &pn("positions"), Value::List(positions))?;
+            for (id, _) in cloths_of(tx.document(), piece) {
+                tx.remove(id)?;
             }
         }
         Ok(())

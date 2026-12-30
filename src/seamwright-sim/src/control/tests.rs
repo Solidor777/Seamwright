@@ -398,9 +398,7 @@ fn timed_reset_while_running_puts_the_piece_flat_and_the_run_continues() {
     run(&mut s.session, CMD_SIMULATE, &[]);
     wait_steps(&s.control, s.handle, 24);
     run(&mut s.session, "sim.reset", &[]);
-    let stored = cloths(&s.session);
-    assert_eq!(stored.len(), 1);
-    assert_eq!(stored[0].1.positions, flat(&s.session, s.piece));
+    assert!(cloths(&s.session).is_empty());
     s.control.sync(&mut s.session, false);
     assert!(s.control.is_running(s.handle));
     assert!(simulate_on(&s.session));
