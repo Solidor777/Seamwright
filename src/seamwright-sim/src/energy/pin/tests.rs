@@ -3,7 +3,7 @@
 
 use glam::{DMat3, DVec3, dvec3};
 
-use super::{ClothPull, ClothSpot, Guide, PinSpring};
+use super::{ClothPull, ClothSpot, PinSpring, Reel};
 
 /// The finite difference step, metres.
 const H: f64 = 1.0e-6;
@@ -86,8 +86,7 @@ fn spring(offset: DVec3, rest: f64, strength_n_m: f64) -> PinSpring {
     PinSpring {
         place_m: held.point(&positions()) + offset,
         held,
-        strength_n_m,
-        rest_m: rest * offset.length(),
+        reel: Reel::fixed(strength_n_m, rest * offset.length()),
     }
 }
 
@@ -125,6 +124,44 @@ fn a_spring_with_a_rest_length_has_the_derivatives_of_its_energy() {
 }
 
 #[test]
+fn a_spring_that_waits_pulls_with_its_limit_and_its_newton_step_ends_at_the_shortest_rest_length() {
+    // Pass: over a 30 mm gap at 1,000 N/m, with a rest length that may go from 28 mm to 10 mm, a
+    // limit of 5 N stops it at 25 mm, one of 1 N leaves it at 28 mm and the pull at 2 N, and one of
+    // 50 N never stops it. The pull is the derivative of the energy in each. The matrix across the
+    // gap is the derivative of the pull; along the gap it is the strength, except at 5 N, where the
+    // step of the pull over it is the 20 mm to the shortest rest length.
+    let gap = dvec3(0.018, 0.024, 0.0);
+    let along = gap.normalize();
+    for (limit_n, pull_n, along_n_m) in [
+        (5.0, 5.0, 5.0 / 0.02),
+        (1.0, 2.0, 1000.0),
+        (50.0, 20.0, 1000.0),
+    ] {
+        let reel = Reel {
+            strength_n_m: 1000.0,
+            rest_m: 0.01,
+            from_m: 0.028,
+            limit_n,
+        };
+        let off = (reel.pull(gap) - pull_n * along).length();
+        assert!(off < 1e-9, "limit {limit_n} N: the pull is off by {off} N");
+        for axis in DVec3::AXES {
+            let slope = (reel.energy(gap + H * axis) - reel.energy(gap - H * axis)) / (2.0 * H);
+            let off = (slope - reel.pull(gap).dot(axis)).abs();
+            assert!(off < 1e-6, "limit {limit_n} N, {axis}: off by {off} N");
+        }
+        let matrix = reel.matrix(gap);
+        let off = (matrix * along - along_n_m * along).length();
+        assert!(off < 1e-6, "limit {limit_n} N: along off by {off} N/m");
+        for axis in [DVec3::Z, along.cross(DVec3::Z)] {
+            let turned = (reel.pull(gap + H * axis) - reel.pull(gap - H * axis)) / (2.0 * H);
+            let off = (matrix * axis - turned).length();
+            assert!(off < 1e-2, "limit {limit_n} N, {axis}: off by {off} N/m");
+        }
+    }
+}
+
+#[test]
 fn a_spring_shorter_than_its_rest_length_keeps_only_the_matrix_along_the_gap() {
     let k = 1000.0;
     let offset = dvec3(0.018, 0.024, 0.0);
@@ -159,7 +196,7 @@ fn positions() -> Vec<DVec3> {
 }
 
 /// A pull with the held point `held` and the target point in the triangle of vertices 0, 1 and 2,
-/// with no guide.
+/// with an even split.
 fn pull(held: ClothSpot, strength_n_m: f64, thickness_m: f64, rest_m: f64) -> ClothPull {
     ClothPull {
         held,
@@ -167,11 +204,11 @@ fn pull(held: ClothSpot, strength_n_m: f64, thickness_m: f64, rest_m: f64) -> Cl
             vertices: [0, 1, 2],
             weights: dvec3(0.2, 0.3, 0.5),
         },
-        strength_n_m,
+        reel: Reel::fixed(strength_n_m, rest_m),
         thickness_m,
         side: 1.0,
-        rest_m,
-        guide: None,
+        split: 0.5,
+        uneven_limit_n: f64::INFINITY,
     }
 }
 
@@ -217,7 +254,7 @@ fn the_cloth_pull_gradient_matches_finite_differences_also_with_shared_vertices(
                     (numeric - analytic).abs() < 1e-6 * (1.0 + analytic.abs()),
                     "held {:?} rest {} vertex {vertex} axis {axis}: {numeric} vs {analytic}",
                     pull.held.vertices,
-                    pull.rest_m
+                    pull.reel.rest_m
                 );
             }
         }
@@ -249,37 +286,70 @@ fn the_cloth_pull_matrix_is_the_derivative_of_the_gradient_when_the_gap_is_linea
     // matrix is the exact derivative of the gradient while the gap is longer than the rest length.
     for pull in cases(0.0) {
         let x = positions();
-        assert!(pull.gap(&x).length() > pull.rest_m, "the gap is too short");
+        assert!(
+            pull.gap(&x).length() > pull.reel.rest_m,
+            "the gap is too short"
+        );
         assert_derivatives(
             &x,
             |x| pull.energy(x),
             |x| pull.gradient(x),
             &pull.hessian(&x),
-            1e-5 * pull.strength_n_m,
-            &format!("held {:?} rest {}", pull.held.vertices, pull.rest_m),
+            1e-5 * pull.reel.strength_n_m,
+            &format!("held {:?} rest {}", pull.held.vertices, pull.reel.rest_m),
+        );
+    }
+}
+
+/// The sum of `shares` over the vertices of `spot`, newtons.
+fn spot_share(shares: &[(u32, DVec3)], spot: &ClothSpot) -> DVec3 {
+    let of_spot = shares.iter().filter(|(v, _)| spot.vertices.contains(v));
+    of_spot.map(|(_, share)| *share).sum()
+}
+
+#[test]
+fn the_split_shares_the_pull_between_the_two_sides_in_a_sloping_direction() {
+    // Pass: over a gap longer than 4 mm that is neither level nor upright, with F the force of the
+    // spring, the spring and the uneven part together pull the held corners by 2 s F and the target
+    // corners by 2 (1 - s) F the other way, at splits s of 1, 0.25 and 0.
+    let x = positions();
+    let mut pull = pull(interior(), 700.0, 0.002, 0.005);
+    let gap = pull.gap(&x);
+    let slope = gap.y.abs() / gap.length();
+    assert!((0.1..0.9).contains(&slope), "the gap {gap} does not slope");
+    let force = 700.0 * (gap - 0.005 * gap.normalize());
+    for split in [1.0, 0.25, 0.0] {
+        pull.split = split;
+        let mut shares = pull.gradient(&x);
+        shares.extend(pull.uneven(&x));
+        let held = spot_share(&shares, &pull.held);
+        let target = spot_share(&shares, &pull.target);
+        let limit = 1e-12 * force.length();
+        assert!(
+            (held - 2.0 * split * force).length() < limit,
+            "split {split}: the held side feels {held} of {force}"
+        );
+        assert!(
+            (target + 2.0 * (1.0 - split) * force).length() < limit,
+            "split {split}: the target side feels {target} of {force}"
         );
     }
 }
 
 #[test]
-fn the_guide_has_the_derivatives_of_its_energy() {
-    let x = positions();
-    for held in held_spots() {
-        let mut pull = pull(held, 0.0, 0.002, 0.0);
-        let direction = dvec3(0.6, 0.0, 0.8);
-        pull.guide = Some(Guide {
-            direction,
-            split: 0.25,
-            start_m: pull.guide_value(&x, 0.25, direction) - 0.01,
-            strength_n_m: 1000.0,
-        });
-        assert_derivatives(
-            &x,
-            |x| pull.energy(x),
-            |x| pull.gradient(x),
-            &pull.hessian(&x),
-            1e-5 * 1000.0,
-            &format!("held {:?}", pull.held.vertices),
-        );
+fn the_uneven_part_of_a_pull_is_gone_at_the_target() {
+    // Pass: with no rest length and a split of 1, the held side's uneven part over its strength
+    // times its distance from the aim is 0 at 1.99 mm, 0.5 at 3 mm and 1 at 4.01 mm.
+    let mut pull = pull(interior(), 700.0, 0.002, 0.0);
+    pull.split = 1.0;
+    for (distance_m, want) in [(0.00199, 0.0), (0.003, 0.5), (0.00401, 1.0)] {
+        let mut x = positions();
+        let shift = distance_m * dvec3(0.6, 0.0, 0.8) - pull.gap(&x);
+        for corner in pull.held.vertices {
+            x[corner as usize] += shift;
+        }
+        let held = spot_share(&pull.uneven(&x), &pull.held).length();
+        let share = held / (700.0 * distance_m);
+        assert!((share - want).abs() < 1e-9, "{share} at {distance_m} m");
     }
 }

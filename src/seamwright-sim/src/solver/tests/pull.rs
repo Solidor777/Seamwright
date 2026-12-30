@@ -172,12 +172,6 @@ fn a_pin_to_a_point_does_not_read_its_split() {
     assert_eq!(run(0.0), run(1.0));
 }
 
-/// The centroid of every vertex of `solver`, millimetres.
-fn centroid(solver: &Solver) -> DVec3 {
-    let all: Vec<DVec3> = solver.positions_mm().iter().flatten().copied().collect();
-    all.iter().copied().sum::<DVec3>() / all.len() as f64
-}
-
 /// A 200 mm square at `height_mm`, facing down when `facing` is 1 and up when it is -1, with its
 /// left middle pinned to its right middle at `strength_n_m` when `strength_n_m` is above zero.
 fn square_pinned_across(
@@ -195,13 +189,11 @@ fn square_pinned_across(
 }
 
 #[test]
-fn a_pin_across_a_square_in_free_fall_moves_its_centroid_only_along_the_gap_it_closes() {
+fn a_pin_across_a_square_in_free_fall_does_not_push_its_centre_of_mass() {
     // Pass: a 200 mm square falls from 5,000 mm for 200 steps with its left middle pinned to its
     // right middle on both sides, at 1,000 N/m in Normal mode and at 100,000 N/m in Fitting mode;
-    // its centroid ends within 10 mm of the centroid of the same square without a pin in the same
-    // mode, in y and z. x is not checked: the gap the pin closes lies along x, and the guide of a
-    // pin between cloths steers along the horizontal part of the starting gap, an outside force by
-    // design, so the centroid may move in x. The pin's spring forces sum to zero over the square.
+    // its centre of mass ends within 0.01 mm of that of the same square without a pin in the same
+    // mode. The pin's split is even, so its forces sum to zero over the square.
     let mesh = mesh();
     let fall = |strength_n_m: f64, settings: SolverSettings| {
         let square = square_pinned_across(&mesh, 5000.0, 1.0, strength_n_m);
@@ -209,7 +201,7 @@ fn a_pin_across_a_square_in_free_fall_moves_its_centroid_only_along_the_gap_it_c
         for _ in 0..200 {
             solver.step();
         }
-        centroid(&solver)
+        mass_centre(&solver)
     };
     for (strength_n_m, settings) in [
         (1000.0, SolverSettings::NORMAL),
@@ -217,8 +209,8 @@ fn a_pin_across_a_square_in_free_fall_moves_its_centroid_only_along_the_gap_it_c
     ] {
         let moved = fall(strength_n_m, settings) - fall(0.0, settings);
         assert!(
-            moved.y.abs() < 10.0 && moved.z.abs() < 10.0,
-            "strength {strength_n_m}: centroid moved {moved:?} mm against the unpinned square"
+            moved.length() < 0.01,
+            "strength {strength_n_m}: the centre of mass moved {moved} mm"
         );
     }
 }
@@ -236,10 +228,10 @@ fn two_squares_lying_on_each_other_and_pinned_together_fall_as_the_free_pair_doe
     // of mass of the two ends within 0.01 mm of where it is without the pin after 60 Normal steps at
     // 1,000 N/m, and within 10 mm after 200 Fitting steps at 100,000 N/m, where the swept check cuts
     // the Newton moves. The pin's spring, the push and the friction all act between the squares, so
-    // their forces sum to zero over the two, though not over either one; the pin's guide is an
-    // outside force, but a level one. In both, the pinned run's clock and the time its last step
-    // missed add up to the steps times the time step within 1e-9 s: a step makes up what the one
-    // before it missed, up to one time step, and no step here misses more.
+    // their forces sum to zero over the two, though not over either one: the pin's split is even.
+    // In both, the pinned run's clock and the time its last step missed add up to the steps times
+    // the time step within 1e-9 s: a step makes up what the one before it missed, up to one time
+    // step, and no step here misses more.
     let mesh = mesh();
     let level = |id: u64, height_mm: f64| {
         let mut square = piece(&mesh, |p| dvec3(p.x, height_mm, -p.y), |_| false);
