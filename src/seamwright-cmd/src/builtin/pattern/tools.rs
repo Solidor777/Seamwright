@@ -369,6 +369,7 @@ impl Tool for PolygonTool {
         let mut accepts = vec![PickKind::Pointer {
             stream: false,
             anchor: last,
+            snap: true,
         }];
         let key = if last.is_some() {
             accepts.push(PickKind::Value { name: pn(LENGTH) });
@@ -572,6 +573,7 @@ impl Tool for ShapeTool {
             accepts: vec![PickKind::Pointer {
                 stream: false,
                 anchor: None,
+                snap: true,
             }],
         }
     }
@@ -644,6 +646,7 @@ impl Tool for FreehandTool {
             accepts: vec![PickKind::Pointer {
                 stream: true,
                 anchor: None,
+                snap: true,
             }],
         }
     }
@@ -688,6 +691,7 @@ impl Tool for PasteHereTool {
             accepts: vec![PickKind::Pointer {
                 stream: false,
                 anchor: None,
+                snap: true,
             }],
         }
     }
@@ -803,6 +807,7 @@ impl Tool for RoundCornerTool {
                     PickKind::Pointer {
                         stream: false,
                         anchor: Some(at),
+                        snap: true,
                     },
                     PickKind::Value { name: pn(LENGTH) },
                 ],

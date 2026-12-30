@@ -785,7 +785,8 @@ impl CanvasView {
 
     /// The snap that the pointer shows: for a running drag, the candidate for its grabbed point;
     /// for a running tool that takes a pointer pick, the candidate for the pointer at `cursor`
-    /// (millimetres) after the Shift constraint. `None` when neither runs.
+    /// (millimetres) after the Shift constraint. `None` when neither runs, or when the tool's pick
+    /// asks for no snapping.
     fn snap_feedback(
         &self,
         ui: &Ui,
@@ -801,7 +802,10 @@ impl CanvasView {
             let outcome = snapper.snap(grabbed, exclude);
             return Some(Feedback { outcome, source });
         }
-        let (_, anchor) = cx.session().tool_prompt().as_ref().and_then(pointer_pick)?;
+        let (_, anchor, snaps) = cx.session().tool_prompt().as_ref().and_then(pointer_pick)?;
+        if !snaps {
+            return None;
+        }
         let shift = ui.input(|state| state.modifiers.shift);
         let raw = constrain(anchor, shift, cursor?);
         let outcome = snapper.snap(raw, &BTreeSet::new());
@@ -853,7 +857,7 @@ impl CanvasView {
             .tool_prompt()
             .as_ref()
             .and_then(pointer_pick)
-            .and_then(|(_, anchor)| anchor);
+            .and_then(|(_, anchor, _)| anchor);
         let shift = ui.input(|state| state.modifiers.shift);
         let tool_snap = feedback.filter(|feedback| feedback.source == Source::Cursor);
         let keys = ui.input(|state| state.modifiers);

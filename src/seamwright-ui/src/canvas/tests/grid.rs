@@ -6,7 +6,7 @@ use glam::dvec2;
 use crate::fixtures::{Shell, pattern_geometry, shell_rect, undo_len};
 
 /// The grid's buttons in the order they are registered.
-const GRID_LABELS: [&str; 17] = [
+const GRID_LABELS: [&str; 18] = [
     "Select Pieces",
     "Edit Points",
     "Polygon Piece",
@@ -18,6 +18,7 @@ const GRID_LABELS: [&str; 17] = [
     "Internal Ellipse",
     "Perpendicular Line",
     "Round Corner",
+    "Sew",
     "New Circle Piece…",
     "New Spiral Piece…",
     "Add Point…",
@@ -26,8 +27,8 @@ const GRID_LABELS: [&str; 17] = [
     "Add Point at Intersection…",
 ];
 
-/// The grid holds the two pick modes, the nine tools, the circle and spiral pieces, then the four
-/// point commands, filled row by row in two columns.
+/// The grid holds the two pick modes, the nine drafting tools, the sewing slot, the circle and
+/// spiral pieces, then the four point commands, filled row by row in two columns.
 #[test]
 fn the_grid_holds_the_modes_tools_and_commands_in_order() {
     let shell = Shell::start();

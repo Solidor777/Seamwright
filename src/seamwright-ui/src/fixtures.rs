@@ -247,6 +247,7 @@ impl Tool for TraceTool {
                 PickKind::Pointer {
                     stream: false,
                     anchor: self.points.last().copied(),
+                    snap: true,
                 },
                 PickKind::Back,
                 PickKind::Confirm,

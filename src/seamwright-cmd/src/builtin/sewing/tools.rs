@@ -204,6 +204,8 @@ impl Tool for SewTool {
         let mut accepts = vec![PickKind::Pointer {
             stream: false,
             anchor: None,
+            // A position snapped to a corner lies on two edges, so it cannot tell them apart.
+            snap: false,
         }];
         let text = if self.first.is_some() {
             accepts.push(PickKind::Back);
@@ -350,6 +352,7 @@ impl Tool for FreeSewTool {
         let mut accepts = vec![PickKind::Pointer {
             stream: false,
             anchor: None,
+            snap: true,
         }];
         let text = match (self.first.is_some(), self.start.is_some()) {
             (false, false) => PROMPT_FIRST_START,

@@ -2,12 +2,94 @@
 //! Tests of drawing on the canvas: the tool gestures and the Shift constraint.
 
 use egui::Modifiers;
-use glam::dvec2;
+use glam::{DVec2, dvec2};
 
-use super::assert_close;
+use super::{assert_close, assert_point_close};
+use seamwright_cmd::builtin::{TOOL_FREE_SEW, TOOL_SEW};
 use seamwright_doc::Value;
+use seamwright_doc::pattern::SideGeom;
+use seamwright_doc::sewing::{SeamView, SewingKinds};
 
 use crate::fixtures::{Shell, pattern_geometry, undo_len};
+
+/// Two rectangles 100 x 50 mm, with their lower left corners at (-150, 0) and (50, 0).
+fn two_rectangles(shell: &mut Shell) {
+    for x in [-150.0, 50.0] {
+        let params = [
+            ("corner", Value::Point(dvec2(x, 0.0))),
+            ("width", Value::mm(100.0)),
+            ("height", Value::mm(50.0)),
+        ];
+        shell.run_pattern("pattern.create_rectangle", &params);
+    }
+}
+
+/// Where each side of the active document's one seam starts and ends, in pattern millimetres.
+fn seam_ends(shell: &Shell) -> [[DVec2; 2]; 2] {
+    let open = shell.app().session().active_document().unwrap();
+    let kind = SewingKinds::new().seam;
+    let object = open.editor().document().objects_of_kind(&kind).next();
+    let seam = SeamView::read(object.expect("there is a seam")).unwrap();
+    let geometry = pattern_geometry(shell);
+    seam.sides.map(|side| {
+        let side = SideGeom::read(&geometry, &side).unwrap();
+        [side.at(0.0).point, side.at(1.0).point]
+    })
+}
+
+/// Asserts that the seam's two sides start and end at the points `ends`.
+fn assert_seam(shell: &Shell, ends: [[DVec2; 2]; 2]) {
+    for (side, wanted) in seam_ends(shell).into_iter().zip(ends) {
+        for (point, wanted) in side.into_iter().zip(wanted) {
+            assert_point_close(point, wanted, 0.01);
+        }
+    }
+}
+
+/// Sew takes the edge under the pointer 1 mm below a corner, not the edge that starts at the
+/// corner, lights it before the click, and starts each side at that corner.
+#[test]
+fn sew_clicks_next_to_a_corner_take_the_edge_under_the_pointer() {
+    let mut shell = Shell::start();
+    two_rectangles(&mut shell);
+    shell.start_tool(TOOL_SEW);
+    shell.canvas_hover(dvec2(-50.0, 49.0));
+    let lit = shell.app().canvas_status().unwrap().preview_lines;
+    assert!(
+        lit[0].0.iter().all(|point| (point.x + 50.0).abs() < 1e-6),
+        "the preview lights {:?}",
+        lit[0].0
+    );
+    shell.canvas_click(dvec2(-50.0, 49.0));
+    shell.canvas_click(dvec2(50.0, 49.0));
+    assert_seam(
+        &shell,
+        [
+            [dvec2(-50.0, 50.0), dvec2(-50.0, 0.0)],
+            [dvec2(50.0, 50.0), dvec2(50.0, 0.0)],
+        ],
+    );
+}
+
+/// A Free Sew click next to a corner starts the stretch at the corner, and the next click gives
+/// the direction: along the top edge, though the first click was on a side edge.
+#[test]
+fn free_sew_clicks_next_to_a_corner_start_the_stretches_there() {
+    let mut shell = Shell::start();
+    two_rectangles(&mut shell);
+    shell.start_tool(TOOL_FREE_SEW);
+    shell.canvas_click(dvec2(-50.0, 49.0));
+    shell.canvas_click(dvec2(-80.0, 50.0));
+    shell.canvas_click(dvec2(50.0, 49.0));
+    shell.canvas_click(dvec2(80.0, 50.0));
+    assert_seam(
+        &shell,
+        [
+            [dvec2(-50.0, 50.0), dvec2(-80.0, 50.0)],
+            [dvec2(50.0, 50.0), dvec2(80.0, 50.0)],
+        ],
+    );
+}
 
 /// A drag with the rectangle tool makes one piece in one undo step.
 #[test]
