@@ -17,8 +17,9 @@ mod tests;
 ///
 /// A `sim.pin` pulls the point of its piece's cloth at its anchor toward its place with a
 /// spring of the pin's one strength. For a pin to another piece or spot of cloth the same spring
-/// pulls the target triangle back, so both sides feel the same pull. Two pins on one point both
-/// pull. A pin whose piece or target piece has no cloth in `cloths` is left out.
+/// pulls the target triangle back with an equal and opposite force, and a split other than one half
+/// adds to that: once the held point is more than 2 mm from its aim (in full from 4 mm) it moves
+/// pull from one side to the other, up to a limit. Two pins on one point both pull. A pin whose piece or target piece has no cloth in `cloths` is left out.
 ///
 /// # Examples
 ///

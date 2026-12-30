@@ -602,7 +602,7 @@ impl ModifierKey {
 }
 
 /// The simulation page: the check box that carries a run on after a 2D edit, and the list of
-/// cloth solvers.
+/// cloth solvers, with its tooltip.
 fn simulation(
     ui: &mut egui::Ui,
     strings: &Strings,
@@ -622,7 +622,7 @@ fn simulation(
         let label = strings.cloth_solver_label(def).to_owned();
         (SolverChoice::Solver(def.id.clone()), label)
     }));
-    ui.horizontal(|ui| {
+    let row = ui.horizontal(|ui| {
         let name = strings.text(Text::PrefsClothSolver);
         ui.label(name);
         let current = preferences.cloth_solver.clone();
@@ -630,6 +630,8 @@ fn simulation(
             answer.changes.push(PrefsChange::ClothSolver(choice));
         }
     });
+    row.response
+        .on_hover_text(strings.text(Text::PrefsClothSolverTooltip));
 }
 
 /// The remote-control page: the two choices, the reason the last start failed, the full address

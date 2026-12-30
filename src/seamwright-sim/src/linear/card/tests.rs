@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the conjugate gradient solve on a graphics card, over chains of vertices.
 
+use std::fmt::{Debug, Write};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
+use tracing::field::{Field, Visit};
+use tracing::span::{Attributes, Id, Record};
+use tracing::{Event, Metadata, Subscriber};
+
+use super::card_failed;
 use super::device::{CardDevice, CardError, InnerEnd, InnerSolve, block_on};
 
 /// Held while a test opens or releases a device: two openings or releases that overlap can fault
@@ -174,6 +180,49 @@ fn solves_on_one_device_from_several_threads_all_read_their_answer() {
             });
         }
     });
+}
+
+/// A subscriber that keeps the fields of every event it is given.
+#[derive(Clone, Default)]
+struct Events(Arc<Mutex<String>>);
+
+impl Visit for Events {
+    fn record_debug(&mut self, field: &Field, value: &dyn Debug) {
+        let mut text = self.0.lock().unwrap();
+        writeln!(text, "{}={value:?}", field.name()).unwrap();
+    }
+}
+
+impl Subscriber for Events {
+    fn enabled(&self, _: &Metadata<'_>) -> bool {
+        true
+    }
+
+    fn new_span(&self, _: &Attributes<'_>) -> Id {
+        Id::from_u64(1)
+    }
+
+    fn record(&self, _: &Id, _: &Record<'_>) {}
+
+    fn record_follows_from(&self, _: &Id, _: &Id) {}
+
+    fn event(&self, event: &Event<'_>) {
+        event.record(&mut self.clone());
+    }
+
+    fn enter(&self, _: &Id) {}
+
+    fn exit(&self, _: &Id) {}
+}
+
+#[test]
+fn a_card_failure_logs_the_drivers_text() {
+    let events = Events::default();
+    tracing::subscriber::with_default(events.clone(), || {
+        card_failed("synthetic driver text".to_owned());
+    });
+    let logged = events.0.lock().unwrap();
+    assert!(logged.contains("synthetic driver text"), "{logged}");
 }
 
 #[test]

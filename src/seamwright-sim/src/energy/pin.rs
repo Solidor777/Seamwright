@@ -318,12 +318,7 @@ impl ClothPull {
         let triangle = self.triangle(x);
         let gap = self.gap(x);
         let [e1, e2] = triangle.edges;
-        let project = DMat3::IDENTITY
-            - DMat3::from_cols(
-                triangle.normal * triangle.normal.x,
-                triangle.normal * triangle.normal.y,
-                triangle.normal * triangle.normal.z,
-            );
+        let project = DMat3::IDENTITY - outer(triangle.normal);
         let turn = if triangle.area2 > 0.0 {
             self.offset_m() / triangle.area2
         } else {

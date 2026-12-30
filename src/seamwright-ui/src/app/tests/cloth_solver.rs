@@ -30,7 +30,10 @@ const CARD_TEXT: &str = "Cloth solver: Graphics card";
 const NO_CARD_TEXT: &str = "No graphics card was found. The simulation goes on with: Processor.";
 
 /// The status text of the fallback of [`Failing`].
-const FALLBACK_TEXT: &str = "test.card_failed The simulation goes on with: Processor.";
+const FALLBACK_TEXT: &str = "The graphics card failed. The simulation goes on with: Processor.";
+
+/// The driver's text in the fallback of [`Failing`].
+const DRIVER_TEXT: &str = "synthetic driver text";
 
 /// The longest a set-up wait for the worker lasts, in seconds of wall time.
 const WAIT_BOUND_S: u64 = 60;
@@ -78,8 +81,10 @@ impl ClothSolver for Failing {
     }
 
     fn fallback(&self) -> Option<Message> {
-        let key = QualifiedName::parse("test.card_failed").unwrap();
-        (self.steps >= 3).then(|| Message::new(key))
+        let key = QualifiedName::parse("sim.graphics_card_failed").unwrap();
+        let detail = ParamName::new("detail").unwrap();
+        let text = Value::Text(DRIVER_TEXT.to_owned());
+        (self.steps >= 3).then(|| Message::new(key).with_arg(detail, text))
     }
 }
 
@@ -177,6 +182,12 @@ fn a_fallback_is_said_once_with_its_reason() {
         shell.has(FALLBACK_TEXT)
     });
     assert!(shell.has(PROCESSOR_TEXT));
+    assert_eq!(shell.texts_drawn(DRIVER_TEXT), 0);
+    let line = shell.text_rects_of(FALLBACK_TEXT)[0].center();
+    shell.hover(line);
+    wait_until(&mut shell, "the tooltip with the driver's text", |shell| {
+        shell.texts_drawn(DRIVER_TEXT) == 1
+    });
 
     let mut unsaved = ParamValues::new();
     unsaved.insert(

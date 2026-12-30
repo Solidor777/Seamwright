@@ -8,8 +8,8 @@ use seamwright_doc::ObjectId;
 use seamwright_doc::cloth::DEFAULT_PIN_STRENGTH_N_M;
 
 use super::{
-    assert_clean_step, cube_on_the_ground, level_piece, nearest_vertex, piece, rectangle,
-    scene_solver, steps_to_settle, vertex_pin,
+    assert_clean_step, cube_on_the_ground, level_piece, mass_centre_mm, nearest_vertex, piece,
+    rectangle, scene_solver, steps_to_settle, vertex_pin,
 };
 use crate::place::{cloth_point, locate};
 use crate::settings::SolverSettings;
@@ -211,12 +211,6 @@ fn a_pair_on_the_floor_closes_its_pins_flat_and_comes_to_rest_at_uneven_splits()
         assert!(solver.is_settled(), "split {split}: not settled");
         assert_closed_flat(&solver.positions_mm(), 6.0);
     }
-}
-
-/// The centre of mass of every vertex of `solver`, millimetres.
-fn mass_centre_mm(solver: &Solver) -> DVec3 {
-    let moments = solver.x.iter().zip(&solver.mass).map(|(x, m)| *x * *m);
-    moments.sum::<DVec3>() / solver.mass.iter().sum::<f64>() * 1000.0
 }
 
 #[test]

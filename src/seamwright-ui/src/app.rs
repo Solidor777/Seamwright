@@ -424,6 +424,9 @@ pub struct ShellApp {
     dock: Dock,
     /// The last thing the shell reported, shown in the status bar.
     status: Option<String>,
+    /// A status line that has more to say, and what its tooltip says while that line is the one
+    /// shown.
+    status_detail: Option<(String, String)>,
     /// Which session clipboard change the system clipboard holds.
     clipboard: SystemClipboard,
     /// Whether the action now starting was started by a shortcut.
@@ -658,6 +661,7 @@ impl ShellApp {
             toggles,
             dock,
             status,
+            status_detail: None,
             close: false,
             file_dialogs: config.file_dialogs,
             prompt: None,
@@ -799,7 +803,8 @@ impl ShellApp {
     }
 
     /// Puts the reason of the active document's run into the status bar when its solver has
-    /// fallen back to the processor's; the run control gives each reason once.
+    /// fallen back to the processor's; the run control gives each reason once. A `detail` argument
+    /// of the reason is the line's tooltip.
     fn report_fallback(&mut self) {
         let Some(active) = self.session.active() else {
             return;
@@ -808,6 +813,9 @@ impl ShellApp {
             return;
         };
         let units = &self.preferences.units;
+        let detail = ParamName::new("detail").expect("detail is a parameter name");
+        let detail = reason.args().get(&detail);
+        let detail = detail.map(|value| self.strings.argument(value, units));
         let reason = self
             .strings
             .message(self.session.registry(), &reason, units);
@@ -815,7 +823,9 @@ impl ShellApp {
             .expect("the processor solver's id is a qualified name");
         let solver = self.solver_name(&processor);
         let args = [("reason", reason.as_str()), ("solver", solver.as_str())];
-        self.status = Some(self.strings.format(Text::StatusClothSolverFallback, &args));
+        let line = self.strings.format(Text::StatusClothSolverFallback, &args);
+        self.status_detail = detail.map(|detail| (line.clone(), detail));
+        self.status = Some(line);
     }
 
     /// The name of the cloth solver `id`, or the id itself when no solver has it.
@@ -1172,7 +1182,11 @@ impl ShellApp {
             tools.show(ui, |ui| self.tool_bar.show_options(ui, env, effects));
         }
         let solver_text = self.solver_status();
-        let message = self.status.as_deref();
+        let message = self.status.as_deref().map(|line| {
+            let detail = self.status_detail.as_ref();
+            let detail = detail.filter(|(of, _)| of == line);
+            (line, detail.map(|(_, detail)| detail.as_str()))
+        });
         let canvas_text = status_text(env.strings, env.units, &self.canvas);
         let remote_text = Self::remote_status(self.remote.as_ref(), env.strings, ui.ctx());
         let hidden_handles = self.view3d.hidden_handles(ui.ctx().cumulative_pass_nr());

@@ -311,6 +311,22 @@ fn the_cloth_solver_list_holds_automatic_and_the_registered_solvers() {
     assert_eq!(start().app().sim().solver_choice(), processor);
 }
 
+/// The solver list says in its tooltip what Automatic does and when a change counts.
+#[test]
+fn the_cloth_solver_list_has_a_tooltip() {
+    let tooltip = "Automatic uses a separate graphics card for large garments. \
+                   A change counts from the next time you start Simulate.";
+    let mut shell = Shell::start();
+    open_page(&mut shell, "Simulation");
+    assert_eq!(shell.texts_drawn(tooltip), 0);
+    let list = shell.rect_of("Cloth solver").center();
+    shell.hover(list);
+    for _ in 0..8 {
+        shell.step();
+    }
+    assert_eq!(shell.texts_drawn(tooltip), 1);
+}
+
 /// A preferences file that could not be read is not written after changes.
 #[test]
 fn an_unwritable_preferences_file_is_left_alone_after_changes() {

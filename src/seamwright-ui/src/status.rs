@@ -47,7 +47,8 @@ pub(crate) fn document_text(strings: &Strings, session: &Session) -> Option<Stri
 }
 
 /// Draws the status bar into `ui`: the running tool's prompt, then `message`, or the ready text
-/// when there is neither, and the text of the active document at the right edge.
+/// when there is neither, and the text of the active document at the right edge. A message comes
+/// with the text of its tooltip, if it has one.
 ///
 /// `canvas` is the text about the canvas, shown left of the document text when there is one,
 /// `view3d` is the text that says why the 3D view shows no handles, shown left of that,
@@ -58,15 +59,18 @@ pub(crate) fn show(
     ui: &mut egui::Ui,
     strings: &Strings,
     session: &Session,
-    message: Option<&str>,
+    message: Option<(&str, Option<&str>)>,
     (canvas, view3d, remote, solver): (Option<&str>, Option<&str>, Option<&str>, Option<&str>),
     tool_prompt: impl FnOnce(&mut egui::Ui) -> bool,
 ) {
     ui.horizontal(|ui| {
         let tool_runs = tool_prompt(ui);
         match message {
-            Some(message) => {
-                ui.label(message);
+            Some((message, detail)) => {
+                let label = ui.label(message);
+                if let Some(detail) = detail {
+                    label.on_hover_text(detail);
+                }
             }
             None if !tool_runs => {
                 ui.label(strings.text(Text::StatusReady));

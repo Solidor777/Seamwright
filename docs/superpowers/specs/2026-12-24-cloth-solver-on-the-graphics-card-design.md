@@ -14,7 +14,7 @@ Fine-detail drape (part 3), shapes that move during a run (animation milestone),
 
 ## What the readings say
 - The card's 32-bit numbers do not reach Fitting's tolerance alone. With the residual and the whole-piece correction in 64-bit on the processor between inner solves they do, on Vulkan and DX12, with no 64-bit support on the card.
-- Whole steps of the built solver, measured on one fast discrete card (Vulkan): the card turns faster than the processor at 2,198 (500 mm square over a cube) and 1,165 points (stack of five) in Normal, 1,937 and 894 in Fitting, and 2,110 and 957 in Animation. Automatic takes the card from 2,500, 2,000 and 2,500 points.
+- Whole steps of the built solver, measured on one fast discrete card (Vulkan): the card turns faster than the processor at 1,653 points (500 mm square over a cube) in Normal, about 1,780 in Fitting and about 1,790 in Animation. The stack of five turns at 722 in Fitting and 773 in Animation; in Normal the card was faster at every size read, the smallest being 715. Automatic takes the card from 2,000 points in every mode.
 - The solve alone can make a whole step at most 1.65 / 3.6 times faster (Normal / Fitting) at 650 points, 2.8 / 8.9 at 5,900 and 4.4 / 12 at 24,500. Normal needs contact on the card as well to go further.
 - The simple preconditioner that suits a card (block Jacobi) loses a very stiff pin in Normal at the tolerance 5e-3. At 1e-4 it holds in 64-bit; refined 32-bit held 4 of 5 heights.
 
@@ -44,14 +44,13 @@ ARCHITECTURE.md section 2 rule 1 says every solver registers through the same pu
 
 ## Choosing the solver
 - Preference "Cloth solver": Automatic (default), then the registered solvers: Processor, Graphics card.
-- Automatic uses the card for a scene of at least the measured size for its mode on a discrete card, else the processor. The choice is made when a run starts and does not change during it, except for the fallback.
+- Automatic uses the card for a scene of at least 2,000 cloth vertices on a discrete card, else the processor. The choice is made when a run starts and does not change during it, except for the fallback.
 - While Simulate is on, the status bar names the solver in use. A fallback is said there once, with the reason.
 - The preference's list is a named control, so tests and remote programs set it with simulated clicks.
 
 ## Many pins
-A pin adds blocks to the matrix and entries to the right-hand side like any other term, so the card needs nothing of its own for pins, and this design holds whichever way pins close and however their two strengths are combined.
-- Two 300 mm squares joined by 30 pins that all pull at once do not converge within the 40 Newton iterations of a step on the processor. A faster linear solve does not change that; it is a matter of the pin model.
-- The scene of 30 pins is measured, not compared by shape: a step takes 864 to 923 ms with the card and 390 to 395 ms with the processor.
+A pin has one strength and a split, and adds blocks to the matrix and entries to the right-hand side like any other term. The card's one rule of its own for pins: where a pin joins two cloths it solves to 1e-5 at most, else to the request's own tolerance.
+- Two falling 300 mm squares joined by 30 pins take 1.9 Newton iterations a step in Normal on the processor, and no step reaches the limit of 40. A step takes 10.3 to 11.3 ms, against 6.6 to 7.0 ms with no pins.
 
 ## Risks to tell the owner
 - The plan asks for a 4.2 ms Normal step on 637 points. The card does not help at that size: the processor's own step has to get faster, mostly in contact and assembly.

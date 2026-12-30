@@ -407,6 +407,8 @@ define_texts! {
     PrefsClothSolver => "prefs.cloth_solver",
     /// The entry of the cloth solver list that leaves the pick to the program.
     PrefsClothSolverAutomatic => "prefs.cloth_solver_automatic",
+    /// The tooltip of the list of cloth solvers.
+    PrefsClothSolverTooltip => "prefs.cloth_solver_tooltip",
     /// The status bar's naming of the solver a run steps with. Placeholder: `solver`.
     StatusClothSolver => "status.cloth_solver",
     /// The status bar's report that a run went on with another solver. Placeholders: `reason`,

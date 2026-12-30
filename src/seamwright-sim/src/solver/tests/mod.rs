@@ -35,6 +35,12 @@ use crate::mesh::{PieceMesh, PieceRings, mesh_rings};
 use crate::place::locate;
 use crate::settings::SolverSettings;
 
+/// The centre of mass of every vertex of `solver`, millimetres.
+pub(super) fn mass_centre_mm(solver: &Solver) -> DVec3 {
+    let moments = solver.x.iter().zip(&solver.mass).map(|(x, m)| *x * *m);
+    moments.sum::<DVec3>() / solver.mass.iter().sum::<f64>() * 1000.0
+}
+
 /// The index of the vertex of `mesh` nearest the pattern point `at`; the lower index wins a tie.
 pub(super) fn nearest_vertex(mesh: &PieceMesh, at: DVec2) -> u32 {
     let distance = |v: &u32| mesh.vertices[*v as usize].distance_squared(at);

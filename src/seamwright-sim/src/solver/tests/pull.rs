@@ -7,7 +7,8 @@ use seamwright_doc::ObjectId;
 use seamwright_doc::cloth::DEFAULT_PIN_STRENGTH_N_M;
 
 use super::{
-    assert_clean_step, level_piece, nearest_vertex, piece, rectangle, steps_to_settle, vertex_pin,
+    assert_clean_step, level_piece, mass_centre_mm, nearest_vertex, piece, rectangle,
+    steps_to_settle, vertex_pin,
 };
 use crate::fabric::COTTON;
 use crate::mesh::PieceMesh;
@@ -201,7 +202,7 @@ fn a_pin_across_a_square_in_free_fall_does_not_push_its_centre_of_mass() {
         for _ in 0..200 {
             solver.step();
         }
-        mass_centre(&solver)
+        mass_centre_mm(&solver)
     };
     for (strength_n_m, settings) in [
         (1000.0, SolverSettings::NORMAL),
@@ -213,12 +214,6 @@ fn a_pin_across_a_square_in_free_fall_does_not_push_its_centre_of_mass() {
             "strength {strength_n_m}: the centre of mass moved {moved} mm"
         );
     }
-}
-
-/// The centre of mass of every vertex of `solver`, millimetres.
-fn mass_centre(solver: &Solver) -> DVec3 {
-    let moments = solver.x.iter().zip(&solver.mass).map(|(x, m)| *x * *m);
-    moments.sum::<DVec3>() / solver.mass.iter().sum::<f64>() * 1000.0
 }
 
 #[test]
@@ -260,7 +255,7 @@ fn two_squares_lying_on_each_other_and_pinned_together_fall_as_the_free_pair_doe
             unmade_s.abs() < 1e-9,
             "strength {strength_n_m}: {unmade_s} s were missed and not made up"
         );
-        let moved = mass_centre(&pinned) - mass_centre(&fall(vec![], settings, steps));
+        let moved = mass_centre_mm(&pinned) - mass_centre_mm(&fall(vec![], settings, steps));
         assert!(
             moved.y.abs() < limit_mm,
             "strength {strength_n_m}: the centre of mass moved {moved} mm"
@@ -269,13 +264,9 @@ fn two_squares_lying_on_each_other_and_pinned_together_fall_as_the_free_pair_doe
 }
 
 /// Drops the square pinned across, flat from 10 mm, in `settings` facing `facing`, and asserts that
-/// no vertex goes below `first_floor_mm` (millimetres) after the first step or below the floor
-/// after any later step, and that it settles.
-fn assert_dropped_square_stays_above_the_floor(
-    settings: SolverSettings,
-    facing: f64,
-    first_floor_mm: f64,
-) {
+/// no vertex goes below -2 mm after the first step (one that pulls hard may dip under the floor by
+/// less than the thickness) or below the floor after any later step, and that it settles.
+fn assert_dropped_square_stays_above_the_floor(settings: SolverSettings, facing: f64) {
     let mesh = mesh();
     let square = square_pinned_across(&mesh, 10.0, facing, DEFAULT_PIN_STRENGTH_N_M);
     let mut solver = solver_with(vec![square], settings);
@@ -287,7 +278,7 @@ fn assert_dropped_square_stays_above_the_floor(
     });
     let first = first.expect("the drop takes a first step");
     assert!(
-        first >= first_floor_mm,
+        first >= -2.0,
         "facing {facing}: the lowest vertex reached {first} mm after the first step"
     );
     assert!(
@@ -307,17 +298,16 @@ fn a_pin_across_a_square_dropped_flat_keeps_it_above_the_floor_in_normal_mode() 
     // pulls hard may dip under the floor by less than the 2 mm thickness, even when it converges)
     // or below 0 mm after a later one, and settles within 9,600 steps.
     for facing in [1.0, -1.0] {
-        assert_dropped_square_stays_above_the_floor(SolverSettings::NORMAL, facing, -2.0);
+        assert_dropped_square_stays_above_the_floor(SolverSettings::NORMAL, facing);
     }
 }
 
 #[test]
 fn a_pin_across_a_square_dropped_flat_keeps_it_above_the_floor_in_fitting_mode() {
-    // Pass: as in Normal mode, in Fitting mode, except that the lowest vertex may reach -2 mm after
-    // the first step: a first step that pulls hard may dip under the floor by less than the 2 mm
-    // thickness (measured -1.672 mm).
+    // Pass: as in Normal mode, in Fitting mode (the lowest vertex after the first step is measured
+    // at -1.672 mm).
     for facing in [1.0, -1.0] {
-        assert_dropped_square_stays_above_the_floor(SolverSettings::FITTING, facing, -2.0);
+        assert_dropped_square_stays_above_the_floor(SolverSettings::FITTING, facing);
     }
 }
 

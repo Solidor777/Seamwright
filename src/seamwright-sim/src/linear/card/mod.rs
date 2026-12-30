@@ -27,8 +27,9 @@ pub(crate) const MSG_NO_CARD: &str = "sim.no_graphics_card";
 /// The message key for a graphics card that failed; its argument `detail` is the device's text.
 pub(crate) const MSG_CARD_FAILED: &str = "sim.graphics_card_failed";
 
-/// The message of a card that failed with the device's text `detail`.
+/// The message of a card that failed with the device's text `detail`, which is also logged.
 fn card_failed(detail: String) -> Message {
+    tracing::warn!(%detail, "the graphics card failed");
     let name = ParamName::new("detail").expect("detail is a parameter name");
     Message::new(qn(MSG_CARD_FAILED)).with_arg(name, Value::Text(detail))
 }

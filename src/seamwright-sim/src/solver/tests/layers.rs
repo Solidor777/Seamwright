@@ -197,6 +197,31 @@ fn a_step_pressing_cloth_through_cloth_runs_on_while_its_moves_are_cut_short() {
     }
 }
 
+#[test]
+fn a_grab_far_outside_the_scene_keeps_positions_finite() {
+    // Pass: a 100 mm piece 3 mm above a 300 mm piece, its first vertex grabbed toward a point
+    // 100 m to the side of the scene and 100 m up, has only finite positions after each of 60
+    // Normal steps.
+    let lower = level_piece(300.0, 10.0, 0.0, 0.0, false);
+    let mut upper = level_piece(100.0, 13.0, 0.0, 0.0, false);
+    upper.piece = ObjectId::from_raw(2).unwrap();
+    let mut solver = scene_solver(vec![lower, upper], vec![], SolverSettings::NORMAL);
+    solver.set_grab(Some(Grab {
+        piece: 1,
+        vertex: 0,
+        target: dvec3(100_000.0, 100_000.0, 0.0),
+    }));
+    for step in 0..60 {
+        solver.step();
+        let finite = solver
+            .positions_mm()
+            .iter()
+            .flatten()
+            .all(|p| p.is_finite());
+        assert!(finite, "a position is not finite after step {step}");
+    }
+}
+
 /// The vertices of each pair the search finds at the solver's positions, with the barrier
 /// stiffness the assembly works out for it at those positions (newtons per metre), in the
 /// search's order.

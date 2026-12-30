@@ -279,7 +279,7 @@ pub(crate) fn register_document(registrar: &mut Registrar<'_>) -> Result<(), Reg
     ))?;
     registrar.message(MessageDef::new(
         qn(MSG_CARD_FAILED),
-        "The graphics card failed: {detail}.",
+        "The graphics card failed.",
     ))
 }
 
