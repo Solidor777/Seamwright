@@ -1198,7 +1198,7 @@ impl Shell {
 
     /// Sends `request` through the control layer, runs frames until it is answered and returns the
     /// answer. Fails the test with the refusal's text when the call is refused.
-    fn control(&mut self, request: ControlRequest) -> ControlAnswer {
+    pub(crate) fn control(&mut self, request: ControlRequest) -> ControlAnswer {
         let slot: Arc<Mutex<Option<ControlReply>>> = Arc::default();
         let put = Arc::clone(&slot);
         self.app().control().send(request, move |reply| {
