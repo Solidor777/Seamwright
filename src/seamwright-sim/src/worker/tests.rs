@@ -8,7 +8,7 @@ use glam::{DVec2, DVec3, dvec2, dvec3};
 use seamwright_doc::cloth::DEFAULT_PIN_STRENGTH_N_M;
 use seamwright_doc::{Message, ObjectId, QualifiedName};
 
-use super::{Snapshot, Worker};
+use super::{Snapshot, Source, Worker, snapshot_of};
 use crate::cloth_solver::{
     ClothSolver, ClothSolverDef, ClothSolverRegistry, MachineTest, PickedSolver, SOLVER_PROCESSOR,
     SolverChoice,
@@ -184,16 +184,22 @@ fn wait_for(worker: &Worker, done: impl Fn(&Snapshot) -> bool) -> std::sync::Arc
 fn the_first_snapshot_holds_the_start_positions() {
     let (scene, _) = square(|_| true);
     let start = scene.pieces[0].positions.clone();
-    let worker = Worker::start(scene, SolverSettings::NORMAL, processor());
-    let snapshot = worker.snapshot();
+    let picked = processor();
+    let source = Source {
+        ids: vec![scene.pieces[0].piece],
+        picked: picked.def.id.clone(),
+        fallback: picked.fallback,
+    };
+    // Built as a worker builds it, with no thread that could take a step before the reading.
+    let solver = (picked.def.start)(scene, SolverSettings::NORMAL);
+    let snapshot = snapshot_of(&*solver, &source, 0);
     assert_eq!(snapshot.pieces.len(), 1);
     assert_eq!(snapshot.pieces[0].0, ObjectId::from_raw(1).unwrap());
-    // Every vertex is pinned, so the positions are the start positions at any step.
     for (got, want) in snapshot.pieces[0].1.iter().zip(&start) {
         assert!(got.distance(*want) < 1e-9, "{got} against {want}");
     }
-    // Simulated time is a running sum of steps, so it matches the product to rounding only.
-    assert!((snapshot.time_s - snapshot.steps as f64 * TIME_STEP_S).abs() < 1e-9);
+    assert_eq!(snapshot.steps, 0);
+    assert_eq!(snapshot.time_s, 0.0);
 }
 
 #[test]
