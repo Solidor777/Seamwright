@@ -6,22 +6,17 @@
 
 - Design source: `docs/design/ARCHITECTURE.md`.
 - Feature source: `docs/research/commercial-capabilities/manual-inventory.md`. Each milestone names the inventory areas it covers.
-- Order of work: 3.5 and 3.6 (sewing), then Milestone 9, then 3.7 onwards.
+- Order of work: 3.6 (the sewn tube follows a 2D edit), then Milestone 9, then 3.7 onwards.
 - Every milestone ends with a runnable program, passing gates on all three operating systems, and an entry appended to the work log.
 
 ## Milestone 3: First drape
 
 - Build in parts; design and plan each part when the part before it ends.
 
-### 3.5 Two pieces sewn
-
-- Add sewing relations: segment to segment and free spans, direction reversal, length mismatch check, seam springs.
-- Exit: two squares sewn at one edge hang over a cube.
-
 ### 3.6 Skirt on a cone
 
 - Keep the 3D mesh in step with 2D edits, carrying the draped shape onto the rebuilt mesh.
-- Exit: two rectangles sewn at the sides drape as a tube skirt on a cone and follow a 2D edit.
+- Exit: a tube skirt of two rectangles sewn at the sides, draped on a cone, follows a 2D edit.
 
 ### 3.7 Mesh import
 

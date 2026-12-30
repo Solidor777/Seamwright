@@ -21,7 +21,7 @@ Posted by `CanvasMod` as requests (see `references/canvas.md`). Only the nudges 
 - **View:** `canvas.zoom_in`, `zoom_out`, `zoom_fit`, `zoom_actual`, `zoom_to`. Framing the selection is the shared command `view.focus` (key F; `seamwright-ui/src/view_mod.rs`), not a `canvas.*` command.
 - **Modes:** `canvas.mode_pieces`, `mode_points`, `mode_curvature`, `mode_measure`, `mode_walk`; `walk_forward`, `walk_back`, `walk_reverse`, `walk_mirror`; `set_distance_display`.
 - **Selection:** `canvas.select_next`, `select_previous`, `clear_selection`.
-- **Settings:** `canvas.toggle_grid`, `toggle_grid_auto`, `toggle_rulers`, `toggle_guides`, `toggle_names`, `toggle_lengths`, `toggle_reference_outline`, `toggle_autopan`, `toggle_lasso`, `toggle_snap`, `toggle_grid_snap`, `toggle_smart_guides`, `toggle_guide_snap`, `set_piece_style`, `set_grid_spacing`.
+- **Settings:** `canvas.toggle_grid`, `toggle_grid_auto`, `toggle_rulers`, `toggle_guides`, `toggle_names`, `toggle_lengths`, `toggle_seams`, `toggle_check_seams`, `set_seam_difference`, `toggle_reference_outline`, `toggle_autopan`, `toggle_lasso`, `toggle_snap`, `toggle_grid_snap`, `toggle_smart_guides`, `toggle_guide_snap`, `set_piece_style`, `set_grid_spacing`.
 - **Nudging:** `canvas.nudge_left`, `nudge_right`, `nudge_up`, `nudge_down`, the same four with `_large`, and `set_nudge_steps`. The panel `canvas.transform` is a right-dock panel.
 
 ## Tools

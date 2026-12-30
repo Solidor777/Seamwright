@@ -320,3 +320,11 @@
 - Designs: `docs/superpowers/specs/2026-12-24-pins-that-close-gradually-design.md`, `docs/superpowers/specs/2026-12-25-smooth-contact-with-solids-design.md`, `docs/superpowers/specs/2026-12-24-cloth-solver-on-the-graphics-card-design.md` and `docs/superpowers/specs/2026-12-26-cloth-contact-search-on-the-graphics-card-design.md`.
 - Correction to the line on the shared candidate set above: it holds for the processor's contact work. The card builds its grid at every search and keeps no candidate set.
 - Correction to the line on the translated files above: `card/contact.wgsl` in the same folder also holds translated code, parts of `distance.hpp` and `accd.hpp` in WGSL.
+
+## 2026-12-30 — Two pieces sewn
+
+- A seam is a document object with two sides, each a stretch of a piece's outline or line. The Sew and Free Sew tools make one, Reverse Seam and a drag of an end change it, and an after-edit rule keeps it in step with 2D edits. A new Sewing menu holds the commands.
+- Seams are drawn and picked in the 2D and 3D views, listed in the object list, and show both lengths and their difference in the properties. Show Seams, Check Seams and Seam Difference are view settings.
+- A simulation pulls the sides together with ties. Pieces being sewn have no gravity until their seams close or stop closing.
+- Known limits: a seam that makes a piece turn over seldom closes (1 of 6 in the trial), a gathered seam can leave up to 4 of 16 ties open by up to 6.3 mm, and 3D seam lines run straight between ties.
+- Design: `docs/superpowers/specs/2026-12-30-sewing-two-pieces-design.md`.
