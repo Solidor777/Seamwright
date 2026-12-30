@@ -306,3 +306,17 @@
 - Share of a step in the contact scopes, Normal and Fitting: the 637-vertex drape 20 and 10 percent; the 6115-vertex drape 13 and 4; a sheet over a cube corner (1123 vertices) 25 and 11; a piece on a piece (433 vertices) 55 and 38; a stack of five (715 vertices) 54 and 31. The swept check cut at most 0.50 percent of Newton moves, and no iteration was left without a safe move.
 - Design: `docs/superpowers/specs/2026-12-19-cloth-on-cloth-contact-design.md`. The simulation skill has a new reference for cloth contact.
 - In Normal with 4 Newton iterations, a sheet folded over a cube's corner with cloth pairs in contact settles within the test's 4,800 steps and never crosses itself.
+
+## 2026-12-30 — Pins as a plain force, the cloth solver on the graphics card, and the program icon
+
+- A pin is a force towards its target with one strength, and a split shares a cloth-to-cloth pin's pull between its two sides. A pin closes at 250 mm/s, stops winding in at twice the weight that can hang from it and waits there while the cloth is stuck, and counts the pieces that other pins hang from its own.
+- Contacts of cloth edges and triangles with solids fade in over the first 0.5 mm of depth, so that drapes and pins come to rest.
+- Preferences has a Cloth solver choice: Automatic, Processor or Graphics card. Automatic takes a discrete card for a scene of 2,000 cloth vertices or more in every mode. The status bar names the solver in use.
+- With the card solver, the linear solve, the search for near cloth pairs and the swept check run on the graphics card; the rest of the step runs on the processor. A call the card cannot take for its size is answered by the processor; when the card's device fails, the run goes on with the processor and says why.
+- Measured step in ms, processor / card: one RTX 5080 (Vulkan), release build with profiling, machine shared with other work, no pins, median of three runs over steps 41 to 60 (Normal) or 41 to 45 (Fitting, Animation). A 500 mm square over a cube at 5,897 vertices: Normal 305.9 / 134.2, Fitting 5977.9 / 2576.8, Animation 3071.1 / 1218.8. A stack of five squares at 5,920: 1151.2 / 439.3, 4884.2 / 774.4, 2873.8 / 542.5. At 650 vertices on the square the card is slower: 17.7 / 27.3 in Normal.
+- Open: some pins between two pieces over a cube stay open, an uneven split pushes a pinned pair along, weight lying loose on a pinned piece is not counted, and in Normal a light vertex can keep swinging. The open-bug list has the readings. The card is unmeasured on weak and built-in graphics, macOS and Linux.
+- A crash at start in the graphics driver is fixed: only the window creates a graphics instance. A simulation in an unfocused window on Windows keeps the process unthrottled.
+- The program has its own icon on the window and in the Windows executable. It has not been built on Linux or macOS.
+- Designs: `docs/superpowers/specs/2026-12-24-pins-that-close-gradually-design.md`, `docs/superpowers/specs/2026-12-25-smooth-contact-with-solids-design.md`, `docs/superpowers/specs/2026-12-24-cloth-solver-on-the-graphics-card-design.md` and `docs/superpowers/specs/2026-12-26-cloth-contact-search-on-the-graphics-card-design.md`.
+- Correction to the line on the shared candidate set above: it holds for the processor's contact work. The card builds its grid at every search and keeps no candidate set.
+- Correction to the line on the translated files above: `card/contact.wgsl` in the same folder also holds translated code, parts of `distance.hpp` and `accd.hpp` in WGSL.

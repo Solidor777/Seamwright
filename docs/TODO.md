@@ -107,3 +107,13 @@
 - Measure whether a simulation in an unfocused window is as fast as in a focused one while the process is opted out of execution-speed throttling.
 - Confirm the warp and weft order of the fabric source (Luible 2008 thesis, Annex G, cotton shirt) before a fabric panel cites its values; the solver reads the pattern x axis as warp and the y axis as weft.
 - Keep the change number of a stored cloth's mesh across document edits that leave the mesh alone, so an edit does not write the cloth's index buffers again; `piece_cloths` makes a new shared mesh for a stored cloth on every call, and the 3D view tells meshes apart by that share.
+- Measure the card's contact work in a run where the swept check hands pairs to the processor, and in one with a fast grab; no reading covers either.
+- Measure how long the first card run holds an edit; review puts it at up to about 0.8 s, inferred and not measured.
+- Tighten the card drape test, whose 0.01 mm limit does not tell a solve stopped at 0.5 from a close one (`DRAPE_TOLERANCE_MM`).
+- Name the binding numbers in the card contact kernel tables, and say in the doc comment of `SOLVER_GRAPHICS_CARD` that the card also does contact work.
+- Decide whether `SimControl::solver_choice` and `ClothSolverRegistry::test` stay public; only tests and usage examples call them.
+
+## Interface
+
+- Audit the names and descriptions in the interface: brief names, with longer text in tooltips and hover text. The audit is a report and renames nothing.
+- Give the program icon to the macOS application bundle, the Linux desktop entry and the installer when they are made.

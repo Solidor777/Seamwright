@@ -37,7 +37,7 @@
 
 - Weigh the multicolour Gauss-Seidel preconditioner for the CPU solver with the GPU solver method; the threading design's record holds its numbers.
 - Move assembly, stiffness and the energy test of the GPU solver to the graphics card.
-- Reach a Normal-mode step of 4.2 ms on a piece of 637 vertices by making the CPU solver's own step faster; it measures 18 to 27 ms at 650 vertices.
+- Reach a Normal-mode step of 4.2 ms on a piece of 637 vertices by making the CPU solver's own step faster; it measures about 18 ms at 650 vertices on a draped square.
 - Speed up contact, assembly and the rest of the step outside the linear solve; with the graphics card solver they take about two fifths of a Normal step on one sheet at 2,500 to 5,900 vertices.
 - Add accuracy tests that compare GPU results with the reference solver on the standard scenes.
 - Add high-resolution drape for final output.
@@ -112,6 +112,7 @@
 - Add a quasi-static drape mode.
 - Add strain, stress, pressure and fit maps, and saved 3D states.
 - Add the remaining sewing modes: one to many, many to many, sewing snapped to notches, automatic sewing from placement points.
+- Add sewing by clicks in the 3D view.
 - Add the remaining placement tools: superimpose, fold placement, flip and reverse placement, re-drape on a resized avatar.
 - Exit: a multi-layer garment with pleats and elastic drapes without pass-through and reports a strain map.
 - Inventory areas: simulation, sewing, arrangement, measurement-fit (fit map entries).
