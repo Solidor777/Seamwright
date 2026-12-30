@@ -235,12 +235,17 @@ pub enum PreviewShape {
 /// ```
 /// use seamwright_cmd::Preview;
 ///
-/// assert!(Preview::default().shapes.is_empty());
+/// let preview = Preview::default();
+/// assert!(preview.shapes.is_empty() && preview.note.is_none() && preview.refused.is_none());
 /// ```
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Preview {
     /// The shapes, in drawing order.
     pub shapes: Vec<PreviewShape>,
+    /// Text drawn beside a pattern point, the point in millimetres.
+    pub note: Option<(DVec2, Message)>,
+    /// Why a click here would be refused. The shapes are then drawn in the warning colour.
+    pub refused: Option<Message>,
 }
 
 /// What a running tool can read: the active document and that document's selection. Both are
@@ -383,6 +388,8 @@ pub type FinishesWithoutClickFn = fn(&Session) -> bool;
 ///     options: ParamSchema::empty(),
 ///     values: ParamSchema::empty(),
 ///     places_at_pointer: false,
+///     tip: String::new(),
+///     escape_steps_back: false,
 ///     finishes_without_click: |_| false,
 ///     command: CommandId::parse("marks.add").unwrap(),
 ///     create: Arc::new(|_options| Box::new(Stamp)),
@@ -407,6 +414,10 @@ pub struct ToolDef {
     /// Whether a start from a shortcut with the pointer over the canvas places at the pointer at
     /// once, as a click there would, instead of waiting for the user to click.
     pub places_at_pointer: bool,
+    /// What the tool does, in English, for its tooltip; empty for none.
+    pub tip: String,
+    /// Whether Escape takes back a step while the prompt accepts `PickKind::Back`.
+    pub escape_steps_back: bool,
     /// Whether the tool can finish without a click now, computed from the session by the tool's
     /// registrant. When it holds, the interface runs the tool's command at once instead of
     /// starting the tool.

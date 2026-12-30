@@ -965,6 +965,8 @@ impl Strings {
     ///     options: ParamSchema::empty(),
     ///     values: ParamSchema::empty(),
     ///     places_at_pointer: false,
+    ///     tip: String::new(),
+    ///     escape_steps_back: false,
     ///     finishes_without_click: |_| false,
     ///     command: CommandId::parse("marks.add").unwrap(),
     ///     create: Arc::new(|_options| Box::new(Stamp)),
@@ -974,6 +976,24 @@ impl Strings {
     /// ```
     pub fn tool_label(&self, tool: &ToolDef) -> String {
         self.label(&format!("tool.{}", tool.id), &tool.label)
+    }
+
+    /// What the tool does, for its tooltip: the text of `tip.tool.<id>`, else the definition's
+    /// own tip. Empty when the tool has none.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::ToolDef;
+    /// use seamwright_ui::Strings;
+    ///
+    /// fn tooltip(strings: &Strings, tool: &ToolDef) -> String {
+    ///     format!("{}\n{}", strings.tool_label(tool), strings.tool_tip(tool))
+    /// }
+    /// ```
+    pub fn tool_tip<'a>(&'a self, tool: &'a ToolDef) -> &'a str {
+        self.lookup(&format!("tip.tool.{}", tool.id))
+            .unwrap_or(&tool.tip)
     }
 
     /// The name of a panel: the text of `panel.<id>`, else the panel's own label.

@@ -141,7 +141,8 @@ impl ToolBar {
 
     /// Draws the running tool's prompt into `ui` and returns whether a tool runs.
     ///
-    /// The prompt's message comes first. A pick of a typed value then has an editor for the
+    /// The prompt's message comes first, or `refused`, the reason a click would be refused now, in
+    /// its place. A pick of a typed value then has an editor for the
     /// parameter of the tool's command, or else of the tool's own `values`, and an apply button, a pick of a confirmation has a
     /// confirm button, a pick of a back step has an undo-last-point button, and a cancel button
     /// always ends the line. A pointer pick shows only the message. The buttons queue their input.
@@ -149,6 +150,7 @@ impl ToolBar {
         &mut self,
         ui: &mut egui::Ui,
         env: PanelEnv<'_>,
+        refused: Option<&str>,
         effects: &mut Vec<PanelEffect>,
     ) -> bool {
         let session = env.session;
@@ -159,7 +161,10 @@ impl ToolBar {
         let Some(prompt) = session.tool_prompt() else {
             return false;
         };
-        ui.label(env.strings.message(registry, &prompt.message, env.units));
+        match refused {
+            Some(reason) => ui.label(reason),
+            None => ui.label(env.strings.message(registry, &prompt.message, env.units)),
+        };
         for pick in &prompt.accepts {
             match pick {
                 PickKind::Value { name } => {

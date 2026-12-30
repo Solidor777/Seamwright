@@ -36,6 +36,7 @@ use seamwright_sim::{
     CMD_MODE_ANIMATION, CMD_MODE_FITTING, CMD_MODE_NORMAL, CMD_RESET, CMD_SIMULATE, SimControl,
 };
 
+use crate::button_row::as_actions;
 use crate::canvas::CanvasShared;
 use crate::view_mod::CMD_FOCUS;
 use crate::{
@@ -593,7 +594,7 @@ impl UiMod for View3dUiMod {
             (CMD_GIZMO_TRANSFORM, Icon::ARROWS_SPIN),
         ]
         .map(|(id, icon)| (parse(id), icon));
-        registrar.panel_toolbar_slot(&panel, &transforms)?;
+        registrar.panel_toolbar_slot(&panel, &as_actions(&transforms))?;
         registrar.panel_toolbar_item(&panel, &parse(CMD_PIN_TOOL), Icon::THUMBTACK)?;
         let primitives = [
             (CMD_ADD_CUBE, Icon::CUBE),
@@ -602,7 +603,7 @@ impl UiMod for View3dUiMod {
             (CMD_ADD_CONE, Icon::CONE),
         ]
         .map(|(id, icon)| (parse(id), icon));
-        registrar.panel_toolbar_slot(&panel, &primitives)?;
+        registrar.panel_toolbar_slot(&panel, &as_actions(&primitives))?;
         let simulate = parse(CMD_SIMULATE);
         registrar.panel_toolbar_item(&panel, &simulate, Icon::PLAY)?;
         let sim_modes = [

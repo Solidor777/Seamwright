@@ -1193,8 +1193,19 @@ impl ShellApp {
         let view3d_text = hidden_handles.map(|line| env.strings.text(line.text()));
         {
             seamwright_prof::scope!(UI, "status_bar");
+            let refused = self
+                .canvas
+                .status()
+                .and_then(|status| status.refused)
+                .map(|message| {
+                    env.strings
+                        .message(env.session.registry(), &message, env.units)
+                });
             egui::Panel::bottom("status_bar").show(ui, |ui| {
-                let prompt = |ui: &mut egui::Ui| self.tool_bar.show_prompt(ui, env, effects);
+                let prompt = |ui: &mut egui::Ui| {
+                    self.tool_bar
+                        .show_prompt(ui, env, refused.as_deref(), effects)
+                };
                 let texts = (
                     canvas_text.as_deref(),
                     view3d_text,
@@ -1525,7 +1536,8 @@ impl ShellApp {
         gesture: Option<seamwright_doc::GestureId>,
     ) -> Result<(), CommandError> {
         self.session.run(command, params, gesture)?;
-        self.slots.ran(command, &self.ui_registry);
+        self.slots
+            .ran(&Action::Command(command.clone()), &self.ui_registry);
         let name = command.to_string();
         if [CMD_OPEN, CMD_SAVE, CMD_SAVE_AS].contains(&name.as_str()) {
             let path = self.session.active_document().and_then(|open| open.path());
@@ -1872,7 +1884,17 @@ impl ShellApp {
                 let (confirm, back) = (accepts(&PickKind::Confirm), accepts(&PickKind::Back));
                 if chord == plain(Key::Escape) {
                     if !self.escape_claimed {
-                        self.apply(PanelEffect::CancelTool);
+                        let registry = self.session.registry();
+                        let active = self.session.active_tool();
+                        let steps_back = back
+                            && active
+                                .and_then(|tool| registry.tool(tool))
+                                .is_some_and(|def| def.escape_steps_back);
+                        self.apply(if steps_back {
+                            PanelEffect::ToolInput(ToolInput::Back)
+                        } else {
+                            PanelEffect::CancelTool
+                        });
                         used.push(index);
                     }
                     continue;
@@ -1959,6 +1981,8 @@ impl ShellApp {
             .filter(|def| (def.finishes_without_click)(&self.session))
             .map(|def| def.command.clone())
         {
+            self.slots
+                .ran(&Action::Tool(tool.clone()), &self.ui_registry);
             self.invoke(&command);
             return;
         }
@@ -1967,12 +1991,14 @@ impl ShellApp {
             None => ParamValues::new(),
         };
         self.tool_bar.clear_pending();
-        match self.session.start_tool(tool, &options) {
-            Ok(()) if at_pointer => {
-                self.canvas.post(CanvasRequest::PlaceAtPointer);
-            }
-            Ok(()) => {}
-            Err(error) => self.report_tool_failure(&self.tool_name(tool), &error),
+        if let Err(error) = self.session.start_tool(tool, &options) {
+            self.report_tool_failure(&self.tool_name(tool), &error);
+            return;
+        }
+        self.slots
+            .ran(&Action::Tool(tool.clone()), &self.ui_registry);
+        if at_pointer {
+            self.canvas.post(CanvasRequest::PlaceAtPointer);
         }
     }
 

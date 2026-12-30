@@ -409,7 +409,10 @@ impl Tool for PolygonTool {
             shapes.extend(self.finished(&self.vertices));
         }
         shapes.extend(marks.into_iter().map(PreviewShape::Point));
-        Preview { shapes }
+        Preview {
+            shapes,
+            ..Preview::default()
+        }
     }
 
     fn input(&mut self, view: &ToolView<'_>, input: ToolInput) -> Result<ToolStep, ToolError> {
@@ -592,6 +595,7 @@ impl Tool for ShapeTool {
                     closed: true,
                 })
                 .collect(),
+            ..Preview::default()
         }
     }
 
@@ -652,6 +656,7 @@ impl Tool for FreehandTool {
             .and_then(|curves| curves_outline(curves, true));
         Preview {
             shapes: shape.into_iter().collect(),
+            ..Preview::default()
         }
     }
 
@@ -817,6 +822,7 @@ impl Tool for RoundCornerTool {
             .and_then(|curve| curves_outline(vec![curve], false));
         Preview {
             shapes: shape.into_iter().collect(),
+            ..Preview::default()
         }
     }
 
@@ -942,6 +948,8 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
                 .grouped_as_options(),
             values: polygon_values(),
             places_at_pointer: false,
+            tip: String::new(),
+            escape_steps_back: false,
             finishes_without_click: |_| false,
             command: command_id(command),
             create: Arc::new(move |options| {
@@ -1006,6 +1014,8 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
             options,
             values: ParamSchema::empty(),
             places_at_pointer: false,
+            tip: String::new(),
+            escape_steps_back: false,
             finishes_without_click: |_| false,
             command: command_id(command),
             create: Arc::new(move |options| {
@@ -1032,6 +1042,8 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         options: freehand_options,
         values: ParamSchema::empty(),
         places_at_pointer: false,
+        tip: String::new(),
+        escape_steps_back: false,
         finishes_without_click: |_| false,
         command: command_id(CMD_CREATE_FREEHAND),
         create: Arc::new(|options| {
@@ -1047,6 +1059,8 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         options: ParamSchema::empty(),
         values: ParamSchema::empty(),
         places_at_pointer: true,
+        tip: String::new(),
+        escape_steps_back: false,
         finishes_without_click: |session| {
             session
                 .clipboard()
@@ -1066,6 +1080,8 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
             .expect("the round corner values have distinct names")
             .grouped_as_options(),
         places_at_pointer: false,
+        tip: String::new(),
+        escape_steps_back: false,
         finishes_without_click: |_| false,
         command: command_id(CMD_SMOOTH_CORNER),
         create: Arc::new(|options| {
@@ -1082,6 +1098,8 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         options: perpendicular_options(),
         values: ParamSchema::empty(),
         places_at_pointer: false,
+        tip: String::new(),
+        escape_steps_back: false,
         finishes_without_click: |_| false,
         command: command_id(CMD_ADD_PERPENDICULAR_LINE),
         create: Arc::new(|options| {

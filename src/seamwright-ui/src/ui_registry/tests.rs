@@ -882,7 +882,13 @@ fn second() -> CommandId {
 const SLOT_UI: Ui = Ui {
     namespace: "view",
     register: |registrar| {
-        registrar.panel_toolbar_slot(&list(), &[(wave(), Icon::CUBE), (second(), Icon::SPHERE)])
+        registrar.panel_toolbar_slot(
+            &list(),
+            &[
+                (Action::Command(wave()), Icon::CUBE),
+                (Action::Command(second()), Icon::SPHERE),
+            ],
+        )
     },
 };
 
@@ -897,7 +903,7 @@ const SLOT_OF_BUTTON_UI: Ui = Ui {
     namespace: "view",
     register: |registrar| {
         registrar.panel_toolbar_item(&list(), &wave(), Icon::SAVE)?;
-        registrar.panel_toolbar_slot(&list(), &[(wave(), Icon::CUBE)])
+        registrar.panel_toolbar_slot(&list(), &[(Action::Command(wave()), Icon::CUBE)])
     },
 };
 
@@ -905,7 +911,13 @@ const SLOT_OF_BUTTON_UI: Ui = Ui {
 const SLOT_TWICE_UI: Ui = Ui {
     namespace: "view",
     register: |registrar| {
-        registrar.panel_toolbar_slot(&list(), &[(wave(), Icon::CUBE), (wave(), Icon::SPHERE)])
+        registrar.panel_toolbar_slot(
+            &list(),
+            &[
+                (Action::Command(wave()), Icon::CUBE),
+                (Action::Command(wave()), Icon::SPHERE),
+            ],
+        )
     },
 };
 
@@ -913,8 +925,14 @@ const SLOT_TWICE_UI: Ui = Ui {
 const SLOTS_SHARING_UI: Ui = Ui {
     namespace: "view",
     register: |registrar| {
-        registrar.panel_toolbar_slot(&list(), &[(wave(), Icon::CUBE), (second(), Icon::SPHERE)])?;
-        registrar.panel_toolbar_slot(&list(), &[(second(), Icon::CUBE)])
+        registrar.panel_toolbar_slot(
+            &list(),
+            &[
+                (Action::Command(wave()), Icon::CUBE),
+                (Action::Command(second()), Icon::SPHERE),
+            ],
+        )?;
+        registrar.panel_toolbar_slot(&list(), &[(Action::Command(second()), Icon::CUBE)])
     },
 };
 
@@ -923,7 +941,16 @@ const SLOT_GHOST_UI: Ui = Ui {
     namespace: "view",
     register: |registrar| {
         let ghost = CommandId::parse("view.ghost").unwrap();
-        registrar.panel_toolbar_slot(&list(), &[(ghost, Icon::CUBE)])
+        registrar.panel_toolbar_slot(&list(), &[(Action::Command(ghost), Icon::CUBE)])
+    },
+};
+
+/// A slot with a tool no mod registered.
+const SLOT_GHOST_TOOL_UI: Ui = Ui {
+    namespace: "view",
+    register: |registrar| {
+        let ghost = ToolId::parse("view.ghost").unwrap();
+        registrar.panel_toolbar_slot(&list(), &[(Action::Tool(ghost), Icon::CUBE)])
     },
 };
 
@@ -932,7 +959,7 @@ const SLOT_GHOST_PANEL_UI: Ui = Ui {
     namespace: "view",
     register: |registrar| {
         let ghost = PanelId::parse("view.ghost").unwrap();
-        registrar.panel_toolbar_slot(&ghost, &[(wave(), Icon::CUBE)])
+        registrar.panel_toolbar_slot(&ghost, &[(Action::Command(wave()), Icon::CUBE)])
     },
 };
 
@@ -946,11 +973,17 @@ fn a_slot_is_one_grid_item_that_lists_its_members() {
         [(Action::Command(wave()), Icon::CUBE)]
     );
     assert_eq!(
-        ui.toolbar_slot(&wave()),
-        [(wave(), Icon::CUBE), (second(), Icon::SPHERE)]
+        ui.toolbar_slot(&Action::Command(wave())),
+        [
+            (Action::Command(wave()), Icon::CUBE),
+            (Action::Command(second()), Icon::SPHERE)
+        ]
     );
-    assert!(ui.toolbar_slot(&second()).is_empty());
-    assert_eq!(ui.slot_of(&second()), Some(&wave()));
+    assert!(ui.toolbar_slot(&Action::Command(second())).is_empty());
+    assert_eq!(
+        ui.slot_of(&Action::Command(second())),
+        Some(&Action::Command(wave()))
+    );
     assert!(ui.is_in_a_grid(&second()));
 }
 
@@ -972,6 +1005,10 @@ fn a_slot_refuses_an_empty_list_and_a_placed_member() {
     assert!(matches!(
         refused(&SLOT_GHOST_UI),
         Some(UiRegistryError::UnknownCommand(_))
+    ));
+    assert!(matches!(
+        refused(&SLOT_GHOST_TOOL_UI),
+        Some(UiRegistryError::UnknownTool(_))
     ));
     assert!(matches!(
         refused(&SLOT_GHOST_PANEL_UI),

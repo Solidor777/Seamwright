@@ -11,6 +11,7 @@ mod clipboard;
 mod curves;
 mod delete;
 mod exit;
+mod explain;
 mod grid;
 mod guides;
 mod measure;

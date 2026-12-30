@@ -678,12 +678,13 @@ impl UiRegistrar<'_> {
 
     /// Adds a tool slot to the grid of tool buttons of `panel`, after the buttons that grid
     /// already holds. A slot is one grid cell that shows the icon of its active member, which
-    /// starts as the first of `members`. A click runs the active member; a press held for half a
-    /// second, or a secondary click, opens a menu of every member, and choosing one runs it and
-    /// makes it the active member. A member run any other way becomes the active member too.
+    /// starts as the first of `members`. A member is a command or a tool. A click runs or starts
+    /// the active member; a press held for half a second, or a secondary click, opens a menu of
+    /// every member, and choosing one runs or starts it and makes it the active member. A member
+    /// run or started any other way becomes the active member too.
     ///
     /// The panel must be registered in the engine registry (`UnknownPanel`), every member too
-    /// (`UnknownCommand`), and the list must not be empty (`EmptySlot`). A member has no other
+    /// (`UnknownCommand` or `UnknownTool`), and the list must not be empty (`EmptySlot`). A member has no other
     /// grid button, sits in no other slot and is listed once (`DuplicatePlacement`); it may also
     /// sit in a menu. The panel may lie in any namespace.
     ///
@@ -691,7 +692,7 @@ impl UiRegistrar<'_> {
     ///
     /// ```
     /// use seamwright_cmd::builtin::{CMD_NEW, CMD_OPEN, builtin_registry};
-    /// use seamwright_cmd::{CommandId, PanelId};
+    /// use seamwright_cmd::{Action, CommandId, PanelId};
     /// use seamwright_ui::{Icon, UiMod, UiRegistrar, UiRegistry, UiRegistryError};
     ///
     /// struct Slot;
@@ -703,8 +704,8 @@ impl UiRegistrar<'_> {
     ///
     ///     fn register_ui(&self, registrar: &mut UiRegistrar<'_>) -> Result<(), UiRegistryError> {
     ///         let panel = PanelId::parse("notes.list").unwrap();
-    ///         let new = CommandId::parse(CMD_NEW).unwrap();
-    ///         let open = CommandId::parse(CMD_OPEN).unwrap();
+    ///         let new = Action::Command(CommandId::parse(CMD_NEW).unwrap());
+    ///         let open = Action::Command(CommandId::parse(CMD_OPEN).unwrap());
     ///         registrar.panel_toolbar_slot(&panel, &[(new, Icon::NEW), (open, Icon::OPEN)])
     ///     }
     /// }
@@ -717,7 +718,7 @@ impl UiRegistrar<'_> {
     pub fn panel_toolbar_slot(
         &mut self,
         panel: &PanelId,
-        members: &[(CommandId, Icon)],
+        members: &[(Action, Icon)],
     ) -> Result<(), UiRegistryError> {
         if self.registry.panel(panel).is_none() {
             return Err(UiRegistryError::UnknownPanel(panel.clone()));
@@ -727,18 +728,31 @@ impl UiRegistrar<'_> {
         };
         let mut seen = BTreeSet::new();
         for (member, _) in members {
-            if self.registry.command(member).is_none() {
-                return Err(UiRegistryError::UnknownCommand(member.clone()));
-            }
-            if self.ui.has_button(member) || !seen.insert(member) {
-                return Err(UiRegistryError::DuplicatePlacement(member.to_string()));
+            let (placed, name) = match member {
+                Action::Command(command) => {
+                    if self.registry.command(command).is_none() {
+                        return Err(UiRegistryError::UnknownCommand(command.clone()));
+                    }
+                    (self.ui.has_button(command), command.to_string())
+                }
+                Action::Tool(tool) => {
+                    if self.registry.tool(tool).is_none() {
+                        return Err(UiRegistryError::UnknownTool(tool.clone()));
+                    }
+                    let placed =
+                        self.ui.has_panel_button(member) || self.ui.slot_of(member).is_some();
+                    (placed, tool.to_string())
+                }
+            };
+            if placed || !seen.insert(member) {
+                return Err(UiRegistryError::DuplicatePlacement(name));
             }
         }
         self.ui
             .panel_toolbars
             .entry(panel.clone())
             .or_default()
-            .push((Action::Command(first.clone()), *first_icon));
+            .push((first.clone(), *first_icon));
         self.ui.slots.insert(first.clone(), members.to_vec());
         Ok(())
     }
@@ -790,7 +804,7 @@ impl UiRegistrar<'_> {
             return Err(UiRegistryError::UnknownTool(tool.clone()));
         }
         let action = Action::Tool(tool.clone());
-        if self.ui.has_panel_button(&action) {
+        if self.ui.has_panel_button(&action) || self.ui.slot_of(&action).is_some() {
             return Err(UiRegistryError::DuplicatePlacement(tool.to_string()));
         }
         self.ui
@@ -1196,7 +1210,7 @@ pub struct UiRegistry {
     /// The edge each panel that named one puts its grid along.
     panel_edges: BTreeMap<PanelId, PanelEdge>,
     /// The members of each tool slot, keyed by the slot's first member, which holds its grid cell.
-    slots: BTreeMap<CommandId, Vec<(CommandId, Icon)>>,
+    slots: BTreeMap<Action, Vec<(Action, Icon)>>,
     /// The choices each button opens when it is pressed and held, with the icon the button shows
     /// while that choice is checked.
     hold_choices: BTreeMap<CommandId, Vec<(CommandId, Icon)>>,
@@ -1245,7 +1259,7 @@ impl UiRegistry {
         let action = Action::Command(command.clone());
         self.toolbar.iter().any(|(placed, _)| placed == command)
             || self.has_panel_button(&action)
-            || self.slot_of(command).is_some()
+            || self.slot_of(&action).is_some()
     }
 
     /// Whether `action` has a button in a panel's grid.
@@ -1419,12 +1433,12 @@ impl UiRegistry {
 
     /// The members of the tool slot whose first member is `first`, with the icon each shows, in
     /// registration order; empty when `first` starts no slot.
-    pub(crate) fn toolbar_slot(&self, first: &CommandId) -> &[(CommandId, Icon)] {
+    pub(crate) fn toolbar_slot(&self, first: &Action) -> &[(Action, Icon)] {
         self.slots.get(first).map_or(&[], Vec::as_slice)
     }
 
     /// The first member of the slot that `member` sits in, or `None` when it sits in no slot.
-    pub(crate) fn slot_of(&self, member: &CommandId) -> Option<&CommandId> {
+    pub(crate) fn slot_of(&self, member: &Action) -> Option<&Action> {
         self.slots
             .iter()
             .find(|(_, members)| members.iter().any(|(placed, _)| placed == member))
@@ -1512,7 +1526,7 @@ impl UiRegistry {
             .flatten()
             .any(|(action, _)| matches!(action, Action::Command(id) if id == command));
         is_button
-            || self.slot_of(command).is_some()
+            || self.slot_of(&Action::Command(command.clone())).is_some()
             || self
                 .hold_choices
                 .values()

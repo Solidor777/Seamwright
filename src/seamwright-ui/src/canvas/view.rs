@@ -14,9 +14,9 @@ use glam::{DVec2, dvec2};
 use seamwright_cmd::builtin::pattern::{
     CMD_ADD_CURVE_POINT, CMD_ADD_GUIDE, CMD_ADD_POINT, CMD_MOVE,
 };
-use seamwright_cmd::{Modifiers, PointerInput, PreviewShape, Selection, ToolInput};
+use seamwright_cmd::{Modifiers, PointerInput, Preview, PreviewShape, Selection, ToolInput};
 use seamwright_doc::pattern::measure::WalkPose;
-use seamwright_doc::{ObjectId, ParamValues, Unit, Value, pattern::PatternGeometry};
+use seamwright_doc::{Message, ObjectId, ParamValues, Unit, Value, pattern::PatternGeometry};
 use seamwright_geom::Aabb;
 use seamwright_render::canvas::{
     CanvasPalette, CanvasScene, DisplayOptions, OverlayInput, SceneKey, Viewport, build_overlay,
@@ -92,6 +92,8 @@ struct OverlayKey {
     geometry: Option<(u64, u64)>,
     /// What the highlights show.
     input: OverlayInput,
+    /// The refused tool preview, drawn in the warning colour; empty when nothing is refused.
+    warned: OverlayInput,
     /// The view the overlay was built for.
     view: Viewport,
     /// Whether the grid is shown.
@@ -589,9 +591,14 @@ impl CanvasView {
     }
 
     /// The text notes of this frame with the pattern position each hangs from, in millimetres:
-    /// the measurement readout, the walk readout and the lengths of the internal distance
-    /// display.
-    fn notes(&self, cx: &PanelContext<'_>, walk: Option<&WalkPose>) -> Vec<(DVec2, String)> {
+    /// the measurement readout, the walk readout, the lengths of the internal distance display
+    /// and the running tool's note `tool_note`.
+    fn notes(
+        &self,
+        cx: &PanelContext<'_>,
+        walk: Option<&WalkPose>,
+        tool_note: Option<&(DVec2, Message)>,
+    ) -> Vec<(DVec2, String)> {
         let strings = cx.strings();
         let units = cx.units();
         let length = |mm: f64| display_number(units, Unit::Millimetre, mm);
@@ -654,6 +661,10 @@ impl CanvasView {
             for line in dimensions(geometry, &selection, mode) {
                 notes.push(((line.from + line.to) / 2.0, length(line.length)));
             }
+        }
+        if let Some((at, message)) = tool_note {
+            let registry = cx.session().registry();
+            notes.push((*at, strings.message(registry, message, units)));
         }
         notes
     }
@@ -815,13 +826,16 @@ impl CanvasView {
     /// What the overlay shows: the selection, the hovered object, the box being dragged, the
     /// running tool's preview of the gesture a release or click now would complete, with the
     /// pointer at `cursor` (millimetres) when no button is held, and the snap `feedback`.
+    ///
+    /// The second input holds the preview's shapes, and nothing else, when the preview says a
+    /// click would be refused; the first holds them otherwise. The preview returned has no shapes.
     fn overlay_input(
         &self,
         ui: &Ui,
         cx: &PanelContext<'_>,
         rect: Rect,
         (cursor, feedback, walk): (Option<DVec2>, Option<&Feedback>, Option<&WalkPose>),
-    ) -> OverlayInput {
+    ) -> (OverlayInput, OverlayInput, Preview) {
         let selection = cx
             .session()
             .active_document()
@@ -858,12 +872,20 @@ impl CanvasView {
             };
             Some(pointer)
         });
-        let preview = pointer.and_then(|pointer| cx.session().tool_preview(&pointer));
-        for shape in preview.into_iter().flat_map(|preview| preview.shapes) {
+        let mut preview = pointer
+            .and_then(|pointer| cx.session().tool_preview(&pointer))
+            .unwrap_or_default();
+        let mut warned = OverlayInput::default();
+        let shapes = if preview.refused.is_some() {
+            &mut warned
+        } else {
+            &mut input
+        };
+        for shape in std::mem::take(&mut preview.shapes) {
             match shape {
-                PreviewShape::Point(at) => input.preview_points.push(at),
+                PreviewShape::Point(at) => shapes.preview_points.push(at),
                 PreviewShape::Polyline { points, closed } => {
-                    input.preview_lines.push((points, closed));
+                    shapes.preview_lines.push((points, closed));
                 }
             }
         }
@@ -894,7 +916,7 @@ impl CanvasView {
                 }
             }
         }
-        input
+        (input, warned, preview)
     }
 
     /// Shows the context menu of the last right-click. An unlocked object offers Copy, Paste in
@@ -999,7 +1021,12 @@ impl CanvasView {
 
     /// The layers to draw: the grid, the document scene and the overlay, rebuilt when what they depend on
     /// changed.
-    fn layers(&mut self, settings: &CanvasSettings, dark: bool, input: OverlayInput) -> Layers {
+    fn layers(
+        &mut self,
+        settings: &CanvasSettings,
+        dark: bool,
+        (input, warned): (OverlayInput, OverlayInput),
+    ) -> Layers {
         let palette = palette_of(dark);
         let options = DisplayOptions {
             style: settings.piece_style,
@@ -1040,6 +1067,7 @@ impl CanvasView {
         let key = OverlayKey {
             geometry: self.geometry.as_ref().map(|(key, _)| *key),
             input,
+            warned,
             view: self.view,
             show: settings.show_grid,
             guides: settings.show_guides,
@@ -1062,6 +1090,13 @@ impl CanvasView {
                     let lines =
                         guide_lines(&geometry, &self.view, &options, scene.origin, &palette);
                     scene.lines.splice(0..0, lines);
+                    let warning = CanvasPalette {
+                        preview: palette.warning,
+                        ..palette.clone()
+                    };
+                    let refused = build_overlay(&geometry, &self.view, &key.warned, &warning);
+                    scene.lines.extend(refused.lines);
+                    scene.points.extend(refused.points);
                 }
                 let grid = CanvasScene {
                     origin: scene.origin,
@@ -1171,9 +1206,11 @@ impl PanelView for CanvasView {
         });
         let feedback = self.snap_feedback(ui, cx, cursor);
         let walk = self.current_walk();
-        let overlay = self.overlay_input(ui, cx, rect, (cursor, feedback.as_ref(), walk.as_ref()));
-        let preview_lines = overlay.preview_lines.clone();
-        let layers = self.layers(&settings, dark, overlay);
+        let (overlay, warned, preview) =
+            self.overlay_input(ui, cx, rect, (cursor, feedback.as_ref(), walk.as_ref()));
+        let lines = overlay.preview_lines.iter().chain(&warned.preview_lines);
+        let preview_lines: Vec<_> = lines.cloned().collect();
+        let layers = self.layers(&settings, dark, (overlay, warned));
         let painter = ui.painter_at(rect);
         let background = palette.background.0;
         painter.rect_filled(
@@ -1238,7 +1275,7 @@ impl PanelView for CanvasView {
         }
 
         let note_colour = palette.text.0;
-        for (at, words) in self.notes(cx, walk.as_ref()) {
+        for (at, words) in self.notes(cx, walk.as_ref(), preview.note.as_ref()) {
             let screen = self.view.to_screen(at);
             let at = rect.min + vec2(screen.x as f32, screen.y as f32) + SNAP_LABEL_OFFSET;
             painter.with_clip_rect(rect).text(
@@ -1256,6 +1293,11 @@ impl PanelView for CanvasView {
         }
 
         let drawn_pieces = self.document.as_ref().map_or(0, |cache| cache.pieces);
+        // The status bar is drawn before the canvas, so a new reason shows in the next frame.
+        let shown = self.shared.status().and_then(|status| status.refused);
+        if shown != preview.refused {
+            ui.ctx().request_repaint();
+        }
         self.shared.set_status(CanvasStatus {
             mode: self.mode,
             view: self.view,
@@ -1276,6 +1318,7 @@ impl PanelView for CanvasView {
             walk,
             walk_reverse: self.walk.reverse(),
             walk_mirror: self.walk.mirror(),
+            refused: preview.refused,
         });
         self.zoom_field(ui, cx, rect);
         self.context_menu(&response, cx);

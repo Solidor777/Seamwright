@@ -69,6 +69,8 @@ impl Mod for MarkerMod {
             options: ParamSchema::empty(),
             values: ParamSchema::empty(),
             places_at_pointer: self.at_pointer,
+            tip: String::new(),
+            escape_steps_back: false,
             finishes_without_click: |_| false,
             command,
             create: Arc::new(move |_| {

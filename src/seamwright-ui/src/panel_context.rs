@@ -129,17 +129,35 @@ pub(crate) fn command_row(
 }
 
 /// Draws the row of the slot member `member` showing `icon` and returns its response. The row has
-/// the text and shortcut that `command_row` gives and a choice mark that is on when `active`; `None`
-/// when no mod registered the command.
+/// the member's text and shortcut and a choice mark that is on when `active`; a command's row is
+/// greyed out as `command_row`'s is, and a tool's while no document is open. `None` when no mod
+/// registered the command or tool.
 pub(crate) fn slot_row(
     ui: &mut egui::Ui,
     env: PanelEnv<'_>,
-    member: &CommandId,
+    member: &Action,
     icon: Icon,
     active: bool,
 ) -> Option<egui::Response> {
     let check = Some((CheckKind::Choice, active));
-    entry_of(ui, env, member, check, Some(icon))
+    let tool = match member {
+        Action::Command(command) => return entry_of(ui, env, command, check, Some(icon)),
+        Action::Tool(tool) => tool,
+    };
+    let registry = env.session.registry();
+    registry.tool(tool)?;
+    let text = labels::tool_name(env.strings, registry, tool);
+    let shortcut = labels::shortcut_text(env.session, member, env.platform);
+    let look = menu::EntryLook {
+        text: &text,
+        shortcut: shortcut.as_deref(),
+        enabled: env.session.active().is_some(),
+        check,
+        reason: None,
+        gutter: false,
+        icon: Some(icon),
+    };
+    Some(menu::entry_response(ui, &look))
 }
 
 /// Draws the menu row of `command` with the given `check` and `icon`: the command's text,

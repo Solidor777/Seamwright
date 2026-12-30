@@ -260,6 +260,7 @@ impl Tool for TraceTool {
                 points: self.points.clone(),
                 closed: false,
             }],
+            ..Preview::default()
         }
     }
 
@@ -444,6 +445,8 @@ impl Mod for PadMod {
                 .grouped_as_options(),
             values: ParamSchema::empty(),
             places_at_pointer: false,
+            tip: String::new(),
+            escape_steps_back: false,
             finishes_without_click: |_| false,
             command: cmd("pad.add_note"),
             create: Arc::new(|options| {
@@ -460,6 +463,8 @@ impl Mod for PadMod {
             options: ParamSchema::empty(),
             values: ParamSchema::empty(),
             places_at_pointer: false,
+            tip: String::new(),
+            escape_steps_back: false,
             finishes_without_click: |_| false,
             command: cmd("pad.add_pin"),
             create: Arc::new(|_options| Box::new(TraceTool { points: Vec::new() })),
@@ -1938,6 +1943,19 @@ impl Shell {
             .filter(|clipped| {
                 matches!(&clipped.shape, egui::epaint::Shape::Text(text)
                     if text.galley.text() == label)
+            })
+            .count()
+    }
+
+    /// How many line segments of the last frame are stroked in one of `colours`.
+    pub(crate) fn lines_drawn_in(&self, colours: &[egui::Color32]) -> usize {
+        self.harness
+            .output()
+            .shapes
+            .iter()
+            .filter(|clipped| {
+                matches!(&clipped.shape, egui::epaint::Shape::LineSegment { stroke, .. }
+                    if colours.contains(&stroke.color))
             })
             .count()
     }
