@@ -19,6 +19,7 @@ mod primitives;
 #[cfg(feature = "profile")]
 mod profile;
 mod remote;
+mod sewing_exit;
 mod startup;
 mod suggest;
 mod toolbar;

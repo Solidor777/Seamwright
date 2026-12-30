@@ -89,7 +89,7 @@ fn cube(shell: &Shell) -> Solid {
 /// Runs frames until the run's snapshot reports the cloth settled, failing at the wall bound,
 /// and returns the simulated time at settling in seconds. With `full_steps` every snapshot read
 /// has its time equal to its step count times `TIME_STEP_S`.
-fn settle(shell: &mut Shell, full_steps: bool) -> f64 {
+pub(super) fn settle(shell: &mut Shell, full_steps: bool) -> f64 {
     let bound = Instant::now() + Duration::from_secs(SETTLE_WALL_BOUND_S);
     loop {
         shell.step();
