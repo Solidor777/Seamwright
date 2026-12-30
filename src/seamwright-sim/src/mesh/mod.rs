@@ -11,7 +11,10 @@
 //! Chew. Triangles are kept by an even-odd test of their centroid against the outline and the
 //! holes, so the result does not depend on how the library classifies outer faces.
 
+use std::collections::BTreeMap;
+
 use glam::DVec2;
+use seamwright_doc::ObjectId;
 use seamwright_doc::pattern::{ContourGeom, ContourRole, PieceGeom};
 use spade::handles::FixedVertexHandle;
 use spade::{
@@ -146,16 +149,22 @@ fn parts(length_mm: f64, particle_mm: f64) -> usize {
 }
 
 /// Samples every edge of `contour` at equal arc lengths: each edge contributes its start and
-/// the points that cut it into `parts` pieces. An open contour also keeps its last end.
+/// the points that cut it into `parts` pieces no longer than its distance in `finer`, else than
+/// `particle_mm`. An open contour also keeps its last end.
 ///
 /// Equal arc lengths per edge make the samples move with a rigid motion of the contour. A sample
 /// the path cannot place (a cusp with no tangent) is omitted.
-fn sample_contour(contour: &ContourGeom, particle_mm: f64) -> Vec<DVec2> {
+pub(crate) fn sample_contour(
+    contour: &ContourGeom,
+    particle_mm: f64,
+    finer: &BTreeMap<ObjectId, f64>,
+) -> Vec<DVec2> {
     let path = &contour.path;
     let mut points = Vec::new();
     for edge in &contour.edges {
         let start = path.length_at(edge.curves.start, 0.0);
-        let n = parts(edge.length, particle_mm);
+        let longest = finer.get(&edge.segment).copied().unwrap_or(particle_mm);
+        let n = parts(edge.length, longest);
         for k in 0..n {
             let s = start + edge.length * k as f64 / n as f64;
             if let Ok(found) = path.point_at_length(s) {
@@ -176,6 +185,10 @@ fn sample_contour(contour: &ContourGeom, particle_mm: f64) -> Vec<DVec2> {
 /// Each edge is cut into ceil(length / `particle_mm` - 1e-6) parts of equal arc length. A contour
 /// with the role hole gives a hole; one with the role internal gives a line, closed or open as the
 /// contour is.
+///
+/// The sampling knows nothing of seams, so two calls of this function compare the shape of a piece
+/// alone: a seam never reads as a changed outline. [`sampled_rings`] takes the finer sampling that a
+/// seam asks of an edge.
 ///
 /// # Examples
 ///
@@ -199,10 +212,44 @@ fn sample_contour(contour: &ContourGeom, particle_mm: f64) -> Vec<DVec2> {
 /// assert_eq!(rings.outline.len(), 14);
 /// ```
 pub fn piece_rings(piece: &PieceGeom, particle_mm: f64) -> PieceRings {
+    sampled_rings(piece, particle_mm, &BTreeMap::new())
+}
+
+/// Samples the boundary of `piece` as [`piece_rings`] does, except that an edge whose segment is in
+/// `finer` is cut into parts no longer than the distance there, millimetres.
+///
+/// # Examples
+///
+/// ```
+/// use std::collections::BTreeMap;
+/// use std::sync::Arc;
+/// use seamwright_cmd::Session;
+/// use seamwright_cmd::builtin::builtin_registry;
+/// use seamwright_doc::pattern::PatternGeometry;
+/// use seamwright_sim::mesh::sampled_rings;
+///
+/// let mut session = Session::new(Arc::new(builtin_registry().unwrap()));
+/// session.add_document(session.new_editor(), None, Vec::new());
+/// let params = [("width", seamwright_doc::Value::mm(100.0)), ("height", seamwright_doc::Value::mm(40.0))]
+///     .into_iter()
+///     .map(|(name, value)| (seamwright_doc::ParamName::new(name).unwrap(), value))
+///     .collect();
+/// let id = seamwright_cmd::CommandId::parse("pattern.create_rectangle").unwrap();
+/// session.run(&id, &params, None).unwrap();
+/// let geometry = PatternGeometry::build(session.active_document().unwrap().editor().document());
+/// let piece = &geometry.pieces()[0];
+/// let finer = BTreeMap::from([(piece.outline.edges[0].segment, 10.0)]);
+/// assert!(sampled_rings(piece, 20.0, &finer).outline.len() > 14);
+/// ```
+pub fn sampled_rings(
+    piece: &PieceGeom,
+    particle_mm: f64,
+    finer: &BTreeMap<ObjectId, f64>,
+) -> PieceRings {
     let mut holes = Vec::new();
     let mut lines = Vec::new();
     for contour in &piece.internals {
-        let points = sample_contour(contour, particle_mm);
+        let points = sample_contour(contour, particle_mm, finer);
         match contour.role {
             ContourRole::Hole => holes.push(points),
             ContourRole::Internal => lines.push(Polyline {
@@ -213,7 +260,7 @@ pub fn piece_rings(piece: &PieceGeom, particle_mm: f64) -> PieceRings {
         }
     }
     PieceRings {
-        outline: sample_contour(&piece.outline, particle_mm),
+        outline: sample_contour(&piece.outline, particle_mm, finer),
         holes,
         lines,
     }

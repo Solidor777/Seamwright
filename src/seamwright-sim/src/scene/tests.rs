@@ -23,7 +23,7 @@ fn sim_scene_includes_every_primitive_as_a_solid() {
     let document = document(&session);
     let geometry = PatternGeometry::build(document);
     let cloths = piece_cloths(document, &geometry, &mut FlatMeshes::new());
-    let scene = sim_scene(document, &cloths);
+    let scene = sim_scene(document, &geometry, &cloths);
     let expected: Vec<_> = document.objects().filter_map(solid_of).collect();
     assert_eq!(expected.len(), 2);
     assert_eq!(scene.solids, expected);
@@ -71,7 +71,11 @@ fn sim_scene_binds_each_pin_to_the_cloth_at_its_anchor_with_its_strength() {
         }
         insert_sim(&mut session, KIND_PIN, &pin.values());
     }
-    let scene = sim_scene(document(&session), &cloths);
+    let scene = sim_scene(
+        document(&session),
+        &PatternGeometry::build(document(&session)),
+        &cloths,
+    );
     let [a, b] = anchors.map(|anchor| locate(mesh, anchor));
     assert_eq!(
         scene.pieces[0].pins,
@@ -118,7 +122,13 @@ fn two_pins_on_one_point_both_pull() {
         let pin = space_pin(piece, anchor, at, DEFAULT_PIN_STRENGTH_N_M);
         insert_sim(&mut session, KIND_PIN, &pin.values());
     }
-    let pins = &sim_scene(document(&session), &cloths).pieces[0].pins;
+    let pins = &sim_scene(
+        document(&session),
+        &PatternGeometry::build(document(&session)),
+        &cloths,
+    )
+    .pieces[0]
+        .pins;
     assert_eq!(pins.len(), 2);
     let spot = locate(&cloths[0].mesh, anchor);
     assert!(pins.iter().all(|pin| (pin.corners, pin.weights) == spot));

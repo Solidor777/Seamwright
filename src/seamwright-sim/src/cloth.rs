@@ -6,7 +6,7 @@
 //! The flat pattern is the rest state, so a stored drape only supplies positions, never a rest
 //! shape.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use glam::DVec3;
@@ -14,7 +14,8 @@ use seamwright_doc::cloth::{ClothKinds, ClothView};
 use seamwright_doc::pattern::{PatternGeometry, PieceGeom, PieceView, Placement};
 use seamwright_doc::{Document, ObjectId};
 
-use crate::mesh::{MeshError, PieceMesh, PieceRings, mesh_rings, piece_rings};
+use crate::mesh::{MeshError, PieceMesh, PieceRings, mesh_rings, sampled_rings};
+use crate::seams::edge_samples;
 
 #[cfg(test)]
 mod tests;
@@ -87,8 +88,9 @@ impl FlatMeshes {
         FlatMeshes::default()
     }
 
-    /// The flat mesh of `piece` at `particle_mm` millimetres, reused while the piece's sampled
-    /// boundary and the distance are unchanged.
+    /// The flat mesh of `piece` at `particle_mm` millimetres, with the edges of `finer` sampled as
+    /// [`sampled_rings`] samples them, reused while the piece's sampled boundary and the distance are
+    /// unchanged.
     ///
     /// # Errors
     ///
@@ -113,16 +115,18 @@ impl FlatMeshes {
     /// let document = session.active_document().unwrap().editor().document();
     /// let geometry = PatternGeometry::build(document);
     /// let mut meshes = seamwright_sim::FlatMeshes::new();
-    /// let first = meshes.mesh(&geometry.pieces()[0], 20.0).unwrap();
-    /// let second = meshes.mesh(&geometry.pieces()[0], 20.0).unwrap();
+    /// let finer = std::collections::BTreeMap::new();
+    /// let first = meshes.mesh(&geometry.pieces()[0], 20.0, &finer).unwrap();
+    /// let second = meshes.mesh(&geometry.pieces()[0], 20.0, &finer).unwrap();
     /// assert!(std::sync::Arc::ptr_eq(&first, &second));
     /// ```
     pub fn mesh(
         &mut self,
         piece: &PieceGeom,
         particle_mm: f64,
+        finer: &BTreeMap<ObjectId, f64>,
     ) -> Result<Arc<PieceMesh>, MeshError> {
-        let rings = piece_rings(piece, particle_mm);
+        let rings = sampled_rings(piece, particle_mm, finer);
         if let Some((cached, distance, mesh)) = self.cache.get(&piece.id)
             && *cached == rings
             && *distance == particle_mm
@@ -162,7 +166,8 @@ pub fn flat_positions(mesh: &PieceMesh, placement: &Placement) -> Vec<DVec3> {
 ///
 /// A piece takes the first stored `sim.cloth` that reads and names it, with its stored mesh and
 /// positions. Any other piece is flat: its mesh comes from `meshes` at the piece's own particle
-/// distance and its positions from [`flat_positions`] at its placement. A piece that fails to mesh is skipped with a warning.
+/// distance, sampled finer on the edges that [`edge_samples`] names, and its positions from
+/// [`flat_positions`] at its placement. A piece that fails to mesh is skipped with a warning.
 ///
 /// # Examples
 ///
@@ -187,6 +192,7 @@ pub fn piece_cloths(
             stored.entry(view.piece).or_insert((object.id(), view));
         }
     }
+    let finer = edge_samples(document, geometry);
     let mut cloths = Vec::new();
     for piece in geometry.pieces() {
         if let Some((id, view)) = stored.remove(&piece.id) {
@@ -206,7 +212,7 @@ pub fn piece_cloths(
             .object(piece.id)
             .and_then(|object| PieceView::read(object).ok())
             .expect("a piece of the geometry is a readable piece object");
-        let mesh = match meshes.mesh(piece, view.particle_distance_mm) {
+        let mesh = match meshes.mesh(piece, view.particle_distance_mm, &finer) {
             Ok(mesh) => mesh,
             Err(error) => {
                 tracing::warn!(piece = piece.id.raw(), %error, "piece skipped: it does not mesh");

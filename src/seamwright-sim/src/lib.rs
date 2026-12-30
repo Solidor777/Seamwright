@@ -20,6 +20,7 @@ mod prof;
 mod rigid;
 mod rule;
 mod scene;
+mod seams;
 mod settings;
 mod sim_mod;
 mod solver;
@@ -38,6 +39,7 @@ pub use fabric::{COTTON, Fabric};
 pub use place::{PlacedPin, cloth_point, locate, pin_places};
 pub use rigid::{RIGID_TOLERANCE_MM, Rigid2d, rigid_motion};
 pub use scene::sim_scene;
+pub use seams::{ClothSpotOn, SeamPlaces, edge_samples, seam_places};
 pub use settings::{SimMode, SolverSettings};
 pub use sim_mod::{
     CMD_ADD_PIN, CMD_MODE_ANIMATION, CMD_MODE_FITTING, CMD_MODE_NORMAL, CMD_RESET, MSG_NO_PIECE,

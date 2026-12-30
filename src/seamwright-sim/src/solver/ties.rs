@@ -343,6 +343,19 @@ impl Seams {
     }
 }
 
+/// A label for each of `pieces` pieces: the pieces that ties of `seams` join, directly or through
+/// others, share one.
+pub(crate) fn group_labels(seams: &[SimSeam], pieces: usize) -> Vec<usize> {
+    let mut label: Vec<usize> = (0..pieces).collect();
+    for tie in seams.iter().flat_map(|seam| &seam.ties) {
+        let [kept, joined] = tie.ends.map(|end| label[end.piece]);
+        for other in label.iter_mut().filter(|other| **other == joined) {
+            *other = kept;
+        }
+    }
+    label
+}
+
 /// The groups of the pieces that `seams` join that have a seam not yet sewn. `states` and `ties`
 /// are the seams and ties made from `seams`, and `ranges` holds the vertices of each piece.
 fn sewing_groups(
@@ -351,14 +364,7 @@ fn sewing_groups(
     ties: &[Tie],
     ranges: &[Range<usize>],
 ) -> Vec<Sewing> {
-    // Pieces that a tie joins share a label.
-    let mut label: Vec<usize> = (0..ranges.len()).collect();
-    for tie in seams.iter().flat_map(|seam| &seam.ties) {
-        let [kept, joined] = tie.ends.map(|end| label[end.piece]);
-        for other in label.iter_mut().filter(|other| **other == joined) {
-            *other = kept;
-        }
-    }
+    let label = group_labels(seams, ranges.len());
     let group_of = |seam: &SimSeam| seam.ties.first().map(|tie| label[tie.ends[0].piece]);
     let groups: BTreeSet<usize> = seams
         .iter()
