@@ -3,55 +3,16 @@
 
 use glam::{DVec2, DVec3};
 use seamwright_cmd::Session;
-use seamwright_cmd::builtin::{CMD_SET_PARAM, CMD_SEW};
+use seamwright_cmd::builtin::CMD_SET_PARAM;
 use seamwright_doc::cloth::{ClothView, KIND_CLOTH};
 use seamwright_doc::pattern::{ContourPlace, PatternGeometry, SeamSide, SideGeom};
-use seamwright_doc::sewing::{SewingKinds, side_values};
 use seamwright_doc::{ObjectId, Value};
 
 use super::seam_places;
 use crate::cloth::{FlatMeshes, PieceCloth, piece_cloths};
-use crate::fixtures::{add_rectangle, document, insert_sim, run, session};
+use crate::fixtures::{add_rectangle, document, edge_side, insert_sim, run, session, sew};
 use crate::scene::sim_scene;
 use crate::solver::SimScene;
-
-/// The first edge of the outline of `piece` that is `length_mm` long, as a whole side.
-fn edge_side(session: &Session, piece: ObjectId, length_mm: f64) -> SeamSide {
-    let geometry = PatternGeometry::build(document(session));
-    let outline = &geometry.piece(piece).unwrap().outline;
-    let edge = outline
-        .edges
-        .iter()
-        .find(|edge| (edge.length - length_mm).abs() < 1e-6)
-        .unwrap();
-    let place = |fraction| ContourPlace {
-        segment: edge.segment,
-        fraction,
-    };
-    SeamSide {
-        contour: outline.id,
-        from: place(0.0),
-        to: place(1.0),
-        forward: true,
-    }
-}
-
-/// Sews the first edge of `a_mm` of `a` to the first edge of `b_mm` of `b` and returns the seam.
-fn sew(session: &mut Session, a: ObjectId, a_mm: f64, b: ObjectId, b_mm: f64) -> ObjectId {
-    let mut values = side_values(0, &edge_side(session, a, a_mm));
-    values.extend(side_values(1, &edge_side(session, b, b_mm)));
-    let params: Vec<(&str, Value)> = values
-        .iter()
-        .map(|(name, value)| (name.as_str(), value.clone()))
-        .collect();
-    run(session, CMD_SEW, &params);
-    let kind = SewingKinds::new().seam;
-    document(session)
-        .objects_of_kind(&kind)
-        .last()
-        .unwrap()
-        .id()
-}
 
 /// Sets the parameter `param` of `object`.
 fn set(session: &mut Session, object: ObjectId, param: &str, value: Value) {

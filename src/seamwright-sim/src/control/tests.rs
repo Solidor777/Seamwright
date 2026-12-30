@@ -18,14 +18,15 @@ use seamwright_doc::{GestureId, KindId, ObjectId, ParamName, ParamValues, Qualif
 
 use super::CMD_SIMULATE;
 use crate::fixtures::{
-    add_pin, add_rectangle, document, pin_view, run, select, sim_session, snapshot,
+    add_pin, add_rectangle, document, pin_view, run, seam_view, select, sew, sim_session, snapshot,
     stored_positions, try_run, undo, undo_len,
 };
 use crate::sim_mod::MSG_NO_PIECE;
 use crate::worker::tests::{FAILING, failing, failing_reason};
 use crate::{
-    FlatMeshes, SOLVER_PROCESSOR, SimControl, SimMode, Snapshot, Solver, SolverChoice,
-    flat_positions, piece_cloths, pin_places, sim_scene,
+    ClothSolverDef, ClothSolverRegistry, FlatMeshes, MachineTest, SOLVER_PROCESSOR, SimControl,
+    SimMode, SimScene, Snapshot, Solver, SolverChoice, flat_positions, piece_cloths, pin_places,
+    sim_scene,
 };
 
 /// The longest a test waits for the worker, seconds.
@@ -854,4 +855,156 @@ fn a_pin_added_while_simulating_finds_the_earlier_pins_pull_stored() {
     let second = add_pin(&mut session, piece, before.anchor, before.at);
     assert!(pin_view(&session, first).pull_n > 0.0);
     assert_eq!(pin_view(&session, second).pull_n, 0.0);
+}
+
+/// A document with two level pieces of 100 by 60 millimetres side by side, `apart_mm` between
+/// their near edges, 500 millimetres above the floor.
+fn two_rectangles(control: SimControl, apart_mm: f64) -> (Session, SimControl, [ObjectId; 2]) {
+    let mut session = sim_session(&control);
+    let pieces = [0.0, 100.0 + apart_mm].map(|x| {
+        let piece = add_rectangle(&mut session, 100.0, 60.0);
+        run(
+            &mut session,
+            CMD_TRANSFORM,
+            &[
+                ("objects", Value::RefList(vec![piece])),
+                (
+                    "position",
+                    Value::List(vec![Value::Point3(DVec3::new(x, 500.0, 0.0))]),
+                ),
+                (
+                    "rotation",
+                    Value::List(vec![Value::Rotation(DVec3::new(
+                        -std::f64::consts::FRAC_PI_2,
+                        0.0,
+                        0.0,
+                    ))]),
+                ),
+            ],
+        );
+        piece
+    });
+    (session, control, pieces)
+}
+
+/// The number of ties the solver scene of the active document has for its one seam, and the pulls
+/// the scene starts them with, newtons.
+fn scene_ties(session: &Session) -> (usize, Vec<f64>) {
+    let document = document(session);
+    let geometry = PatternGeometry::build(document);
+    let cloths = piece_cloths(document, &geometry, &mut FlatMeshes::new());
+    let seam = sim_scene(document, &geometry, &cloths).seams.remove(0);
+    (seam.ties.len(), seam.pulls_n)
+}
+
+#[test]
+fn a_run_stores_its_seams_with_the_cloth_in_one_undo_step() {
+    let (mut session, control, [a, b]) = two_rectangles(SimControl::new(), 30.0);
+    let seam = sew(&mut session, a, 100.0, b, 100.0);
+    let (ties, _) = scene_ties(&session);
+    let steps = undo_len(&session);
+    run(&mut session, CMD_SIMULATE, &[]);
+    let handle = session.active().unwrap();
+    wait_until(&control, handle, |snapshot| {
+        snapshot.seams.iter().all(|seam| seam.sewn)
+    });
+    run(&mut session, CMD_SIMULATE, &[]);
+    assert_eq!(undo_len(&session), steps + 1);
+    let stored = seam_view(&session, seam);
+    assert!(stored.sewn);
+    assert_eq!(stored.pulls_n.len(), ties);
+    assert_eq!(cloths(&session).len(), 2);
+    undo(&mut session);
+    let undone = seam_view(&session, seam);
+    assert!(!undone.sewn);
+    assert!(undone.pulls_n.is_empty());
+    assert!(cloths(&session).is_empty());
+}
+
+#[test]
+fn a_run_stopped_while_sewing_goes_on_where_it_was() {
+    // 3 metres apart, the edges take over 10 seconds to meet, so the stop comes while sewing.
+    let (mut session, control, [a, b]) = two_rectangles(SimControl::new(), 3000.0);
+    let seam = sew(&mut session, a, 100.0, b, 100.0);
+    run(&mut session, CMD_SIMULATE, &[]);
+    let handle = session.active().unwrap();
+    wait_until(&control, handle, |snapshot| snapshot.time_s >= 0.1);
+    run(&mut session, CMD_SIMULATE, &[]);
+    let stored = seam_view(&session, seam);
+    assert!(!stored.sewn);
+    assert!(stored.pulls_n.iter().any(|&pull| pull > 0.0), "{stored:?}");
+    let (ties, pulls_n) = scene_ties(&session);
+    assert_eq!(stored.pulls_n.len(), ties);
+    assert_eq!(pulls_n, stored.pulls_n);
+}
+
+/// The id of the solver that [`recording`] registers.
+const RECORDING: &str = "test.recording";
+
+/// The built-in solvers and [`RECORDING`], the processor's solver, which adds the scene each run
+/// starts from to `scenes`.
+fn recording(scenes: &Arc<Mutex<Vec<SimScene>>>) -> ClothSolverRegistry {
+    let scenes = Arc::clone(scenes);
+    let mut registry = ClothSolverRegistry::builtin();
+    registry
+        .register(ClothSolverDef {
+            id: QualifiedName::parse(RECORDING).unwrap(),
+            label: "Recording".to_owned(),
+            test: Arc::new(|| MachineTest::Usable),
+            prefer_from: |_| None,
+            start: Arc::new(move |scene, settings| {
+                scenes.lock().unwrap().push(scene.clone());
+                Box::new(Solver::with_settings(scene, settings))
+            }),
+        })
+        .unwrap();
+    registry
+}
+
+#[test]
+fn a_seam_added_during_a_run_keeps_the_drape() {
+    let scenes = Arc::default();
+    let control = SimControl::with_solvers(recording(&scenes));
+    control.set_solver_choice(SolverChoice::Solver(
+        QualifiedName::parse(RECORDING).unwrap(),
+    ));
+    let (mut session, control, [a, b]) = two_rectangles(control, 30.0);
+    // Held by one corner each, the level pieces fold as they fall, so neither stays in one plane.
+    for piece in [a, b] {
+        let (anchor, corner) = {
+            let document = document(&session);
+            let geometry = PatternGeometry::build(document);
+            let cloths = piece_cloths(document, &geometry, &mut FlatMeshes::new());
+            let cloth = cloths.iter().find(|cloth| cloth.piece == piece).unwrap();
+            (cloth.mesh.vertices[0], cloth.positions[0])
+        };
+        add_pin(&mut session, piece, anchor, corner);
+    }
+    run(&mut session, CMD_SIMULATE, &[]);
+    let handle = session.active().unwrap();
+    wait_until(&control, handle, |snapshot| snapshot.time_s >= 0.3);
+    sew(&mut session, a, 100.0, b, 100.0);
+    let draped = cloths(&session);
+    assert_eq!(draped.len(), 2);
+    control.sync(&mut session, false);
+    assert!(control.is_running(handle));
+    let scenes = scenes.lock().unwrap();
+    assert_eq!(scenes.len(), 2);
+    assert_eq!(scenes[1].seams.len(), 1);
+    for (piece, (_, cloth)) in scenes[1].pieces.iter().zip(&draped) {
+        assert_eq!(piece.piece, cloth.piece);
+        assert_eq!(piece.positions.len(), cloth.positions.len());
+        for (is, was) in piece.positions.iter().zip(&cloth.positions) {
+            assert!(is.distance(*was) < 0.01, "{is} from {was}");
+        }
+        let flat = flat(&session, piece.piece);
+        assert!(
+            piece
+                .positions
+                .iter()
+                .zip(&flat)
+                .any(|(is, was)| is.distance(*was) > 10.0),
+            "the cloth has not draped"
+        );
+    }
 }

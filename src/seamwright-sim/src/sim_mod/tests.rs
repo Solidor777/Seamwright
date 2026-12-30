@@ -4,7 +4,7 @@
 use glam::{DVec2, DVec3};
 use seamwright_cmd::CommandError;
 use seamwright_doc::cloth::{DEFAULT_PIN_SPLIT_PERCENT, DEFAULT_PIN_STRENGTH_N_M, SECTION_VERSION};
-use seamwright_doc::pattern::PieceView;
+use seamwright_doc::pattern::{PatternGeometry, PieceView};
 use seamwright_doc::{KindId, Namespace, ObjectId, Unit, Value};
 
 use super::{MSG_NO_PIECE, MSG_NOT_A_PIECE};
@@ -15,8 +15,8 @@ use crate::SimControl;
 use crate::SimMode;
 use crate::fixtures::{
     add_pin, add_pin_to, add_rectangle, cloth_view, document, document_session, drape,
-    draped_piece, draped_position, pin_view, run, select, sim_session, snapshot, try_run, undo,
-    undo_len,
+    draped_piece, draped_position, pin_view, run, seam_view, select, sew, sim_session, snapshot,
+    store_seam_run, try_run, undo, undo_len,
 };
 
 fn failed_with(error: &CommandError, key: &str) -> bool {
@@ -312,4 +312,42 @@ fn the_sim_section_is_version_three_with_a_migration() {
     assert_eq!(section.version, SECTION_VERSION);
     assert_eq!(section.version, 3);
     assert!(section.migrate.is_some());
+}
+
+/// Whether the seam `id` holds no record of a run.
+fn has_no_record(session: &seamwright_cmd::Session, id: ObjectId) -> bool {
+    let seam = seam_view(session, id);
+    !seam.sewn && seam.pulls_n.is_empty()
+}
+
+#[test]
+fn reset_and_a_changed_outline_clear_the_record() {
+    let mut session = document_session();
+    let [a, b, c, d] = [(); 4].map(|()| add_rectangle(&mut session, 100.0, 60.0));
+    for piece in [a, b, c, d] {
+        drape(&mut session, piece);
+    }
+    let first = sew(&mut session, a, 100.0, b, 100.0);
+    let other = sew(&mut session, c, 100.0, d, 100.0);
+    for seam in [first, other] {
+        store_seam_run(&mut session, seam, &[1.0, 2.0]);
+    }
+
+    select(&mut session, &[b]);
+    run(&mut session, "sim.reset", &[]);
+    assert!(has_no_record(&session, first));
+    assert!(!has_no_record(&session, other));
+
+    let corner = PatternGeometry::build(document(&session))
+        .piece(d)
+        .unwrap()
+        .outline
+        .vertices()[0];
+    select(&mut session, &[corner]);
+    run(
+        &mut session,
+        "pattern.move",
+        &[("delta", Value::Point(DVec2::new(-5.0, -3.0)))],
+    );
+    assert!(has_no_record(&session, other));
 }
