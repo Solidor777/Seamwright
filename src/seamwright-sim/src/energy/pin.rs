@@ -89,8 +89,8 @@ impl ClothSpot {
 ///
 /// While the rest length waits, the matrix along the gap is the secant stiffness F / (l - rest_m),
 /// not the second derivative, which is 0 there. For l from rest_m to from + F / k the energy is the
-/// Huber function of l - rest_m; below rest_m it stays quadratic, where the Huber function turns
-/// linear again. A weight equal to the derivative over the residual is how iteratively
+/// Huber function of l - rest_m; below rest_m it stays quadratic, also past rest_m - F / k, where the
+/// Huber function turns linear again. A weight equal to the derivative over the residual is how iteratively
 /// reweighted least squares minimises that function (Abolmasoumi, Netto and Mili 2021, "Robust
 /// Dynamic Mode Decomposition", which prefers it to Newton's method for its convergence and
 /// stability). The step of such a spring alone ends at `rest_m`. With 0 nothing in the matrix

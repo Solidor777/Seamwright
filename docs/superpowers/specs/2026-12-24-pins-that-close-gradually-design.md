@@ -32,7 +32,7 @@ Non-goals: an exact share of the travel; a split held after the pin has closed; 
 
 Readings on two 300 mm cotton squares in Normal mode at 1,000 N/m, unless said. A speed is the highest of any vertex relative to the centre of mass of the pair.
 
-- **Equal spring, and an uneven part that fades at the target (chosen).** Falling with 30 pins every split is calm and closes in 0.23 s, at 0.35 to 0.50 m/s; on the floor every split is at rest within 0.7 s; a gap that slopes at 45 degrees closes at every split at 0.3 to 0.8 m/s. At 100,000 N/m, splits 0 and 100, the falling pair closes in 0.23 s at 0.46 and 0.56 m/s and the pair on the floor is at rest within 0.7 s.
+- **Equal spring, and an uneven part that fades at the target (chosen).** Falling with 30 pins every split is calm and closes in 0.23 s, at 0.35 to 0.50 m/s; on the floor every split is at rest within 0.7 s; a gap that slopes at 45 degrees closes at every split at 0.3 to 0.8 m/s. At 100,000 N/m, splits 0 and 100, the falling pair closes in 0.23 s at 0.56 and 0.46 m/s and the pair on the floor is at rest within 0.7 s.
 - **A sideways guide that holds where the two points meet.** Meets the split of a level gap within 0.014, but it is a force from outside the two pieces that steers the cloth, has no effect on an upright gap and meets a sloping gap in part. Rejected: a pin is to act as a force along its own direction only.
 - **The same guide along the whole gap.** Holds falling cloth in the air for the whole closing time and throws it sideways at 1 to 3.5 m/s when the gap slopes. Rejected.
 - **The whole pull ends at the target, the equal part too.** Runs away when falling at splits 0 and 100, and leaves the spots 3.0 to 6.1 mm apart. Rejected.
@@ -59,7 +59,7 @@ Listed in `docs/OPEN_BUGS.md` with their readings; speeds are peaks relative to 
 - **The pair as a whole.** An uneven split pushes it along while the pins close.
 - **On a sphere.** One vertex can keep moving at some values of split and strength, so the run does not go to sleep: Normal ends a step at a move too coarse to stop it.
 - **Weight that no pin carries.** A pin that must lift cloth lying loose on its piece can stop short.
-- **Large pinned groups.** A stuck pin waits at twice the weight of the whole group, so it pulls stuck cloth harder than in a pair.
+- **Large pinned groups.** A stuck pin waits at twice the weight of the whole group less the lighter of its own two pieces, so it pulls stuck cloth harder than in a pair.
 - **Three pins, one piece straight above the other, both falling.** The pieces jump as the pins close: 5.1 m/s over 200 mm at split 100.
 
 ## Data
