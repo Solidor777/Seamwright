@@ -2,14 +2,18 @@
 //! The after-edit rule that keeps seams in step with the pattern.
 //!
 //! A place of a seam is a segment and a share of its length, so an edit that leaves a contour's
-//! segments as they are needs no change. An edit that changes the list moves each end to the place
-//! of the new contour nearest to where it was, in the pattern plane; a side round a whole closed
-//! contour goes round the new one. A seam with a side whose contour is gone or that has no length
-//! left, as when its ends pass each other, is removed. A locked seam is kept in step like any other, and the record of a run is left
-//! alone.
+//! list of segments as it is needs no change. After an edit that changes the list, an end whose
+//! point is still on the contour stays there. Another end goes to the nearest point, in the pattern
+//! plane, of the edges that the edit made or reshaped, or of the whole contour when there is none.
+//! A side round a whole closed contour goes round the new one. A seam is removed when the contour
+//! of a side is gone, when a side has no length left, or when the new side covers an unchanged edge
+//! that the side did not cover, as when its ends pass each other. A locked seam is kept in step like
+//! any other, and the record of a run is left alone.
 
+use glam::DVec2;
 use seamwright_doc::pattern::{
-    ContourGeom, MIN_SIDE_MM, PatternGeometry, SeamSide, SideGeom, nearest_place, place_at,
+    ContourGeom, ContourPlace, EdgeGeom, MIN_SIDE_MM, PatternGeometry, SeamSide, SideGeom,
+    nearest_place, place_at,
 };
 use seamwright_doc::sewing::{SeamView, SewingKinds};
 use seamwright_doc::{Document, ObjectId, Transaction};
@@ -32,6 +36,35 @@ fn same_segments(a: &ContourGeom, b: &ContourGeom) -> bool {
         .eq(b.edges.iter().map(|edge| edge.segment))
 }
 
+/// Whether `was` holds the segment of `edge`, an edge of `contour`, along the same curves.
+fn is_unchanged(was: &ContourGeom, contour: &ContourGeom, edge: &EdgeGeom) -> bool {
+    was.edges.iter().any(|old| {
+        old.segment == edge.segment
+            && was.path.curves()[old.curves.clone()] == contour.path.curves()[edge.curves.clone()]
+    })
+}
+
+/// The place on `contour` for an end of a side that was at the point `at` of `was`.
+fn new_place(was: &ContourGeom, contour: &ContourGeom, at: DVec2) -> ContourPlace {
+    let (nearest, distance_mm) = nearest_place(contour, at);
+    if distance_mm < MIN_SIDE_MM {
+        return nearest;
+    }
+    // The point is gone, so its end belongs to what replaces it. An edge the edit left alone can
+    // be closer, on the far side of the other end.
+    let curves = contour.path.curves();
+    contour
+        .edges
+        .iter()
+        .filter(|edge| !is_unchanged(was, contour, edge))
+        .flat_map(|edge| edge.curves.clone())
+        .map(|index| (index, curves[index].closest(at)))
+        .min_by(|a, b| a.1.distance.total_cmp(&b.1.distance))
+        .map_or(nearest, |(index, found)| {
+            place_at(contour, contour.path.length_at(index, found.t))
+        })
+}
+
 /// `side`, read from `old`, placed on `contour` of `now`, which lists other segments than the one
 /// in `old` does. [`None`] when the side did not read, or its new ends leave it no length.
 fn moved(
@@ -52,17 +85,22 @@ fn moved(
         }
     } else {
         (
-            nearest_place(contour, was.at(0.0).point).0,
-            nearest_place(contour, was.at(1.0).point).0,
+            new_place(was.contour(), contour, was.at(0.0).point),
+            new_place(was.contour(), contour, was.at(1.0).point),
         )
     };
     let side = SeamSide { from, to, ..*side };
-    // Each end moves on its own, so the two can pass each other, and the walk between them then
-    // covers the rest of the contour. A side that keeps its order still holds the place nearest to
-    // its old middle.
-    let middle = contour.path.closest(was.at(0.5).point);
-    SideGeom::read(now, &side)?.fraction_of(contour.path.length_at(middle.index, middle.t))?;
-    Some(side)
+    let new = SideGeom::read(now, &side)?;
+    // Ends that pass each other leave the walk between them to cover the rest of the contour.
+    let covered = was.segments();
+    let ran_on = !whole
+        && new.segments().iter().any(|segment| {
+            !covered.contains(segment)
+                && contour.edges.iter().any(|edge| {
+                    edge.segment == *segment && is_unchanged(was.contour(), contour, edge)
+                })
+        });
+    (!ran_on).then_some(side)
 }
 
 /// `seam` as it is after the edit, or [`None`] when the edit leaves it no usable side.

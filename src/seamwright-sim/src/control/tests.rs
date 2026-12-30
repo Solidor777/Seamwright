@@ -393,7 +393,7 @@ fn timed_saving_while_running_records_the_run_and_the_run_continues() {
 }
 
 #[test]
-fn timed_reset_while_running_puts_the_piece_flat_and_the_run_continues() {
+fn timed_reset_while_running_removes_the_cloth_and_the_run_continues() {
     let mut s = scene();
     run(&mut s.session, CMD_SIMULATE, &[]);
     wait_steps(&s.control, s.handle, 24);
