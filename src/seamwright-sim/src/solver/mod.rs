@@ -100,8 +100,12 @@ const UPDATE_TOLERANCE_M: f64 = 1e-5;
 const PULL_MAX_NEWTON_ITERATIONS: usize = 40;
 
 /// The speed below which the Newton iteration of a Normal step that holds a pin between two cloths
-/// has converged, metres per second: 0.1 mm in a step of 1/240 s.
-const PULL_NORMAL_CONVERGED_M_S: f64 = 0.024;
+/// has converged, metres per second: 0.05 mm in a step of 1/240 s.
+///
+/// The bound is low enough for a light outline vertex of a pinned piece to come to rest: at
+/// 0.1 mm most steps end after one iteration, and the error left can keep such a vertex swinging
+/// without end.
+const PULL_NORMAL_CONVERGED_M_S: f64 = 0.012;
 
 /// The Armijo sufficient-decrease constant of the line search, dimensionless.
 const ARMIJO: f64 = 1e-4;

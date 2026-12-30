@@ -57,7 +57,6 @@ Listed in `docs/OPEN_BUGS.md` with their readings; speeds are peaks relative to 
 
 - **Over a cube.** 1 to 3 of 30 pins rest about 4 mm open at the default strength, and a pin at a corner can rest up to 11 mm open. Such a pin is at its limit and waiting.
 - **The pair as a whole.** An uneven split pushes it along while the pins close.
-- **On a sphere.** One vertex can keep moving at some values of split and strength, so the run does not go to sleep: Normal ends a step at a move too coarse to stop it.
 - **Weight that no pin carries.** A pin that must lift cloth lying loose on its piece can stop short.
 - **Large pinned groups.** A stuck pin waits at twice the weight of the whole group less the lighter of its own two pieces, so it pulls stuck cloth harder than in a pair.
 - **Three pins, one piece straight above the other, both falling.** The pieces jump as the pins close: 5.1 m/s over 200 mm at split 100.

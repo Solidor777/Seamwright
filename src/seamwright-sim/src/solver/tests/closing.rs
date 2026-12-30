@@ -6,6 +6,7 @@
 use glam::{DVec2, DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
 use seamwright_doc::cloth::DEFAULT_PIN_STRENGTH_N_M;
+use seamwright_geom::{Solid, SolidShape};
 
 use super::{
     assert_clean_step, cube_on_the_ground, level_piece, mass_centre_mm, nearest_vertex, piece,
@@ -442,4 +443,25 @@ fn a_pair_over_a_cube_is_not_thrown_by_its_pins_and_comes_to_rest() {
         solver.is_settled()
     });
     assert!(settled.is_some(), "not settled in 960 steps");
+}
+
+#[test]
+fn a_pair_over_a_sphere_pinned_at_an_uneven_split_comes_to_rest() {
+    // Pass: two squares over a sphere of 150 mm radius, the upper pinned to the lower 60 mm along
+    // by 5 pins at the split 0.75, are settled within 480 steps (2 s).
+    let mut pieces = pair(302.0, 303.8, 0.75, true);
+    let chosen = [0, 4, 12, 25, 29].map(|i| pieces[1].pins[i]);
+    pieces[1].pins = chosen.to_vec();
+    let sphere = Solid::new(
+        SolidShape::Sphere { radius: 150.0 },
+        dvec3(0.0, 150.0, 0.0),
+        DVec3::ZERO,
+        1.0,
+    )
+    .unwrap();
+    let mut solver = scene_solver(pieces, vec![sphere], SolverSettings::NORMAL);
+    assert!(
+        steps_to_settle(&mut solver, 480).is_some(),
+        "not settled in 480 steps"
+    );
 }
