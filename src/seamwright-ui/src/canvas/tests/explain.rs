@@ -28,6 +28,7 @@ impl Tool for ProbeTool {
         let mut accepts = vec![PickKind::Pointer {
             stream: false,
             anchor: None,
+            snap: true,
         }];
         if self.clicks > 0 {
             accepts.push(PickKind::Back);

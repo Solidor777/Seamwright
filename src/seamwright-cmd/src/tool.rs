@@ -50,6 +50,9 @@ pub enum PickKind {
         /// The position, in millimetres, that an interface constrains angles against when Shift
         /// is held.
         anchor: Option<DVec2>,
+        /// Whether an interface may move the position onto geometry, guides or the grid before
+        /// the tool gets it. A tool that picks what lies under the pointer asks for `false`.
+        snap: bool,
     },
     /// A request to take back the last step.
     Back,

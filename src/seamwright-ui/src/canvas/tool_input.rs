@@ -6,8 +6,8 @@
 //! reach selection. A drag samples the pointer whenever it has moved `SAMPLE_STEP_POINTS` since
 //! the last sample, so a stroke keeps its shape at every zoom. Shift constrains the pointer to
 //! the nearest 45 degree direction from the prompt's anchor; the tool applies every other
-//! modifier. The press and release positions are then snapped, unless Mod is held; a freehand
-//! stroke's samples are not snapped.
+//! modifier. The press and release positions are then snapped, unless Mod is held or the prompt
+//! asks for no snapping; a freehand stroke's samples are not snapped.
 //!
 //! While the prompt accepts an object pick instead, a primary click picks the nearest object of
 //! the asked kinds, whatever the canvas mode, and sends it as one object input; a click that
@@ -69,6 +69,8 @@ struct Press {
     stream: bool,
     /// The position that Shift constrains against, in millimetres.
     anchor: Option<DVec2>,
+    /// Whether the prompt lets the positions be snapped.
+    snap: bool,
 }
 
 /// What the canvas remembers between frames about a tool gesture.
@@ -103,11 +105,15 @@ fn filter_of(kinds: &[KindId]) -> PickFilter {
     }
 }
 
-/// The stream flag and the anchor of the first pointer pick of `prompt`, or `None` when the
-/// prompt takes no pointer input.
-pub(super) fn pointer_pick(prompt: &Prompt) -> Option<(bool, Option<DVec2>)> {
+/// The stream flag, the anchor and the snap flag of the first pointer pick of `prompt`, or
+/// `None` when the prompt takes no pointer input.
+pub(super) fn pointer_pick(prompt: &Prompt) -> Option<(bool, Option<DVec2>, bool)> {
     prompt.accepts.iter().find_map(|pick| match pick {
-        PickKind::Pointer { stream, anchor } => Some((*stream, *anchor)),
+        PickKind::Pointer {
+            stream,
+            anchor,
+            snap,
+        } => Some((*stream, *anchor, *snap)),
         _ => None,
     })
 }
@@ -127,7 +133,7 @@ impl ToolState {
     /// A press that moves less than the click slop before its release is a click: both of its
     /// positions are the press. Anything else is a drag.
     pub(super) fn update(&mut self, frame: &ToolFrame<'_>) -> Vec<ToolInput> {
-        let Some((stream, anchor)) = frame.prompt.and_then(pointer_pick) else {
+        let Some((stream, anchor, snap)) = frame.prompt.and_then(pointer_pick) else {
             self.press = None;
             return self.object_inputs(frame);
         };
@@ -150,6 +156,7 @@ impl ToolState {
                         moved: false,
                         stream,
                         anchor,
+                        snap,
                     });
                 }
                 Event::PointerMoved(pos) => {
@@ -277,7 +284,7 @@ fn finish(
     let dragged = press.moved;
     let first = press.start_world;
     let last = world_of(view, rect, at);
-    let snapper = snap.with_mod(command);
+    let snapper = snap.with_mod(command || !press.snap);
     let nothing = BTreeSet::new();
     let snapped = |point: DVec2| snapper.snap(point, &nothing).point;
     let (press_mm, release_mm) = if dragged {

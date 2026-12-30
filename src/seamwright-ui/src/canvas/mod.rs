@@ -9,12 +9,14 @@
 use std::sync::Arc;
 
 use glam::DVec2;
+use seamwright_cmd::Action;
 use seamwright_cmd::builtin::pattern::{
     CMD_ADD_CURVE_POINT, CMD_ADD_POINT, CMD_ADD_POINT_AT_INTERSECTION, CMD_CREATE_CIRCLE,
     CMD_CREATE_SPIRAL, CMD_SPLIT_SEGMENT, TOOL_ELLIPSE, TOOL_FREEHAND, TOOL_INTERNAL_ELLIPSE,
     TOOL_INTERNAL_POLYGON, TOOL_INTERNAL_RECTANGLE, TOOL_PERPENDICULAR_LINE, TOOL_POLYGON,
     TOOL_RECTANGLE, TOOL_ROUND_CORNER,
 };
+use seamwright_cmd::builtin::{TOOL_FREE_SEW, TOOL_SEW};
 use seamwright_cmd::{
     CheckKind, CommandContext, CommandDef, CommandError, CommandId, DockSide, InterfaceSettings,
     KeyChord, Mod, PanelContent, PanelDef, PanelId, Registrar, RegistryError, Selection, Session,
@@ -964,6 +966,15 @@ impl UiMod for CanvasUiMod {
             let tool = ToolId::parse(id).expect("the tool id constants are qualified names");
             registrar.panel_tool_item(&panel, &tool, icon)?;
         }
+        let sewing = [
+            (TOOL_SEW, Icon::LINK),
+            (TOOL_FREE_SEW, Icon::ARROWS_LEFT_RIGHT_TO_LINE),
+        ]
+        .map(|(id, icon)| {
+            let tool = ToolId::parse(id).expect("the tool id constants are qualified names");
+            (Action::Tool(tool), icon)
+        });
+        registrar.panel_toolbar_slot(&panel, &sewing)?;
         for (id, icon) in GRID_COMMANDS {
             let command =
                 CommandId::parse(id).expect("the command id constants are qualified names");

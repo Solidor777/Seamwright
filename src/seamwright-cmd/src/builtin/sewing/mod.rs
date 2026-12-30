@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The sewing mod: the seam kind and its error messages, the commands that sew two sides,
-//! reverse a seam and move an end of a side, the delete rule of the seam kind, and the after-edit
-//! rule that keeps seams in step with the pattern.
+//! reverse a seam and move an end of a side, the Sew and Free Sew tools, the delete rule of the
+//! seam kind, and the after-edit rule that keeps seams in step with the pattern.
 
 use std::sync::Arc;
 
@@ -14,8 +14,10 @@ mod commands;
 mod rule;
 #[cfg(test)]
 mod tests;
+mod tools;
 
 pub use commands::{CMD_MOVE_SEAM_END, CMD_REVERSE_SEAM, CMD_SEW};
+pub use tools::{TOOL_FREE_SEW, TOOL_SEW};
 
 /// The key of the message for a side with no length.
 const MSG_NO_LENGTH: &str = "sewing.no_length";
@@ -83,6 +85,7 @@ impl Mod for SewingMod {
             registrar.message(MessageDef::new(key(text), english))?;
         }
         commands::register(registrar)?;
+        tools::register(registrar)?;
         registrar.after_edit(Arc::new(rule::keep_seams_in_step));
         Ok(())
     }

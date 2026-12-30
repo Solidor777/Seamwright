@@ -25,6 +25,7 @@ impl Tool for MarkTool {
             accepts: vec![PickKind::Pointer {
                 stream: false,
                 anchor: None,
+                snap: true,
             }],
         }
     }

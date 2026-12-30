@@ -22,7 +22,7 @@ use seamwright_cmd::builtin::pattern::{
 use seamwright_cmd::builtin::{
     CMD_ADD_CAPSULE, CMD_ADD_CONE, CMD_ADD_CUBE, CMD_ADD_SPHERE, CMD_CLOSE, CMD_DELETE,
     CMD_DELETE_VIEW, CMD_NEW, CMD_OPEN, CMD_REDO, CMD_RENAME_VIEW, CMD_REVERSE_SEAM, CMD_SAVE,
-    CMD_SAVE_AS, CMD_SAVE_VIEW, CMD_UNDO, CMD_UPDATE_VIEW,
+    CMD_SAVE_AS, CMD_SAVE_VIEW, CMD_UNDO, CMD_UPDATE_VIEW, TOOL_FREE_SEW, TOOL_SEW,
 };
 use seamwright_cmd::{CommandId, ToolId};
 
@@ -373,7 +373,14 @@ const DRAFT: &Rows = &[
 ];
 
 /// The Sewing menu.
-const SEWING: &Rows = &[(SEWING_SEAMS, &[Command(CMD_REVERSE_SEAM)])];
+const SEWING: &Rows = &[(
+    SEWING_SEAMS,
+    &[
+        Tool(TOOL_SEW),
+        Tool(TOOL_FREE_SEW),
+        Command(CMD_REVERSE_SEAM),
+    ],
+)];
 
 /// The Window menu.
 const WINDOW: &Rows = &[

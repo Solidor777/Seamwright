@@ -194,6 +194,7 @@ impl Tool for TraceTool {
                 PickKind::Pointer {
                     stream: true,
                     anchor: None,
+                    snap: true,
                 },
                 PickKind::Back,
                 PickKind::Confirm,
