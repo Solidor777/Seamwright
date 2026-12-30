@@ -136,14 +136,12 @@ fn a_dragged_seam_end_moves_along_the_outline_in_one_undo_step() {
     );
     assert_eq!(stopped.to, before.to);
 
-    // In points mode a point within the pick distance wins, so the end is taken 3 screen points
-    // above it, where the corner point is out of reach.
+    // In points mode the end lies 4 screen points from the corner point, within the pick distance
+    // of both. The press on the end of the selected seam takes the end.
     shell.run_command("seamwright.undo");
     shell.run_command("canvas.mode_points");
     shell.select(&[seam]);
-    let zoom = shell.app().canvas_status().unwrap().view.zoom;
-    let beside = start + dvec2(0.0, 3.0 / zoom);
-    shell.canvas_drag_path(&[beside, dvec2(30.0, 0.0)], Modifiers::default());
+    shell.canvas_drag_path(&[start, dvec2(30.0, 0.0)], Modifiers::default());
     let fraction = first_side(&shell, seam).from.fraction;
     assert!((fraction - 0.3).abs() < 0.01, "{fraction}");
 }
