@@ -17,6 +17,7 @@ use crate::shell_mod::toggle_panel_command;
 mod canvas;
 mod pattern;
 mod scene;
+mod sewing;
 mod shell;
 mod sim;
 mod view;
@@ -167,10 +168,11 @@ impl Case {
 }
 
 /// One case for every command that is not internal: the shell's rows, then the pattern rows,
-/// the scene rows, the simulation rows, the 3D view rows, the view rows and the canvas rows.
+/// the sewing rows, the scene rows, the simulation rows, the 3D view rows, the view rows and the canvas rows.
 pub(super) fn cases() -> Vec<Case> {
     let mut all = shell::cases();
     all.extend(pattern::cases());
+    all.extend(sewing::cases());
     all.extend(scene::cases());
     all.extend(sim::cases());
     all.extend(view3d::cases());

@@ -98,6 +98,8 @@ define_texts! {
     MenuPiece => "menu.piece",
     /// The title of the menu of points, curves and guides.
     MenuDraft => "menu.draft",
+    /// The title of the menu of seams.
+    MenuSewing => "menu.sewing",
     /// The title of the menu of the command palette and help.
     MenuHelp => "menu.help",
     /// The submenu of what the canvas shows.

@@ -11,14 +11,15 @@ use crate::menu::MenuEntry;
 use crate::shell_mod::{CMD_TOGGLE_PANEL_PREFIX, CMD_USE_LAYOUT};
 use crate::{Menu, UiMod, UiRegistrar, UiRegistryError, sections};
 
-/// The eight menus in bar order.
-const MENUS: [Menu; 8] = [
+/// The nine menus in bar order.
+const MENUS: [Menu; 9] = [
     Menu::File,
     Menu::Edit,
     Menu::View,
     Menu::Tools,
     Menu::Piece,
     Menu::Draft,
+    Menu::Sewing,
     Menu::Window,
     Menu::Help,
 ];
@@ -111,7 +112,7 @@ fn object_count(shell: &Shell) -> usize {
 fn the_file_menu_lists_the_document_commands() {
     let mut shell = Shell::start();
     for menu in [
-        "File", "Edit", "View", "Tools", "Piece", "Draft", "Window", "Help",
+        "File", "Edit", "View", "Tools", "Piece", "Draft", "Sewing", "Window", "Help",
     ] {
         assert!(shell.has(menu), "{menu}");
     }
@@ -259,12 +260,12 @@ fn the_status_bar_names_the_active_document() {
     assert!(shell.has("Ready"));
 }
 
-/// The bar holds the eight menus, left to right.
+/// The bar holds the nine menus, left to right.
 #[test]
-fn the_bar_holds_eight_menus_in_order() {
+fn the_bar_holds_nine_menus_in_order() {
     let shell = Shell::start();
     let titles = [
-        "File", "Edit", "View", "Tools", "Piece", "Draft", "Window", "Help",
+        "File", "Edit", "View", "Tools", "Piece", "Draft", "Sewing", "Window", "Help",
     ];
     let edges: Vec<f32> = titles
         .iter()

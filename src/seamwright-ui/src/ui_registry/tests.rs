@@ -339,6 +339,7 @@ fn placing_in_a_menu_places_in_its_closing_section() {
         (Menu::Tools, sections::TOOLS_MORE),
         (Menu::Piece, sections::PIECE_MORE),
         (Menu::Draft, sections::DRAFT_MORE),
+        (Menu::Sewing, sections::SEWING_MORE),
         (Menu::Window, sections::WINDOW_MORE),
         (Menu::Help, sections::HELP_MORE),
     ];

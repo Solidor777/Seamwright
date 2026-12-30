@@ -87,7 +87,7 @@ const fn submenu(title: Text, sections: &'static [SectionSpec]) -> Slot {
 }
 
 /// The menus of the bar, left to right.
-pub(crate) const MENUS: [MenuSpec; 8] = [
+pub(crate) const MENUS: [MenuSpec; 9] = [
     MenuSpec {
         menu: Menu::File,
         title: Text::MenuFile,
@@ -274,6 +274,15 @@ pub(crate) const MENUS: [MenuSpec; 8] = [
                 ],
             ),
             named(DRAFT_MORE, &[Slot::Placed]),
+        ],
+        keep_open: false,
+    },
+    MenuSpec {
+        menu: Menu::Sewing,
+        title: Text::MenuSewing,
+        sections: &[
+            named(SEWING_SEAMS, &[Slot::Placed]),
+            named(SEWING_MORE, &[Slot::Placed]),
         ],
         keep_open: false,
     },

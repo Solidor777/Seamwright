@@ -23,7 +23,7 @@ fn all_sections(sections: &'static [SectionSpec]) -> Vec<&'static SectionSpec> {
 
 /// The menus stand in the bar order.
 #[test]
-fn the_bar_order_is_file_edit_view_tools_piece_draft_window_help() {
+fn the_bar_order_is_file_edit_view_tools_piece_draft_sewing_window_help() {
     let order: Vec<Menu> = MENUS.iter().map(|spec| spec.menu).collect();
     let expected = [
         Menu::File,
@@ -32,6 +32,7 @@ fn the_bar_order_is_file_edit_view_tools_piece_draft_window_help() {
         Menu::Tools,
         Menu::Piece,
         Menu::Draft,
+        Menu::Sewing,
         Menu::Window,
         Menu::Help,
     ];
