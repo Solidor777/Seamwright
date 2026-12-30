@@ -13,7 +13,7 @@ use seamwright_doc::{Message, QualifiedName};
 
 use crate::cloth_contact::card::CardContact;
 use crate::linear::card::{CardCg, CardRun, GraphicsCard};
-use crate::{Grab, SimMode, SimScene, Solver, SolverSettings, StepReport};
+use crate::{Grab, SeamRun, SimMode, SimScene, Solver, SolverSettings, StepReport};
 
 #[cfg(test)]
 mod tests;
@@ -31,7 +31,7 @@ pub const SOLVER_GRAPHICS_CARD: &str = "sim.graphics_card";
 /// ```
 /// use seamwright_sim::{ClothSolver, COTTON, SimScene, Solver};
 ///
-/// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON };
+/// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON, seams: Vec::new() };
 /// let solver: Box<dyn ClothSolver> = Box::new(Solver::new(scene));
 /// assert!(solver.positions_mm().is_empty());
 /// ```
@@ -46,7 +46,7 @@ pub trait ClothSolver: Send {
     /// fn drive(solver: &mut dyn ClothSolver) -> usize {
     ///     solver.step().newton_iterations
     /// }
-    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON };
+    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON, seams: Vec::new() };
     /// drive(&mut Solver::new(scene));
     /// ```
     fn step(&mut self) -> StepReport;
@@ -58,7 +58,7 @@ pub trait ClothSolver: Send {
     /// ```
     /// use seamwright_sim::{ClothSolver, COTTON, SimScene, Solver};
     ///
-    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON };
+    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON, seams: Vec::new() };
     /// assert!(ClothSolver::positions_mm(&Solver::new(scene)).is_empty());
     /// ```
     fn positions_mm(&self) -> Vec<Vec<DVec3>>;
@@ -70,7 +70,7 @@ pub trait ClothSolver: Send {
     /// ```
     /// use seamwright_sim::{ClothSolver, COTTON, SimScene, Solver};
     ///
-    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON };
+    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON, seams: Vec::new() };
     /// assert!(!ClothSolver::is_settled(&Solver::new(scene)));
     /// ```
     fn is_settled(&self) -> bool;
@@ -82,7 +82,7 @@ pub trait ClothSolver: Send {
     /// ```
     /// use seamwright_sim::{ClothSolver, COTTON, SimScene, Solver};
     ///
-    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON };
+    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON, seams: Vec::new() };
     /// assert_eq!(ClothSolver::time_s(&Solver::new(scene)), 0.0);
     /// ```
     fn time_s(&self) -> f64;
@@ -94,7 +94,7 @@ pub trait ClothSolver: Send {
     /// ```
     /// use seamwright_sim::{ClothSolver, COTTON, SimScene, Solver};
     ///
-    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON };
+    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON, seams: Vec::new() };
     /// assert!(ClothSolver::pin_sides(&Solver::new(scene)).is_empty());
     /// ```
     fn pin_sides(&self) -> Vec<f64>;
@@ -108,10 +108,22 @@ pub trait ClothSolver: Send {
     /// ```
     /// use seamwright_sim::{ClothSolver, COTTON, SimScene, Solver};
     ///
-    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON };
+    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON, seams: Vec::new() };
     /// assert!(ClothSolver::pin_pulls_n(&Solver::new(scene)).is_empty());
     /// ```
     fn pin_pulls_n(&self) -> Vec<f64>;
+
+    /// What the run knows of each seam, in scene order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_sim::{ClothSolver, COTTON, SimScene, Solver};
+    ///
+    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON, seams: Vec::new() };
+    /// assert!(ClothSolver::seam_runs(&Solver::new(scene)).is_empty());
+    /// ```
+    fn seam_runs(&self) -> Vec<SeamRun>;
 
     /// Sets or clears the grabbed vertex and its target.
     ///
@@ -120,7 +132,7 @@ pub trait ClothSolver: Send {
     /// ```
     /// use seamwright_sim::{ClothSolver, COTTON, SimScene, Solver};
     ///
-    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON };
+    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON, seams: Vec::new() };
     /// ClothSolver::set_grab(&mut Solver::new(scene), None);
     /// ```
     fn set_grab(&mut self, grab: Option<Grab>);
@@ -132,7 +144,7 @@ pub trait ClothSolver: Send {
     /// ```
     /// use seamwright_sim::{ClothSolver, COTTON, SimScene, Solver, SolverSettings};
     ///
-    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON };
+    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON, seams: Vec::new() };
     /// ClothSolver::set_settings(&mut Solver::new(scene), SolverSettings::FITTING);
     /// ```
     fn set_settings(&mut self, settings: SolverSettings);
@@ -144,7 +156,7 @@ pub trait ClothSolver: Send {
     /// ```
     /// use seamwright_sim::{ClothSolver, COTTON, SimScene, Solver};
     ///
-    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON };
+    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON, seams: Vec::new() };
     /// assert!(ClothSolver::fallback(&Solver::new(scene)).is_none());
     /// ```
     fn fallback(&self) -> Option<Message> {
@@ -175,6 +187,10 @@ impl ClothSolver for Solver {
 
     fn pin_pulls_n(&self) -> Vec<f64> {
         Solver::pin_pulls_n(self)
+    }
+
+    fn seam_runs(&self) -> Vec<SeamRun> {
+        Solver::seam_runs(self)
     }
 
     fn set_grab(&mut self, grab: Option<Grab>) {

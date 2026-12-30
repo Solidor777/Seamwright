@@ -58,6 +58,7 @@ fn normal_drape_of_a_10_mm_mesh_over_the_cube_settles_outside_the_solid() {
             pieces: vec![square],
             solids: vec![cube],
             fabric: COTTON,
+            seams: Vec::new(),
         },
         SolverSettings::NORMAL,
     );

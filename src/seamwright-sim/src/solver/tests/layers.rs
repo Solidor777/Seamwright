@@ -26,6 +26,7 @@ fn flat_cloth_at_the_finest_particle_distance_finds_no_pair_in_free_fall() {
             pieces: vec![piece(&mesh, |p| dvec3(p.x, 1000.0, -p.y), |_| false)],
             solids: vec![],
             fabric: COTTON,
+            seams: Vec::new(),
         },
         SolverSettings::NORMAL,
     );
@@ -48,6 +49,7 @@ fn two_sheets_within_reach_find_pairs_in_their_first_step() {
             pieces: vec![lower, upper],
             solids: vec![],
             fabric: COTTON,
+            seams: Vec::new(),
         },
         SolverSettings::NORMAL,
     );

@@ -27,7 +27,7 @@ use crate::energy::Reel;
 /// The pull at which a pin stops shortening, over the weight that can hang from it: one weight to
 /// carry it when no other pin does, and one more to set it in motion or to drag it over a surface
 /// with a friction coefficient of up to 1.
-const WAITING_PULL_IN_WEIGHTS: f64 = 2.0;
+pub(super) const WAITING_PULL_IN_WEIGHTS: f64 = 2.0;
 
 /// The speed at which a pin's rest length shortens while the cloth follows, metres per second of
 /// the run.
@@ -95,24 +95,16 @@ impl SolverPin {
     /// Sets the rest length from the positions `x` (metres) of a solver being built, whose pins
     /// have their sides chosen.
     pub(super) fn start_closing(&mut self, x: &[DVec3]) {
-        let gap = self.gap(x);
+        let gap = self.gap(x).length();
         let pull_n = self.pull_n;
-        let reel = self.reel();
-        reel.rest_m = if reel.strength_n_m > 0.0 {
-            (gap.length() - pull_n / reel.strength_n_m).max(0.0)
-        } else {
-            gap.length()
-        };
-        reel.from_m = reel.rest_m;
+        start_reel(self.reel(), gap, pull_n);
     }
 
     /// Sets how far the rest length may shorten in a step that is to cover `step_s` seconds from
     /// the positions `x` (metres).
     pub(super) fn close(&mut self, x: &[DVec3], step_s: f64) {
         let gap = self.gap(x).length();
-        let reel = self.reel();
-        reel.from_m = reel.rest_m.min(gap);
-        reel.rest_m = (reel.from_m - CLOSING_SPEED_M_S * step_s).max(0.0);
+        shorten_reel(self.reel(), gap, step_s);
     }
 
     /// Whether the pin still has a rest length and shortened it at the closing speed in the last
@@ -128,11 +120,33 @@ impl SolverPin {
     /// Records the rest length and the pull at the positions `x` (metres) a step ended at.
     pub(super) fn record_pull(&mut self, x: &[DVec3]) {
         let gap = self.gap(x).length();
-        let reel = self.reel();
-        let rest = reel.rest_at(gap);
-        let waits = rest > reel.rest_m;
-        (reel.rest_m, reel.from_m) = (rest, rest);
-        let pull_n = (reel.strength_n_m * (gap - rest)).max(0.0);
-        (self.waits, self.pull_n) = (waits, pull_n);
+        (self.waits, self.pull_n) = settle_reel(self.reel(), gap);
     }
+}
+
+/// Sets the rest length of a spring that has not stepped, with a gap of `gap_m` metres, so that it
+/// pulls with `pull_n` newtons: 0 when the gap alone does not give that pull.
+pub(super) fn start_reel(reel: &mut Reel, gap_m: f64, pull_n: f64) {
+    reel.rest_m = if reel.strength_n_m > 0.0 {
+        (gap_m - pull_n / reel.strength_n_m).max(0.0)
+    } else {
+        gap_m
+    };
+    reel.from_m = reel.rest_m;
+}
+
+/// Sets how far `reel`'s rest length may shorten in a step that is to cover `step_s` seconds and
+/// starts with a gap of `gap_m` metres.
+pub(super) fn shorten_reel(reel: &mut Reel, gap_m: f64, step_s: f64) {
+    reel.from_m = reel.rest_m.min(gap_m);
+    reel.rest_m = (reel.from_m - CLOSING_SPEED_M_S * step_s).max(0.0);
+}
+
+/// Records `reel`'s rest length after a step that ended with a gap of `gap_m` metres: whether the
+/// shortening waited at the pull's limit, and the pull, newtons.
+pub(super) fn settle_reel(reel: &mut Reel, gap_m: f64) -> (bool, f64) {
+    let rest = reel.rest_at(gap_m);
+    let waits = rest > reel.rest_m;
+    (reel.rest_m, reel.from_m) = (rest, rest);
+    (waits, (reel.strength_n_m * (gap_m - rest)).max(0.0))
 }

@@ -129,7 +129,7 @@ impl Reel {
     }
 
     /// The energy at the gap `gap` (metres), joules.
-    fn energy(&self, gap: DVec3) -> f64 {
+    pub(crate) fn energy(&self, gap: DVec3) -> f64 {
         let length = gap.length();
         let rest = self.rest_at(length);
         let over = length - rest;
@@ -143,7 +143,7 @@ impl Reel {
     }
 
     /// The derivative of the energy by the gap, newtons.
-    fn pull(&self, gap: DVec3) -> DVec3 {
+    pub(crate) fn pull(&self, gap: DVec3) -> DVec3 {
         let rest = self.rest_at(gap.length());
         if rest == 0.0 {
             return self.strength_n_m * gap;
@@ -153,7 +153,7 @@ impl Reel {
 
     /// The Newton matrix of the energy by the gap, newtons per metre: the second derivative made
     /// positive semi-definite, with the secant stiffness along the gap while the rest length waits.
-    fn matrix(&self, gap: DVec3) -> DMat3 {
+    pub(crate) fn matrix(&self, gap: DVec3) -> DMat3 {
         let length = gap.length();
         let rest = self.rest_at(length);
         if rest == 0.0 {

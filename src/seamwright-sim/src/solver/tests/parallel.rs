@@ -91,6 +91,7 @@ fn oracle_scene_of(side_mm: f64) -> Solver {
             pieces: vec![lower, upper],
             solids: vec![],
             fabric: COTTON,
+            seams: Vec::new(),
         },
         SolverSettings::FITTING,
     );

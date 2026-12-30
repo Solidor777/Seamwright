@@ -44,7 +44,7 @@ pub use sim_mod::{
     MSG_NOT_A_PIECE, SimMod,
 };
 pub use solver::{
-    DAMPING_PER_S, GRAB_STIFFNESS_N_M, GRAVITY_M_S2, Grab, PinGoal, SETTLE_J_PER_KG, SimPiece,
-    SimPin, SimScene, Solver, StepReport, TIME_STEP_S,
+    DAMPING_PER_S, GRAB_STIFFNESS_N_M, GRAVITY_M_S2, Grab, PinGoal, SETTLE_J_PER_KG, SeamRun,
+    SimPiece, SimPin, SimScene, SimSeam, SimTie, Solver, StepReport, TIME_STEP_S, TieEnd,
 };
 pub use worker::{MAX_BACKLOG_S, Snapshot, Worker};

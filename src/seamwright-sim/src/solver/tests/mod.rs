@@ -18,6 +18,7 @@ mod parallel;
 mod pins;
 mod profile;
 mod pull;
+mod seams;
 mod slope;
 mod sphere;
 mod stepping;
@@ -168,6 +169,7 @@ pub(super) fn scene_solver(
             pieces,
             solids,
             fabric: COTTON,
+            seams: Vec::new(),
         },
         settings,
     )
@@ -180,6 +182,7 @@ pub(super) fn solver(piece: SimPiece, fabric: Fabric) -> Solver {
             pieces: vec![piece],
             solids: vec![],
             fabric,
+            seams: Vec::new(),
         },
         SolverSettings::FITTING,
     )
@@ -229,6 +232,7 @@ pub(super) fn horizontal_square_scene(
         pieces: vec![piece],
         solids,
         fabric: COTTON,
+        seams: Vec::new(),
     };
     (mesh, scene)
 }

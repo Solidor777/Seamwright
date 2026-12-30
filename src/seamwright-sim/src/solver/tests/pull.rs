@@ -70,6 +70,7 @@ fn solver_with(pieces: Vec<SimPiece>, settings: SolverSettings) -> Solver {
             pieces,
             solids: vec![],
             fabric: COTTON,
+            seams: Vec::new(),
         },
         settings,
     )

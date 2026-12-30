@@ -106,7 +106,7 @@ impl Worker {
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
     /// #     pins: vec![],
     /// # };
-    /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
+    /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON, seams: vec![] };
     /// # let picked = ClothSolverRegistry::builtin().pick(&SolverChoice::Automatic, SimMode::Normal, 3);
     /// let worker = Worker::start(scene, SolverSettings::NORMAL, picked);
     /// assert_eq!(worker.snapshot().pieces.len(), 1);
@@ -160,7 +160,7 @@ impl Worker {
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
     /// #     pins: vec![],
     /// # };
-    /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
+    /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON, seams: vec![] };
     /// # let picked = ClothSolverRegistry::builtin().pick(&SolverChoice::Automatic, SimMode::Normal, 3);
     /// let worker = Worker::start(scene, SolverSettings::NORMAL, picked);
     /// let snapshot = worker.snapshot();
@@ -193,7 +193,7 @@ impl Worker {
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
     /// #     pins: vec![],
     /// # };
-    /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
+    /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON, seams: vec![] };
     /// # use seamwright_sim::Grab;
     /// # let picked = ClothSolverRegistry::builtin().pick(&SolverChoice::Automatic, SimMode::Normal, 3);
     /// let worker = Worker::start(scene, SolverSettings::NORMAL, picked);
@@ -225,7 +225,7 @@ impl Worker {
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
     /// #     pins: vec![],
     /// # };
-    /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
+    /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON, seams: vec![] };
     /// # let picked = ClothSolverRegistry::builtin().pick(&SolverChoice::Automatic, SimMode::Normal, 3);
     /// let worker = Worker::start(scene, SolverSettings::NORMAL, picked);
     /// worker.set_settings(SolverSettings::ANIMATION);
@@ -253,7 +253,7 @@ impl Worker {
     /// #     positions: vec![dvec3(0.0, 0.0, 0.0), dvec3(100.0, 0.0, 0.0), dvec3(0.0, 100.0, 0.0)],
     /// #     pins: vec![],
     /// # };
-    /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON };
+    /// # let scene = SimScene { pieces: vec![piece], solids: vec![], fabric: COTTON, seams: vec![] };
     /// # let picked = ClothSolverRegistry::builtin().pick(&SolverChoice::Automatic, SimMode::Normal, 3);
     /// let worker = Worker::start(scene, SolverSettings::NORMAL, picked);
     /// let before = worker.snapshot();
