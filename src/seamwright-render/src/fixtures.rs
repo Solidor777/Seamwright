@@ -12,8 +12,8 @@ use seamwright_doc::pattern::{
     ContourRole, NAMESPACE, PatternGeometry, PatternKinds, SECTION_VERSION, kind_schemas,
 };
 use seamwright_doc::{
-    Catalog, EditError, Editor, Message, Namespace, ObjectId, ParamName, ParamValues,
-    SectionSchema, Transaction, Value,
+    Catalog, Document, EditError, Editor, Message, Namespace, ObjectId, ParamName, ParamValues,
+    SectionSchema, Transaction, Value, sewing,
 };
 
 use seamwright_geom::Curve;
@@ -158,6 +158,13 @@ pub(crate) fn geometry_of(build: impl FnOnce(&mut Transaction<'_>)) -> PatternGe
 pub(crate) fn geometry_and<R>(
     build: impl FnOnce(&mut Transaction<'_>) -> R,
 ) -> (PatternGeometry, R) {
+    let (document, built) = document_and(build);
+    (PatternGeometry::build(&document), built)
+}
+
+/// The document that `build` fills in one edit, over the pattern and sewing kinds, with the value
+/// `build` returns.
+pub(crate) fn document_and<R>(build: impl FnOnce(&mut Transaction<'_>) -> R) -> (Document, R) {
     let mut catalog = Catalog::new();
     catalog
         .add_section(SectionSchema::new(
@@ -165,7 +172,13 @@ pub(crate) fn geometry_and<R>(
             SECTION_VERSION,
         ))
         .unwrap();
-    for kind in kind_schemas() {
+    catalog
+        .add_section(SectionSchema::new(
+            Namespace::new(sewing::NAMESPACE).unwrap(),
+            sewing::SECTION_VERSION,
+        ))
+        .unwrap();
+    for kind in kind_schemas().into_iter().chain(sewing::kind_schemas()) {
         catalog.add_kind(kind).unwrap();
     }
     let mut editor = Editor::new(Arc::new(catalog));
@@ -173,7 +186,7 @@ pub(crate) fn geometry_and<R>(
     let built = editor
         .edit(&label, None, |tx| Ok::<R, EditError>(build(tx)))
         .unwrap();
-    (PatternGeometry::build(editor.document()), built)
+    (editor.document().clone(), built)
 }
 
 /// Inserts a closed contour with the role `role` through the points `corners`, joined by line

@@ -136,6 +136,9 @@ impl CanvasPalette {
 /// gamut.
 const RANDOM_FILL_CHROMA: f64 = 30.0;
 
+/// The chroma in CIE LCh units that a seam line aims for before it is pulled into the sRGB gamut.
+const SEAM_CHROMA: f64 = 60.0;
+
 /// The relative luminance Y of an opaque colour (IEC 61966-2-1 sRGB, Rec. 709 weights).
 fn luminance(colour: Rgba) -> f64 {
     let lin = |v: u8| {
@@ -190,20 +193,33 @@ fn lch_to_linear_srgb(l: f64, c: f64, hue: f64) -> [f64; 3] {
 /// The opaque fill of a piece in the random colour style, for a hue of `hue_degrees`.
 ///
 /// The fill has the lightness of `palette.piece_fill`, so it keeps the gap from the background and
-/// the contrast with the drawn colours that the default fill keeps, whatever the hue. The chroma is
-/// the largest up to `RANDOM_FILL_CHROMA` that stays inside the sRGB gamut, found by bisection.
+/// the contrast with the drawn colours that the default fill keeps, whatever the hue. The chroma
+/// aims for `RANDOM_FILL_CHROMA`.
 pub(super) fn random_fill(hue_degrees: u32, palette: &CanvasPalette) -> Rgba {
     let l = lightness(palette.piece_fill);
-    let hue = f64::from(hue_degrees);
+    lch_colour(l, RANDOM_FILL_CHROMA, f64::from(hue_degrees))
+}
+
+/// The opaque colour of a seam line with the hue `hue_degrees`.
+///
+/// The line has the lightness of `palette.selection`, which stands out from `piece_fill` in both
+/// palettes, whatever the hue. The chroma aims for `SEAM_CHROMA`.
+pub(super) fn seam_hue(hue_degrees: f64, palette: &CanvasPalette) -> Rgba {
+    lch_colour(lightness(palette.selection), SEAM_CHROMA, hue_degrees)
+}
+
+/// The opaque sRGB colour with the CIE L* `l` and the hue `hue` in degrees. The chroma is the
+/// largest up to `chroma` that stays inside the sRGB gamut, found by bisection.
+fn lch_colour(l: f64, chroma: f64, hue: f64) -> Rgba {
     let in_gamut = |c: f64| {
         lch_to_linear_srgb(l, c, hue)
             .iter()
             .all(|v| (-1e-9..=1.0 + 1e-9).contains(v))
     };
-    let chroma = if in_gamut(RANDOM_FILL_CHROMA) {
-        RANDOM_FILL_CHROMA
+    let chroma = if in_gamut(chroma) {
+        chroma
     } else {
-        let (mut low, mut high) = (0.0, RANDOM_FILL_CHROMA);
+        let (mut low, mut high) = (0.0, chroma);
         for _ in 0..24 {
             let mid = 0.5 * (low + high);
             if in_gamut(mid) {
