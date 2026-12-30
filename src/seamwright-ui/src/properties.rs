@@ -78,13 +78,16 @@ fn applies_to_all(
 /// one row is a checkbox has no heading, and a first property named like the kind has none
 /// either: its unit list sits on the kind's title.
 ///
+/// With one object whose kind has [`crate::KindDetails`], its lines of text and its command
+/// buttons stand above the rows.
+///
 /// The fields of points and rotations show bare numbers; the unit is in the property's unit list
 /// and in a rotation's row label.
 pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &[ObjectId]) {
     let mut focus_wanted = cx.take_focus_request();
     let set_param = CommandId::parse(CMD_SET_PARAM).expect("the built-in command id is valid");
     let enabled = cx.session().is_enabled(&set_param);
-    let (pending, existing, picks) = {
+    let (pending, existing, picks, pressed) = {
         let session = cx.session();
         let strings = cx.strings();
         let document = session
@@ -142,6 +145,26 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
                 picks.extend(pick.map(|unit| (property, unit)));
             }
         });
+        let mut pressed = Vec::new();
+        if let ([object], Some(document)) = (&objects[..], document)
+            && let Some(details) = cx.kind_details(object.kind())
+        {
+            let registry = session.registry();
+            for line in (details.lines)(document, object.id()) {
+                ui.label(strings.message(registry, &line, cx.units()));
+            }
+            for command in &details.commands {
+                let Some(def) = registry.command(command) else {
+                    continue;
+                };
+                let button = egui::Button::new(strings.button_label(def));
+                let response = ui.add_enabled(session.is_enabled(command), button);
+                follow_focus(&response);
+                if response.clicked() {
+                    pressed.push(command.clone());
+                }
+            }
+        }
         egui::Grid::new(("object_fields", first.id()))
             .num_columns(2)
             .show(ui, |ui| {
@@ -233,8 +256,11 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
                     }
                 }
             });
-        (pending, existing, picks)
+        (pending, existing, picks, pressed)
     };
+    for command in pressed {
+        cx.invoke(command);
+    }
     for (property, unit) in picks {
         cx.set_unit_override(&property, unit);
     }

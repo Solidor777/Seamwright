@@ -68,7 +68,7 @@ pub use strings::{SchemaOwner, StringTable, Strings, StringsError, Text, builtin
 pub use toolkit_timers::{is_toolkit_timer, toolkit_timers};
 pub use top_bar::{BarEntries, BarEntriesFn, BarEntry, BarGroup, BarItem};
 pub use ui_registry::{
-    Menu, MenuPlace, MenuSection, PanelEdge, PanelView, PanelViewFactory, UiMod, UiRegistrar,
-    UiRegistry, UiRegistryError,
+    KindDetails, Menu, MenuPlace, MenuSection, PanelEdge, PanelView, PanelViewFactory, UiMod,
+    UiRegistrar, UiRegistry, UiRegistryError,
 };
 pub use units::{AngleUnit, DisplayUnits, LengthUnit};

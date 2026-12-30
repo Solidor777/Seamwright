@@ -22,7 +22,7 @@ use seamwright_cmd::{
     Action, CommandDef, CommandError, CommandId, DocumentHandle, InterfaceSettings, Key, Keymap,
     Mod, OpenDocument, PanelId, PickKind, Platform, RegistryError, Session, ToolId, ToolInput,
 };
-use seamwright_doc::{ParamName, ParamType, ParamValues, QualifiedName, Value};
+use seamwright_doc::{KindId, ParamName, ParamType, ParamValues, QualifiedName, Value};
 use seamwright_render::view3d::RenderThread;
 use seamwright_sim::{ClothSolverDef, ClothSolverRegistry, SOLVER_PROCESSOR, SimControl};
 
@@ -65,9 +65,9 @@ use crate::unit_overrides::UnitOverrides;
 use crate::units::DisplayUnits;
 use crate::view3d::{View3dShared, View3dUiMod};
 use crate::{
-    AppDirs, DirsError, FileDialogs, KeymapOverrides, Preferences, StringTable, Strings,
-    StringsError, Text, ThemeChoice, UiMod, UiRegistry, UiRegistryError, builtin_tables, labels,
-    prefs, status, theme,
+    AppDirs, DirsError, FileDialogs, KeymapOverrides, KindDetails, Preferences, StringTable,
+    Strings, StringsError, Text, ThemeChoice, UiMod, UiRegistry, UiRegistryError, builtin_tables,
+    labels, prefs, status, theme,
 };
 
 #[cfg(test)]
@@ -1122,7 +1122,12 @@ impl ShellApp {
         preferences: &'a Preferences,
         toggles: &'a BTreeMap<CommandId, PanelId>,
         gpu: &GpuHealth,
-        frame: (&'a UnitOverrides, &'a InterfaceSettings, &'a SlotState),
+        frame: (
+            &'a UnitOverrides,
+            &'a InterfaceSettings,
+            &'a SlotState,
+            &'a BTreeMap<KindId, KindDetails>,
+        ),
         keys_blocked: bool,
     ) -> PanelEnv<'a> {
         PanelEnv {
@@ -1137,6 +1142,7 @@ impl ShellApp {
             keys_blocked,
             interface: frame.1,
             slots: frame.2,
+            kind_details: frame.3,
         }
     }
 
@@ -1153,7 +1159,12 @@ impl ShellApp {
             &self.preferences,
             &self.toggles,
             &self.gpu,
-            (&overrides, &interface, &self.slots),
+            (
+                &overrides,
+                &interface,
+                &self.slots,
+                self.ui_registry.details_by_kind(),
+            ),
             self.shortcuts_blocked(ui.ctx()) || self.text_was_focused,
         );
         let layouts = self.dock.names();
@@ -2456,7 +2467,12 @@ impl ShellApp {
             &self.preferences,
             &self.toggles,
             &self.gpu,
-            (self.dock.unit_overrides(), &interface, &self.slots),
+            (
+                self.dock.unit_overrides(),
+                &interface,
+                &self.slots,
+                self.ui_registry.details_by_kind(),
+            ),
             false,
         );
         let entries = palette::entries(env, &self.dock.names(), self.recent.paths());
@@ -2499,7 +2515,12 @@ impl ShellApp {
             &self.preferences,
             &self.toggles,
             &self.gpu,
-            (self.dock.unit_overrides(), &interface, &self.slots),
+            (
+                self.dock.unit_overrides(),
+                &interface,
+                &self.slots,
+                self.ui_registry.details_by_kind(),
+            ),
             false,
         );
         let layouts = self.dock.names();
@@ -2526,7 +2547,12 @@ impl ShellApp {
             &self.preferences,
             &self.toggles,
             &self.gpu,
-            (self.dock.unit_overrides(), &interface, &self.slots),
+            (
+                self.dock.unit_overrides(),
+                &interface,
+                &self.slots,
+                self.ui_registry.details_by_kind(),
+            ),
             false,
         );
         let layouts = self.dock.names();

@@ -2,10 +2,11 @@
 //! Tests of the object list: the click rules and the panel in the shell.
 
 use egui::Modifiers;
+use glam::dvec2;
 use seamwright_doc::{ObjectId, Value};
 
 use super::after_list_click;
-use crate::fixtures::{Shell, object_ids};
+use crate::fixtures::{Shell, object_ids, shell_first_edge, shell_rect, shell_sew};
 
 /// The object with the raw id `raw`.
 fn id(raw: u64) -> ObjectId {
@@ -125,4 +126,17 @@ fn a_selection_made_in_the_3d_view_shows_in_the_list() {
     shell.click_view3d(at, false);
     assert_eq!(selected(&shell), vec![cube]);
     assert!(shell.is_selected("Cube 1"));
+}
+
+#[test]
+fn a_seam_has_a_row_in_the_object_list_that_selects_it() {
+    let mut shell = Shell::start();
+    let pieces = [0.0, 200.0].map(|x| shell_rect(&mut shell, dvec2(x, 0.0), dvec2(100.0, 100.0)));
+    assert!(!shell.has("Seams"));
+    let sides = pieces.map(|piece| shell_first_edge(&shell, piece));
+    let seam = shell_sew(&mut shell, sides);
+    assert!(shell.has("Seams"));
+    shell.select(&[]);
+    shell.click("Seam 1");
+    assert_eq!(selected(&shell), vec![seam]);
 }

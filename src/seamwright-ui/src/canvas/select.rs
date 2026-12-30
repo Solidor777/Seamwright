@@ -102,8 +102,9 @@ fn edge_distance(geometry: &PatternGeometry, at: DVec2, locked: bool) -> Option<
 /// set; a locked seam never is. `seams` is the document whose seams can be picked, or `None` while
 /// they are hidden. Seam ends are reached only on the seams of `selection`.
 ///
-/// Seams are picked in piece mode and point mode. A point, handle or guide within the tolerance
-/// wins over a seam, and so does an edge of a contour that is at least as near as the seam's line.
+/// Seams are picked in piece mode and point mode. A handle or guide within the tolerance wins over
+/// a seam, and so does a point, unless an end of a selected seam is nearer than the point. An edge
+/// of a contour that is at least as near as the seam's line wins over the line.
 /// An end of a seam wins over an edge. A seam's line wins over the inside of a piece.
 pub(super) fn under(
     geometry: &PatternGeometry,
@@ -128,7 +129,14 @@ pub(super) fn under(
         return object.map(Under::Object);
     };
     let seam_wins = match object {
-        Some(PickTarget::Point(_) | PickTarget::Handle { .. } | PickTarget::Guide(_)) => false,
+        // Only a selected seam has ends to hit.
+        Some(PickTarget::Point(id)) => {
+            seam.end.is_some()
+                && geometry
+                    .point(id)
+                    .is_some_and(|point| seam.distance_mm < point.distance(at))
+        }
+        Some(PickTarget::Handle { .. } | PickTarget::Guide(_)) => false,
         _ => {
             seam.end.is_some()
                 || edge_distance(geometry, at, locked)
