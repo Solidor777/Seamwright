@@ -162,6 +162,7 @@ Seamwright has its own renderer: a line and fill renderer for the 2D canvas, and
 | Piece meshing (constrained Delaunay triangulation with refinement) | spade | 2 |
 | Interface tests | egui_kittest | 0.37 |
 | Native file dialogs | rfd | current |
+| Icon of the Windows executable, at build time only | embed-resource | 3 |
 | Log output | tracing-subscriber | current minor |
 | The interface toolkit's own timers as `tracing` spans, in the build with the feature `profile` only | profiling | 1 |
 | Splitting work into tasks on a pool of worker threads | rayon | 1 |

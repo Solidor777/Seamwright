@@ -3,6 +3,7 @@
 
 use seamwright_cmd::{Action, CommandId, KeyChord, Keymap, Platform};
 
+use crate::app::window_icon;
 use crate::fixtures::{Shell, scratch_dir};
 use crate::prefs::{self, PREFERENCES_FILE, PREFERENCES_TAG};
 use crate::settings_file::{SETTINGS_VERSION, SettingsFile};
@@ -18,6 +19,14 @@ fn save_preferences(root: &std::path::Path, preferences: &Preferences) {
     let path = AppDirs::at(root).config.join(PREFERENCES_FILE);
     let file = SettingsFile::new(path, PREFERENCES_TAG, SETTINGS_VERSION);
     file.save(prefs::to_json(preferences)).unwrap();
+}
+
+/// The committed window icon is a square bitmap 256 pixels on a side.
+#[test]
+fn the_window_icon_is_a_square_of_256_pixels() {
+    let icon = window_icon();
+    assert_eq!((icon.width, icon.height), (256, 256));
+    assert_eq!(icon.rgba.len(), 256 * 256 * 4);
 }
 
 /// A new shell has one empty document with no file, and says so in its status bar.
