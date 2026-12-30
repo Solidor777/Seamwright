@@ -81,7 +81,7 @@ pub struct SeamStyle<'a> {
 /// use seamwright_render::canvas::SeamHit;
 ///
 /// let seam = ObjectId::from_raw(1).unwrap();
-/// let hit = SeamHit { seam, side: 0, fraction: 0.5, end: None, distance_mm: 1.0 };
+/// let hit = SeamHit { seam, side: 0, end: None, distance_mm: 1.0 };
 /// assert!(hit.end.is_none());
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -90,8 +90,6 @@ pub struct SeamHit {
     pub seam: ObjectId,
     /// The side that was hit, 0 or 1.
     pub side: usize,
-    /// The share of the side, 0 to 1, at the hit.
-    pub fraction: f64,
     /// The end that was hit, or [`None`] for the line.
     pub end: Option<SeamEnd>,
     /// The distance from the pointer to the drawn line or end, millimetres.
@@ -360,26 +358,22 @@ pub fn pick_seam(
     for seam in readable(document, geometry).filter(|seam| !seam.view.locked) {
         for (index, (side, stored)) in seam.sides.iter().zip(&seam.view.sides).enumerate() {
             let line = drawn(side, stored.forward, view);
-            let hit = |fraction, end, distance_mm| SeamHit {
+            let hit = |end, distance_mm| SeamHit {
                 seam: seam.id,
                 side: index,
-                fraction,
                 end,
                 distance_mm,
             };
             if selected.contains(&seam.id) {
                 let last = line.points.len() - 1;
-                for (end, point, fraction) in [
-                    (SeamEnd::From, line.points[0], 0.0),
-                    (SeamEnd::To, line.points[last], 1.0),
+                for (end, point) in [
+                    (SeamEnd::From, line.points[0]),
+                    (SeamEnd::To, line.points[last]),
                 ] {
-                    keep(
-                        &mut nearest_end,
-                        hit(fraction, Some(end), point.distance(at)),
-                    );
+                    keep(&mut nearest_end, hit(Some(end), point.distance(at)));
                 }
             }
-            for (w, shares) in line.points.windows(2).zip(line.shares.windows(2)) {
+            for w in line.points.windows(2) {
                 let span = w[1] - w[0];
                 // A mitre can put two corners on one point, which leaves no span to divide by.
                 let t = if span.length_squared() > 0.0 {
@@ -387,11 +381,7 @@ pub fn pick_seam(
                 } else {
                     0.0
                 };
-                let fraction = shares[0] + (shares[1] - shares[0]) * t;
-                keep(
-                    &mut nearest_line,
-                    hit(fraction, None, (w[0] + span * t).distance(at)),
-                );
+                keep(&mut nearest_line, hit(None, (w[0] + span * t).distance(at)));
             }
         }
     }

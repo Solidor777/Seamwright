@@ -128,17 +128,13 @@ fn a_click_on_the_line_hits_the_seam_and_an_end_only_when_selected() {
         |at, selected: &[ObjectId]| pick_seam(&document, &geometry, &view, at, 2.0, selected);
     let middle = click(dvec2(25.0, 5.0), &[]).unwrap();
     assert_eq!((middle.seam, middle.side, middle.end), (seam, 0, None));
-    assert!((middle.fraction - 0.25).abs() < 1e-9);
     assert!((middle.distance_mm - 1.0).abs() < 1e-9);
     assert_eq!(click(dvec2(25.0, 7.0), &[]), None);
 
     let start = dvec2(299.5, 4.0);
     assert_eq!(click(start, &[]).unwrap().end, None);
     let end = click(start, &[seam]).unwrap();
-    assert_eq!(
-        (end.side, end.end, end.fraction),
-        (1, Some(SeamEnd::From), 0.0)
-    );
+    assert_eq!((end.side, end.end), (1, Some(SeamEnd::From)));
 
     let style = SeamStyle {
         selected: &[seam],
