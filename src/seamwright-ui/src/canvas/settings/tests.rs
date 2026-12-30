@@ -92,6 +92,9 @@ fn settings_round_trip_through_json() {
             smart_guides: false,
             snap_guides: false,
             distance_display: Some(DistanceMode::ToOutline),
+            show_seams: false,
+            check_seams: true,
+            seam_difference_mm: 1.5,
             ..CanvasSettings::default()
         };
         assert_eq!(CanvasSettings::from_json(&settings.to_json()), Ok(settings));
@@ -116,6 +119,25 @@ fn the_distance_display_round_trips_and_refuses_unknown_names() {
     let body = object(r#"{"distance_display": "inside"}"#);
     let refused = CanvasSettings::from_json(&body).unwrap_err();
     assert!(refused.contains("distance_display"), "{refused}");
+}
+
+/// Seams show unchecked with a 3 mm difference until a file says otherwise, the check measures
+/// with the difference only while it is on, and a difference that is not a positive number is
+/// refused with the field's name.
+#[test]
+fn the_seam_settings_have_defaults_and_refuse_a_bad_difference() {
+    let settings = CanvasSettings::from_json(&object("{}")).unwrap();
+    assert!(settings.show_seams && !settings.check_seams);
+    assert_eq!(settings.seam_difference_mm, 3.0);
+    assert_eq!(settings.seam_check_mm(), None);
+    let checked = CanvasSettings {
+        check_seams: true,
+        ..settings
+    };
+    assert_eq!(checked.seam_check_mm(), Some(3.0));
+    let body = object(r#"{"seam_difference_mm": 0}"#);
+    let refused = CanvasSettings::from_json(&body).unwrap_err();
+    assert!(refused.contains("seam_difference_mm"), "{refused}");
 }
 
 /// A fresh settings value has the 3D view defaults.

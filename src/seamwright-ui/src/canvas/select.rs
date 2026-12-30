@@ -3,6 +3,9 @@
 //! double-click change the selection, the list an Alt-click opens, which object a right-click is about, and the order in
 //! which the select-next and select-previous commands step through objects.
 //!
+//! In piece mode and point mode the lines and ends of seams are picked too (`under`). A seam is
+//! never taken by a box or a lasso.
+//!
 //! A pick uses a tolerance of `PICK_TOLERANCE_POINTS` screen points, converted to millimetres
 //! by dividing by the zoom, so the grip on a line stays the same on screen at every zoom.
 
@@ -14,8 +17,8 @@ use seamwright_doc::pattern::{PatternGeometry, SegmentShape};
 use seamwright_doc::{Document, ObjectId, ParamName, ParamValues, Value};
 use seamwright_geom::Aabb;
 use seamwright_render::canvas::{
-    PickFilter, PickTarget, RubberBand, Viewport, box_select, lasso_select, pick, pick_all,
-    pick_any, target_id,
+    PickFilter, PickTarget, RubberBand, SeamHit, Viewport, box_select, lasso_select, pick,
+    pick_all, pick_any, pick_seam, target_id,
 };
 
 use super::overlap::OverlapList;
@@ -62,6 +65,81 @@ pub(super) fn filter_for(mode: CanvasMode) -> PickFilter {
 /// The pick tolerance of `view` in millimetres.
 pub(super) fn tolerance_mm(view: &Viewport) -> f64 {
     PICK_TOLERANCE_POINTS / view.zoom
+}
+
+/// What a pointer position is on: an object of the pattern, or a seam.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Under {
+    /// A piece, contour, segment, point, handle or guide.
+    Object(PickTarget),
+    /// The line or an end of a seam.
+    Seam(SeamHit),
+}
+
+impl Under {
+    /// The object a click here selects.
+    pub(super) fn id(self) -> ObjectId {
+        match self {
+            Under::Object(target) => target_id(target),
+            Under::Seam(hit) => hit.seam,
+        }
+    }
+}
+
+/// The distance in millimetres from `at` to the nearest edge of a contour of `geometry`, leaving
+/// out locked contours unless `locked` is set.
+fn edge_distance(geometry: &PatternGeometry, at: DVec2, locked: bool) -> Option<f64> {
+    geometry
+        .pieces()
+        .iter()
+        .flat_map(|piece| std::iter::once(&piece.outline).chain(&piece.internals))
+        .filter(|contour| locked || !geometry.is_locked(contour.id))
+        .map(|contour| contour.path.closest(at).distance)
+        .min_by(f64::total_cmp)
+}
+
+/// What is under the pattern point `at` in `mode`. Locked objects are reached when `locked` is
+/// set; a locked seam never is. `seams` is the document whose seams can be picked, or `None` while
+/// they are hidden. Seam ends are reached only on the seams of `selection`.
+///
+/// Seams are picked in piece mode and point mode. A point, handle or guide within the tolerance
+/// wins over a seam, and so does an edge of a contour that is at least as near as the seam's line.
+/// An end of a seam wins over an edge. A seam's line wins over the inside of a piece.
+pub(super) fn under(
+    geometry: &PatternGeometry,
+    seams: Option<&Document>,
+    view: &Viewport,
+    at: DVec2,
+    mode: CanvasMode,
+    selection: &[ObjectId],
+    locked: bool,
+) -> Option<Under> {
+    let filter = filter_for(mode);
+    let tolerance = tolerance_mm(view);
+    let object = if locked {
+        pick_any(geometry, at, tolerance, &filter, selection)
+    } else {
+        pick(geometry, at, tolerance, &filter, selection)
+    };
+    let seam = seams
+        .filter(|_| matches!(mode, CanvasMode::Pieces | CanvasMode::Points))
+        .and_then(|document| pick_seam(document, geometry, view, at, tolerance, selection));
+    let Some(seam) = seam else {
+        return object.map(Under::Object);
+    };
+    let seam_wins = match object {
+        Some(PickTarget::Point(_) | PickTarget::Handle { .. } | PickTarget::Guide(_)) => false,
+        _ => {
+            seam.end.is_some()
+                || edge_distance(geometry, at, locked)
+                    .is_none_or(|edge| edge > tolerance || seam.distance_mm < edge)
+        }
+    };
+    if seam_wins {
+        Some(Under::Seam(seam))
+    } else {
+        object.map(Under::Object)
+    }
 }
 
 /// Which object an unlock entry for a right-clicked object unlocks, and so how the entry reads.
@@ -121,6 +199,8 @@ pub(super) struct Frame<'a> {
     pub(super) mode: CanvasMode,
     /// The selection now.
     pub(super) selection: &'a [ObjectId],
+    /// The document whose seams can be picked, or `None` while they are hidden.
+    pub(super) seams: Option<&'a Document>,
     /// The pointer position, when the pointer is over the canvas and nothing covers it.
     pub(super) pointer: Option<Pos2>,
     /// Whether a press may be read: no pan gesture is held.
@@ -142,8 +222,8 @@ struct Press {
     start_world: DVec2,
     /// Where the pointer is now.
     current: Pos2,
-    /// The object under the press, or `None` on empty canvas.
-    hit: Option<PickTarget>,
+    /// The object or seam under the press, or `None` on empty canvas.
+    hit: Option<Under>,
     /// Whether Shift was held at the press.
     shift: bool,
     /// Whether the pointer has moved beyond the click slop.
@@ -181,10 +261,10 @@ pub(super) struct SelectState {
     pub(super) edits: Vec<PointEdit>,
     /// The held primary button, if any.
     press: Option<Press>,
-    /// The object under the pointer.
-    pub(super) hover: Option<PickTarget>,
-    /// The object the last right-click was on, or `None` after a right-click on empty canvas.
-    pub(super) context: Option<PickTarget>,
+    /// The object or seam under the pointer.
+    pub(super) hover: Option<Under>,
+    /// What the last right-click was on, or `None` after a right-click on empty canvas.
+    pub(super) context: Option<Under>,
     /// Where the held secondary button went down, on screen. Its release within the click slop
     /// is a right-click.
     secondary_start: Option<Pos2>,
@@ -203,8 +283,8 @@ pub(super) fn world_of(view: &Viewport, rect: Rect, at: Pos2) -> DVec2 {
 
 /// The selection after a click on `hit`: with Shift the hit is toggled and an added hit becomes
 /// primary, and Shift on empty canvas changes nothing; without Shift the hit alone, or nothing.
-fn after_click(selection: &[ObjectId], hit: Option<PickTarget>, shift: bool) -> Vec<ObjectId> {
-    let Some(id) = hit.map(target_id) else {
+fn after_click(selection: &[ObjectId], hit: Option<Under>, shift: bool) -> Vec<ObjectId> {
+    let Some(id) = hit.map(Under::id) else {
         return if shift {
             selection.to_vec()
         } else {
@@ -266,7 +346,15 @@ impl SelectState {
                         }
                         PointerButton::Primary if !frame.tool_running => {
                             let hit = frame.geometry.and_then(|geometry| {
-                                pick(geometry, at, tolerance, &filter, frame.selection)
+                                under(
+                                    geometry,
+                                    frame.seams,
+                                    frame.view,
+                                    at,
+                                    frame.mode,
+                                    frame.selection,
+                                    false,
+                                )
                             });
                             self.press = Some(Press {
                                 start: *pos,
@@ -285,7 +373,7 @@ impl SelectState {
                         }
                         PointerButton::Secondary => {
                             self.context = frame.geometry.and_then(|geometry| {
-                                pick_any(geometry, at, tolerance, &filter, &[])
+                                under(geometry, frame.seams, frame.view, at, frame.mode, &[], true)
                             });
                             self.secondary_start = Some(*pos);
                         }
@@ -304,7 +392,7 @@ impl SelectState {
                         && let Some(target) = self.context
                         && let Some(geometry) = frame.geometry
                     {
-                        let id = target_id(target);
+                        let id = target.id();
                         if !geometry.is_locked(id) && !frame.selection.contains(&id) {
                             result = Some(vec![id]);
                         }
@@ -335,10 +423,12 @@ impl SelectState {
                         let current = selection_now(&result, frame.selection);
                         let double = !press.moved && self.is_double_click(*pos, frame.time);
                         result = Some(match press.hit {
-                            Some(PickTarget::Point(id)) if double => {
+                            Some(Under::Object(PickTarget::Point(id))) if double => {
                                 owner_piece(frame.geometry, id).map_or(current, |piece| vec![piece])
                             }
-                            Some(PickTarget::Segment { segment, t, .. }) if double => {
+                            Some(Under::Object(PickTarget::Segment { segment, t, .. }))
+                                if double =>
+                            {
                                 let length = frame
                                     .geometry
                                     .and_then(|g| g.edge(segment))
@@ -361,7 +451,15 @@ impl SelectState {
         self.hover = match (self.press.as_ref(), frame.pointer, frame.geometry) {
             (None, Some(pos), Some(geometry)) if frame.active && !frame.tool_running => {
                 let at = world_of(frame.view, frame.rect, pos);
-                pick(geometry, at, tolerance, &filter, frame.selection)
+                under(
+                    geometry,
+                    frame.seams,
+                    frame.view,
+                    at,
+                    frame.mode,
+                    frame.selection,
+                    false,
+                )
             }
             _ => None,
         };

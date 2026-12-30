@@ -255,6 +255,29 @@ pub(super) fn cases() -> Vec<Case> {
             };
             settings_are(shell, before, expected)
         }),
+        Case::new("canvas.toggle_seams").check(|shell, before| {
+            let expected = CanvasSettings {
+                show_seams: !before.settings.show_seams,
+                ..before.settings.clone()
+            };
+            settings_are(shell, before, expected)
+        }),
+        Case::new("canvas.toggle_check_seams").check(|shell, before| {
+            let expected = CanvasSettings {
+                check_seams: !before.settings.check_seams,
+                ..before.settings.clone()
+            };
+            settings_are(shell, before, expected)
+        }),
+        Case::new("canvas.set_seam_difference")
+            .values(&[("Difference", "5")])
+            .check(|shell, before| {
+                let expected = CanvasSettings {
+                    seam_difference_mm: 5.0,
+                    ..before.settings.clone()
+                };
+                settings_are(shell, before, expected)
+            }),
         Case::new("canvas.toggle_autopan").check(|shell, before| {
             let expected = CanvasSettings {
                 autopan: !before.settings.autopan,

@@ -114,6 +114,12 @@ pub(crate) enum CanvasRequest {
     ToggleRulers,
     /// Show or hide the guide lines.
     ToggleGuides,
+    /// Show or hide the seams.
+    ToggleSeams,
+    /// Turn the check of the lengths of a seam's sides on or off.
+    ToggleCheckSeams,
+    /// Set the difference of side lengths the seam check warns above, in millimetres.
+    SetSeamDifference(f64),
     /// Show or hide the piece names.
     ToggleNames,
     /// Show or hide the segment lengths.
@@ -218,6 +224,11 @@ impl CanvasShared {
             CanvasRequest::ToggleGridAuto => settings.grid_auto = !settings.grid_auto,
             CanvasRequest::ToggleRulers => settings.show_rulers = !settings.show_rulers,
             CanvasRequest::ToggleGuides => settings.show_guides = !settings.show_guides,
+            CanvasRequest::ToggleSeams => settings.show_seams = !settings.show_seams,
+            CanvasRequest::ToggleCheckSeams => settings.check_seams = !settings.check_seams,
+            CanvasRequest::SetSeamDifference(difference) => {
+                settings.seam_difference_mm = difference;
+            }
             CanvasRequest::ToggleNames => settings.show_names = !settings.show_names,
             CanvasRequest::ToggleLengths => settings.show_lengths = !settings.show_lengths,
             CanvasRequest::ToggleReferenceOutline => {

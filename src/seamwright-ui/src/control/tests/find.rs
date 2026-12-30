@@ -12,7 +12,9 @@ use seamwright_render::view3d::Camera;
 use seamwright_sim::CMD_SIMULATE;
 
 use super::{answer, call, click, drag, mouse};
-use crate::fixtures::{Shell, object_ids, piece_bounds, shell_rect, triple};
+use crate::fixtures::{
+    Shell, object_ids, piece_bounds, shell_first_edge, shell_rect, shell_sew, triple,
+};
 use crate::view3d::CMD_SELECT_TOOL;
 
 /// The rectangle tool's button.
@@ -91,6 +93,44 @@ fn piece_scene() -> (Shell, ObjectId) {
     shell.run_pattern("scene.transform", &placement);
     shell.select(&[]);
     (shell, piece)
+}
+
+/// A place on a seam is on the drawn line of the side, the ends at shares 0 and 1, and a click
+/// there selects the seam.
+#[test]
+fn find_point_gives_a_place_on_a_seam() {
+    let mut shell = Shell::start();
+    let pieces = [0.0, 200.0].map(|x| shell_rect(&mut shell, dvec2(x, 0.0), dvec2(100.0, 100.0)));
+    let sides = pieces.map(|piece| shell_first_edge(&shell, piece));
+    let seam = shell_sew(&mut shell, sides);
+    shell.run_command("canvas.clear_selection");
+    shell.run_command("canvas.zoom_fit");
+    let place = |at| FindPlace::Seam { seam, side: 0, at };
+    let zoom = shell.app().canvas_status().unwrap().view.zoom;
+    for (share, x) in [(0.0, 0.0), (1.0, 100.0)] {
+        let found = find(&mut shell, place(share));
+        let end = shell.canvas_screen_of(dvec2(x, 4.0 / zoom));
+        let [found_x, found_y] = at(&found);
+        assert!((found_x - f64::from(end.x)).abs() < 0.01, "{found:?}");
+        assert!((found_y - f64::from(end.y)).abs() < 0.01, "{found:?}");
+    }
+    let middle = find(&mut shell, place(0.5));
+    assert_eq!(middle.state, FoundState::Visible);
+    click_found(&mut shell, &middle);
+    assert_eq!(selection(&mut shell), vec![seam]);
+
+    shell.run_command("canvas.toggle_seams");
+    assert_eq!(find(&mut shell, place(0.5)).state, FoundState::Hidden);
+
+    let request = ControlRequest::FindPoint(FindPlace::Seam {
+        seam: pieces[0],
+        side: 0,
+        at: 0.5,
+    });
+    assert!(matches!(
+        call(&mut shell, request),
+        Err(ControlError::Refused(_))
+    ));
 }
 
 /// A rectangle drawn with the rectangle tool between two found places has its corners where the

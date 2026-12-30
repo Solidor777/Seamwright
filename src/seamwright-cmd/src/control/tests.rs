@@ -434,6 +434,15 @@ fn every_form_of_every_request_reads_into_its_request() {
             }),
         ),
         (
+            "find_point",
+            json!({ "seam": { "seam": 4, "side": 1, "at": 0.5 } }),
+            ControlRequest::FindPoint(FindPlace::Seam {
+                seam: oid(4),
+                side: 1,
+                at: 0.5,
+            }),
+        ),
+        (
             "picture",
             json!({}),
             ControlRequest::Picture { panel: None },
@@ -598,6 +607,26 @@ fn a_wrong_request_is_refused_naming_the_field() {
             "find_point",
             json!({ "cloth": { "piece": 1, "at": [1] } }),
             "cloth.at",
+        ),
+        (
+            "find_point",
+            json!({ "seam": { "seam": 1, "side": 0 } }),
+            "seam",
+        ),
+        (
+            "find_point",
+            json!({ "seam": { "seam": 0, "side": 0, "at": 0 } }),
+            "seam.seam",
+        ),
+        (
+            "find_point",
+            json!({ "seam": { "seam": 1, "side": 2, "at": 0 } }),
+            "seam.side",
+        ),
+        (
+            "find_point",
+            json!({ "seam": { "seam": 1, "side": 0, "at": 1.5 } }),
+            "seam.at",
         ),
         ("picture", json!({ "panel": 5 }), "panel"),
         ("picture", json!({ "panel": "Not A Panel" }), "panel"),

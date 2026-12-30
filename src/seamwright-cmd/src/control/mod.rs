@@ -234,6 +234,15 @@ pub enum FindPlace {
         /// The point in the piece's pattern plane, in millimetres.
         at: [f64; 2],
     },
+    /// A point of the line the pattern canvas draws beside one side of a seam.
+    Seam {
+        /// The seam.
+        seam: ObjectId,
+        /// The side of the seam, 0 or 1.
+        side: usize,
+        /// The share of the side's length from its end `from` (0) to its end `to` (1).
+        at: f64,
+    },
 }
 
 /// A state `ControlRequest::Wait` waits for.

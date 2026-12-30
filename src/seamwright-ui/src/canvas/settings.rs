@@ -5,7 +5,8 @@
 //! (millimetres), `grid_auto`, `show_grid`,
 //! `show_rulers`, `show_guides`, `show_names`, `show_lengths`, `show_reference_outline`, `piece_style`, `autopan`,
 //! `lasso`, `nudge_step` and `nudge_large_step` (both millimetres), `snap_geometry`, `snap_grid`,
-//! `smart_guides`, `snap_guides` and `distance_display` (`off`, `outline` or `centre`), and the 3D view's
+//! `smart_guides`, `snap_guides`, `distance_display` (`off`, `outline` or `centre`), `show_seams`,
+//! `check_seams` and `seam_difference_mm` (millimetres), and the 3D view's
 //! `pivot_mode` (`origin`, `selection` or `smart`), `gizmo_axes` (`world` or `relative`), `move_snap`,
 //! `turn_snap` and `scale_snap`, with their steps `move_step` (millimetres), `turn_step` (radians) and
 //! `scale_step` (percent). A field that is absent takes its default, so a file written by an older
@@ -116,6 +117,12 @@ pub(crate) struct CanvasSettings {
     /// Which distances from a selected internal contour or point to the outline are drawn, or
     /// `None` for none.
     pub(crate) distance_display: Option<DistanceMode>,
+    /// Whether seams are drawn and picked.
+    pub(crate) show_seams: bool,
+    /// Whether a seam whose sides differ too much in length takes the warning colour.
+    pub(crate) check_seams: bool,
+    /// The difference of the two sides' lengths above which the check warns, in millimetres.
+    pub(crate) seam_difference_mm: f64,
     /// The point the 3D view's camera orbits about.
     pub(crate) pivot_mode: PivotMode,
     /// Whether the 3D view's transform gizmo uses the world axes or the object's own.
@@ -156,6 +163,9 @@ impl Default for CanvasSettings {
             smart_guides: true,
             snap_guides: true,
             distance_display: None,
+            show_seams: true,
+            check_seams: false,
+            seam_difference_mm: 3.0,
             pivot_mode: PivotMode::Origin,
             gizmo_axes: GizmoAxes::World,
             move_snap: false,
@@ -207,6 +217,12 @@ fn flag_or(body: &Map<String, Json>, field: &str, default: bool) -> bool {
 }
 
 impl CanvasSettings {
+    /// The difference of side lengths in millimetres above which a seam takes the warning colour,
+    /// or `None` while seams are not checked.
+    pub(crate) fn seam_check_mm(&self) -> Option<f64> {
+        self.check_seams.then_some(self.seam_difference_mm)
+    }
+
     /// The body of a settings file that holds these settings.
     pub(crate) fn to_json(&self) -> Map<String, Json> {
         let json = json!({
@@ -229,6 +245,9 @@ impl CanvasSettings {
             "smart_guides": self.smart_guides,
             "snap_guides": self.snap_guides,
             "distance_display": distance_id(self.distance_display),
+            "show_seams": self.show_seams,
+            "check_seams": self.check_seams,
+            "seam_difference_mm": self.seam_difference_mm,
             "pivot_mode": self.pivot_mode.id(),
             "gizmo_axes": self.gizmo_axes.id(),
             "move_snap": self.move_snap,
@@ -293,6 +312,9 @@ impl CanvasSettings {
             smart_guides: flag(body, "smart_guides", defaults.smart_guides)?,
             snap_guides: flag(body, "snap_guides", defaults.snap_guides)?,
             distance_display,
+            show_seams: flag(body, "show_seams", defaults.show_seams)?,
+            check_seams: flag(body, "check_seams", defaults.check_seams)?,
+            seam_difference_mm: length(body, "seam_difference_mm", defaults.seam_difference_mm)?,
             pivot_mode: body
                 .get("pivot_mode")
                 .and_then(Json::as_str)
