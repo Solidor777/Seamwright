@@ -6,7 +6,7 @@ use seamwright_doc::{ObjectId, ParamName, ParamValues, Value};
 
 use super::{TOOL_FREE_SEW, TOOL_SEW};
 use crate::builtin::pattern::fixtures::{
-    assert_close, assert_point_close, geometry, lock, pattern_session, rect,
+    assert_close, assert_point_close, geometry, lock, pattern_session, points, rect, run,
 };
 use crate::{PointerInput, Preview, Session, ToolError, ToolId, ToolInput, ToolProgress};
 
@@ -102,8 +102,8 @@ fn clicks_near_matching_ends_sew_without_a_twist() {
 fn the_first_edge_again_is_refused() {
     let (mut session, _, _) = started(TOOL_SEW);
     clicks(&mut session, &[(100.0, 40.0)]);
-    let shown = preview(&session, 100.0, 10.0);
-    assert_eq!(shown.refused.unwrap().key().to_string(), "sewing.same_edge");
+    // The pointer has not left the edge just chosen.
+    assert_eq!(preview(&session, 100.0, 10.0).refused, None);
     assert_eq!(
         rejected(click(&mut session, 100.0, 10.0)),
         "sewing.same_edge"
@@ -113,6 +113,23 @@ fn the_first_edge_again_is_refused() {
         clicks(&mut session, &[(200.0, 40.0)]),
         ToolProgress::Finished
     );
+}
+
+#[test]
+fn an_edge_is_sewn_to_an_inner_line() {
+    let (mut session, a, _) = started(TOOL_SEW);
+    let line = [
+        ("vertices", points(&[(20.0, 25.0), (80.0, 25.0)])),
+        ("closed", Value::Bool(false)),
+        ("piece", Value::Ref(Some(a))),
+    ];
+    run(&mut session, "pattern.add_internal_polygon", &line).unwrap();
+    start(&mut session, TOOL_SEW);
+    let done = clicks(&mut session, &[(70.0, 25.0), (200.0, 40.0)]);
+    assert_eq!(done, ToolProgress::Finished);
+    let [inner, edge] = sides(&session);
+    assert_runs(inner, (80.0, 25.0), (20.0, 25.0));
+    assert_runs(edge, (200.0, 50.0), (200.0, 0.0));
 }
 
 #[test]
@@ -146,7 +163,15 @@ fn four_clicks_sew_two_stretches() {
             start(&mut session, TOOL_FREE_SEW);
         }
         let places = [(100.0, 10.0), (100.0, 40.0), (200.0, 10.0), (200.0, 45.0)];
-        assert_eq!(clicks(&mut session, &places), ToolProgress::Finished);
+        for (index, &(x, y)) in places[..3].iter().enumerate() {
+            clicks(&mut session, &[(x, y)]);
+            // The pointer has not left the start just clicked.
+            if index != 1 {
+                assert_eq!(preview(&session, x, y).refused, None);
+                assert_eq!(rejected(click(&mut session, x, y)), "sewing.no_length");
+            }
+        }
+        assert_eq!(clicks(&mut session, &places[3..]), ToolProgress::Finished);
         let [first, second] = sides(&session);
         assert_runs(first, (100.0, 10.0), (100.0, 40.0));
         assert_runs(second, (200.0, 10.0), (200.0, 45.0));
@@ -173,6 +198,7 @@ fn a_typed_length_needs_only_a_direction() {
         value: Value::mm(40.0),
     };
     session.tool_input(length).unwrap();
+    assert_eq!(preview(&session, 200.0, 5.0).refused, None);
     assert_eq!(
         clicks(&mut session, &[(200.0, 11.0)]),
         ToolProgress::Finished

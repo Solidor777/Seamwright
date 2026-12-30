@@ -23,6 +23,5 @@
 - [Interface] A saved cloth solver choice that names no registered solver shows an empty list in Preferences. Found by reading the code; not reproduced in a test.
 - [Simulation] A seam whose ends are matched the wrong way round, so that a piece has to turn over, seldom closes: 1 of 6 in a trial. Reverse Seam is the cure.
 - [Simulation] A gathered seam can come to rest with ties open: up to 4 of 16, by up to 6.3 mm.
-- [Interface] Right after the first click of a Free Sew stretch, with the pointer not moved, the status bar shows "A side of the seam has no length."
 - [Interface] The status bar shows a tool's new refusal one frame after the canvas works it out.
 - [Test] The test run of `seamwright-sim` can stop for good: seen once in two full runs with Rust 1.101.0 on Windows with an NVIDIA card. One thread ran at full load, every other one waited, and tests that use no card stood still too. The cause is unknown; seven repeats of the tests that were running then passed. A list of all threads taken during a stop would show it.

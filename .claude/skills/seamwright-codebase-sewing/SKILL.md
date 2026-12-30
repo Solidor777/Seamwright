@@ -20,20 +20,20 @@ A seam is a document object that says two stretches of pattern edges are sewn. I
 | 2D canvas behaviour | `src/seamwright-ui/src/canvas/` (`select.rs`, `drag.rs`, `view.rs`, `mod.rs`) |
 | 3D lines and picking | `src/seamwright-ui/src/view3d/cloth.rs` |
 
-The object list, the properties of a seam, the menus and Find point are in the interface crate and are covered below.
+The object list, the properties of a seam and Find point are in the interface crate and are covered below. The Sewing menu is in the interface skill (`references/menus.md`).
 
 ## The kind and the sides
 
 - Section namespace `sewing`, `SECTION_VERSION` 1, kind `sewing.seam`. Each of the two sides (`_a`, `_b`) stores a contour reference, `from` and `to` as a segment reference plus a share of that segment's length (0 to 1), and the direction `forward`. `locked` is a Bool in the group `pattern.lock`.
 - The record of a run is `sewn` (a flag) and `pulls` (one number per tie, newtons). Both, and the two shares of each side, are stored with the any-type, so the property panel does not list them.
-- `SideGeom::read` gives `None` for a missing contour or segment, a side shorter than `MIN_SIDE_MM` (0.01) and a backward side on an open contour. A side on a closed contour may run past the first vertex and over several segments; a whole edge is shares 0 to 1 of one segment. `side_values(index, side)` panics for an index other than 0 or 1.
+- `SideGeom::read` gives `None` for a missing contour or segment, a side shorter than `MIN_SIDE_MM` (0.01) and, on an open contour, a walk that would end before it starts (a backward side that ends behind its start reads). A side on a closed contour may run past the first vertex and over several segments; a whole edge is shares 0 to 1 of one segment. `side_values(index, side)` panics for an index other than 0 or 1.
 
 ## The mod
 
 - `builtin_mods` returns `SewingMod` after `PatternMod`. It registers the section, the kind, its messages, the commands, the two tools, a `DeleteRule` for the seam kind and an after-edit rule.
 - Commands: `sewing.sew` and `sewing.move_end` are internal; `sewing.reverse` (menu name "Reverse Seam") reverses the second side of each selected seam. A locked seam refuses reverse, move and delete. A locked piece does not stop sewing, because sewing changes no pattern object. `sewing.reverse` and `sewing.move_end` clear the record.
-- Tools: `sewing.sew_tool` takes the whole edge under the pointer, walked from the end nearer the click. Its pick is `Pointer { snap: false }`, so the canvas sends the true position. `sewing.free_sew_tool` takes two stretches by four clicks or a typed length; round a closed outline a stretch runs the shorter way. Both set `ToolDef::escape_steps_back`, so Escape takes back a step while the prompt accepts `Back`, and ends the tool otherwise.
-- **After-edit rule** (`rule.rs`, `keep_seams_in_step`). It acts when a touched id is a pattern object. A contour whose segment list is unchanged keeps ids and shares. Otherwise each end goes to the nearest place, in the pattern plane, on the new contour. A side that no longer reads removes the seam in the same undo step. Locked seams are moved too. The rule leaves the record alone.
+- Tools: `sewing.sew_tool` takes the whole edge under the pointer, walked from the end nearer the click. Neither tool previews a refusal for a click it has just taken (the chosen edge, a stretch's start); the click itself is refused. Its pick is `Pointer { snap: false }`, so the canvas sends the true position. `sewing.free_sew_tool` takes two stretches by four clicks or a typed length; round a closed outline a stretch runs the shorter way. Both set `ToolDef::escape_steps_back`, so Escape takes back a step while the prompt accepts `Back`, and ends the tool otherwise.
+- **After-edit rule** (`rule.rs`, `keep_seams_in_step`). It acts when a touched id is a pattern object. A contour whose segment list is unchanged keeps ids and shares. Otherwise each end goes to the nearest place, in the pattern plane, on the new contour. A side that no longer reads, or whose new stretch does not hold the place nearest to its old middle (its ends have passed each other), removes the seam in the same undo step. Locked seams are moved too. The rule leaves the record alone.
 - **Order of the rules.** After-edit rules run in registration order. The sewing rule is registered by a built-in mod and the cloth rule by `SimMod`, which the shell adds after `builtin_mods`, so the cloth rule reads seams that the sewing rule has already moved.
 - Copying both sewn pieces copies the seam; a pasted seam has no record, and the paste does not select it (`builtin/pattern/clipboard.rs`).
 

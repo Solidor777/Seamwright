@@ -6,8 +6,8 @@ use seamwright_doc::{ObjectId, Value, native};
 
 use super::{CMD_MOVE_SEAM_END, CMD_REVERSE_SEAM, CMD_SEW};
 use crate::builtin::pattern::fixtures::{
-    assert_close, assert_point_close, geometry, pattern_session, rect, run, selected, set_selected,
-    snapshot, undo, undo_len,
+    assert_close, assert_point_close, geometry, pattern_session, polygon, rect, run, selected,
+    set_selected, snapshot, undo, undo_len, vertex,
 };
 use crate::builtin::{CMD_DELETE, CMD_SET_PARAM};
 use crate::{CommandError, CommandId, Session};
@@ -226,6 +226,28 @@ fn a_deleted_corner_moves_an_end_to_the_nearest_place() {
     assert_eq!(view.sides[0].to.segment, place.segment);
     assert_close(view.sides[0].to.fraction, place.fraction, 1e-9);
     assert_point_close(measured(&geometry, &view, 0).1, old.1, 1e-6);
+}
+
+#[test]
+fn ends_that_pass_each_other_remove_the_seam() {
+    let mut session = pattern_session();
+    let corners = [
+        (0.0, 0.0),
+        (100.0, 0.0),
+        (60.0, 20.0),
+        (60.0, 60.0),
+        (0.0, 60.0),
+    ];
+    let a = polygon(&mut session, &corners);
+    let b = rect(&mut session, dvec2(200.0, 0.0), dvec2(100.0, 50.0));
+    sew_edges(&mut session, a, b);
+    let before = snapshot(&session);
+    // The end at the deleted point is nearest to a place behind the other end.
+    let corner = vertex(&session, a, 2);
+    delete(&mut session, &[corner]).unwrap();
+    assert!(seams(&session).is_empty());
+    undo(&mut session);
+    assert_eq!(snapshot(&session).content(), before.content());
 }
 
 #[test]

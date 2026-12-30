@@ -236,7 +236,8 @@ impl Tool for SewTool {
                     });
                 }
             }
-            Err(MSG_NO_EDGE) => {}
+            // After the first click the pointer is still on the chosen edge, which is no mistake.
+            Err(MSG_NO_EDGE | MSG_SAME_EDGE) => {}
             Err(refusal) => preview.refused = Some(message(refusal)),
         }
         preview
@@ -402,6 +403,8 @@ impl Tool for FreeSewTool {
                     preview.note = Some((pointer.press, words));
                 }
             }
+            // After the click on a start the pointer is still on it, which is no mistake.
+            Err(MSG_NO_LENGTH) => {}
             Err(refusal) => preview.refused = Some(message(refusal)),
         }
         preview
