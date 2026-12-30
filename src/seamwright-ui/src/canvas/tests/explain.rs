@@ -5,16 +5,17 @@
 use std::sync::Arc;
 
 use glam::dvec2;
+use seamwright_cmd::control::ControlRequest;
 use seamwright_cmd::{
     Action, CommandDef, CommandId, MessageDef, Mod, PanelId, PickKind, PointerInput, Preview,
     PreviewShape, Prompt, Registrar, RegistryError, Tool, ToolDef, ToolError, ToolId, ToolInput,
     ToolStep, ToolView,
 };
-use seamwright_doc::{Message, ParamSchema, QualifiedName};
+use seamwright_doc::{Message, ParamSchema, ParamValues, QualifiedName};
 use seamwright_render::canvas::CanvasPalette;
 
 use crate::button_row::HOLD_SECONDS;
-use crate::fixtures::Shell;
+use crate::fixtures::{Shell, shell_rect};
 use crate::{Icon, UiMod, UiRegistrar, UiRegistryError};
 
 /// A tool that refuses a target right of x = 100 mm and accepts `Back` once a click was made.
@@ -184,6 +185,15 @@ fn a_slot_holds_tools_and_shows_the_one_started_last() {
     assert_eq!(running(&shell), None);
     shell.click("Plain");
     assert_eq!(running(&shell), Some(tool_id("probe.plain")));
+    shell.press("Escape");
+
+    shell.control(ControlRequest::SetTool {
+        tool: "probe.step".into(),
+        on: true,
+        options: ParamValues::new(),
+    });
+    assert_eq!(running(&shell), Some(tool_id("probe.step")));
+    assert!(shows_icon(&shell, "Step", Icon::SHIRT));
 }
 
 /// Escape takes back a click of a tool that says so and ends it when no click is left; it ends any
@@ -221,6 +231,19 @@ fn a_refused_target_is_named_in_the_status_bar() {
     shell.canvas_hover(dvec2(50.0, 0.0));
     assert!(shell.has("Click a target") && !shell.has("Too far right"));
     assert_eq!(warning_lines(&shell), 0);
+}
+
+/// A tool's note and the snap label that hang from the same point are drawn apart.
+#[test]
+fn a_note_and_a_snap_label_on_one_point_can_both_be_read() {
+    let mut shell = probe_shell();
+    shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(80.0, 40.0));
+    shell.click("Step");
+    shell.canvas_hover(dvec2(80.0, 40.0));
+    let note = shell.text_rects_of("A note");
+    let label = shell.text_rects_of("Cursor to point");
+    assert_eq!((note.len(), label.len()), (1, 1));
+    assert!(!note[0].intersects(label[0]), "{note:?} over {label:?}");
 }
 
 /// The tooltip of a tool's button is its name and, on a new line, its tip.

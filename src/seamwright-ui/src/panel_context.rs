@@ -159,7 +159,12 @@ pub(crate) fn slot_row(
         gutter: false,
         icon: Some(icon),
     };
-    Some(menu::entry_response(ui, &look))
+    let response = menu::entry_response(ui, &look);
+    let tip = registry.tool(tool).map(|def| env.strings.tool_tip(def));
+    Some(match tip.filter(|tip| !tip.is_empty()) {
+        Some(tip) => response.on_hover_text(tip).on_disabled_hover_text(tip),
+        None => response,
+    })
 }
 
 /// Draws the menu row of `command` with the given `check` and `icon`: the command's text,

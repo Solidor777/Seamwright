@@ -177,7 +177,7 @@ pub(super) fn set_tool(
         }
         let resolved = schema.resolve(options).map_err(ToolError::Options);
         let started = resolved.and_then(|resolved| {
-            app.session_mut().start_tool(&id, &resolved)?;
+            app.launch_tool(&id, &resolved)?;
             Ok(resolved)
         });
         return match started {

@@ -20,7 +20,8 @@ use seamwright_cmd::control::{ControlHandle, control_channel};
 use seamwright_cmd::recovery::{CrashedRun, RecoveryStore};
 use seamwright_cmd::{
     Action, CommandDef, CommandError, CommandId, DocumentHandle, InterfaceSettings, Key, Keymap,
-    Mod, OpenDocument, PanelId, PickKind, Platform, RegistryError, Session, ToolId, ToolInput,
+    Mod, OpenDocument, PanelId, PickKind, Platform, RegistryError, Session, ToolError, ToolId,
+    ToolInput,
 };
 use seamwright_doc::{KindId, ParamName, ParamType, ParamValues, QualifiedName, Value};
 use seamwright_render::view3d::RenderThread;
@@ -1961,7 +1962,7 @@ impl ShellApp {
     }
 
     /// Reports the failure `error` of the tool named `name` in the status bar.
-    fn report_tool_failure(&mut self, name: &str, error: &seamwright_cmd::ToolError) {
+    fn report_tool_failure(&mut self, name: &str, error: &ToolError) {
         let registry = self.session.registry();
         let units = &self.preferences.units;
         let detail = labels::tool_error_text(&self.strings, registry, units, error);
@@ -2002,15 +2003,26 @@ impl ShellApp {
             None => ParamValues::new(),
         };
         self.tool_bar.clear_pending();
-        if let Err(error) = self.session.start_tool(tool, &options) {
+        if let Err(error) = self.launch_tool(tool, &options) {
             self.report_tool_failure(&self.tool_name(tool), &error);
             return;
         }
-        self.slots
-            .ran(&Action::Tool(tool.clone()), &self.ui_registry);
         if at_pointer {
             self.canvas.post(CanvasRequest::PlaceAtPointer);
         }
+    }
+
+    /// Starts `tool` with `options` in the session and makes it the face of its tool slot. Every
+    /// way of starting a tool goes through here.
+    pub(crate) fn launch_tool(
+        &mut self,
+        tool: &ToolId,
+        options: &ParamValues,
+    ) -> Result<(), ToolError> {
+        self.session.start_tool(tool, options)?;
+        self.slots
+            .ran(&Action::Tool(tool.clone()), &self.ui_registry);
+        Ok(())
     }
 
     /// Does one thing a panel view asked for. A failure is reported in the status bar.
