@@ -54,7 +54,7 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use cloth::ClothLayer;
+pub(crate) use cloth::{ClothLayer, SeamLook};
 pub(crate) use commands::{
     CMD_AXES_RELATIVE, CMD_AXES_WORLD, CMD_DISPLAY_LIT, CMD_DISPLAY_SHADED, CMD_DISPLAY_WIREFRAME,
     CMD_PIVOT_ORIGIN, CMD_PIVOT_SELECTION, CMD_PIVOT_SMART, CMD_PROJECTION_ORTHOGRAPHIC,

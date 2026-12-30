@@ -2,24 +2,33 @@
 //! Tests of the cloth layer in the 3D view: what is drawn for a piece and a pin, what a click
 //! picks and what a running cloth shows.
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use egui::Pos2;
 use glam::{DVec2, DVec3, dvec2, dvec3};
 use seamwright_cmd::Selection;
+use seamwright_cmd::control::{
+    ControlAnswer, ControlReply, ControlRequest, FindPlace, FoundPlace, FoundState,
+};
 use seamwright_doc::view::ViewCamera;
 use seamwright_doc::{KindId, ObjectId, ParamValues, QualifiedName, Value};
-use seamwright_render::view3d::{Camera, SceneCloth};
-use seamwright_sim::{CMD_SIMULATE, SOLVER_PROCESSOR, Snapshot};
+use seamwright_render::canvas::{CanvasPalette, seam_colour};
+use seamwright_render::view3d::{Camera, SELECTED_COLOUR, SceneCloth, SceneLine};
+use seamwright_sim::{CMD_ADD_PIN, CMD_SIMULATE, SOLVER_PROCESSOR, Snapshot};
 
 use super::picking::{add, selected, shell_with_view};
-use crate::fixtures::Shell;
+use crate::canvas::CanvasSettings;
+use crate::fixtures::{Shell, shell_first_edge, shell_rect, shell_sew};
 use crate::view3d::cloth::ClothLayer;
-use crate::view3d::{CMD_SELECT_TOOL, camera_command};
+use crate::view3d::{CMD_SELECT_TOOL, SeamLook, camera_command};
 
 /// The longest a test waits for the worker, in seconds.
 const WAIT_BOUND_S: u64 = 10;
+
+/// The longest a test waits for the worker when that is only set-up, in seconds.
+const SET_UP_BOUND_S: u64 = 60;
 
 /// A shell whose 3D view shows one 600 mm square piece at its default placement, seen from
 /// the front camera.
@@ -289,17 +298,28 @@ fn a_snapshot_of_another_mesh_is_not_drawn() {
     };
     let mut layer = ClothLayer::new();
     let shorter = flat.positions()[..flat.positions().len() - 1].to_vec();
-    let (cloths, ..) = layer.build((1, document), &nobody, Some(&Arc::new(snapshot(shorter))));
+    let (cloths, ..) = layer.build(
+        (1, document),
+        &nobody,
+        Some(&Arc::new(snapshot(shorter))),
+        look(),
+    );
     assert_eq!(cloths[0].positions(), flat.positions());
     let mut longer = flat.positions().to_vec();
     longer.push(DVec3::ZERO);
-    let (cloths, ..) = layer.build((1, document), &nobody, Some(&Arc::new(snapshot(longer))));
+    let (cloths, ..) = layer.build(
+        (1, document),
+        &nobody,
+        Some(&Arc::new(snapshot(longer))),
+        look(),
+    );
     assert_eq!(cloths[0].positions(), flat.positions());
     let lifted: Vec<DVec3> = flat.positions().iter().map(|p| *p + DVec3::Y).collect();
     let (cloths, ..) = layer.build(
         (1, document),
         &nobody,
         Some(&Arc::new(snapshot(lifted.clone()))),
+        look(),
     );
     assert_eq!(cloths[0].positions(), lifted);
 }
@@ -328,9 +348,14 @@ fn a_new_snapshot_changes_only_the_positions_number() {
     let lifted: Vec<DVec3> = flat.positions().iter().map(|p| *p + DVec3::Y).collect();
     let mut layer = ClothLayer::new();
     let first = Arc::new(snapshot(lifted.clone()));
-    let (a, ..) = layer.build((1, document), &nobody, Some(&first));
-    let (b, ..) = layer.build((1, document), &nobody, Some(&first));
-    let (c, ..) = layer.build((1, document), &nobody, Some(&Arc::new(snapshot(lifted))));
+    let (a, ..) = layer.build((1, document), &nobody, Some(&first), look());
+    let (b, ..) = layer.build((1, document), &nobody, Some(&first), look());
+    let (c, ..) = layer.build(
+        (1, document),
+        &nobody,
+        Some(&Arc::new(snapshot(lifted))),
+        look(),
+    );
     assert_eq!(
         (b[0].positions_change, b[0].mesh_change),
         (a[0].positions_change, a[0].mesh_change)
@@ -347,8 +372,8 @@ fn another_document_at_the_same_revision_is_built_afresh() {
     let document = open.editor().document();
     let nobody = Selection::from_ids(Vec::<ObjectId>::new());
     let mut layer = ClothLayer::new();
-    let (a, ..) = layer.build((1, document), &nobody, None);
-    let (b, ..) = layer.build((2, document), &nobody, None);
+    let (a, ..) = layer.build((1, document), &nobody, None, look());
+    let (b, ..) = layer.build((2, document), &nobody, None, look());
     assert_ne!(b[0].positions_change, a[0].positions_change);
 }
 
@@ -397,4 +422,203 @@ fn the_scene_names_the_document_it_shows() {
     let second = shell.app().view3d_drawn().unwrap().0;
     assert!(second.cloths.is_empty());
     assert_ne!(first.document, second.document);
+}
+
+/// A shell whose 3D view shows two 200 mm high pieces side by side from the front camera, the
+/// first 200 mm wide and the second 150 mm, sewn along their first edges, with nothing selected.
+/// Returns the pieces and the seam.
+fn sewn_shell() -> (Shell, [ObjectId; 2], ObjectId) {
+    let mut shell = shell_with_view();
+    let pieces = [(0.0, 200.0), (250.0, 150.0)]
+        .map(|(x, width)| shell_rect(&mut shell, dvec2(x, 200.0), dvec2(width, 200.0)));
+    let sides = pieces.map(|piece| shell_first_edge(&shell, piece));
+    let seam = shell_sew(&mut shell, sides);
+    shell.run_command(camera_command(ViewCamera::Front));
+    shell.select(&[]);
+    (shell, pieces, seam)
+}
+
+/// The lines of the last scene the view built.
+fn drawn_lines(shell: &Shell) -> Vec<SceneLine> {
+    shell.app().view3d_drawn().unwrap().0.lines.clone()
+}
+
+/// The look of the seam lines in the light theme with the settings a new window has.
+fn look() -> SeamLook {
+    SeamLook::of(&CanvasSettings::default(), false)
+}
+
+/// The distance from `point` to the nearest edge of the drawn cloths that one triangle alone has,
+/// millimetres.
+fn to_edge_mm(cloths: &[SceneCloth], point: DVec3) -> f64 {
+    let mut least = f64::INFINITY;
+    for cloth in cloths {
+        let mut edges: BTreeMap<(u32, u32), usize> = BTreeMap::new();
+        for [a, b, c] in cloth.triangles() {
+            for (p, q) in [(*a, *b), (*b, *c), (*c, *a)] {
+                *edges.entry((p.min(q), p.max(q))).or_default() += 1;
+            }
+        }
+        for ((p, q), _) in edges.iter().filter(|(_, count)| **count == 1) {
+            let (a, b) = (
+                cloth.positions()[*p as usize],
+                cloth.positions()[*q as usize],
+            );
+            let t = ((point - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+            least = least.min(point.distance(a.lerp(b, t)));
+        }
+    }
+    least
+}
+
+/// Runs Simulate until the worker has taken some steps, then stops it, so the document stores a
+/// drape.
+fn store_a_drape(shell: &mut Shell) {
+    shell.run(CMD_SIMULATE, ParamValues::new());
+    let handle = shell.app().session().active().unwrap();
+    let bound = Instant::now() + Duration::from_secs(SET_UP_BOUND_S);
+    while !shell
+        .app()
+        .sim()
+        .snapshot(handle)
+        .is_some_and(|snapshot| snapshot.steps >= 30)
+    {
+        assert!(Instant::now() < bound, "no steps within the bound");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    shell.run(CMD_SIMULATE, ParamValues::new());
+    shell.frame();
+}
+
+/// Each side of a seam has a line along its draped edge in the seam's colour, within 1 mm of the
+/// edge. No line shows with Show Seams off, and a seam whose sides differ too much takes the
+/// warning colour while Check Seams is on.
+#[test]
+fn a_seam_is_drawn_along_both_sides_on_the_cloth() {
+    let (mut shell, pieces, seam) = sewn_shell();
+    let flat = drawn_cloths(&shell)[0].positions().to_vec();
+    store_a_drape(&mut shell);
+    shell.select(&[]);
+    shell.frame();
+    let cloths = drawn_cloths(&shell);
+    assert_ne!(cloths[0].positions(), flat.as_slice());
+    let lines = drawn_lines(&shell);
+    let palette = if shell.is_dark() {
+        CanvasPalette::dark()
+    } else {
+        CanvasPalette::light()
+    };
+    let ends: Vec<DVec3> = lines.iter().flat_map(|line| [line.from, line.to]).collect();
+    for end in &ends {
+        assert!(to_edge_mm(&cloths, *end) <= 1.0, "{end} is off the edges");
+    }
+    for index in 0..pieces.len() {
+        let near = |end: &&DVec3| to_edge_mm(&cloths[index..=index], **end) <= 1.0;
+        assert!(ends.iter().filter(near).count() > 2, "no line on {index}");
+    }
+    let colour = seam_colour(seam, &palette);
+    assert!(lines.iter().all(|line| line.colour == colour));
+
+    shell.run_command("canvas.toggle_seams");
+    shell.frame();
+    assert!(drawn_lines(&shell).is_empty());
+
+    shell.run_command("canvas.toggle_seams");
+    shell.run_command("canvas.toggle_check_seams");
+    shell.frame();
+    let warning = palette.warning.0.map(|c| f32::from(c) / 255.0);
+    let lines = drawn_lines(&shell);
+    assert!(!lines.is_empty());
+    assert!(lines.iter().all(|line| line.colour == warning));
+}
+
+/// Where the middle of the first side of `seam` shows, through a Find point call.
+fn find_seam(shell: &mut Shell, seam: ObjectId) -> FoundPlace {
+    let slot: Arc<Mutex<Option<ControlReply>>> = Arc::default();
+    let put = Arc::clone(&slot);
+    let place = FindPlace::ClothSeam {
+        seam,
+        side: 0,
+        at: 0.5,
+    };
+    shell
+        .app()
+        .control()
+        .send(ControlRequest::FindPoint(place), move |reply| {
+            *put.lock().unwrap() = Some(reply);
+        });
+    for _ in 0..100 {
+        shell.frame();
+        if let Some(reply) = slot.lock().unwrap().take() {
+            match reply.expect("the call is answered") {
+                ControlAnswer::Found(found) => return found,
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+    panic!("the call was not answered");
+}
+
+/// A click where Find point puts a seam selects the seam, which takes the selection colour. A
+/// hidden seam is not hit, a pin there wins, and a seam behind another cloth is not hit.
+#[test]
+fn a_click_on_a_seam_in_3d_selects_it() {
+    let (mut shell, pieces, seam) = sewn_shell();
+    shell.run_command(CMD_SELECT_TOOL);
+    let found = find_seam(&mut shell, seam);
+    assert_eq!(found.state, FoundState::Visible);
+    let [x, y] = found.at.unwrap();
+    let at = egui::pos2(x as f32, y as f32);
+    // Below the bottom edge of the piece, where the ray meets no cloth, but within reach.
+    let beside = at + egui::vec2(0.0, 4.0);
+    assert!(!covered(&shell, beside));
+    shell.click_view3d(beside, false);
+    assert_eq!(selected(&shell), vec![seam]);
+    shell.frame();
+    let [r, g, b] = SELECTED_COLOUR;
+    assert!(
+        drawn_lines(&shell)
+            .iter()
+            .all(|l| l.colour == [r, g, b, 1.0])
+    );
+
+    shell.run_command("canvas.toggle_seams");
+    shell.select(&[]);
+    assert_eq!(find_seam(&mut shell, seam).state, FoundState::Hidden);
+    shell.click_view3d(at - egui::vec2(0.0, 2.0), false);
+    assert_eq!(selected(&shell), vec![pieces[0]]);
+    shell.run_command("canvas.toggle_seams");
+
+    // The first side of the seam is the bottom edge of the first piece, at its default placement.
+    // Its marker, 6 mm in radius, is set 5.5 mm along the seam from the middle, so the ray through
+    // the middle only grazes it, less than 5 mm in front of the line.
+    let pin = [
+        ("piece", Value::Ref(Some(pieces[0]))),
+        ("anchor", Value::Point(dvec2(105.5, 200.0))),
+        ("at", Value::Point3(dvec3(105.5, 200.0, 300.0))),
+    ];
+    shell.run_pattern(CMD_ADD_PIN, &pin);
+    shell.select(&[]);
+    shell.click_view3d(at, false);
+    let kind = KindId::parse("sim.pin").unwrap();
+    let open = shell.app().session().active_document().unwrap();
+    let mut pins = open.editor().document().objects_of_kind(&kind);
+    let pin = pins.next().unwrap().id();
+    drop(pins);
+    assert_eq!(selected(&shell), vec![pin]);
+    shell.run_command("seamwright.delete");
+
+    let cover = shell_rect(&mut shell, dvec2(600.0, 600.0), dvec2(400.0, 400.0));
+    let place = [
+        ("objects", Value::RefList(vec![cover])),
+        (
+            "position",
+            Value::List(vec![Value::Point3(dvec3(-700.0, -600.0, 500.0))]),
+        ),
+    ];
+    shell.run_pattern("scene.transform", &place);
+    shell.select(&[]);
+    assert_eq!(find_seam(&mut shell, seam).state, FoundState::Covered);
+    shell.click_view3d(at, false);
+    assert_eq!(selected(&shell), vec![cover]);
 }

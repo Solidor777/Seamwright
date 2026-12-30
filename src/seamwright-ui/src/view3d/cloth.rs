@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The cloth layer of the 3D view: the draw lists of the pieces and pins of the active document
-//! and the ray picking over them.
+//! The cloth layer of the 3D view: the draw lists of the pieces, pins and seams of the active
+//! document and the picking over them.
 //!
 //! Every piece is cloth, flat at its 3D placement until a drape is stored. While a run is on the
 //! positions of the run's latest snapshot replace the stored ones, so the view shows the running
 //! cloth without the document changing. A pin is a sphere of `PIN_RADIUS_MM` at its place, joined
 //! by a line to the cloth spot it holds.
+//!
+//! A seam is a line along each of its sides, `SEAM_LIFT_MM` off each face of the cloth, straight
+//! between the places of its ties.
 //!
 //! A drawn cloth shares its data: its positions are the snapshot's or the layer's piece cloths',
 //! its triangles the mesh's, each behind an `Arc`, so building the lists copies no vertex. Each
@@ -14,24 +17,132 @@
 use std::sync::Arc;
 
 use super::next_number;
+use crate::canvas::{CanvasSettings, palette_of};
 use crate::prof::UI;
 use glam::{DVec2, DVec3};
 use seamwright_cmd::Selection;
-use seamwright_doc::pattern::{PatternGeometry, PieceView};
+use seamwright_doc::pattern::{PatternGeometry, PieceView, SideGeom};
+use seamwright_doc::sewing::SeamView;
 use seamwright_doc::{Document, ObjectId};
 use seamwright_geom::{Aabb3, Ray3, Solid, SolidShape};
+use seamwright_render::canvas::{CanvasPalette, seam_colour};
 use seamwright_render::view3d::{
-    Camera, ClothHit, PIN_RADIUS_MM, SceneCloth, SceneLine, ScenePin, ScreenRect, cloth_in_rect,
-    pick, pick_cloth,
+    Camera, ClothHit, PIN_COLOUR, PIN_RADIUS_MM, SELECTED_COLOUR, SceneCloth, SceneLine, ScenePin,
+    ScreenRect, cloth_in_rect, pick, pick_cloth,
 };
 use seamwright_sim::mesh::PieceMesh;
 use seamwright_sim::{
-    FlatMeshes, PieceCloth, Snapshot, cloth_point, locate, piece_cloths, pin_places,
+    ClothSpotOn, FlatMeshes, PieceCloth, Snapshot, cloth_point, locate, piece_cloths, pin_places,
+    seam_places,
 };
 
 /// How far `ClothLayer::spot_inside` goes from a point of the cloth towards the centre of its
 /// triangle, as a fraction of that distance. In a 20 mm mesh it moves the place under 0.02 mm.
 const INTO_TRIANGLE: f64 = 1.0e-3;
+
+/// How far off each face of the cloth a seam's line lies, in millimetres, so that the depth test
+/// does not hide it.
+const SEAM_LIFT_MM: f64 = 0.5;
+
+/// How near the pointer a seam's line passes on screen to be hit, in points.
+const SEAM_REACH_PT: f64 = 6.0;
+
+/// How far a seam's line may lie behind the nearest cloth or solid on the pointer ray and still be
+/// hit, in millimetres.
+const SEAM_BEHIND_MM: f64 = 5.0;
+
+/// The colour of a pin's line, as red, green, blue and alpha in [0, 1].
+pub(crate) const PIN_LINE_COLOUR: [f32; 4] = opaque(PIN_COLOUR);
+
+/// The colour `rgb`, fully opaque.
+const fn opaque(rgb: [f32; 3]) -> [f32; 4] {
+    [rgb[0], rgb[1], rgb[2], 1.0]
+}
+
+/// What the lines of the seams look like.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SeamLook {
+    /// Whether the lines are drawn and can be picked.
+    show: bool,
+    /// The difference in length between a seam's sides above which it takes the warning colour,
+    /// in millimetres, or `None` when lengths are not checked.
+    check_mm: Option<f64>,
+    /// Whether the window has the dark theme.
+    dark: bool,
+}
+
+impl SeamLook {
+    /// The look that `settings` give in a window of the dark theme (`dark`) or the light one.
+    pub(crate) fn of(settings: &CanvasSettings, dark: bool) -> SeamLook {
+        SeamLook {
+            show: settings.show_seams,
+            check_mm: settings.seam_check_mm(),
+            dark,
+        }
+    }
+}
+
+/// One seam as the layer draws it.
+struct LaidSeam {
+    /// The seam object.
+    seam: ObjectId,
+    /// Whether the seam is locked, so that a click does not select it.
+    locked: bool,
+    /// The difference in length between the two sides, in millimetres.
+    difference_mm: f64,
+    /// The ties of each side in walking order: the share of the side's length at the tie, from 0
+    /// to 1, and the spot of cloth it holds.
+    sides: [Vec<(f64, ClothSpotOn)>; 2],
+    /// The line of each side along each face of the cloth at the last build, one point per tie,
+    /// in world millimetres.
+    faces: [[Vec<DVec3>; 2]; 2],
+}
+
+/// The seams of `document` over the piece cloths `pieces`, their lines not yet laid.
+fn read_seams(
+    document: &Document,
+    geometry: &PatternGeometry,
+    pieces: &[PieceCloth],
+) -> Vec<LaidSeam> {
+    seam_places(document, geometry, pieces)
+        .into_iter()
+        .filter_map(|places| {
+            let view = SeamView::read(document.object(places.seam)?).ok()?;
+            let [a_mm, b_mm] = view.lengths_mm(geometry)?;
+            let [a, b] = &view.sides;
+            let walks = [SideGeom::read(geometry, a)?, SideGeom::read(geometry, b)?];
+            let sides = [0, 1].map(|side| {
+                let spots = &places.sides[side];
+                spots
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(tie, spot)| {
+                        // The end ties are at the ends of the side. On a side that goes all
+                        // round a contour they share one point, which gives one share alone.
+                        let share = if tie == 0 {
+                            0.0
+                        } else if tie + 1 == spots.len() {
+                            1.0
+                        } else {
+                            let mesh = &pieces.iter().find(|p| p.piece == spot.piece)?.mesh;
+                            let [a, b, c] = spot.corners.map(|v| mesh.vertices[v as usize]);
+                            let at = a * spot.weights.x + b * spot.weights.y + c * spot.weights.z;
+                            walks[side].closest(at).0
+                        };
+                        Some((share, *spot))
+                    })
+                    .collect()
+            });
+            Some(LaidSeam {
+                seam: places.seam,
+                locked: view.locked,
+                difference_mm: (a_mm - b_mm).abs(),
+                sides,
+                faces: Default::default(),
+            })
+        })
+        .collect()
+}
 
 /// One pin as picked: its id, its place in world millimetres and its marker sphere.
 type PinBody = (ObjectId, DVec3, Solid);
@@ -83,6 +194,10 @@ pub(crate) struct ClothLayer {
     cloths: Vec<(ObjectId, SceneCloth)>,
     /// The last built pins.
     pins: Vec<PinBody>,
+    /// The seams of `pieces`, with the lines of the last build.
+    seams: Vec<LaidSeam>,
+    /// Whether the last build drew the lines of the seams.
+    seams_shown: bool,
     /// The pieces of `pieces` that are locked.
     locked: Vec<ObjectId>,
 }
@@ -99,6 +214,8 @@ impl ClothLayer {
             positions_change: 0,
             cloths: Vec::new(),
             pins: Vec::new(),
+            seams: Vec::new(),
+            seams_shown: false,
             locked: Vec::new(),
         }
     }
@@ -110,14 +227,17 @@ impl ClothLayer {
         Some(&cloth.mesh)
     }
 
-    /// The cloth and pin draw lists of `document`, the document of the raw handle `handle`: the
-    /// positions of `snapshot` for a piece the run holds when they number the piece's mesh
+    /// The cloth, pin and line draw lists of `document`, the document of the raw handle
+    /// `handle`: the positions of `snapshot` for a piece the run holds when they number the piece's mesh
     /// vertices, else the piece's stored or flat cloth. A snapshot of another mesh (a run that
     /// started before an edit changed the mesh) is never drawn or indexed against this mesh. A
     /// cloth is drawn selected when the selection holds its piece and a pin when it holds the
     /// pin. Each pin is drawn at its place over the cloths drawn, on the side of its target that
-    /// `snapshot` keeps for it, with a line from the cloth spot it holds to its place. The lists
-    /// are kept for [`ClothLayer::pick`] and [`ClothLayer::hit`].
+    /// `snapshot` keeps for it, with a line from the cloth spot it holds to its place. When `look`
+    /// shows them, each side of each seam has a line along each face of the drawn cloth, in the
+    /// selection colour for a selected seam, else in the warning colour when the lengths of its
+    /// sides differ by more than the checked difference, else in the seam's own colour. The lists
+    /// are kept for [`ClothLayer::pick`], [`ClothLayer::pick_click`] and [`ClothLayer::hit`].
     ///
     /// The piece cloths are built once per handle and document revision and no position or
     /// triangle is copied. A mesh keeps its change number while the piece keeps its mesh; the
@@ -128,6 +248,7 @@ impl ClothLayer {
         (handle, document): (u64, &Document),
         selection: &Selection,
         snapshot: Option<&Arc<Snapshot>>,
+        look: SeamLook,
     ) -> (Vec<SceneCloth>, Vec<ScenePin>, Vec<SceneLine>) {
         seamwright_prof::scope!(UI, "view3d.cloth_build");
         let from = (handle, document.revision());
@@ -136,11 +257,14 @@ impl ClothLayer {
                 seamwright_prof::scope!(UI, "view3d.geometry");
                 PatternGeometry::build(document)
             };
-            piece_cloths(document, &geometry, &mut self.meshes)
+            let pieces = piece_cloths(document, &geometry, &mut self.meshes);
+            let seams = read_seams(document, &geometry, &pieces);
+            (pieces, seams)
         });
         let cloths = {
             seamwright_prof::scope!(UI, "view3d.cloth_lists");
-            if let Some(pieces) = rebuilt {
+            if let Some((pieces, seams)) = rebuilt {
+                self.seams = seams;
                 self.mesh_changes = pieces
                     .iter()
                     .map(|cloth| {
@@ -203,7 +327,7 @@ impl ClothLayer {
                 .map(|(_, cloth)| cloth.clone())
                 .collect::<Vec<_>>()
         };
-        let (pins, lines) = {
+        let (pins, mut lines) = {
             seamwright_prof::scope!(UI, "view3d.pin_places");
             let drawn: Vec<&[DVec3]> = self
                 .cloths
@@ -235,11 +359,135 @@ impl ClothLayer {
                 .map(|placed| SceneLine {
                     from: placed.spot,
                     to: placed.place,
+                    colour: PIN_LINE_COLOUR,
                 })
-                .collect();
+                .collect::<Vec<_>>();
             (pins, lines)
         };
+        self.lay_seams(selection, look, &mut lines);
         (cloths, pins, lines)
+    }
+
+    /// Lays the lines of the seams over the drawn cloths and, when `look` shows them, adds them
+    /// to `lines`.
+    fn lay_seams(&mut self, selection: &Selection, look: SeamLook, lines: &mut Vec<SceneLine>) {
+        seamwright_prof::scope!(UI, "view3d.seam_lines");
+        self.seams_shown = look.show;
+        let palette: CanvasPalette = palette_of(look.dark);
+        let cloths = &self.cloths;
+        for seam in &mut self.seams {
+            seam.faces = [0, 1].map(|side| {
+                [SEAM_LIFT_MM, -SEAM_LIFT_MM].map(|lift| {
+                    seam.sides[side]
+                        .iter()
+                        .filter_map(|(_, spot)| {
+                            let (_, cloth) = cloths.iter().find(|(id, _)| *id == spot.piece)?;
+                            let positions = cloth.positions();
+                            let corners = spot.corners.map(|v| positions[v as usize]);
+                            Some(cloth_point(corners, spot.weights, lift))
+                        })
+                        .collect()
+                })
+            });
+            if !look.show {
+                continue;
+            }
+            let colour = if selection.contains(seam.seam) {
+                opaque(SELECTED_COLOUR)
+            } else if look.check_mm.is_some_and(|most| seam.difference_mm > most) {
+                palette.warning.0.map(|c| f32::from(c) / 255.0)
+            } else {
+                seam_colour(seam.seam, &palette)
+            };
+            for face in seam.faces.iter().flatten() {
+                lines.extend(face.windows(2).map(|ends| SceneLine {
+                    from: ends[0],
+                    to: ends[1],
+                    colour,
+                }));
+            }
+        }
+    }
+
+    /// The world position, in millimetres, on the last built line of side `side` of `seam` at
+    /// `share` of the side's length, on the face of the cloth that is nearer along `view`, the
+    /// direction the camera looks. `None` when the layer has no such seam or side.
+    pub(crate) fn seam_spot(
+        &self,
+        seam: ObjectId,
+        side: usize,
+        share: f64,
+        view: DVec3,
+    ) -> Option<DVec3> {
+        let seam = self.seams.iter().find(|laid| laid.seam == seam)?;
+        let ties = seam.sides.get(side)?;
+        let next = ties.iter().position(|(at, _)| *at >= share)?.max(1);
+        let ((from, _), (to, _)) = (ties.get(next - 1)?, ties.get(next)?);
+        let along = if to > from {
+            ((share - from) / (to - from)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        seam.faces[side]
+            .iter()
+            .filter_map(|face| Some(face.get(next - 1)?.lerp(*face.get(next)?, along)))
+            .min_by(|a, b| a.dot(view).total_cmp(&b.dot(view)))
+    }
+
+    /// What a click at `pointer` (points from the top-left corner of a view of size `viewport`)
+    /// selects: a pin under it, else a seam, else the nearest unlocked piece or primitive of
+    /// `pickable`. `solids` are all primitives, locked ones included, which can hide a seam.
+    pub(crate) fn pick_click(
+        &self,
+        pickable: &[(ObjectId, Solid)],
+        solids: &[(ObjectId, Solid)],
+        camera: &Camera,
+        viewport: DVec2,
+        pointer: DVec2,
+    ) -> Option<ObjectId> {
+        let ray = camera.ray(pointer, viewport);
+        let nearest = self.pick_nearest(pickable, &ray, true).map(|(id, _)| id);
+        if nearest.is_some_and(|id| self.pins.iter().any(|(pin, ..)| *pin == id)) {
+            return nearest;
+        }
+        self.seam_at(solids, camera, viewport, pointer).or(nearest)
+    }
+
+    /// The unlocked seam whose line passes nearest `pointer` on screen, within `SEAM_REACH_PT`,
+    /// no more than `SEAM_BEHIND_MM` behind the nearest cloth or solid on the pointer ray. No
+    /// seam is hit while the lines are not drawn.
+    fn seam_at(
+        &self,
+        solids: &[(ObjectId, Solid)],
+        camera: &Camera,
+        viewport: DVec2,
+        pointer: DVec2,
+    ) -> Option<ObjectId> {
+        if !self.seams_shown {
+            return None;
+        }
+        let ray = camera.ray(pointer, viewport);
+        let front = self
+            .pick_nearest(solids, &ray, false)
+            .map_or(f64::INFINITY, |(_, distance)| distance);
+        self.seams
+            .iter()
+            .filter(|seam| !seam.locked)
+            .flat_map(|seam| {
+                let faces = seam.faces.iter().flatten();
+                faces.flat_map(|face| face.windows(2).map(|ends| (seam.seam, ends[0], ends[1])))
+            })
+            .filter_map(|(seam, from, to)| {
+                let a = camera.project(from, viewport)?;
+                let along = camera.project(to, viewport)? - a;
+                let t = ((pointer - a).dot(along) / along.length_squared()).clamp(0.0, 1.0);
+                let t = if t.is_finite() { t } else { 0.0 };
+                let off = pointer.distance(a + along * t);
+                let depth = (from.lerp(to, t) - ray.origin).dot(ray.dir);
+                (off <= SEAM_REACH_PT && depth <= front + SEAM_BEHIND_MM).then_some((seam, off))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(seam, _)| seam)
     }
 
     /// The bounds, in world millimetres, of the drawn cloth of each piece of `pieces` that has

@@ -1395,7 +1395,7 @@ impl PanelView for CanvasView {
 }
 
 /// The palette of the dark or the light theme.
-fn palette_of(dark: bool) -> CanvasPalette {
+pub(crate) fn palette_of(dark: bool) -> CanvasPalette {
     if dark {
         CanvasPalette::dark()
     } else {

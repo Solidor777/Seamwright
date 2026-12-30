@@ -63,6 +63,19 @@ fn point2_schema() -> Json {
     json!({ "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 })
 }
 
+/// The JSON Schema of a place on a seam: the seam, the side and the share of the side.
+fn seam_schema() -> Json {
+    json!({
+        "type": "object",
+        "properties": {
+            "seam": { "type": "integer", "minimum": 1 },
+            "side": { "type": "integer", "minimum": 0, "maximum": 1 },
+            "at": { "type": "number", "minimum": 0, "maximum": 1 },
+        },
+        "required": ["seam", "side", "at"],
+    })
+}
+
 /// The JSON Schema of an object id list.
 fn ids_schema() -> Json {
     json!({ "type": "array", "items": { "type": "integer", "minimum": 1 } })
@@ -209,7 +222,7 @@ pub fn functions() -> Vec<FunctionDef> {
         },
         FunctionDef {
             name: "find_point",
-            description: "Finds where a point of the pattern, the world, a piece's cloth or a seam shows in the window.",
+            description: "Finds where a point of the pattern, the world, a piece's cloth, or a seam on the pattern or on the cloth, shows in the window.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -220,15 +233,8 @@ pub fn functions() -> Vec<FunctionDef> {
                         "properties": { "piece": { "type": "integer", "minimum": 1 }, "at": point2_schema() },
                         "required": ["piece", "at"],
                     },
-                    "seam": {
-                        "type": "object",
-                        "properties": {
-                            "seam": { "type": "integer", "minimum": 1 },
-                            "side": { "type": "integer", "minimum": 0, "maximum": 1 },
-                            "at": { "type": "number", "minimum": 0, "maximum": 1 },
-                        },
-                        "required": ["seam", "side", "at"],
-                    },
+                    "seam": seam_schema(),
+                    "cloth_seam": seam_schema(),
                 },
             }),
         },
@@ -502,7 +508,7 @@ fn keys(mut args: Args<'_>) -> Result<ControlRequest, ControlError> {
 
 /// Reads the find_point function.
 fn find_point(mut args: Args<'_>) -> Result<ControlRequest, ControlError> {
-    let (name, payload) = args.take_one_of(&["pattern", "world", "cloth", "seam"])?;
+    let (name, payload) = args.take_one_of(&["pattern", "world", "cloth", "seam", "cloth_seam"])?;
     let function = args.function;
     let place = match name {
         "pattern" => FindPlace::Pattern(point2(function, name, &payload)?),
@@ -514,28 +520,12 @@ fn find_point(mut args: Args<'_>) -> Result<ControlRequest, ControlError> {
             _ => return Err(args.bad(name, "must be a list of three numbers")),
         },
         "seam" => {
-            let needs = "needs seam, side and at";
-            let members = payload
-                .as_object()
-                .filter(|members| members.len() == 3)
-                .ok_or_else(|| args.bad(name, needs))?;
-            let (Some(seam), Some(side), Some(at)) =
-                (members.get("seam"), members.get("side"), members.get("at"))
-            else {
-                return Err(args.bad(name, needs));
-            };
-            FindPlace::Seam {
-                seam: object_id(function, "seam.seam", seam)?,
-                side: side
-                    .as_u64()
-                    .filter(|&side| side < 2)
-                    .ok_or_else(|| bad(function, "seam.side", "must be 0 or 1"))?
-                    as usize,
-                at: at
-                    .as_f64()
-                    .filter(|at| (0.0..=1.0).contains(at))
-                    .ok_or_else(|| bad(function, "seam.at", "must be a number from 0 to 1"))?,
-            }
+            let (seam, side, at) = seam_members(&args, name, &payload)?;
+            FindPlace::Seam { seam, side, at }
+        }
+        "cloth_seam" => {
+            let (seam, side, at) = seam_members(&args, name, &payload)?;
+            FindPlace::ClothSeam { seam, side, at }
         }
         _ => {
             let members = payload
@@ -553,6 +543,36 @@ fn find_point(mut args: Args<'_>) -> Result<ControlRequest, ControlError> {
     };
     args.finish()?;
     Ok(ControlRequest::FindPoint(place))
+}
+
+/// Reads the members of a place on a seam, given as the argument `name`: the seam, the side and
+/// the share of the side.
+fn seam_members(
+    args: &Args<'_>,
+    name: &str,
+    payload: &Json,
+) -> Result<(ObjectId, usize, f64), ControlError> {
+    let function = args.function;
+    let needs = "needs seam, side and at";
+    let members = payload
+        .as_object()
+        .filter(|members| members.len() == 3)
+        .ok_or_else(|| args.bad(name, needs))?;
+    let (Some(seam), Some(side), Some(at)) =
+        (members.get("seam"), members.get("side"), members.get("at"))
+    else {
+        return Err(args.bad(name, needs));
+    };
+    let field = |member: &str| format!("{name}.{member}");
+    Ok((
+        object_id(function, &field("seam"), seam)?,
+        side.as_u64()
+            .filter(|&side| side < 2)
+            .ok_or_else(|| bad(function, &field("side"), "must be 0 or 1"))? as usize,
+        at.as_f64()
+            .filter(|at| (0.0..=1.0).contains(at))
+            .ok_or_else(|| bad(function, &field("at"), "must be a number from 0 to 1"))?,
+    ))
 }
 
 /// Reads the wait function.

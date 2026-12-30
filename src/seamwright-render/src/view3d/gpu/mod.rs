@@ -8,8 +8,8 @@
 //! [`View3dRenderer::upload_overlay`]) and draws a set with them into a render pass its caller
 //! supplies, so it runs inside an egui paint callback or into an offscreen texture. The pass has
 //! a depth attachment of [`DEPTH_FORMAT`] and one sample. Order: the solids and pin markers, then
-//! the cloths (lit, shaded or as wireframe edges, by [`View3dScene::display`]), the scene lines
-//! in the pin colour with depth testing in every display mode, the ground grid, then the gizmo
+//! the cloths (lit, shaded or as wireframe edges, by [`View3dScene::display`]), the scene lines,
+//! each in its colour, with depth testing in every display mode, the ground grid, then the gizmo
 //! over all. A cloth has no face culling and its lit normal is turned toward the eye, so both
 //! faces are lit.
 //!
@@ -63,14 +63,15 @@ const UNIFORM_SIZE: u64 = 80;
 /// The colour of an unselected solid, as red, green and blue in [0, 1].
 const BODY_COLOUR: [f32; 3] = [0.70, 0.72, 0.76];
 
-/// The colour of a selected solid, as red, green and blue in [0, 1].
-const SELECTED_COLOUR: [f32; 3] = [0.95, 0.65, 0.20];
+/// The colour of what is selected, as red, green and blue in [0, 1].
+pub const SELECTED_COLOUR: [f32; 3] = [0.95, 0.65, 0.20];
 
 /// The colour of an unselected cloth, as red, green and blue in [0, 1].
 const CLOTH_COLOUR: [f32; 3] = [0.55, 0.68, 0.85];
 
-/// The colour of an unselected pin marker, as red, green and blue in [0, 1].
-const PIN_COLOUR: [f32; 3] = [0.85, 0.20, 0.25];
+/// The colour of an unselected pin marker and of the line of a pin, as red, green and blue in
+/// [0, 1].
+pub const PIN_COLOUR: [f32; 3] = [0.85, 0.20, 0.25];
 
 /// The radius of the sphere drawn for a pin, in millimetres.
 pub const PIN_RADIUS_MM: f64 = 6.0;
@@ -257,7 +258,7 @@ pub struct ScenePin {
     pub selected: bool,
 }
 
-/// A line to draw in world millimetres, depth-tested, in the pin colour.
+/// A line to draw in world millimetres, depth-tested, in its own colour.
 ///
 /// # Examples
 ///
@@ -265,7 +266,7 @@ pub struct ScenePin {
 /// use glam::DVec3;
 /// use seamwright_render::view3d::SceneLine;
 ///
-/// let line = SceneLine { from: DVec3::ZERO, to: DVec3::X };
+/// let line = SceneLine { from: DVec3::ZERO, to: DVec3::X, colour: [1.0; 4] };
 /// assert_eq!(line.to, DVec3::X);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -274,6 +275,8 @@ pub struct SceneLine {
     pub from: DVec3,
     /// The other end of the line, in world millimetres.
     pub to: DVec3,
+    /// The colour as sRGB red, green, blue and alpha, each 0 to 1.
+    pub colour: [f32; 4],
 }
 
 /// Everything the 3D renderer draws: the solids, the cloths, the pins, the gizmo and how they
@@ -302,7 +305,7 @@ pub struct View3dScene {
     pub cloths: Vec<SceneCloth>,
     /// The pins, drawn as spheres with depth testing.
     pub pins: Vec<ScenePin>,
-    /// The lines, drawn in the pin colour with depth testing in every display mode.
+    /// The lines, each drawn in its colour with depth testing in every display mode.
     pub lines: Vec<SceneLine>,
     /// The gizmo, drawn over the solids.
     pub gizmo: GizmoDrawing,
@@ -771,10 +774,10 @@ impl View3dRenderer {
             (solid_bytes(&markers), Vec::new())
         };
         let mut scene_lines = Vec::new();
-        let line_colour = Rgba(colour_bytes(PIN_COLOUR));
         for line in &scene.lines {
-            push_flat(&mut scene_lines, line.from, line_colour);
-            push_flat(&mut scene_lines, line.to, line_colour);
+            let colour = Rgba(line.colour.map(|c| (c * 255.0).round() as u8));
+            push_flat(&mut scene_lines, line.from, colour);
+            push_flat(&mut scene_lines, line.to, colour);
         }
         let mut lines = Vec::new();
         for line in &scene.gizmo.lines {

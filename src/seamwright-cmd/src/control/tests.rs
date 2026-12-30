@@ -443,6 +443,15 @@ fn every_form_of_every_request_reads_into_its_request() {
             }),
         ),
         (
+            "find_point",
+            json!({ "cloth_seam": { "seam": 4, "side": 1, "at": 0.5 } }),
+            ControlRequest::FindPoint(FindPlace::ClothSeam {
+                seam: oid(4),
+                side: 1,
+                at: 0.5,
+            }),
+        ),
+        (
             "picture",
             json!({}),
             ControlRequest::Picture { panel: None },
