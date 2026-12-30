@@ -447,10 +447,28 @@ impl ClothLayer {
     ) -> Option<ObjectId> {
         let ray = camera.ray(pointer, viewport);
         let nearest = self.pick_nearest(pickable, &ray, true).map(|(id, _)| id);
+        self.pin_or_seam_over(nearest, solids, camera, viewport, pointer)
+    }
+
+    /// What `pointer` is on, `nearest` being the nearest piece, primitive or pin under it: that
+    /// pin, else a seam in reach, else `nearest`.
+    pub(crate) fn pin_or_seam_over(
+        &self,
+        nearest: Option<ObjectId>,
+        solids: &[(ObjectId, Solid)],
+        camera: &Camera,
+        viewport: DVec2,
+        pointer: DVec2,
+    ) -> Option<ObjectId> {
         if nearest.is_some_and(|id| self.pins.iter().any(|(pin, ..)| *pin == id)) {
             return nearest;
         }
         self.seam_at(solids, camera, viewport, pointer).or(nearest)
+    }
+
+    /// Whether the last build holds the seam `id`.
+    pub(crate) fn is_seam(&self, id: ObjectId) -> bool {
+        self.seams.iter().any(|seam| seam.seam == id)
     }
 
     /// The unlocked seam whose line passes nearest `pointer` on screen, within `SEAM_REACH_PT`,

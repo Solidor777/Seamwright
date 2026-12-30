@@ -1329,7 +1329,8 @@ impl PanelView for CanvasView {
             rulers.paint(&painter);
         }
 
-        if let Some((at, words)) = feedback.as_ref().and_then(|f| f.label(cx.strings())) {
+        let label = feedback.as_ref().and_then(|f| f.label(cx.strings()));
+        let label_rect = label.map(|(at, words)| {
             let screen = self.view.to_screen(at);
             let at = rect.min + vec2(screen.x as f32, screen.y as f32) + SNAP_LABEL_OFFSET;
             let text = palette.text.0;
@@ -1339,25 +1340,29 @@ impl PanelView for CanvasView {
                 words,
                 egui::FontId::proportional(12.0),
                 egui::Color32::from_rgba_premultiplied(text[0], text[1], text[2], text[3]),
-            );
-        }
+            )
+        });
 
         let note_colour = palette.text.0;
         for (at, words) in self.notes(cx, walk.as_ref(), preview.note.as_ref()) {
             let screen = self.view.to_screen(at);
             let at = rect.min + vec2(screen.x as f32, screen.y as f32) + SNAP_LABEL_OFFSET;
-            painter.with_clip_rect(rect).text(
-                at,
-                egui::Align2::LEFT_BOTTOM,
-                words,
-                egui::FontId::proportional(12.0),
-                egui::Color32::from_rgba_premultiplied(
-                    note_colour[0],
-                    note_colour[1],
-                    note_colour[2],
-                    note_colour[3],
-                ),
+            let colour = egui::Color32::from_rgba_premultiplied(
+                note_colour[0],
+                note_colour[1],
+                note_colour[2],
+                note_colour[3],
             );
+            let font = egui::FontId::proportional(12.0);
+            let galley = painter.layout_no_wrap(words, font, colour);
+            let mut place = egui::Align2::LEFT_BOTTOM.anchor_size(at, galley.size());
+            // A note that would cover the snap label is drawn just above it.
+            if let Some(label) = label_rect.filter(|label| label.intersects(place)) {
+                place = place.translate(vec2(0.0, label.min.y - place.max.y));
+            }
+            painter
+                .with_clip_rect(rect)
+                .galley(place.min, galley, colour);
         }
 
         let drawn_pieces = self.document.as_ref().map_or(0, |cache| cache.pieces);
