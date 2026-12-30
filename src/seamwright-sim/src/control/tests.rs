@@ -217,6 +217,13 @@ fn timed_simulate_off_with_every_vertex_pinned_records_one_step_with_the_cloth_a
     let control = SimControl::new();
     let mut session = sim_session(&control);
     let piece = add_rectangle(&mut session, 40.0, 40.0);
+    // Clear of the floor, which lifts the lowest places by the thickness.
+    let lifted = Value::Point3(DVec3::new(0.0, 100.0, 0.0));
+    let params = [
+        ("objects", Value::RefList(vec![piece])),
+        ("position", Value::List(vec![lifted])),
+    ];
+    run(&mut session, CMD_TRANSFORM, &params);
     let handle = session.active().unwrap();
     let document_ref = document(&session);
     let geometry = PatternGeometry::build(document_ref);

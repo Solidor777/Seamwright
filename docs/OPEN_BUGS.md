@@ -21,3 +21,4 @@
 - [Simulation] When a scene passes a size limit of the graphics card, the processor answers and the status bar still names Graphics card. Found by reading the code; not reproduced.
 - [Simulation] A graphics card device lost between two runs is noticed only by the next run, which then goes on with the processor. Reported by review; not reproduced.
 - [Interface] A saved cloth solver choice that names no registered solver shows an empty list in Preferences. Found by reading the code; not reproduced in a test.
+- [Test] The test run of `seamwright-sim` can stop for good: seen once in two full runs with Rust 1.101.0 on Windows with an NVIDIA card. One thread ran at full load, every other one waited, and tests that use no card stood still too. The cause is unknown; seven repeats of the tests that were running then passed. A list of all threads taken during a stop would show it.
