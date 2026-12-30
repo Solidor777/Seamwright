@@ -243,6 +243,15 @@ pub enum FindPlace {
         /// The share of the side's length from its end `from` (0) to its end `to` (1).
         at: f64,
     },
+    /// A point of the line the 3D view draws on the cloth along one side of a seam.
+    ClothSeam {
+        /// The seam.
+        seam: ObjectId,
+        /// The side of the seam, 0 or 1.
+        side: usize,
+        /// The share of the side's length from its end `from` (0) to its end `to` (1).
+        at: f64,
+    },
 }
 
 /// A state `ControlRequest::Wait` waits for.

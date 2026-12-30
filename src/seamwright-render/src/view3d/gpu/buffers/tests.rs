@@ -142,6 +142,7 @@ fn a_scene_that_changes_only_small_things_keeps_its_set() {
     moved.lines.push(SceneLine {
         from: DVec3::ZERO,
         to: DVec3::X,
+        colour: [1.0; 4],
     });
     moved.pins.push(ScenePin {
         at: DVec3::Y,

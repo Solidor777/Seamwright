@@ -572,43 +572,52 @@ fn wireframe_draws_cloth_edges() {
     assert_eq!(inside, CLEAR);
 }
 
-/// A 200 mm line across the view through (0, 100, 0), drawn in `display`, with `solids` in it.
-fn line_scene(display: DisplayMode, solids: Vec<SceneSolid>) -> View3dScene {
+/// The colour of the test line, red: red, green, blue and alpha, each 0 to 1.
+const RED_LINE: [f32; 4] = [0.85, 0.20, 0.25, 1.0];
+
+/// A 200 mm line across the view through (0, 100, 0) in `colour`, drawn in `display`, with
+/// `solids` in it.
+fn line_scene(colour: [f32; 4], display: DisplayMode, solids: Vec<SceneSolid>) -> View3dScene {
     View3dScene {
         solids,
         lines: vec![SceneLine {
             from: dvec3(-100.0, 100.0, 0.0),
             to: dvec3(100.0, 100.0, 0.0),
+            colour,
         }],
         display,
         ..View3dScene::default()
     }
 }
 
-/// A scene line is drawn in the pin colour (red well above green and blue) at the projection of
-/// its midpoint, in every display mode.
+/// A scene line is drawn in its own colour at the projection of its midpoint, in every display
+/// mode: a red line shows red well above green and blue, a green line green.
 #[test]
-fn a_scene_line_is_drawn_in_the_pin_colour() {
+fn a_scene_line_is_drawn_in_its_own_colour() {
     let size = 256;
-    let scenes: Vec<View3dScene> = DisplayMode::ALL
-        .iter()
-        .map(|display| line_scene(*display, Vec::new()))
-        .collect();
-    for pixels in render_scenes(&scenes, size) {
-        let middle = pixel_at(&pixels, size, dvec3(0.0, 100.0, 0.0));
-        assert!(
-            middle[0] > middle[1] + 60 && middle[0] > middle[2] + 60,
-            "{middle:?}"
-        );
+    let green: [f32; 4] = [0.20, 0.85, 0.25, 1.0];
+    for (colour, main, other) in [(RED_LINE, 0, 1), (green, 1, 0)] {
+        let scenes: Vec<View3dScene> = DisplayMode::ALL
+            .iter()
+            .map(|display| line_scene(colour, *display, Vec::new()))
+            .collect();
+        for pixels in render_scenes(&scenes, size) {
+            let middle = pixel_at(&pixels, size, dvec3(0.0, 100.0, 0.0));
+            assert!(
+                middle[main] > middle[other] + 60 && middle[main] > middle[2] + 60,
+                "{middle:?}"
+            );
+        }
     }
 }
 
-/// A sphere in front of the line's midpoint hides it: that pixel is the sphere's, not the pin
-/// colour.
+/// A sphere in front of the line's midpoint hides it: that pixel is the sphere's, not the
+/// line's colour.
 #[test]
 fn a_scene_line_behind_a_solid_is_hidden() {
     let size = 256;
     let covered = line_scene(
+        RED_LINE,
         DisplayMode::Shaded,
         vec![sphere(dvec3(0.0, 100.0, 0.0), 60.0, false)],
     );

@@ -12,7 +12,7 @@ use seamwright_render::view3d::Camera;
 
 use crate::app::ShellApp;
 use crate::strings::Text;
-use crate::view3d::ClothLayer;
+use crate::view3d::{ClothLayer, SeamLook};
 
 /// How far, in millimetres, something on the ray may lie in front of the point before it covers
 /// the point. The tolerance absorbs the rounding of a hit on the surface the point lies on.
@@ -52,11 +52,12 @@ impl Shown {
 
 /// Where `place` shows in the window now.
 ///
-/// A pattern point goes through the canvas's viewport, as a point on a seam's drawn line does, a world point through the active camera of
-/// the 3D view, and a cloth point is the drawn cloth at the pattern point, the point a pin anchored
-/// there holds. Refused when the place is on a seam that the active project does not have, or is a
-/// cloth point of a piece that is not in the active project,
-/// or when no project is open for a 3D place.
+/// A pattern point goes through the canvas's viewport, as a point on the line the canvas draws
+/// beside a seam does, a world point through the active camera of the 3D view, a cloth point is
+/// the drawn cloth at the pattern point, the point a pin anchored there holds, and a point of a
+/// seam on the cloth is on the line the 3D view draws along its side. Refused when the place is on
+/// a seam that the active project does not have, or is a cloth point of a piece that is not in the
+/// active project, or when no project is open for a 3D place.
 pub(super) fn find(
     ctx: &egui::Context,
     app: &ShellApp,
@@ -69,6 +70,7 @@ pub(super) fn find(
         FindPlace::Cloth { piece, at } => {
             world(ctx, app, &Spot::Cloth(*piece, dvec2(at[0], at[1])))
         }
+        FindPlace::ClothSeam { seam, side, at } => world(ctx, app, &Spot::Seam(*seam, *side, *at)),
     }
 }
 
@@ -78,6 +80,8 @@ enum Spot {
     World(DVec3),
     /// A piece and a pattern-plane position on it, in millimetres.
     Cloth(ObjectId, DVec2),
+    /// A seam, a side of it and a share of the side's length, on the cloth.
+    Seam(ObjectId, usize, f64),
 }
 
 /// A screen position as the answer holds it, in egui points.
@@ -106,6 +110,15 @@ fn pattern(ctx: &egui::Context, app: &ShellApp, at: DVec2) -> FoundPlace {
     }
 }
 
+/// The refusal of a place on a seam that the active project does not have.
+fn no_seam(app: &ShellApp, seam: ObjectId) -> ControlError {
+    let id = seam.to_string();
+    ControlError::Refused(
+        app.strings()
+            .format(Text::ControlNoSeam, &[("id", id.as_str())]),
+    )
+}
+
 /// Where the point at `share` of side `side` of the seam `seam` shows on the canvas, on the line
 /// drawn beside that side. While seams are hidden the answer is hidden. Refused when the active
 /// project has no such seam, or a side of it cannot be read.
@@ -116,13 +129,7 @@ fn seam_point_shown(
     side: usize,
     share: f64,
 ) -> Result<FoundPlace, ControlError> {
-    let refused = || {
-        let id = seam.to_string();
-        ControlError::Refused(
-            app.strings()
-                .format(Text::ControlNoSeam, &[("id", id.as_str())]),
-        )
-    };
+    let refused = || no_seam(app, seam);
     let open = app.session().active_document().ok_or_else(refused)?;
     let document = open.editor().document();
     let view = document
@@ -158,7 +165,8 @@ fn seam_point_shown(
 }
 
 /// Where `spot` shows in the 3D view. A cloth spot is looked for just inside the cloth
-/// (`ClothLayer::spot_inside`), so a click at the answer meets the piece at its edge too.
+/// (`ClothLayer::spot_inside`), so a click at the answer meets the piece at its edge too. A place
+/// on a seam is hidden while seams are hidden.
 fn world(ctx: &egui::Context, app: &ShellApp, spot: &Spot) -> Result<FoundPlace, ControlError> {
     let session = app.session();
     let (Some(handle), Some(open)) = (session.active(), session.active_document()) else {
@@ -169,11 +177,14 @@ fn world(ctx: &egui::Context, app: &ShellApp, spot: &Spot) -> Result<FoundPlace,
     let document = open.editor().document();
     let snapshot = app.sim().snapshot(handle);
     let mut cloth = ClothLayer::new();
+    let settings = app.canvas_settings();
     cloth.build(
         (handle.raw(), document),
         open.selection(),
         snapshot.as_ref(),
+        SeamLook::of(&settings, ctx.global_style().visuals.dark_mode),
     );
+    let camera = Camera::from_pose(open.view_state().active_pose());
     let target = match spot {
         Spot::World(at) => *at,
         Spot::Cloth(piece, anchor) => document
@@ -187,6 +198,12 @@ fn world(ctx: &egui::Context, app: &ShellApp, spot: &Spot) -> Result<FoundPlace,
                         .format(Text::ControlNoPiece, &[("id", id.as_str())]),
                 )
             })?,
+        Spot::Seam(seam, side, share) => {
+            let view = (camera.target - camera.eye).normalize();
+            cloth
+                .seam_spot(*seam, *side, *share, view)
+                .ok_or_else(|| no_seam(app, *seam))?
+        }
     };
     let Some((rect, layer, frame)) = app.view3d().shown() else {
         return Ok(FoundPlace {
@@ -195,7 +212,6 @@ fn world(ctx: &egui::Context, app: &ShellApp, spot: &Spot) -> Result<FoundPlace,
         });
     };
     let shown = Shown { rect, layer, frame };
-    let camera = Camera::from_pose(open.view_state().active_pose());
     let viewport = dvec2(f64::from(rect.width()), f64::from(rect.height()));
     let Some(local) = camera.project(target, viewport) else {
         let state = if shown.hidden(ctx) {
@@ -220,6 +236,9 @@ fn world(ctx: &egui::Context, app: &ShellApp, spot: &Spot) -> Result<FoundPlace,
         {
             state = FoundState::Covered;
         }
+    }
+    if matches!(spot, Spot::Seam(..)) && !settings.show_seams {
+        state = FoundState::Hidden;
     }
     Ok(FoundPlace {
         at: Some(point(pos)),

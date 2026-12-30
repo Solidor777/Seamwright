@@ -40,7 +40,7 @@ use seamwright_render::view3d::{
 };
 use seamwright_sim::{CMD_ADD_PIN, CMD_RESET, Grab, SimControl, Snapshot};
 
-use super::cloth::ClothLayer;
+use super::cloth::{ClothLayer, PIN_LINE_COLOUR, SeamLook};
 use super::grab::GrabDrag;
 use super::paint::paint_gpu;
 use super::pins::{PinClick, StartedPin, first_click, second_click};
@@ -91,6 +91,8 @@ struct DrawKey {
     /// The ends of the line from the started pin's spot to the point the pointer would pin to, in
     /// millimetres, or `None` when no pin is started or the pointer is off the view.
     pin_line: Option<(DVec3, DVec3)>,
+    /// How the lines of the seams look.
+    look: SeamLook,
 }
 
 /// A scene the renderer draws and what it was drawn from.
@@ -1145,7 +1147,7 @@ impl View3dView {
         size: egui::Vec2,
         (camera, viewport): (&Camera, DVec2),
         (session, snapshot): (&Session, Option<&Arc<Snapshot>>),
-        pin_line: Option<(DVec3, DVec3)>,
+        (pin_line, look): (Option<(DVec3, DVec3)>, SeamLook),
     ) {
         seamwright_prof::scope!(UI, "view3d.scene");
         let (Some(built), Some(open)) = (&mut self.built, session.active_document()) else {
@@ -1158,6 +1160,7 @@ impl View3dView {
             camera: *camera,
             run: snapshot.map(|snapshot| (snapshot.steps, snapshot.time_s.to_bits())),
             pin_line,
+            look,
         };
         if built.drawn.as_ref().is_some_and(|drawn| drawn.key == key) {
             return;
@@ -1166,8 +1169,13 @@ impl View3dView {
             (built.key.handle, open.editor().document()),
             open.selection(),
             snapshot,
+            look,
         );
-        lines.extend(pin_line.map(|(from, to)| SceneLine { from, to }));
+        lines.extend(pin_line.map(|(from, to)| SceneLine {
+            from,
+            to,
+            colour: PIN_LINE_COLOUR,
+        }));
         let scene = View3dScene {
             document: built.key.handle,
             solids: built
@@ -1380,7 +1388,7 @@ impl PanelView for View3dView {
             rect.size(),
             (&camera, viewport),
             (cx.session(), snapshot.as_ref()),
-            pin_line,
+            (pin_line, SeamLook::of(&settings, ui.visuals().dark_mode)),
         );
 
         if response.clicked()
@@ -1422,10 +1430,13 @@ impl PanelView for View3dView {
                     }
                 }
             } else {
-                let hit = self
-                    .cloth
-                    .pick_nearest(&built.pickable, &ray, true)
-                    .map(|(id, _)| id);
+                let hit = self.cloth.pick_click(
+                    &built.pickable,
+                    &built.solids,
+                    &camera,
+                    viewport,
+                    local(at),
+                );
                 let selection = after_click(&built.key.selection, hit, shift);
                 cx.set_selection(Selection::from_ids(selection));
             }

@@ -132,6 +132,7 @@ pub(crate) use shared::CanvasStatus;
 pub(crate) use shared::{CanvasMode, CanvasRequest, CanvasShared};
 #[cfg(test)]
 pub(crate) use transform_frame::rotate_handle;
+pub(crate) use view::palette_of;
 
 use settings::{PIECE_STYLES, distance_from, distance_id, style_from, style_id};
 use transform_panel::TransformPanelView;
