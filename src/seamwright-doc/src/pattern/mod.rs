@@ -11,6 +11,7 @@ mod geometry;
 mod kinds;
 pub mod measure;
 mod placement;
+mod side;
 mod views;
 
 pub use error::{ERROR_KEYS, PatternError, PatternIssue, Severity};
@@ -21,4 +22,5 @@ pub use kinds::{
     NAMESPACE, PatternKinds, SECTION_VERSION, SegmentShape, kind_schemas,
 };
 pub use placement::{DEFAULT_PLACEMENT_DISTANCE_MM, GROUP_PLACEMENT, Placement};
+pub use side::{ContourPlace, MIN_SIDE_MM, SeamSide, SideGeom, SidePoint, nearest_place, place_at};
 pub use views::{ContourView, GuideView, PieceView, PointView, SegmentView, segment_curves};

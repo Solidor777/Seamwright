@@ -20,6 +20,7 @@ mod object;
 pub mod pattern;
 pub mod scene;
 mod schema;
+pub mod sewing;
 mod value;
 pub mod view;
 

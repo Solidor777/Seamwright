@@ -319,7 +319,7 @@ pub struct WalkPose {
 
 /// The point of `contour` at length `s` from its first vertex. A closed contour wraps; an open
 /// one clamps to its ends.
-fn point_along(contour: &ContourGeom, s: f64) -> Result<PathPoint, PatternError> {
+pub(super) fn point_along(contour: &ContourGeom, s: f64) -> Result<PathPoint, PatternError> {
     let total = contour.path.length();
     let s = if contour.closed {
         s.rem_euclid(total)
