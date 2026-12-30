@@ -76,7 +76,7 @@ fn the_card_is_preferred_from_its_measured_size() {
         .unwrap();
     assert_eq!((card.prefer_from)(SimMode::Normal), Some(2000));
     assert_eq!((card.prefer_from)(SimMode::Fitting), Some(2000));
-    assert_eq!((card.prefer_from)(SimMode::Animation), Some(1500));
+    assert_eq!((card.prefer_from)(SimMode::Animation), Some(2000));
 }
 
 #[test]

@@ -234,22 +234,14 @@ pub struct PickedSolver {
     pub fallback: Option<Message>,
 }
 
-/// The fewest cloth vertices of a scene from which Automatic takes the graphics card, by mode.
-/// The crossing of a scene is the size at which whole steps on a fast discrete card (Vulkan) take
-/// as long as the processor's, computed from readings at sizes around it. Each value is the larger
-/// crossing of two scenes (a square draped over a cube and a stack of five squares) rounded up to a
-/// multiple of 500 vertices: the square's, 1,653 in Normal, 1,680 in Fitting and 1,495 in
-/// Animation. The stack crosses at 722 in Fitting and 773 in Animation; in Normal the card was
-/// faster at every size read, the smallest being 715. The readings reach 5,920 vertices. Those
-/// from 2,521 up ran on 16 of the machine's 24 logical processors, where the processor's step read
-/// about 7 percent longer on the one scene compared.
-fn card_prefer_from(mode: SimMode) -> Option<usize> {
-    Some(match mode {
-        SimMode::Normal => 2000,
-        SimMode::Fitting => 2000,
-        SimMode::Animation => 1500,
-    })
-}
+/// The fewest cloth vertices of a scene from which Automatic takes the graphics card, in every
+/// mode. The crossing of a scene is the size at which whole steps on a fast discrete card (Vulkan)
+/// take as long as the processor's, computed from readings at sizes around it. The value is the
+/// largest crossing of two scenes (a square draped over a cube and a stack of five squares) rounded
+/// up to a multiple of 500 vertices: the square's, 1,653 in Normal, about 1,780 in Fitting and
+/// about 1,790 in Animation. The stack crosses at 722 in Fitting and 773 in Animation; in Normal
+/// the card was faster at every size read, the smallest being 715.
+const CARD_PREFER_FROM: usize = 2000;
 
 /// One registered solver.
 struct Entry {
@@ -325,7 +317,7 @@ impl ClothSolverRegistry {
                     .expect("the graphics card solver's id is a qualified name"),
                 label: "Graphics card".to_owned(),
                 test: Arc::new(move || tested.machine_test()),
-                prefer_from: card_prefer_from,
+                prefer_from: |_| Some(CARD_PREFER_FROM),
                 start: Arc::new(move |scene, settings| {
                     let run = Arc::new(CardRun::new(Arc::clone(&card)));
                     let linear = Box::new(CardCg::new(Arc::clone(&run)));
