@@ -142,7 +142,9 @@ pub struct SimPiece {
 /// pin is a spring of `strength_n_m` from the held point to its goal: a point in the world, or a
 /// point of cloth, which it then pulls toward the held point too. A pin whose held point starts
 /// away from its goal closes the distance at 250 millimetres per second of the run, and waits while
-/// it takes a pull of twice the weight of the heavier piece it is on to close it further.
+/// it takes a pull of twice the weight that can hang from it to close it further. That is the weight
+/// of every piece that pins join to its own, directly or through others, less the lighter of its two
+/// pieces when it joins two.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SimPin {
     /// The vertices of the held triangle of the piece, counter-clockwise in the pattern plane.
@@ -968,8 +970,8 @@ impl Solver {
     /// missed, up to one time step, and time missed beyond that is dropped.
     ///
     /// Before the loop, each pin's rest length drops to at most its gap. In the step it shortens by
-    /// 250 mm/s over the time the step is to cover, or until the pull reaches twice the weight of the
-    /// heavier piece the pin is on.
+    /// 250 mm/s over the time the step is to cover, or until the pull reaches twice the weight that can
+    /// hang from the pin (see [`SimPin`]).
     ///
     /// # Examples
     ///

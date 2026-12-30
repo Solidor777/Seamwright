@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Pins that start away from their goal: they close at 250 mm/s, share their pull between two
-//! cloths by their split, wait with a level pull for cloth that is stuck, keep their pull across a
-//! rebuilt solver and hold a run unsettled while they close.
+//! cloths by their split, wait with a level pull for cloth that is stuck, carry what hangs from their
+//! piece, keep their pull across a rebuilt solver and hold a run unsettled while they close.
 
 use glam::{DVec2, DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
@@ -213,10 +213,10 @@ fn a_pair_on_the_floor_closes_its_pins_flat_and_comes_to_rest_at_uneven_splits()
     }
 }
 
-/// The height of the centre of mass of every vertex of `solver`, millimetres.
-fn mass_height_mm(solver: &Solver) -> f64 {
-    let moments = solver.x.iter().zip(&solver.mass).map(|(x, m)| x.y * *m);
-    moments.sum::<f64>() / solver.mass.iter().sum::<f64>() * 1000.0
+/// The centre of mass of every vertex of `solver`, millimetres.
+fn mass_centre_mm(solver: &Solver) -> DVec3 {
+    let moments = solver.x.iter().zip(&solver.mass).map(|(x, m)| *x * *m);
+    moments.sum::<DVec3>() / solver.mass.iter().sum::<f64>() * 1000.0
 }
 
 #[test]
@@ -231,9 +231,25 @@ fn a_falling_pair_closes_its_pins_flat_and_level_with_a_free_pair() {
         solver
     };
     let (pinned, free) = (run(true), run(false));
-    let apart = (mass_height_mm(&pinned) - mass_height_mm(&free)).abs();
+    let apart = (mass_centre_mm(&pinned).y - mass_centre_mm(&free).y).abs();
     assert!(apart < 1.0, "{apart} mm from the free pair's height");
     assert_closed_flat(&pinned.positions_mm(), 15.0);
+}
+
+#[test]
+fn an_uneven_split_moves_a_falling_pair_the_way_its_larger_share_points() {
+    // Pass: two squares falling from 10 m, the upper pinned to the lower 60 mm along x by 30 pins
+    // of split 1, have their centre of mass more than 10 mm along x after 60 steps. A pull shared
+    // equally leaves it where it is.
+    let pieces = pair(10_000.0, 10_001.8, 1.0, true);
+    let mut solver = scene_solver(pieces, vec![], SolverSettings::NORMAL);
+    let start_mm = mass_centre_mm(&solver).x;
+    for _ in 0..60 {
+        solver.step();
+        assert_clean_step(&solver);
+    }
+    let moved = mass_centre_mm(&solver).x - start_mm;
+    assert!(moved > 10.0, "the pair moved {moved} mm along x");
 }
 
 /// A 300 mm square hung in the XY plane from y = 600 mm at the positions `positions`, or flat there
@@ -338,6 +354,45 @@ fn two_pins_that_pull_one_spot_apart_let_the_run_settle() {
     }
 }
 
+#[test]
+fn a_pin_to_a_point_closes_when_it_also_carries_a_heavier_piece_pinned_to_its_own() {
+    // Pass: a 100 mm by 20 mm strap with one pin of the default strength from its top middle to a
+    // point 60 mm above it, and a 100 mm square of five times its weight pinned by its top corners
+    // to the strap's lower corners, settle within 4800 steps with the strap's pin open by the
+    // weight of both over its strength, within 1 percent.
+    let (band, skirt) = (rectangle(100.0, 20.0, 20.0), rectangle(100.0, 100.0, 20.0));
+    let mut strap = piece(&band, |p| dvec3(p.x, p.y + 700.0, 0.0), |_| false);
+    let top = nearest_vertex(&band, dvec2(50.0, 20.0));
+    let place = strap.positions[top as usize] + dvec3(0.0, 60.0, 0.0);
+    let goal = PinGoal::Point(place);
+    strap.pins = vec![vertex_pin(&band, top, goal, DEFAULT_PIN_STRENGTH_N_M)];
+    let mut square = piece(&skirt, |p| dvec3(p.x, p.y + 600.0, 4.0), |_| false);
+    square.piece = ObjectId::from_raw(2).unwrap();
+    square.pins = [0.0, 100.0]
+        .map(|x| {
+            let (corners, weights) = locate(&band, dvec2(x, 0.0));
+            let goal = PinGoal::Cloth {
+                piece: 0,
+                corners,
+                weights,
+            };
+            let corner = nearest_vertex(&skirt, dvec2(x, 100.0));
+            vertex_pin(&skirt, corner, goal, DEFAULT_PIN_STRENGTH_N_M)
+        })
+        .to_vec();
+    let mut solver = scene_solver(vec![strap, square], vec![], SolverSettings::NORMAL);
+    let sag_mm = weight_n(&solver) / DEFAULT_PIN_STRENGTH_N_M * 1000.0;
+    assert!(
+        steps_to_settle(&mut solver, 4800).is_some(),
+        "not settled in 4800 steps"
+    );
+    let gap = gap_mm(&solver, top as usize, place);
+    assert!(
+        (gap - sag_mm).abs() < 0.01 * sag_mm,
+        "{gap} mm open, {sag_mm} mm is the spring's sag"
+    );
+}
+
 /// The weight of every piece of `solver` together, newtons.
 fn weight_n(solver: &Solver) -> f64 {
     GRAVITY_M_S2 * solver.mass.iter().sum::<f64>()
@@ -372,8 +427,9 @@ fn a_pin_on_cloth_that_cannot_follow_waits_with_a_level_pull() {
 #[test]
 fn a_pair_over_a_cube_is_not_thrown_by_its_pins_and_comes_to_rest() {
     // Pass: two squares over a 200 mm cube, the upper pinned to the lower 60 mm along by 5 pins at
-    // the split 0.25, settle within 960 steps with no vertex ever above 260 mm; the upper square
-    // starts at 203.8 mm.
+    // the split 0.25, settle within 960 steps with no vertex ever above 260 mm and their centre of
+    // mass never below 150 mm; the upper square starts at 203.8 mm, and a pair that slides off the
+    // cube falls to the floor.
     let mut pieces = pair(202.0, 203.8, 0.25, true);
     let chosen = [0, 4, 12, 25, 29].map(|i| pieces[1].pins[i]);
     pieces[1].pins = chosen.to_vec();
@@ -387,6 +443,8 @@ fn a_pair_over_a_cube_is_not_thrown_by_its_pins_and_comes_to_rest() {
             highest < 260.0,
             "a vertex is {highest} mm up in step {step}"
         );
+        let centre = mass_centre_mm(&solver).y;
+        assert!(centre > 150.0, "the pair is {centre} mm up in step {step}");
         solver.is_settled()
     });
     assert!(settled.is_some(), "not settled in 960 steps");

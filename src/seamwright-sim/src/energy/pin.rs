@@ -65,18 +65,14 @@ impl ClothSpot {
         std::array::from_fn(|i| (self.vertices[i], weights[i] * force))
     }
 
-    /// The blocks (row vertex, column vertex, block) in newtons per metre of a spring of
-    /// `strength_n_m` on the point, whose second derivative by the point over its strength is
-    /// `matrix`. Only one of each mirrored pair is listed.
-    fn spring_blocks(
-        &self,
-        matrix: DMat3,
-        strength_n_m: f64,
-    ) -> impl Iterator<Item = (u32, u32, DMat3)> {
+    /// The blocks (row vertex, column vertex, block) in newtons per metre of an energy whose second
+    /// derivative by the point is `matrix`, newtons per metre. Only one of each mirrored pair is
+    /// listed.
+    fn spring_blocks(&self, matrix: DMat3) -> impl Iterator<Item = (u32, u32, DMat3)> {
         let (vertices, weights) = (self.vertices, self.weights.to_array());
         (0..3).flat_map(move |a| {
             (a..3).map(move |b| {
-                let block = matrix * (strength_n_m * weights[a] * weights[b]);
+                let block = matrix * (weights[a] * weights[b]);
                 (vertices[a], vertices[b], block)
             })
         })
@@ -92,8 +88,9 @@ impl ClothSpot {
 /// the energy is convex along the gap and the step stays one minimisation.
 ///
 /// While the rest length waits, the matrix along the gap is the secant stiffness F / (l - rest_m),
-/// not the second derivative, which is 0 there. Up to from + F / k the energy is the Huber function
-/// of l - rest_m, and a weight equal to the derivative over the residual is how iteratively
+/// not the second derivative, which is 0 there. For l from rest_m to from + F / k the energy is the
+/// Huber function of l - rest_m; below rest_m it stays quadratic, where the Huber function turns
+/// linear again. A weight equal to the derivative over the residual is how iteratively
 /// reweighted least squares minimises that function (Abolmasoumi, Netto and Mili 2021, "Robust
 /// Dynamic Mode Decomposition", which prefers it to Newton's method for its convergence and
 /// stability). The step of such a spring alone ends at `rest_m`. With 0 nothing in the matrix
@@ -210,7 +207,7 @@ impl PinSpring {
     /// symmetric.
     pub(crate) fn hessian(&self, x: &[DVec3]) -> Vec<(u32, u32, DMat3)> {
         self.held
-            .spring_blocks(self.reel.matrix(self.gap(x)), 1.0)
+            .spring_blocks(self.reel.matrix(self.gap(x)))
             .collect()
     }
 }

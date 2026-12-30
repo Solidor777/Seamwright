@@ -68,7 +68,7 @@ No rule of its own: Normal keeps 4 Newton iterations and CG tolerance 5e-3, Fitt
 
 ## Stiffness
 
-`barrier::compute_stiffness`: the quadratic form, along the pair's weighted gap direction, of the elastic blocks (cloth pins at the start-of-step positions, a waiting one with its secant stiffness, membrane, hinges; not inertia, point pins, the grab or solid contact), plus vertex mass over the gap squared on the diagonal. The second term's unit does not match the first, as in the reference. Zero when the pair is at C or closer. The Hessian acts along the gap only (positive semi-definite).
+`barrier::compute_stiffness`: the quadratic form, along the pair's weighted gap direction, of the elastic blocks (cloth pins at the start-of-step positions, membrane, hinges; not inertia, point pins, the grab or solid contact), plus vertex mass over the gap squared on the diagonal. The second term's unit does not match the first, as in the reference. Zero when the pair is at C or closer. The Hessian acts along the gap only (positive semi-definite). A cloth pin that waits counts with its whole strength along its gap, not with the secant of the solve: at the start positions its rest length is `Reel::from_m`, where `Reel::matrix` gives k (read 1,000 N/m where the secant is 169).
 
 ## Friction
 

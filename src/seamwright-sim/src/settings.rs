@@ -36,9 +36,9 @@ impl SolverSettings {
     /// tolerance of 1e-6 and at most 400 conjugate gradient iterations. A step stops as soon as it
     /// has converged: a 500 mm square draped over a 200 mm cube takes 4.1 to 6.3 iterations in its
     /// mean step at tolerances from 9e-7 to 1.1e-6. A 200 mm square in free fall with a pin of
-    /// 100,000 N/m across it, over 200 steps, takes 6.5 iterations in its mean step at a tolerance
-    /// of 1e-4 (at most 40) and 6.4 at 1e-6 (at most 40). At both its centre of mass ends less than
-    /// 1e-6 mm from that of a square with no pin.
+    /// 100,000 N/m across it, over 200 steps, takes 4.5 iterations in its mean step and at most 23,
+    /// at tolerances of 1e-4 and 1e-6. At both its centre of mass ends less than 1e-6 mm from that of
+    /// a square with no pin.
     pub const FITTING: SolverSettings = SolverSettings {
         time_step_s: TIME_STEP_S,
         max_newton_iterations: 40,
