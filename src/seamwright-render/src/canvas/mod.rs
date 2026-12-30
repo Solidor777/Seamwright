@@ -24,7 +24,9 @@ pub use scene::{
     CanvasScene, LabelKind, SceneKey, SceneLabel, build_scene, grid_lines, grid_step, guide_lines,
     scene_key,
 };
-pub use seams::{SEAM_OFFSET_PT, SeamHit, SeamStyle, pick_seam, seam_colour, seam_lines};
+pub use seams::{
+    SEAM_OFFSET_PT, SeamHit, SeamStyle, pick_seam, seam_colour, seam_lines, seam_point,
+};
 pub use style::{
     CanvasPalette, DisplayOptions, FillVertex, LineInstance, PieceStyle, PointInstance, PointShape,
     Rgba,

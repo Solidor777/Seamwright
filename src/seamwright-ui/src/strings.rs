@@ -557,6 +557,9 @@ define_texts! {
     /// Why a call that finds a point of a piece's cloth was refused: the project has no piece with
     /// this id, or the piece has no drawn cloth. Placeholder: `id`.
     ControlNoPiece => "control.no_piece",
+    /// Why a call that finds a point of a seam was refused: the project has no seam with this id,
+    /// or a side of it cannot be read. Placeholder: `id`.
+    ControlNoSeam => "control.no_seam",
     /// Why a call that runs the quit command was refused: a project has work that is not saved,
     /// so quitting would open the dialog that asks about it.
     ControlQuitUnsaved => "control.quit_unsaved",

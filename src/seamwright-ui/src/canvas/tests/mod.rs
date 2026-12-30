@@ -17,6 +17,7 @@ mod guides;
 mod measure;
 mod navigation;
 mod points;
+mod seams;
 mod selection;
 mod snapping;
 mod tools;

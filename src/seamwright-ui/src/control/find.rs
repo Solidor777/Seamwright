@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Finding where a point of the pattern, the world or a piece's cloth shows in the window.
+//! Finding where a point of the pattern, the world, a piece's cloth or a seam shows in the window.
 
 use glam::{DVec2, DVec3, dvec2};
 use seamwright_cmd::control::{ControlError, FindPlace, FoundPlace, FoundState};
 use seamwright_doc::ObjectId;
-use seamwright_doc::pattern::PieceView;
+use seamwright_doc::pattern::{PatternGeometry, PieceView, SideGeom};
 use seamwright_doc::scene::solid_of;
+use seamwright_doc::sewing::SeamView;
+use seamwright_render::canvas::seam_point;
 use seamwright_render::view3d::Camera;
 
 use crate::app::ShellApp;
@@ -50,9 +52,10 @@ impl Shown {
 
 /// Where `place` shows in the window now.
 ///
-/// A pattern point goes through the canvas's viewport, a world point through the active camera of
+/// A pattern point goes through the canvas's viewport, as a point on a seam's drawn line does, a world point through the active camera of
 /// the 3D view, and a cloth point is the drawn cloth at the pattern point, the point a pin anchored
-/// there holds. Refused when the place is a cloth point of a piece that is not in the active project,
+/// there holds. Refused when the place is on a seam that the active project does not have, or is a
+/// cloth point of a piece that is not in the active project,
 /// or when no project is open for a 3D place.
 pub(super) fn find(
     ctx: &egui::Context,
@@ -62,6 +65,7 @@ pub(super) fn find(
     match place {
         FindPlace::Pattern(at) => Ok(pattern(ctx, app, dvec2(at[0], at[1]))),
         FindPlace::World(at) => world(ctx, app, &Spot::World(DVec3::from_array(*at))),
+        FindPlace::Seam { seam, side, at } => seam_point_shown(ctx, app, *seam, *side, *at),
         FindPlace::Cloth { piece, at } => {
             world(ctx, app, &Spot::Cloth(*piece, dvec2(at[0], at[1])))
         }
@@ -99,6 +103,57 @@ fn pattern(ctx: &egui::Context, app: &ShellApp, at: DVec2) -> FoundPlace {
     FoundPlace {
         at: Some(point(pos)),
         state: shown.state(ctx, pos),
+    }
+}
+
+/// Where the point at `share` of side `side` of the seam `seam` shows on the canvas, on the line
+/// drawn beside that side. While seams are hidden the answer is hidden. Refused when the active
+/// project has no such seam, or a side of it cannot be read.
+fn seam_point_shown(
+    ctx: &egui::Context,
+    app: &ShellApp,
+    seam: ObjectId,
+    side: usize,
+    share: f64,
+) -> Result<FoundPlace, ControlError> {
+    let refused = || {
+        let id = seam.to_string();
+        ControlError::Refused(
+            app.strings()
+                .format(Text::ControlNoSeam, &[("id", id.as_str())]),
+        )
+    };
+    let open = app.session().active_document().ok_or_else(refused)?;
+    let document = open.editor().document();
+    let view = document
+        .object(seam)
+        .and_then(|object| SeamView::read(object).ok())
+        .ok_or_else(refused)?;
+    let geometry = PatternGeometry::build(document);
+    // A seam is drawn only when both of its sides can be read.
+    if view
+        .sides
+        .iter()
+        .any(|side| SideGeom::read(&geometry, side).is_none())
+    {
+        return Err(refused());
+    }
+    let side = view.sides.get(side).ok_or_else(refused)?;
+    let Some(status) = app.canvas_status() else {
+        return Ok(FoundPlace {
+            at: None,
+            state: FoundState::Hidden,
+        });
+    };
+    let at = seam_point(&geometry, side, share, &status.view).ok_or_else(refused)?;
+    let found = pattern(ctx, app, at);
+    if app.canvas_settings().show_seams {
+        Ok(found)
+    } else {
+        Ok(FoundPlace {
+            state: FoundState::Hidden,
+            ..found
+        })
     }
 }
 

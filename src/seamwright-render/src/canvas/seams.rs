@@ -7,7 +7,7 @@
 //! read has no line.
 
 use glam::DVec2;
-use seamwright_doc::pattern::{ContourRole, PatternGeometry, SideGeom};
+use seamwright_doc::pattern::{ContourRole, PatternGeometry, SeamSide, SideGeom};
 use seamwright_doc::sewing::{SeamEnd, SeamView, SewingKinds};
 use seamwright_doc::{Document, ObjectId};
 
@@ -281,9 +281,51 @@ pub fn seam_lines(
     lines
 }
 
+/// The pattern point in mm of the drawn line of `side` at `fraction` of the side's length, or
+/// `None` for a side that cannot be read. A `fraction` of 0 is the end `from` of the side and 1
+/// the end `to`. The line runs [`SEAM_OFFSET_PT`] from the side at the zoom of `view`.
+///
+/// # Examples
+///
+/// ```
+/// use glam::dvec2;
+/// use seamwright_doc::{Document, ObjectId};
+/// use seamwright_doc::pattern::{ContourPlace, PatternGeometry, SeamSide};
+/// use seamwright_render::canvas::{Viewport, seam_point};
+///
+/// let geometry = PatternGeometry::build(&Document::new());
+/// let id = ObjectId::from_raw(1).unwrap();
+/// let place = |fraction| ContourPlace { segment: id, fraction };
+/// let side = SeamSide { contour: id, from: place(0.0), to: place(1.0), forward: true };
+/// let view = Viewport::new(dvec2(800.0, 600.0));
+/// assert_eq!(seam_point(&geometry, &side, 0.5, &view), None);
+/// ```
+pub fn seam_point(
+    geometry: &PatternGeometry,
+    side: &SeamSide,
+    fraction: f64,
+    view: &Viewport,
+) -> Option<DVec2> {
+    let line = drawn(&SideGeom::read(geometry, side)?, side.forward, view);
+    let shares = &line.shares;
+    let after = shares
+        .iter()
+        .position(|&share| share >= fraction)
+        .unwrap_or(shares.len() - 1)
+        .max(1);
+    let span = shares[after] - shares[after - 1];
+    let t = if span > 0.0 {
+        ((fraction - shares[after - 1]) / span).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    Some(line.points[after - 1].lerp(line.points[after], t))
+}
+
 /// The seam under `at`, measured to the drawn lines of `seam_lines`, within `tolerance_mm`. An
 /// end within the tolerance wins over any line; among lines, or among ends, the nearest wins and
-/// the lower seam id wins a tie. Ends are hit only on the seams of `selected`.
+/// the lower seam id wins a tie. Ends are hit only on the seams of `selected`. A locked seam is
+/// not picked, as locked pieces are not.
 ///
 /// # Examples
 ///
@@ -315,7 +357,7 @@ pub fn pick_seam(
             *best = Some(hit);
         }
     };
-    for seam in readable(document, geometry) {
+    for seam in readable(document, geometry).filter(|seam| !seam.view.locked) {
         for (index, (side, stored)) in seam.sides.iter().zip(&seam.view.sides).enumerate() {
             let line = drawn(side, stored.forward, view);
             let hit = |fraction, end, distance_mm| SeamHit {

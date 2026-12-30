@@ -2586,7 +2586,6 @@ impl ShellApp {
     }
 
     /// The canvas settings now.
-    #[cfg(test)]
     pub(crate) fn canvas_settings(&self) -> CanvasSettings {
         self.canvas.settings()
     }

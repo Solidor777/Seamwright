@@ -209,7 +209,7 @@ pub fn functions() -> Vec<FunctionDef> {
         },
         FunctionDef {
             name: "find_point",
-            description: "Finds where a point of the pattern, the world or a piece's cloth shows in the window.",
+            description: "Finds where a point of the pattern, the world, a piece's cloth or a seam shows in the window.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -219,6 +219,15 @@ pub fn functions() -> Vec<FunctionDef> {
                         "type": "object",
                         "properties": { "piece": { "type": "integer", "minimum": 1 }, "at": point2_schema() },
                         "required": ["piece", "at"],
+                    },
+                    "seam": {
+                        "type": "object",
+                        "properties": {
+                            "seam": { "type": "integer", "minimum": 1 },
+                            "side": { "type": "integer", "minimum": 0, "maximum": 1 },
+                            "at": { "type": "number", "minimum": 0, "maximum": 1 },
+                        },
+                        "required": ["seam", "side", "at"],
                     },
                 },
             }),
@@ -493,7 +502,7 @@ fn keys(mut args: Args<'_>) -> Result<ControlRequest, ControlError> {
 
 /// Reads the find_point function.
 fn find_point(mut args: Args<'_>) -> Result<ControlRequest, ControlError> {
-    let (name, payload) = args.take_one_of(&["pattern", "world", "cloth"])?;
+    let (name, payload) = args.take_one_of(&["pattern", "world", "cloth", "seam"])?;
     let function = args.function;
     let place = match name {
         "pattern" => FindPlace::Pattern(point2(function, name, &payload)?),
@@ -504,6 +513,30 @@ fn find_point(mut args: Args<'_>) -> Result<ControlRequest, ControlError> {
             },
             _ => return Err(args.bad(name, "must be a list of three numbers")),
         },
+        "seam" => {
+            let needs = "needs seam, side and at";
+            let members = payload
+                .as_object()
+                .filter(|members| members.len() == 3)
+                .ok_or_else(|| args.bad(name, needs))?;
+            let (Some(seam), Some(side), Some(at)) =
+                (members.get("seam"), members.get("side"), members.get("at"))
+            else {
+                return Err(args.bad(name, needs));
+            };
+            FindPlace::Seam {
+                seam: object_id(function, "seam.seam", seam)?,
+                side: side
+                    .as_u64()
+                    .filter(|&side| side < 2)
+                    .ok_or_else(|| bad(function, "seam.side", "must be 0 or 1"))?
+                    as usize,
+                at: at
+                    .as_f64()
+                    .filter(|at| (0.0..=1.0).contains(at))
+                    .ok_or_else(|| bad(function, "seam.at", "must be a number from 0 to 1"))?,
+            }
+        }
         _ => {
             let members = payload
                 .as_object()

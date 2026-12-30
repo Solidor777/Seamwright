@@ -13,6 +13,11 @@
 //! the snap candidate for it; the release moves the objects once more, in the same gesture, so
 //! the grabbed point lands on the candidate. Objects being dragged are never snapping targets.
 //!
+//! An end of a selected seam moves with `sewing.move_end` to the place on its side's contour
+//! nearest the pointer, one run per frame in one gesture. A move that would change the side's
+//! length by more than half the contour's length is not sent, so an end does not jump past the
+//! other end. A seam does not move by its line.
+//!
 //! A guide moves along its normal with `pattern.move_guide` and does not snap. Releasing it
 //! outside the part of the canvas that holds guides cancels the gesture and deletes the guide.
 
@@ -22,19 +27,22 @@ use egui::{Event, Pos2, Rect};
 use glam::{DVec2, dvec2};
 use std::collections::BTreeSet;
 
-use seamwright_cmd::builtin::CMD_DELETE;
 use seamwright_cmd::builtin::pattern::{
     CMD_BEND_SEGMENT, CMD_MOVE, CMD_MOVE_GUIDE, CMD_SET_HANDLE,
 };
-use seamwright_doc::pattern::PatternGeometry;
-use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};
+use seamwright_cmd::builtin::{CMD_DELETE, CMD_MOVE_SEAM_END};
+use seamwright_doc::pattern::{PatternGeometry, SideGeom, nearest_place};
+use seamwright_doc::sewing::{SeamEnd, SeamView};
+use seamwright_doc::{Document, GestureId, ObjectId, ParamName, ParamValues, Value};
 use seamwright_render::canvas::snap::constrain_angle;
-use seamwright_render::canvas::{HandleEnd, PickTarget, Viewport, handle_point, pick, target_id};
+use seamwright_render::canvas::{
+    HandleEnd, PickTarget, SeamHit, Viewport, handle_point, target_id,
+};
 
 use super::command_id;
 use super::guides::{delete_params, move_params};
 use super::hold::{Hold, PressGate, read_events};
-use super::select::{filter_for, tolerance_mm, world_of};
+use super::select::{Under, under, world_of};
 use super::shared::CanvasMode;
 use super::snapping::{Snapper, Source, excluded};
 use crate::PanelContext;
@@ -102,6 +110,8 @@ pub(super) struct DragFrame<'a> {
     pub(super) mode: CanvasMode,
     /// The selection now.
     pub(super) selection: &'a [ObjectId],
+    /// The document whose seams can be picked, or `None` while they are hidden.
+    pub(super) seams: Option<&'a Document>,
     /// The pointer position, when the pointer is over the canvas and nothing covers it.
     pub(super) pointer: Option<Pos2>,
     /// Whether a press may start a gesture: no pan gesture is held and no handle took the press.
@@ -118,8 +128,8 @@ pub(super) struct DragFrame<'a> {
 struct Pressed {
     /// The pattern point under the press, in millimetres.
     start_world: DVec2,
-    /// The object the press picked.
-    hit: PickTarget,
+    /// The object the press picked, or the seam end it took.
+    hit: Under,
     /// The own position of the pressed vertex, curve point or handle minus the press position,
     /// in millimetres; zero for any other press.
     grab_offset: DVec2,
@@ -165,14 +175,19 @@ impl DragState {
         let released = read_events(&mut self.hold, frame.events, &gate, &mut effects, |pos| {
             let at = world_of(frame.view, frame.rect, pos);
             let hit = frame.geometry.and_then(|geometry| {
-                pick(
+                under(
                     geometry,
+                    frame.seams,
+                    frame.view,
                     at,
-                    tolerance_mm(frame.view),
-                    &filter_for(frame.mode),
+                    frame.mode,
                     frame.selection,
+                    false,
                 )
             })?;
+            if matches!(hit, Under::Seam(SeamHit { end: None, .. })) {
+                return None;
+            }
             let grab_offset = frame
                 .geometry
                 .and_then(|geometry| own_position(geometry, hit))
@@ -224,7 +239,7 @@ impl DragState {
     pub(super) fn probe(&self) -> Option<(DVec2, &BTreeSet<ObjectId>, Source)> {
         let hold = self.hold.as_ref().filter(|hold| hold.is_running())?;
         let source = match hold.data.hit {
-            PickTarget::Piece(_) | PickTarget::Contour(_) => Source::Piece,
+            Under::Object(PickTarget::Piece(_) | PickTarget::Contour(_)) => Source::Piece,
             _ => Source::Point,
         };
         hold.data.grabbed.map(|at| (at, &hold.data.exclude, source))
@@ -239,10 +254,10 @@ impl DragState {
 
 /// The position in millimetres of the vertex, curve point or handle that `hit` is, or [`None`] for
 /// any other target.
-fn own_position(geometry: &PatternGeometry, hit: PickTarget) -> Option<DVec2> {
+fn own_position(geometry: &PatternGeometry, hit: Under) -> Option<DVec2> {
     match hit {
-        PickTarget::Point(id) => geometry.point(id),
-        PickTarget::Handle { segment, end } => handle_point(geometry, segment, end),
+        Under::Object(PickTarget::Point(id)) => geometry.point(id),
+        Under::Object(PickTarget::Handle { segment, end }) => handle_point(geometry, segment, end),
         _ => None,
     }
 }
@@ -308,7 +323,7 @@ fn handle_step(
 /// Queues the `pattern.bend_segment` run that bends the pressed segment through the pointer, at the
 /// length fraction the press hit. A press on anything but a segment does nothing.
 fn bend_step(hold: &mut Hold<Pressed>, frame: &DragFrame<'_>, effects: &mut Vec<Effect>) {
-    let PickTarget::Segment { segment, t, .. } = hold.data.hit else {
+    let Under::Object(PickTarget::Segment { segment, t, .. }) = hold.data.hit else {
         return;
     };
     let gesture = hold.gesture();
@@ -332,7 +347,9 @@ fn bend_step(hold: &mut Hold<Pressed>, frame: &DragFrame<'_>, effects: &mut Vec<
 /// running drag holds one.
 fn dropped_guide(hold: &Hold<Pressed>, frame: &DragFrame<'_>) -> Option<ObjectId> {
     match hold.data.hit {
-        PickTarget::Guide(guide) if !frame.inner.contains(hold.current) => Some(guide),
+        Under::Object(PickTarget::Guide(guide)) if !frame.inner.contains(hold.current) => {
+            Some(guide)
+        }
         _ => None,
     }
 }
@@ -368,6 +385,67 @@ fn guide_step(
     });
 }
 
+/// Queues the `sewing.move_end` run that brings the pressed end `end` of a seam's side to the
+/// place on the side's contour nearest the pointer. Nothing is queued when the end is there
+/// already, or when the move would change the side's length by more than half the contour's.
+fn seam_step(
+    hold: &mut Hold<Pressed>,
+    frame: &DragFrame<'_>,
+    (hit, end): (SeamHit, SeamEnd),
+    effects: &mut Vec<Effect>,
+) {
+    let (Some(geometry), Some(document)) = (frame.geometry, frame.seams) else {
+        return;
+    };
+    let Some(seam) = document
+        .object(hit.seam)
+        .and_then(|object| SeamView::read(object).ok())
+    else {
+        return;
+    };
+    let side = seam.sides[hit.side];
+    let Some(contour) = geometry.contour(side.contour) else {
+        return;
+    };
+    let cursor = world_of(frame.view, frame.rect, hold.current);
+    let (place, _) = nearest_place(contour, cursor);
+    let mut moved = side;
+    let name = match end {
+        SeamEnd::From => {
+            moved.from = place;
+            "from"
+        }
+        SeamEnd::To => {
+            moved.to = place;
+            "to"
+        }
+    };
+    if moved == side {
+        return;
+    }
+    let (Some(now), Some(then)) = (
+        SideGeom::read(geometry, &side),
+        SideGeom::read(geometry, &moved),
+    ) else {
+        return;
+    };
+    if (then.length_mm() - now.length_mm()).abs() > contour.path.length() / 2.0 {
+        return;
+    }
+    let gesture = hold.gesture();
+    effects.push(Effect::Run {
+        command: CMD_MOVE_SEAM_END,
+        params: params(&[
+            ("seam", Value::Ref(Some(hit.seam))),
+            ("side", Value::Int(hit.side as i64)),
+            ("end", Value::Choice(name.to_owned())),
+            ("segment", Value::Ref(Some(place.segment))),
+            ("at", Value::number(place.fraction)),
+        ]),
+        gesture,
+    });
+}
+
 /// Queues the move that brings the objects to the pointer, or the handle change when the press
 /// was on a handle: the first step also starts the gesture, selects the pressed object when it is
 /// not selected and, in point mode, keeps the outlines of the pieces it changes in `reference`.
@@ -377,9 +455,18 @@ fn step(
     reference: &mut Vec<Vec<DVec2>>,
     effects: &mut Vec<Effect>,
 ) {
+    let target = match hold.data.hit {
+        Under::Seam(hit) => {
+            if let Some(end) = hit.end {
+                seam_step(hold, frame, (hit, end), effects);
+            }
+            return;
+        }
+        Under::Object(target) => target,
+    };
     let first = hold.gesture.is_none();
     if first {
-        let pressed = target_id(hold.data.hit);
+        let pressed = target_id(target);
         hold.data.objects = if frame.selection.contains(&pressed) {
             frame.selection.to_vec()
         } else {
@@ -395,11 +482,11 @@ fn step(
             hold.data.exclude = excluded(geometry, &hold.data.objects);
         }
     }
-    if let PickTarget::Guide(guide) = hold.data.hit {
+    if let PickTarget::Guide(guide) = target {
         guide_step(hold, frame, guide, effects);
         return;
     }
-    if let PickTarget::Handle { segment, end } = hold.data.hit {
+    if let PickTarget::Handle { segment, end } = target {
         let target = world_of(frame.view, frame.rect, hold.current) + hold.data.grab_offset;
         hold.data.grabbed = Some(target);
         handle_step(hold, frame, (segment, end), target, effects);
@@ -443,7 +530,7 @@ fn correct(hold: &mut Hold<Pressed>, frame: &DragFrame<'_>, effects: &mut Vec<Ef
     if snapped == grabbed {
         return;
     }
-    if let PickTarget::Handle { segment, end } = hold.data.hit {
+    if let Under::Object(PickTarget::Handle { segment, end }) = hold.data.hit {
         handle_step(hold, frame, (segment, end), snapped, effects);
         return;
     }

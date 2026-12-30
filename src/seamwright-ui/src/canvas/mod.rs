@@ -177,6 +177,15 @@ pub(crate) const CMD_TOGGLE_NAMES: &str = "canvas.toggle_names";
 /// The id of the command that shows or hides the segment lengths.
 pub(crate) const CMD_TOGGLE_LENGTHS: &str = "canvas.toggle_lengths";
 
+/// The id of the command that shows or hides the seams.
+pub(crate) const CMD_TOGGLE_SEAMS: &str = "canvas.toggle_seams";
+
+/// The id of the command that turns the check of the lengths of a seam's sides on or off.
+pub(crate) const CMD_TOGGLE_CHECK_SEAMS: &str = "canvas.toggle_check_seams";
+
+/// The id of the command that sets the difference of side lengths the seam check warns above.
+pub(crate) const CMD_SET_SEAM_DIFFERENCE: &str = "canvas.set_seam_difference";
+
 /// The id of the command that shows or hides the original outline during a point drag.
 pub(crate) const CMD_TOGGLE_REFERENCE_OUTLINE: &str = "canvas.toggle_reference_outline";
 
@@ -249,6 +258,9 @@ const PARAM_STYLE: &str = "style";
 /// The name of the grid spacing parameter.
 const PARAM_SPACING: &str = "spacing";
 
+/// The name of the seam difference parameter.
+const PARAM_DIFFERENCE: &str = "difference";
+
 /// The name of the snap step parameter.
 const PARAM_SNAP_STEP: &str = "step";
 
@@ -276,6 +288,12 @@ const MIN_SPACING_MM: f64 = 0.1;
 /// The largest grid spacing the spacing command takes, in millimetres.
 const MAX_SPACING_MM: f64 = 1000.0;
 
+/// The smallest difference of side lengths the seam difference command takes, in millimetres.
+const MIN_SEAM_DIFFERENCE_MM: f64 = 0.1;
+
+/// The largest difference of side lengths the seam difference command takes, in millimetres.
+const MAX_SEAM_DIFFERENCE_MM: f64 = 1000.0;
+
 /// One canvas command that takes no parameter: its id, English label, default shortcut and the
 /// request a run posts.
 type SimpleCommand = (
@@ -293,6 +311,8 @@ fn toggle_setting(id: &str) -> Option<fn(&CanvasSettings) -> bool> {
         CMD_TOGGLE_GRID_AUTO => |settings| settings.grid_auto,
         CMD_TOGGLE_RULERS => |settings| settings.show_rulers,
         CMD_TOGGLE_GUIDES => |settings| settings.show_guides,
+        CMD_TOGGLE_SEAMS => |settings| settings.show_seams,
+        CMD_TOGGLE_CHECK_SEAMS => |settings| settings.check_seams,
         CMD_TOGGLE_NAMES => |settings| settings.show_names,
         CMD_TOGGLE_LENGTHS => |settings| settings.show_lengths,
         CMD_TOGGLE_REFERENCE_OUTLINE => |settings| settings.show_reference_outline,
@@ -320,7 +340,7 @@ fn mode_of(id: &str) -> Option<CanvasMode> {
 
 /// The commands that take no parameter. The commands that take a parameter are registered
 /// separately.
-const SIMPLE_COMMANDS: [SimpleCommand; 36] = [
+const SIMPLE_COMMANDS: [SimpleCommand; 38] = [
     (
         CMD_ZOOM_IN,
         "Zoom In",
@@ -452,6 +472,18 @@ const SIMPLE_COMMANDS: [SimpleCommand; 36] = [
         "Show Original Outline While Editing",
         None,
         CanvasRequest::ToggleReferenceOutline,
+    ),
+    (
+        CMD_TOGGLE_SEAMS,
+        "Show Seams",
+        None,
+        CanvasRequest::ToggleSeams,
+    ),
+    (
+        CMD_TOGGLE_CHECK_SEAMS,
+        "Check Seams",
+        None,
+        CanvasRequest::ToggleCheckSeams,
     ),
     (
         CMD_TOGGLE_AUTOPAN,
@@ -820,6 +852,26 @@ impl CanvasMod {
         CommandDef::new(command_id(CMD_SET_GRID_SPACING), "Grid Spacing…", run)
             .with_params(single(required(PARAM_SPACING, "Spacing", ty)))
     }
+
+    /// The command that sets the difference of side lengths the seam check warns above.
+    fn set_seam_difference(&self) -> CommandDef {
+        let shared = self.shared.clone();
+        let run = move |_context: &mut CommandContext<'_>, params: &ParamValues| {
+            let Some(Value::Number { value, .. }) = params.get(&param_name(PARAM_DIFFERENCE))
+            else {
+                return Err(missing(PARAM_DIFFERENCE));
+            };
+            shared.post(CanvasRequest::SetSeamDifference(*value));
+            Ok(())
+        };
+        let ty = ParamType::Number {
+            unit: Unit::Millimetre,
+            min: MIN_SEAM_DIFFERENCE_MM,
+            max: MAX_SEAM_DIFFERENCE_MM,
+        };
+        CommandDef::new(command_id(CMD_SET_SEAM_DIFFERENCE), "Seam Difference…", run)
+            .with_params(single(required(PARAM_DIFFERENCE, "Difference", ty)))
+    }
 }
 
 /// The name, in the interface settings a prompt reads, of the snap step in millimetres.
@@ -903,6 +955,7 @@ impl Mod for CanvasMod {
         registrar.command(self.zoom_to())?;
         registrar.command(self.set_piece_style())?;
         registrar.command(self.set_grid_spacing())?;
+        registrar.command(self.set_seam_difference())?;
         registrar.command(self.set_snap_step())?;
         registrar.command(self.set_nudge_steps())?;
         registrar.command(self.set_distance_display())?;

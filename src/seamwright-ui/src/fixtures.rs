@@ -26,8 +26,9 @@ use seamwright_cmd::{
     PreviewShape, Prompt, Registrar, RegistryError, Selection, Session, Tool, ToolDef, ToolError,
     ToolId, ToolInput, ToolStep, ToolView,
 };
-use seamwright_doc::pattern::PatternGeometry;
+use seamwright_doc::pattern::{ContourPlace, PatternGeometry, SeamSide};
 use seamwright_doc::scene::solid_of;
+use seamwright_doc::sewing::side_values;
 use seamwright_doc::{
     ChoiceOption, Document, KindId, KindSchema, Message, Object, ObjectId, ParamDef, ParamGroup,
     ParamName, ParamSchema, ParamType, ParamValues, QualifiedName, Unit, Value,
@@ -2491,6 +2492,34 @@ pub(crate) fn shell_rect(shell: &mut Shell, corner: DVec2, size: DVec2) -> Objec
         .map(|piece| &piece.id)
         .max()
         .unwrap()
+}
+
+/// Sews `sides` with `sewing.sew`, which leaves the new seam selected, and returns the seam.
+pub(crate) fn shell_sew(shell: &mut Shell, sides: [SeamSide; 2]) -> ObjectId {
+    let params: ParamValues = sides
+        .iter()
+        .enumerate()
+        .flat_map(|(index, side)| side_values(index, side))
+        .collect();
+    shell.run("sewing.sew", params);
+    let open = shell.app().session().active_document().unwrap();
+    open.selection().ids()[0]
+}
+
+/// The whole first edge of the outline of `piece`, walked in the order of the contour.
+pub(crate) fn shell_first_edge(shell: &Shell, piece: ObjectId) -> SeamSide {
+    let geometry = pattern_geometry(shell);
+    let outline = &geometry.piece(piece).unwrap().outline;
+    let place = |fraction| ContourPlace {
+        segment: outline.edges[0].segment,
+        fraction,
+    };
+    SeamSide {
+        contour: outline.id,
+        from: place(0.0),
+        to: place(1.0),
+        forward: true,
+    }
 }
 
 /// The position in millimetres of the outline vertex of `piece` nearest to `at`.

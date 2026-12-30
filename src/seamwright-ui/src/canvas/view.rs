@@ -14,13 +14,16 @@ use glam::{DVec2, dvec2};
 use seamwright_cmd::builtin::pattern::{
     CMD_ADD_CURVE_POINT, CMD_ADD_GUIDE, CMD_ADD_POINT, CMD_MOVE,
 };
+use seamwright_cmd::builtin::{CMD_DELETE, CMD_REVERSE_SEAM, pattern::CMD_UNLOCK};
 use seamwright_cmd::{Modifiers, PointerInput, Preview, PreviewShape, Selection, ToolInput};
 use seamwright_doc::pattern::measure::WalkPose;
-use seamwright_doc::{Message, ObjectId, ParamValues, Unit, Value, pattern::PatternGeometry};
+use seamwright_doc::{
+    Document, Message, ObjectId, ParamValues, Unit, Value, pattern::PatternGeometry,
+};
 use seamwright_geom::Aabb;
 use seamwright_render::canvas::{
-    CanvasPalette, CanvasScene, DisplayOptions, OverlayInput, SceneKey, Viewport, build_overlay,
-    build_scene, grid_lines, guide_lines, scene_key, target_id,
+    CanvasPalette, CanvasScene, DisplayOptions, OverlayInput, PickTarget, SceneKey, SeamStyle,
+    Viewport, build_overlay, build_scene, grid_lines, guide_lines, scene_key, seam_lines,
 };
 
 use super::drag::{self, DragFrame, DragState};
@@ -31,7 +34,8 @@ use super::overlap::{OverlapList, OverlapOutcome, show as show_overlap};
 use super::paint::{LabelText, Layers, paint_cpu, paint_gpu, paint_labels};
 use super::rulers::{self, RulerEvent, RulerView};
 use super::select::{
-    Frame, PointEdit, SelectState, UnlockKind, cycle, objects_params, tolerance_mm, unlock_target,
+    Frame, PointEdit, SelectState, Under, UnlockKind, cycle, objects_params, tolerance_mm,
+    unlock_target,
 };
 use super::settings::CanvasSettings;
 use super::shared::{Backend, CanvasMode, CanvasRequest, CanvasShared, CanvasStatus};
@@ -48,8 +52,6 @@ use crate::prof::UI;
 use crate::units::display_number;
 use crate::view_mod::CMD_FOCUS;
 use crate::{PanelContext, PanelView, Text};
-use seamwright_cmd::builtin::pattern::CMD_UNLOCK;
-use seamwright_render::canvas::PickTarget;
 
 /// The fraction of the canvas left empty around the pieces when the view fits them.
 const FIT_MARGIN: f64 = 0.05;
@@ -104,6 +106,13 @@ struct OverlayKey {
     spacing: f64,
     /// Whether the spacing follows the zoom.
     auto: bool,
+    /// Whether the seams are drawn.
+    show_seams: bool,
+    /// The difference of side lengths in millimetres above which a seam takes the warning
+    /// colour, or `None` while seams are not checked.
+    seam_check_mm: Option<f64>,
+    /// The seam under the pointer, which is drawn as a selected one.
+    lit_seam: Option<ObjectId>,
     /// Whether the dark palette was used.
     dark: bool,
 }
@@ -119,6 +128,14 @@ struct OverlayCache {
     scene: Arc<CanvasScene>,
     /// The generation of both scenes.
     generation: u64,
+}
+
+/// The document whose seams a pointer can pick: the active one while seams are shown.
+fn pickable_seams<'a>(cx: &'a PanelContext<'_>, settings: &CanvasSettings) -> Option<&'a Document> {
+    cx.session()
+        .active_document()
+        .filter(|_| settings.show_seams)
+        .map(|open| open.editor().document())
 }
 
 /// The view of the canvas panel.
@@ -522,6 +539,7 @@ impl CanvasView {
             geometry: geometry.as_deref(),
             mode: self.mode,
             selection: &selection,
+            seams: pickable_seams(cx, &settings),
             pointer,
             active: self.pan_from.is_none() && !grabbed,
             tool_running,
@@ -536,6 +554,7 @@ impl CanvasView {
             geometry: geometry.as_deref(),
             mode: self.mode,
             selection: &selection,
+            seams: pickable_seams(cx, &settings),
             pointer,
             active: self.pan_from.is_none() && !grabbed,
             tool_running,
@@ -544,6 +563,14 @@ impl CanvasView {
         };
         if let Some(ids) = self.select.update(&frame) {
             cx.set_selection(Selection::from_ids(ids));
+        }
+    }
+
+    /// The object of the pattern under the pointer, or `None` over a seam or empty canvas.
+    fn hovered_object(&self) -> Option<PickTarget> {
+        match self.select.hover {
+            Some(Under::Object(target)) => Some(target),
+            _ => None,
         }
     }
 
@@ -847,7 +874,7 @@ impl CanvasView {
             .unwrap_or_default();
         let mut input = OverlayInput {
             selection,
-            hover: self.select.hover,
+            hover: self.hovered_object(),
             show_handles: self.mode == CanvasMode::Points,
             rubber_band: self.select.rubber_band(rect, &self.view),
             ..OverlayInput::default()
@@ -927,20 +954,30 @@ impl CanvasView {
     /// Place, Delete and Lock Selected, which run on the selection (the right-click selected the
     /// object when it was not selected). A locked object offers Paste in Place and one entry that
     /// unlocks the object holding the lock: the object itself, or the piece or contour that owns
-    /// it. Empty canvas offers Paste in Place. The shared entries follow in every case.
+    /// it. A seam offers Reverse Seam and Delete. Empty canvas offers Paste in Place. The shared
+    /// entries follow in every case.
     fn context_menu(&self, response: &egui::Response, cx: &mut PanelContext<'_>) {
         let target = self.select.context;
         let held = target.and_then(|target| {
             self.geometry()
                 .zip(cx.session().active_document())
                 .and_then(|(geometry, open)| {
-                    unlock_target(&geometry, open.editor().document(), target_id(target))
+                    unlock_target(&geometry, open.editor().document(), target.id())
                 })
         });
         show_context_menu_with(response, cx, |ui, cx| {
-            if target.is_none() {
-                paste_entry(ui, cx);
-                return;
+            match target {
+                None => {
+                    paste_entry(ui, cx);
+                    return;
+                }
+                Some(Under::Seam(_)) => {
+                    for id in [CMD_REVERSE_SEAM, CMD_DELETE] {
+                        cx.command_menu_item(ui, &command_id(id));
+                    }
+                    return;
+                }
+                Some(Under::Object(_)) => {}
             }
             let Some((holder, kind)) = held else {
                 selection_entries(ui, cx);
@@ -1030,6 +1067,7 @@ impl CanvasView {
         settings: &CanvasSettings,
         dark: bool,
         (input, warned): (OverlayInput, OverlayInput),
+        document_now: Option<&Document>,
     ) -> Layers {
         let palette = palette_of(dark);
         let options = DisplayOptions {
@@ -1077,6 +1115,12 @@ impl CanvasView {
             guides: settings.show_guides,
             spacing: settings.grid_spacing,
             auto: settings.grid_auto,
+            show_seams: settings.show_seams,
+            seam_check_mm: settings.seam_check_mm(),
+            lit_seam: match self.select.hover {
+                Some(Under::Seam(hit)) => Some(hit.seam),
+                _ => None,
+            },
             dark,
         };
         let overlay = match self.overlay.take() {
@@ -1091,8 +1135,24 @@ impl CanvasView {
                     },
                 };
                 if let Some(geometry) = self.geometry() {
-                    let lines =
+                    let mut lines =
                         guide_lines(&geometry, &self.view, &options, scene.origin, &palette);
+                    if let Some(document) = document_now.filter(|_| key.show_seams) {
+                        let mut selected = key.input.selection.clone();
+                        selected.extend(key.lit_seam);
+                        let style = SeamStyle {
+                            selected: &selected,
+                            check_mm: key.seam_check_mm,
+                        };
+                        lines.extend(seam_lines(
+                            document,
+                            &geometry,
+                            &self.view,
+                            &style,
+                            scene.origin,
+                            &palette,
+                        ));
+                    }
                     scene.lines.splice(0..0, lines);
                     let warning = CanvasPalette {
                         preview: palette.warning,
@@ -1214,7 +1274,11 @@ impl PanelView for CanvasView {
             self.overlay_input(ui, cx, rect, (cursor, feedback.as_ref(), walk.as_ref()));
         let lines = overlay.preview_lines.iter().chain(&warned.preview_lines);
         let preview_lines: Vec<_> = lines.cloned().collect();
-        let layers = self.layers(&settings, dark, (overlay, warned));
+        let document = cx
+            .session()
+            .active_document()
+            .map(|open| open.editor().document());
+        let layers = self.layers(&settings, dark, (overlay, warned), document);
         let painter = ui.painter_at(rect);
         let background = palette.background.0;
         painter.rect_filled(
@@ -1311,7 +1375,7 @@ impl PanelView for CanvasView {
             layer: ui.layer_id(),
             frame: ui.ctx().cumulative_pass_nr(),
             drawn_pieces,
-            hover: self.select.hover,
+            hover: self.hovered_object(),
             grid_lines: layers.grid.lines.len(),
             overlay_lines: layers.overlay.lines.len(),
             preview_lines,
