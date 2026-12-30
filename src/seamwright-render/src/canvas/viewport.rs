@@ -163,8 +163,8 @@ impl Viewport {
         };
         let extent = bounds.size();
         let scale = 1.0 + 2.0 * margin;
-        let fit_x = (extent.x > 0.0).then(|| self.size.x / (extent.x * scale));
-        let fit_y = (extent.y > 0.0).then(|| self.size.y / (extent.y * scale));
+        let fit_x = (extent.x > 0.0).then_some(self.size.x / (extent.x * scale));
+        let fit_y = (extent.y > 0.0).then_some(self.size.y / (extent.y * scale));
         let zoom = match (fit_x, fit_y) {
             (Some(x), Some(y)) => Some(x.min(y)),
             (Some(z), None) | (None, Some(z)) => Some(z),

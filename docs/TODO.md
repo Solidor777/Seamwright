@@ -71,7 +71,7 @@
 - Set the documentation presence lints where every cargo invocation picks them up, once the suppression checker accepts a lint table that raises levels.
 - Add a scanner for documentation in the regions the presence lints skip, such as test modules.
 - Pin the Node version in a tracked file that the workflow reads.
-- Pin the Rust toolchain to a version in `rust-toolchain.toml` and in the workflow.
+- Name the pinned Rust version of `rust-toolchain.toml` in the workflow too, so that CI does not install the newest stable version beside it, and raise both together.
 - Derive the CI job timeouts from run history once enough runs exist, and record the derivation.
 - Deny the remaining shell delete commands for the Bash shell in `.claude/settings.json`: the directory remove, unlink and shred commands.
 - Add a guard to `scripts/cargo-doc-strict.mjs` that fails when the documentation build selects nothing, and report one by one each example it cannot resolve.
