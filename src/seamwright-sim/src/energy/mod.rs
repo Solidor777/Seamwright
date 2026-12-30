@@ -9,4 +9,4 @@ mod psd;
 
 pub(crate) use bending::{Hinge, hinges};
 pub(crate) use membrane::Membrane;
-pub(crate) use pin::{ClothPull, ClothSpot, PinSpring};
+pub(crate) use pin::{ClothPull, ClothSpot, PinSpring, Reel};

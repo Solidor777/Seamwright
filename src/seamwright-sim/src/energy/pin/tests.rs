@@ -3,7 +3,7 @@
 
 use glam::{DMat3, DVec3, dvec3};
 
-use super::{ClothPull, ClothSpot, PinSpring};
+use super::{ClothPull, ClothSpot, PinSpring, Reel};
 
 /// The finite difference step, metres.
 const H: f64 = 1.0e-6;
@@ -86,8 +86,7 @@ fn spring(offset: DVec3, rest: f64, strength_n_m: f64) -> PinSpring {
     PinSpring {
         place_m: held.point(&positions()) + offset,
         held,
-        strength_n_m,
-        rest_m: rest * offset.length(),
+        reel: Reel::fixed(strength_n_m, rest * offset.length()),
     }
 }
 
@@ -122,6 +121,44 @@ fn the_pin_energy_is_half_the_strength_times_the_squared_distance() {
 fn a_spring_with_a_rest_length_has_the_derivatives_of_its_energy() {
     let spring = spring(dvec3(0.018, 0.024, 0.0), 0.5, 1000.0);
     assert_spring_derivatives(&spring, 1e-5 * 1000.0);
+}
+
+#[test]
+fn a_spring_that_waits_pulls_with_its_limit_and_its_newton_step_ends_at_the_shortest_rest_length() {
+    // Pass: over a 30 mm gap at 1,000 N/m, with a rest length that may go from 28 mm to 10 mm, a
+    // limit of 5 N stops it at 25 mm, one of 1 N leaves it at 28 mm and the pull at 2 N, and one of
+    // 50 N never stops it. The pull is the derivative of the energy in each. The matrix across the
+    // gap is the derivative of the pull; along the gap it is the strength, except at 5 N, where the
+    // step of the pull over it is the 20 mm to the shortest rest length.
+    let gap = dvec3(0.018, 0.024, 0.0);
+    let along = gap.normalize();
+    for (limit_n, pull_n, along_n_m) in [
+        (5.0, 5.0, 5.0 / 0.02),
+        (1.0, 2.0, 1000.0),
+        (50.0, 20.0, 1000.0),
+    ] {
+        let reel = Reel {
+            strength_n_m: 1000.0,
+            rest_m: 0.01,
+            from_m: 0.028,
+            limit_n,
+        };
+        let off = (reel.pull(gap) - pull_n * along).length();
+        assert!(off < 1e-9, "limit {limit_n} N: the pull is off by {off} N");
+        for axis in DVec3::AXES {
+            let slope = (reel.energy(gap + H * axis) - reel.energy(gap - H * axis)) / (2.0 * H);
+            let off = (slope - reel.pull(gap).dot(axis)).abs();
+            assert!(off < 1e-6, "limit {limit_n} N, {axis}: off by {off} N");
+        }
+        let matrix = reel.matrix(gap);
+        let off = (matrix * along - along_n_m * along).length();
+        assert!(off < 1e-6, "limit {limit_n} N: along off by {off} N/m");
+        for axis in [DVec3::Z, along.cross(DVec3::Z)] {
+            let turned = (reel.pull(gap + H * axis) - reel.pull(gap - H * axis)) / (2.0 * H);
+            let off = (matrix * axis - turned).length();
+            assert!(off < 1e-2, "limit {limit_n} N, {axis}: off by {off} N/m");
+        }
+    }
 }
 
 #[test]
@@ -167,11 +204,11 @@ fn pull(held: ClothSpot, strength_n_m: f64, thickness_m: f64, rest_m: f64) -> Cl
             vertices: [0, 1, 2],
             weights: dvec3(0.2, 0.3, 0.5),
         },
-        strength_n_m,
+        reel: Reel::fixed(strength_n_m, rest_m),
         thickness_m,
         side: 1.0,
-        rest_m,
         split: 0.5,
+        uneven_limit_n: f64::INFINITY,
     }
 }
 
@@ -217,7 +254,7 @@ fn the_cloth_pull_gradient_matches_finite_differences_also_with_shared_vertices(
                     (numeric - analytic).abs() < 1e-6 * (1.0 + analytic.abs()),
                     "held {:?} rest {} vertex {vertex} axis {axis}: {numeric} vs {analytic}",
                     pull.held.vertices,
-                    pull.rest_m
+                    pull.reel.rest_m
                 );
             }
         }
@@ -249,14 +286,17 @@ fn the_cloth_pull_matrix_is_the_derivative_of_the_gradient_when_the_gap_is_linea
     // matrix is the exact derivative of the gradient while the gap is longer than the rest length.
     for pull in cases(0.0) {
         let x = positions();
-        assert!(pull.gap(&x).length() > pull.rest_m, "the gap is too short");
+        assert!(
+            pull.gap(&x).length() > pull.reel.rest_m,
+            "the gap is too short"
+        );
         assert_derivatives(
             &x,
             |x| pull.energy(x),
             |x| pull.gradient(x),
             &pull.hessian(&x),
-            1e-5 * pull.strength_n_m,
-            &format!("held {:?} rest {}", pull.held.vertices, pull.rest_m),
+            1e-5 * pull.reel.strength_n_m,
+            &format!("held {:?} rest {}", pull.held.vertices, pull.reel.rest_m),
         );
     }
 }
