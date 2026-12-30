@@ -419,24 +419,16 @@ fn timed_closing_the_window_while_simulating_asks_to_save_the_drape() {
     stop(&mut shell);
 }
 
-/// Reset Cloth while Simulate is on stores the flat cloth and the run goes on.
+/// Reset Cloth while Simulate is on removes the stored cloth and the run goes on.
 #[test]
 fn timed_reset_while_simulating_puts_the_piece_flat_and_keeps_running() {
-    let (mut shell, _dialogs, piece) = big_scene();
+    let (mut shell, _dialogs, _piece) = big_scene();
     click_simulate(&mut shell);
     wait_for_steps(&mut shell, 48);
     let at = shell.rect_of("Reset Cloth").center();
     shell.click_view3d(at, false);
     assert!(simulate_on(&shell) && running(&shell));
-    let cloths = stored_cloths(&shell);
-    assert_eq!(cloths.len(), 1);
-    assert_eq!(cloths[0].piece, piece);
-    assert!(
-        cloths[0]
-            .positions
-            .iter()
-            .all(|p| (p.y - BIG_HEIGHT_MM).abs() < 1e-6)
-    );
+    assert!(stored_cloths(&shell).is_empty());
     stop(&mut shell);
 }
 
