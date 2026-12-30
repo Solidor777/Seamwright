@@ -112,8 +112,13 @@
 - Tighten the card drape test, whose 0.01 mm limit does not tell a solve stopped at 0.5 from a close one (`DRAPE_TOLERANCE_MM`).
 - Name the binding numbers in the card contact kernel tables, and say in the doc comment of `SOLVER_GRAPHICS_CARD` that the card also does contact work.
 - Decide whether `SimControl::solver_choice` and `ClothSolverRegistry::test` stay public; only tests and usage examples call them.
+- Read the graphics card on a seam run that has card pairs to compare: the card test of sewing lists none, and the card is unmeasured with ties.
 
 ## Interface
 
 - Audit the names and descriptions in the interface: brief names, with longer text in tooltips and hover text. The audit is a report and renames nothing.
 - Give the program icon to the macOS application bundle, the Linux desktop entry and the installer when they are made.
+- Draw a seam in the 3D view along the cloth: its line runs straight between ties, so on a longer side it can cut across mesh parts and corners.
+- Decide whether a selected seam in the 3D view keeps that view's own selection colour.
+- Let `pattern.lock` and `pattern.unlock` cover seams.
+- Add tests for the refusals `sewing.too_long` and `sewing.no_length`, the length notes of the sewing tools, the refusals of `UiRegistrar::kind_details`, the 2D line of a seam on an inner line, and the face of a tool slot after a tool that finishes without a click.

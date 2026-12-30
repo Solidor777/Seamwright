@@ -18,6 +18,12 @@
   "src/seamwright-render/": "seamwright-codebase-render",
   "src/seamwright-ui/": "seamwright-codebase-ui",
   "src/seamwright/": "seamwright-codebase-ui",
+  "src/seamwright-doc/src/sewing/": "seamwright-codebase-sewing",
+  "src/seamwright-doc/src/pattern/side": "seamwright-codebase-sewing",
+  "src/seamwright-cmd/src/builtin/sewing/": "seamwright-codebase-sewing",
+  "src/seamwright-render/src/canvas/seams": "seamwright-codebase-sewing",
+  "src/seamwright-sim/src/seams": "seamwright-codebase-sewing",
+  "src/seamwright-sim/src/solver/ties": "seamwright-codebase-sewing",
   "scripts/": "seamwright-codebase-core",
   "docs/design/": "seamwright-codebase-core"
 }
