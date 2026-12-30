@@ -721,8 +721,10 @@ fn a_drape_saved_and_opened_resumes_with_no_marked_pair_and_stays_settled() {
     let document = document(&other);
     let geometry = PatternGeometry::build(document);
     let cloths = piece_cloths(document, &geometry, &mut FlatMeshes::new());
-    let mut solver =
-        Solver::with_settings(sim_scene(document, &cloths), SimMode::Normal.settings());
+    let mut solver = Solver::with_settings(
+        sim_scene(document, &geometry, &cloths),
+        SimMode::Normal.settings(),
+    );
     assert_eq!(solver.marked_pairs(), 0);
     for _ in 0..60 {
         solver.step();

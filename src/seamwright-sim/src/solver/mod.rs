@@ -62,6 +62,7 @@ mod linear_solve;
 mod ties;
 
 use elements::ElementContact;
+pub(crate) use ties::group_labels;
 use ties::{Seams, linked_pairs};
 
 pub(crate) use contact_geometry::{ContactGeometry, ProcessorContact};

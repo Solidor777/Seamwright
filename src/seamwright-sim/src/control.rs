@@ -139,7 +139,7 @@ fn worker_for(
     seamwright_prof::scope!(crate::prof::SIM, "sim.start");
     let cloths = piece_cloths(document, geometry, &mut FlatMeshes::new());
     (!cloths.is_empty()).then(|| {
-        let scene = sim_scene(document, &cloths);
+        let scene = sim_scene(document, geometry, &cloths);
         let vertices = scene.pieces.iter().map(|piece| piece.positions.len()).sum();
         let picked = solvers.pick(choice, mode, vertices);
         Worker::start(scene, mode.settings(), picked)

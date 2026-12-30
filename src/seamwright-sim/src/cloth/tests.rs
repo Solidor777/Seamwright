@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tests of the piece cloth readers and the flat mesh cache.
 
+use std::collections::BTreeMap;
+
 use glam::DVec3;
 use seamwright_doc::cloth::{ClothView, KIND_CLOTH};
 use seamwright_doc::pattern::{DEFAULT_PARTICLE_DISTANCE_MM, PatternGeometry, PieceView};
@@ -77,10 +79,18 @@ fn flat_meshes_reuse_the_mesh_until_the_piece_changes() {
     let piece = add_rectangle(&mut first, 100.0, 60.0);
     let geometry = PatternGeometry::build(document(&first));
     let a = meshes
-        .mesh(&geometry.pieces()[0], DEFAULT_PARTICLE_DISTANCE_MM)
+        .mesh(
+            &geometry.pieces()[0],
+            DEFAULT_PARTICLE_DISTANCE_MM,
+            &BTreeMap::new(),
+        )
         .unwrap();
     let b = meshes
-        .mesh(&geometry.pieces()[0], DEFAULT_PARTICLE_DISTANCE_MM)
+        .mesh(
+            &geometry.pieces()[0],
+            DEFAULT_PARTICLE_DISTANCE_MM,
+            &BTreeMap::new(),
+        )
         .unwrap();
     assert!(std::sync::Arc::ptr_eq(&a, &b));
 
@@ -88,7 +98,11 @@ fn flat_meshes_reuse_the_mesh_until_the_piece_changes() {
     assert_eq!(add_rectangle(&mut second, 120.0, 60.0), piece);
     let wider = PatternGeometry::build(document(&second));
     let c = meshes
-        .mesh(&wider.pieces()[0], DEFAULT_PARTICLE_DISTANCE_MM)
+        .mesh(
+            &wider.pieces()[0],
+            DEFAULT_PARTICLE_DISTANCE_MM,
+            &BTreeMap::new(),
+        )
         .unwrap();
     assert!(!std::sync::Arc::ptr_eq(&a, &c));
     assert_ne!(a.vertices, c.vertices);
@@ -101,10 +115,10 @@ fn flat_meshes_follow_each_pieces_particle_distance() {
     let geometry = PatternGeometry::build(document(&session));
     let piece = &geometry.pieces()[0];
     let mut meshes = FlatMeshes::new();
-    let fine = meshes.mesh(piece, 20.0).unwrap();
-    let coarse = meshes.mesh(piece, 40.0).unwrap();
+    let fine = meshes.mesh(piece, 20.0, &BTreeMap::new()).unwrap();
+    let coarse = meshes.mesh(piece, 40.0, &BTreeMap::new()).unwrap();
     assert!(coarse.vertices.len() * 2 < fine.vertices.len());
-    let again = meshes.mesh(piece, 20.0).unwrap();
+    let again = meshes.mesh(piece, 20.0, &BTreeMap::new()).unwrap();
     assert!(!std::sync::Arc::ptr_eq(&fine, &again));
     assert_eq!(fine.vertices, again.vertices);
 }
