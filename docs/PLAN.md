@@ -6,18 +6,8 @@
 
 - Design source: `docs/design/ARCHITECTURE.md`.
 - Feature source: `docs/research/commercial-capabilities/manual-inventory.md`. Each milestone names the inventory areas it covers.
+- Order of work: 3.5 and 3.6 (sewing), then Milestone 9, then 3.7 onwards.
 - Every milestone ends with a runnable program, passing gates on all three operating systems, and an entry appended to the work log.
-
-## Milestone 9: GPU solver and cloth self-collision
-
-- Weigh the multicolour Gauss-Seidel preconditioner for the CPU solver with the GPU solver method; the threading design's record holds its numbers.
-- Move assembly, stiffness and the energy test of the GPU solver to the graphics card.
-- Reach a Normal-mode step of 4.2 ms on a piece of 637 vertices by making the CPU solver's own step faster; it measures 18 to 27 ms at 650 vertices.
-- Speed up contact, assembly and the rest of the step outside the linear solve; with the graphics card solver they take about two fifths of a Normal step on one sheet at 2,500 to 5,900 vertices.
-- Add accuracy tests that compare GPU results with the reference solver on the standard scenes.
-- Add high-resolution drape for final output.
-- Exit: a shirt at fine particle distance simulates at interactive rate, does not pass through itself, and matches the reference solver within a stated tolerance.
-- Inventory areas: simulation (solver choice and preset entries).
 
 ## Milestone 3: First drape
 
@@ -42,6 +32,17 @@
 - Add bounding volumes and arrangement points on primitives and imported meshes, and placement of pieces from them.
 
 - Inventory areas: simulation (core entries), sewing (core entries), arrangement (core entries), display (3D entries).
+
+## Milestone 9: GPU solver and cloth self-collision
+
+- Weigh the multicolour Gauss-Seidel preconditioner for the CPU solver with the GPU solver method; the threading design's record holds its numbers.
+- Move assembly, stiffness and the energy test of the GPU solver to the graphics card.
+- Reach a Normal-mode step of 4.2 ms on a piece of 637 vertices by making the CPU solver's own step faster; it measures 18 to 27 ms at 650 vertices.
+- Speed up contact, assembly and the rest of the step outside the linear solve; with the graphics card solver they take about two fifths of a Normal step on one sheet at 2,500 to 5,900 vertices.
+- Add accuracy tests that compare GPU results with the reference solver on the standard scenes.
+- Add high-resolution drape for final output.
+- Exit: a shirt at fine particle distance simulates at interactive rate, does not pass through itself, and matches the reference solver within a stated tolerance.
+- Inventory areas: simulation (solver choice and preset entries).
 
 ## Milestone 4: Avatar and animation
 
