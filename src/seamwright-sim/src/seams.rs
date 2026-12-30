@@ -8,7 +8,7 @@
 //! shorter side, and each edge of the longer side is sampled finely enough for
 //! `SAMPLES_PER_TIE` of its parts to lie between two ties. A tie also sits at both ends.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use glam::{DVec2, DVec3};
 use seamwright_doc::pattern::{PatternGeometry, SideGeom};
@@ -19,7 +19,7 @@ use crate::cloth::PieceCloth;
 use crate::mesh::sample_contour;
 use crate::place::locate;
 use crate::rule::particle_distance_of;
-use crate::solver::{SimPiece, SimSeam, SimTie, TieEnd, group_labels};
+use crate::solver::{SimPiece, SimSeam, SimTie, TieEnd, unsewn_groups};
 
 #[cfg(test)]
 mod tests;
@@ -328,13 +328,7 @@ fn largest_axis(normal: DVec3) -> usize {
 /// cos(v / `RIPPLE_V_MM`), where u and v are its world position along two axes of the plane that
 /// depend on the normal alone, so parallel layers ripple alike and do not meet.
 pub(crate) fn ripple(pieces: &mut [SimPiece], seams: &[SimSeam]) {
-    let label = group_labels(seams, pieces.len());
-    let unsewn: BTreeSet<usize> = seams
-        .iter()
-        .filter(|seam| !seam.sewn)
-        .filter_map(|seam| seam.ties.first())
-        .map(|tie| label[tie.ends[0].piece])
-        .collect();
+    let (label, unsewn) = unsewn_groups(seams, pieces.len());
     for (index, piece) in pieces.iter_mut().enumerate() {
         if !unsewn.contains(&label[index]) {
             continue;

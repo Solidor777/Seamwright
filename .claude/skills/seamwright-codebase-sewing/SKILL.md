@@ -44,11 +44,11 @@ A run writes `sewn` and `pulls` in the same undo step as the cloth, for each sea
 ## A simulation run
 
 - `sim_scene(document, geometry, cloths)` fills `SimScene::seams` (`SimSeam` of `SimTie`s). A seam with a piece that has no cloth is left out.
-- **Spacing.** Sides whose lengths differ by at most 2 percent of the shorter one (`NEARLY_EQUAL`) get ties at the mesh boundary vertices of the side with more of them, else at those of the shorter side; both ends are tied too. For an unequal seam `edge_samples` samples the longer side finer (`SAMPLES_PER_TIE`, 3 per segment of the shorter side), and `piece_cloths` meshes with that. A stored drape keeps its mesh, so the finer edge arrives with the next flat mesh.
+- **Spacing.** Sides whose lengths differ by at most 2 percent of the shorter one (`NEARLY_EQUAL`) get ties at the mesh boundary vertices of the side with more of them, else at those of the shorter side; both ends are tied too. For an unequal seam `edge_samples` samples the longer side finer (`SAMPLES_PER_TIE`, 3 per segment of the shorter side), and `piece_cloths` meshes with that. A piece with a stored cloth keeps its mesh, so its finer edge arrives with its next flat mesh: after Reset Cloth, which removes the stored cloth, or after an edit that makes the rule drop it.
 - **Ripple.** A flat piece (within `FLAT_MM` of a plane) in a group with an unsewn seam starts with a ripple of at most `RIPPLE_MM` (1 mm) along its normal, the same every time. Cloth moved only within its plane counts as flat.
 - **Ties** (`solver/ties.rs`): a distance spring between two spots on cloth, `STRENGTH_N_M_PER_M` (150,000 N/m per metre of seam). A tie closes its rest length with the functions pins use (`solver/closing.rs`), with a capped pull while it closes. The graphics card solver gets the same scene, and its contact reads the same linked pairs.
 - **Sewing phase.** Pieces joined by ties, directly or through others, form a group (`group_labels`). A group with an unsewn seam has no gravity. The phase ends when every tie of the group is closed, or when in `LOOK_S` (0.5 s) no tie has come `PROGRESS_M` (5 mm) shorter; then the seams are sewn and gravity returns. A run that starts from a sewn seam has no phase.
-- **Contact.** The vertices round a tie's two places are linked, so contact ignores them; where seams meet at a corner the vertices of all their ties are linked.
+- **Contact.** The vertices round a tie's two places are linked, so contact ignores them; where ties of different seams name a common vertex (a corner), the vertices of those ties are all linked with each other, and no other ties of those seams are.
 - A run is at rest only when no group is sewing and each tie is closed or waiting.
 - `ClothSolver::seam_runs` and `Snapshot::seams` report each seam's flag and pulls.
 
@@ -81,7 +81,7 @@ A run writes `sewn` and `pulls` in the same undo step as the cloth, for each sea
 | Sides and the kind | `src/seamwright-doc/src/pattern/side/tests.rs`, `sewing/tests.rs` |
 | Commands, rules, tools | `src/seamwright-cmd/src/builtin/sewing/tests.rs`, `tools/tests.rs` |
 | 2D lines and picking | `src/seamwright-render/src/canvas/seams/tests.rs` |
-| Ties in the scene and the solver | `src/seamwright-sim/src/seams/tests.rs`, `solver/tests/seams.rs`, one card test in `solver/tests/card_contact.rs` |
+| Ties in the scene and the solver | `src/seamwright-sim/src/seams/tests.rs`, `solver/tests/seams.rs`, card tests in `solver/tests/card.rs` and `card_contact.rs` |
 | Canvas, 3D view, list, properties | `src/seamwright-ui/src/`: `canvas/tests/seams.rs`, `view3d/tests/cloth.rs`, `object_list/tests.rs`, `properties/tests.rs`, `control/tests/find.rs`, `app/tests/exit_cases/sewing.rs` |
 | End to end with clicks | `src/seamwright-ui/src/app/tests/sewing_exit.rs` (`two_squares_sewn_with_clicks_hang_over_a_cube`) |
 

@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use glam::{DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
 
+use super::seams::squares_over_the_cube;
 use super::{
     CLAMP_N_M, assert_clean_step, cube_on_the_ground, level_piece, nearest_vertex, piece,
     rectangle, steps_to_settle, vertex_pin,
@@ -197,6 +198,8 @@ fn the_card_solves_each_kind_of_scene_to_the_asked_residual() {
     assert_card_solves(square_over_the_cube(210.0), 41, 41);
     assert_card_solves(stack_of_five(20.0), 61, 63);
     assert_card_solves(two_hung_squares(), 21, 21);
+    // The seam of the two squares is still closing.
+    assert_card_solves(squares_over_the_cube(), 21, 21);
 }
 
 /// The most a vertex of the card's drape may lie from the processor's, millimetres. At 34 mm
