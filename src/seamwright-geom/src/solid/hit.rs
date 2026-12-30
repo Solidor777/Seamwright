@@ -86,7 +86,7 @@ fn cone(o: DVec3, d: DVec3, radius: f64, height: f64) -> Option<f64> {
     )
     .filter(|t| (0.0..=height).contains(&(o.y + t * d.y)));
     let base = (d.y != 0.0)
-        .then(|| -o.y / d.y)
+        .then_some(-o.y / d.y)
         .filter(|t| {
             let (x, z) = (o.x + t * d.x, o.z + t * d.z);
             x * x + z * z <= radius * radius
