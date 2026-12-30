@@ -421,7 +421,7 @@ fn timed_closing_the_window_while_simulating_asks_to_save_the_drape() {
 
 /// Reset Cloth while Simulate is on removes the stored cloth and the run goes on.
 #[test]
-fn timed_reset_while_simulating_puts_the_piece_flat_and_keeps_running() {
+fn timed_reset_while_simulating_removes_the_cloth_and_keeps_running() {
     let (mut shell, _dialogs, _piece) = big_scene();
     click_simulate(&mut shell);
     wait_for_steps(&mut shell, 48);

@@ -228,26 +228,141 @@ fn a_deleted_corner_moves_an_end_to_the_nearest_place() {
     assert_point_close(measured(&geometry, &view, 0).1, old.1, 1e-6);
 }
 
+/// The first and last edge of a side that runs forward along the outline of the first piece.
+type Edges = (usize, usize);
+
+/// A delete of vertices of a sewn outline, and what is left of the seam.
+struct Deletion {
+    /// The corners of the first piece's outline, millimetres.
+    corners: &'static [(f64, f64)],
+    /// The edges of the first side.
+    first: Edges,
+    /// The edges of the second side; [`None`] for the left edge of a rectangle beside the piece.
+    second: Option<Edges>,
+    /// The vertices that are deleted in one run.
+    deleted: &'static [usize],
+    /// The start and end of each side on the first piece, millimetres; empty when the seam is
+    /// removed.
+    left: &'static [[(f64, f64); 2]],
+}
+
 #[test]
-fn ends_that_pass_each_other_remove_the_seam() {
-    let mut session = pattern_session();
-    let corners = [
+fn a_deleted_point_moves_its_ends_to_the_edges_that_replace_it() {
+    const SPIKE: &[(f64, f64)] = &[
         (0.0, 0.0),
         (100.0, 0.0),
         (60.0, 20.0),
         (60.0, 60.0),
         (0.0, 60.0),
     ];
-    let a = polygon(&mut session, &corners);
-    let b = rect(&mut session, dvec2(200.0, 0.0), dvec2(100.0, 50.0));
-    sew_edges(&mut session, a, b);
-    let before = snapshot(&session);
-    // The end at the deleted point is nearest to a place behind the other end.
-    let corner = vertex(&session, a, 2);
-    delete(&mut session, &[corner]).unwrap();
-    assert!(seams(&session).is_empty());
-    undo(&mut session);
-    assert_eq!(snapshot(&session).content(), before.content());
+    const WEDGE: &[(f64, f64)] = &[
+        (0.0, 0.0),
+        (200.0, 0.0),
+        (200.0, 30.0),
+        (50.0, 10.0),
+        (0.0, 20.0),
+    ];
+    const DART: &[(f64, f64)] = &[
+        (0.0, 0.0),
+        (200.0, 0.0),
+        (200.0, 400.0),
+        (110.0, 400.0),
+        (90.0, 250.0),
+        (70.0, 400.0),
+        (0.0, 400.0),
+    ];
+    const ZIGZAG: &[(f64, f64)] = &[
+        (0.0, 0.0),
+        (200.0, 0.0),
+        (200.0, 100.0),
+        (60.0, 90.0),
+        (140.0, 80.0),
+        (0.0, 100.0),
+    ];
+    let cases = [
+        // The deleted point is nearer to an edge that stays than to the one that replaces it.
+        Deletion {
+            corners: SPIKE,
+            first: (1, 1),
+            second: None,
+            deleted: &[2],
+            left: &[[(100.0, 0.0), (1020.0 / 13.0, 420.0 / 13.0)]],
+        },
+        Deletion {
+            corners: WEDGE,
+            first: (3, 3),
+            second: None,
+            deleted: &[3],
+            left: &[[(19800.0 / 401.0, 9010.0 / 401.0), (0.0, 20.0)]],
+        },
+        // The two legs of a dart.
+        Deletion {
+            corners: DART,
+            first: (3, 3),
+            second: Some((4, 4)),
+            deleted: &[4],
+            left: &[
+                [(110.0, 400.0), (90.0, 400.0)],
+                [(90.0, 400.0), (70.0, 400.0)],
+            ],
+        },
+        // A stretch across the dart, with both ends on edges that stay.
+        Deletion {
+            corners: DART,
+            first: (2, 5),
+            second: None,
+            deleted: &[4],
+            left: &[[(200.0, 400.0), (0.0, 400.0)]],
+        },
+        // The edge that replaces the three runs against the sewn one, so its ends pass each other.
+        Deletion {
+            corners: ZIGZAG,
+            first: (3, 3),
+            second: None,
+            deleted: &[3, 4],
+            left: &[],
+        },
+    ];
+    for (number, case) in cases.iter().enumerate() {
+        let mut session = pattern_session();
+        let a = polygon(&mut session, case.corners);
+        let b = rect(&mut session, dvec2(300.0, 0.0), dvec2(100.0, 50.0));
+        let side = |session: &Session, (first, last): Edges| {
+            let mut side = edge_side(session, a, first, true);
+            side[2] = edge_side(session, a, last, true)[2].clone();
+            side
+        };
+        let first = side(&session, case.first);
+        let second = match case.second {
+            Some(edges) => side(&session, edges),
+            None => edge_side(&session, b, 3, false),
+        };
+        sew_sides(&mut session, first, second).unwrap();
+        let before = snapshot(&session);
+        let points: Vec<ObjectId> = case
+            .deleted
+            .iter()
+            .map(|&index| vertex(&session, a, index))
+            .collect();
+        delete(&mut session, &points).unwrap();
+        if case.left.is_empty() {
+            assert!(seams(&session).is_empty(), "case {number}");
+            undo(&mut session);
+            assert_eq!(snapshot(&session).content(), before.content());
+            continue;
+        }
+        let geometry = geometry(&session);
+        assert_eq!(seams(&session).len(), 1, "case {number}");
+        let view = only_seam(&session);
+        for (index, ends) in case.left.iter().enumerate() {
+            let (_, start, end) = measured(&geometry, &view, index);
+            let [from, to] = ends.map(|(x, y)| dvec2(x, y));
+            assert!(
+                start.distance(from) < 1e-6 && end.distance(to) < 1e-6,
+                "case {number}, side {index}: {start} to {end}"
+            );
+        }
+    }
 }
 
 #[test]
