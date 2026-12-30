@@ -23,7 +23,7 @@
 ## The contact buffers
 
 - Seven storage buffers and one uniform buffer, under wgpu's default limit of eight storage buffers in a stage: `points` (positions, then moves), `elements` (triangle and edge vertices, then the exclusion table once sent), `boxes`, `buckets` (with the prefix sum levels), `entries`, `result` (pair count and time of impact) and `pairs`.
-- Each grid has eight entries per element at most (the cell side is just above the largest box side) and the next power of two of four buckets per element. The pair list starts at `PAIRS_PER_VERTEX` (32) pairs per vertex; a search that counts more grows it to the next power of two of the count and runs again, so no pair is dropped.
+- Each grid has eight entries per element at most (the cell side is just above the largest box side) and the next power of two of four buckets per element. The pair list starts at `PAIRS_PER_VERTEX` (32) pairs per vertex; a search, or a swept check listing pairs for the processor, that counts more grows it to the next power of two of the count and runs again, so no pair is dropped.
 - A storage buffer past the device's binding or buffer size, or a grid dispatch past its workgroup count, is `TooLarge`. The entries take 64 bytes per element, so among the contact buffers they reach wgpu's default 128 MiB binding first, near 350,000 vertices on a triangle mesh (computed, not run). The pair list is 256 bytes per vertex at its starting size.
 
 ## Limits and tolerance

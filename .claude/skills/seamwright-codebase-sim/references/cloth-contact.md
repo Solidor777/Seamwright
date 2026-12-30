@@ -25,9 +25,9 @@ Translated files keep their headers; `docs/PROVENANCE.md` names the commit and `
 |---|---|---|
 | T, where the barrier starts to push | the fabric's `thickness_m` (COTTON: 2 mm) | `Fabric` |
 | C, the closest distance | T / 2 | `ClothContact::new` |
-| floor, processor | `GAP_FLOOR_M` 1e-8 m above C, in the swept check only | `mod.rs` |
+| floor, processor | `GAP_FLOOR_M` 1e-8 m above C, in the swept check only (the rule below) | `mod.rs` |
 | floor, card | `LEAST_FLOOR_M` 3e-6 m, or the search's widening where that is larger (M above about 3.1 m), in the card's swept check only: a 32-bit distance does not resolve the processor's floor | `card/mod.rs` |
-| listed pairs' rounding slack | `SWEEP_ROUNDING_M` 1e-14 m | `search.rs` |
+| rounding slack of the 64-bit swept check | `SWEEP_ROUNDING_M` 1e-14 m | `search.rs` |
 | barrier width | T - C | |
 | look-ahead, gap reduction, iteration limit of the swept check | 1.25, 0.01, 4096 | the reference's defaults |
 | candidate skin | `CANDIDATE_SKIN_M` 5 mm | `search.rs` |
@@ -54,7 +54,9 @@ A step with no move at all has no speed, so it counts as calm and a jammed run c
 
 **Card swept check** (`card.sweep`). Vertex-triangle and edge-edge only, in 32 bits, each pair centred and rescaled; an edge pair also takes the distances of its ends. The move is sent as a move, and M takes in the looked-ahead positions. A result that is not a number or is negative counts as no move.
 
-**Pairs near the closest distance.** The card decides a vertex-triangle or edge-edge pair that starts more than twice the floor above the closest distance, and stops it one floor above it. A pair that starts nearer is listed for the processor, which checks it in 64-bit: it stops no nearer than 0.01 micrometre above the closest distance, or, starting less than 1e-14 m above that level or below it, no more than 1e-14 m nearer than it starts. The list is the search's pair buffer, grown and the check run again when it does not fit. `ClothContact::listed_toi` checks the listed pairs, and the share is the smaller of the two results. A 32-bit distance does not tell which side of C such a pair is on. The slack is there because a pair that stops at a level from above can end within rounding of it, where the swept check allows no move, also one that parts the pair; `sweep_fraction` itself has no slack.
+**Pairs near the closest distance.** The card decides a vertex-triangle or edge-edge pair that starts more than twice the floor above the closest distance, and stops it one floor above it. A pair that starts nearer is listed for the processor, which checks it in 64-bit by the processor's own rule (below). The list is the search's pair buffer, grown and the check run again when it does not fit. `ClothContact::listed_toi` checks the listed pairs, and the share is the smaller of the two results. A 32-bit distance does not tell which side of C such a pair is on.
+
+**Where the 64-bit swept check stops a pair** (`ClothContact::sweep_offset`, for `sweep_fraction` and `listed_toi`): no nearer than 0.01 micrometre above the closest distance, or, starting less than 1e-14 m above that level or below it, no more than 1e-14 m nearer than it starts, and never at C in one move. A pair at C or closer allows no move. The slack is there because a pair that stops at a level from above can end within rounding of it, where a swept check without slack allows no move, also one that parts the pair.
 
 **Exclusion table** (`card.exclusions`). The card's swept check cannot apply the pair rules, so the processor builds a table from `excluded` at the first swept check: per vertex the triangles, and per edge the later edges, that may never touch it and share no vertex with it (pairs close in the flat pattern and linked pairs). The kernel looks a pair up by bisection. The search does not read it.
 
@@ -93,6 +95,8 @@ Test-only counters on `Solver`: `most_pairs` (last step), `held_iterations` (no 
 - **Cut moves lose time, not only speed.** Without the carried time a pinned pair pressed together falls too slowly or rises. With it, after 200 steps with one pin of 100,000 N/m the pinned pair's mass centre was 1.1 mm (Fitting) and 6.1 mm (Normal) from a free pair's (dev-profile test build, before the rest-speed threshold was raised to 4e-6 J/kg).
 - **The covered share of a cut step is an estimate.** A pin that closes gradually cuts few moves: with 30 pins of 100,000 N/m between two 300 mm squares the pinned pair's mass centre is within 0.001 mm of a free pair's after 60 and 240 Normal steps (release build).
 - **A piece pressed into another by clamps is not at full rest**: in Fitting it first reports settled at step 281, but stepped on to 600 it takes all 40 iterations with cut moves and does not report settled at step 600 (open bugs).
+- **A pair within the floor slides slowly.** Its starting gap above the offset is about 1e-14 m, and the share is one for the whole cloth: at C + 5 nm a 0.1 mm sideways slide is allowed 3e-7 of the move (measured on two stacked squares).
+- **The slack is used up by repeated presses.** A pair within the floor comes about 1e-14 m nearer at each cut move towards it, so about a million such moves of one pair with no parting would take it to C (computed, not run).
 - **A start exactly at the scan threshold marks pairs**: two sheets exactly C apart link all their near elements.
 - **The candidate set can be large after a very large move** of many vertices in one call, and its memory grows with the move; not measured.
 - **Scenes of layered cloth are slow in the dev profile** (the two cube-corner tests, the stack and the two-layer test each ran over 60 s on a shared machine, before the search and the swept check shared a candidate set); keep scene sizes small.

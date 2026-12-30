@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use glam::{DVec2, DVec3, dvec2, dvec3};
+use glam::{DMat3, DVec2, DVec3, EulerRot, dvec2, dvec3};
 
 use super::super::accd::{CcdParams, edge_edge_ccd, point_triangle_ccd};
 use super::super::distance::{
@@ -14,7 +14,7 @@ use super::super::proximity::{Around, edge_edge, point_edge, point_face, point_p
 use super::super::{
     ClothContact, ContactPair, GAP_FLOOR_M, GAP_REDUCTION, LOOK_AHEAD, SWEEP_MAX_ITERATIONS,
 };
-use super::{ELEMENTS_PER_TASK, edge_crosses_triangle};
+use super::{ELEMENTS_PER_TASK, SWEEP_ROUNDING_M, edge_crosses_triangle};
 use crate::fixtures::in_pools;
 use crate::mesh::{PieceMesh, PieceRings, mesh_rings};
 
@@ -284,6 +284,43 @@ fn a_pair_already_within_closest_gives_zero() {
 }
 
 #[test]
+fn squeezed_cloth_stays_above_the_closest_distance_and_can_part() {
+    // Pass: two parallel 60 mm squares, turned, about 3 m from the origin and 10 um more than the
+    // closest distance apart, the upper one moved 1 mm towards the lower 40 times, each by the
+    // share the swept check allows from where the last ended: after each, every vertex-triangle and
+    // edge-edge distance between them is above the closest distance, and a move of 1 mm apart is
+    // allowed in full.
+    let mesh = rectangle(60.0, 60.0, 10.0);
+    let turn = DMat3::from_euler(EulerRot::XYZ, 0.3, 0.4, 0.2);
+    let place =
+        |p: DVec2, up_mm: f64| turn * dvec3(p.x, up_mm, p.y) + dvec3(3000.0, 2000.0, 1000.0);
+    let apart_mm = THICKNESS_M / 2.0 * 1e3 + 0.01;
+    let (contact, mut x) = scene(&[
+        (&mesh, &|p| place(p, 0.0)),
+        (&mesh, &|p| place(p, apart_mm)),
+    ]);
+    let press: Vec<DVec3> = (0..x.len())
+        .map(|v| {
+            if v < mesh.vertices.len() {
+                DVec3::ZERO
+            } else {
+                turn * dvec3(0.0, -0.001, 0.0)
+            }
+        })
+        .collect();
+    let part: Vec<DVec3> = press.iter().map(|&d| -d).collect();
+    for n in 0..40 {
+        let share = contact.sweep_fraction(&x, &press);
+        for (x, d) in x.iter_mut().zip(&press) {
+            *x += share * *d;
+        }
+        let above = smallest_gap_between_pieces(&contact, &x) - contact.closest_m();
+        assert!(above > 0.0, "press {n}: {above} m above the closest");
+        assert_eq!(contact.sweep_fraction(&x, &part), 1.0, "press {n}: parting");
+    }
+}
+
+#[test]
 fn a_segment_through_a_triangle_crosses_and_one_beside_it_does_not() {
     // Pass: a segment through the inside of a triangle crosses it; a parallel segment beside the
     // triangle does not; a segment lying in the triangle's plane, from its inside to past an edge,
@@ -388,7 +425,7 @@ fn every_sweep(contact: &ClothContact, x: &[DVec3], dx: &[DVec3]) -> f64 {
         ccd_max_iter: SWEEP_MAX_ITERATIONS,
     };
     // None for a pair within the offset, which allows no move.
-    let offset = |d0: f64| (d0 > closest).then_some(if d0 <= margin { closest } else { margin });
+    let offset = |d0: f64| (d0 > closest).then(|| (d0 - SWEEP_ROUNDING_M).clamp(closest, margin));
     let mut toi = LOOK_AHEAD;
     for v in 0..x.len() {
         for t in &contact.triangles {

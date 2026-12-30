@@ -43,7 +43,7 @@ All on one fast discrete card (Vulkan), or on the processor in 32-bit arithmetic
 
 ## Tests
 - On captured states of each kind of scene, the pairs with the card equal the processor's, after its rules.
-- Two sheets driven together at the smallest kept gap, and a fast fall onto cloth, do not cross; the count is the processor's.
+- Two sheets pressed together to the smallest gap, and a fast fall onto cloth, do not cross; the count is the processor's.
 - A list larger than its buffer gives the same pairs.
 - The stack of five with the card stays within 0.01 mm of the processor's shape; the existing test covers this with the new parts in use.
 - A forced failure in the contact work: the run goes on with the processor.
