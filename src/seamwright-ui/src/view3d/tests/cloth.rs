@@ -532,6 +532,19 @@ fn a_seam_is_drawn_along_both_sides_on_the_cloth() {
     assert!(lines.iter().all(|line| line.colour == warning));
 }
 
+/// A right-click where a left click would select a seam selects that seam and offers Reverse Seam
+/// and Delete, not the entries of the piece behind it.
+#[test]
+fn the_right_click_menu_reaches_a_seam() {
+    let (mut shell, _, seam) = sewn_shell();
+    shell.run_command(CMD_SELECT_TOOL);
+    let [x, y] = find_seam(&mut shell, seam).at.unwrap();
+    shell.right_click_view3d(egui::pos2(x as f32, y as f32 + 4.0));
+    assert_eq!(selected(&shell), vec![seam]);
+    assert!(shell.has_in_menu("Reverse Seam") && shell.has_in_menu("Delete"));
+    assert!(!shell.has_in_menu("Reset Cloth"));
+}
+
 /// Where the middle of the first side of `seam` shows, through a Find point call.
 fn find_seam(shell: &mut Shell, seam: ObjectId) -> FoundPlace {
     let slot: Arc<Mutex<Option<ControlReply>>> = Arc::default();

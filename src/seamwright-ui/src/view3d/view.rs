@@ -25,14 +25,14 @@ use std::sync::Arc;
 
 use egui::{Event, Key, Label, MouseWheelUnit, PointerButton, Pos2, Sense, Ui, UiBuilder};
 use glam::{DMat3, DVec2, DVec3, dvec2};
-use seamwright_cmd::builtin::CMD_TRANSFORM;
 use seamwright_cmd::builtin::pattern::{CMD_COPY, CMD_UNLOCK};
+use seamwright_cmd::builtin::{CMD_DELETE, CMD_REVERSE_SEAM, CMD_TRANSFORM};
 use seamwright_cmd::{CommandId, DocumentHandle, Selection, Session};
 use seamwright_doc::pattern::PieceView;
 use seamwright_doc::scene::{is_locked, placement_values, solid_of};
 use seamwright_doc::view::{DisplayMode, ViewCamera, ViewState};
 use seamwright_doc::{GestureId, ObjectId, ParamName, ParamValues, Value};
-use seamwright_geom::{Aabb3, Ray3, Solid, rotation_matrix};
+use seamwright_geom::{Aabb3, Solid, rotation_matrix};
 use seamwright_render::view3d::{
     Camera, DragAmount, Gizmo, GizmoAxes, GizmoMode, GizmoPointer, GizmoSnap, Handle, PivotMode,
     SceneLine, SceneSolid, ScreenRect, View3dScene, bounding_sphere, first_hit, frame, orbit,
@@ -155,6 +155,8 @@ enum MenuOn {
     Primitive,
     /// A piece's cloth or a pin.
     Cloth,
+    /// A seam's line.
+    Seam,
     /// A locked primitive.
     Locked(ObjectId),
 }
@@ -555,27 +557,41 @@ impl View3dView {
                 && (pos - from).length() < CLICK_SLOP_POINTS
             {
                 let at = dvec2(f64::from(pos.x - rect.min.x), f64::from(pos.y - rect.min.y));
-                self.menu = self.open_menu_on(cx, camera.ray(at, viewport));
+                self.menu = self.open_menu_on(cx, (camera, viewport), at);
                 open = Some(true);
             }
         }
         open
     }
 
-    /// What lies under `ray` among every primitive, locked ones included, the cloths and the
-    /// pins. An object that the selection does not hold becomes the whole selection, locked or
+    /// What lies under `pointer` (points from the top-left corner of the view): a pin, else a
+    /// seam as a left click picks it, else the nearest of every primitive, locked ones included,
+    /// and the cloths. An object that the selection does not hold becomes the whole selection, locked or
     /// not.
-    fn open_menu_on(&self, cx: &mut PanelContext<'_>, ray: Ray3) -> MenuOn {
+    fn open_menu_on(
+        &self,
+        cx: &mut PanelContext<'_>,
+        (camera, viewport): (&Camera, DVec2),
+        pointer: DVec2,
+    ) -> MenuOn {
         let Some(built) = &self.built else {
             return MenuOn::Space;
         };
-        match self.cloth.pick_nearest(&built.solids, &ray, false) {
+        let ray = camera.ray(pointer, viewport);
+        let nearest = self.cloth.pick_nearest(&built.solids, &ray, false);
+        let nearest = nearest.map(|(id, _)| id);
+        match self
+            .cloth
+            .pin_or_seam_over(nearest, &built.solids, camera, viewport, pointer)
+        {
             None => MenuOn::Space,
-            Some((id, _)) => {
+            Some(id) => {
                 if !built.key.selection.contains(&id) {
                     cx.set_selection(Selection::from_ids([id]));
                 }
-                if built.locked.contains(&id) {
+                if self.cloth.is_seam(id) {
+                    MenuOn::Seam
+                } else if built.locked.contains(&id) {
                     MenuOn::Locked(id)
                 } else if built.solids.iter().any(|(other, _)| *other == id) {
                     MenuOn::Primitive
@@ -590,6 +606,12 @@ impl View3dView {
     fn menu_entries(on: MenuOn, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let reset = CommandId::parse(CMD_RESET).expect("the command id constant is qualified");
         match on {
+            MenuOn::Seam => {
+                for id in [CMD_REVERSE_SEAM, CMD_DELETE] {
+                    let id = CommandId::parse(id).expect("the command id constant is qualified");
+                    cx.command_menu_item(ui, &id);
+                }
+            }
             MenuOn::Space => {
                 paste_entry(ui, cx);
                 cx.command_menu_item(ui, &reset);
