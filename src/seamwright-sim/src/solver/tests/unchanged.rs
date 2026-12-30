@@ -42,6 +42,7 @@ fn probed_positions(settings: SolverSettings) -> Vec<DVec3> {
             pieces: vec![piece],
             solids: vec![],
             fabric: COTTON,
+            seams: Vec::new(),
         },
         settings,
     );

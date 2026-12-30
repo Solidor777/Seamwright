@@ -17,7 +17,9 @@ use crate::fabric::COTTON;
 use crate::mesh::{PieceRings, mesh_rings};
 use crate::place::locate;
 use crate::settings::{SimMode, SolverSettings};
-use crate::solver::{Grab, PinGoal, SimPiece, SimPin, SimScene, Solver, StepReport, TIME_STEP_S};
+use crate::solver::{
+    Grab, PinGoal, SeamRun, SimPiece, SimPin, SimScene, Solver, StepReport, TIME_STEP_S,
+};
 
 /// The longest any test waits for the worker, seconds.
 const BOUND_S: u64 = 30;
@@ -59,6 +61,10 @@ impl ClothSolver for Failing {
 
     fn pin_pulls_n(&self) -> Vec<f64> {
         self.solver.pin_pulls_n()
+    }
+
+    fn seam_runs(&self) -> Vec<SeamRun> {
+        self.solver.seam_runs()
     }
 
     fn set_grab(&mut self, grab: Option<Grab>) {
@@ -153,6 +159,7 @@ fn square(pinned: impl Fn(DVec2) -> bool) -> (SimScene, Vec<DVec2>) {
         pieces: vec![piece],
         solids: vec![],
         fabric: COTTON,
+        seams: Vec::new(),
     };
     (scene, mesh.vertices)
 }

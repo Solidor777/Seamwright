@@ -539,6 +539,15 @@ impl ClothContact {
         self.candidates = Default::default();
     }
 
+    /// Links the vertex pairs `pairs` too, so their elements never touch.
+    pub(crate) fn add_links(&mut self, pairs: &[(u32, u32)]) {
+        self.links
+            .extend(pairs.iter().map(|&(u, v)| (u.min(v), u.max(v))));
+        self.links.sort_unstable();
+        self.links.dedup();
+        self.candidates = Default::default();
+    }
+
     /// Calls `visit` with each (edge, triangle) element pair at the positions `x` (metres) that
     /// the pair rules do not exclude and where the edge's segment passes through the triangle, by
     /// `edge_crosses_triangle`, in index order.

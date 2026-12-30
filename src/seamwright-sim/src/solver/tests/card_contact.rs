@@ -8,6 +8,7 @@ use glam::{DVec3, dvec3};
 use seamwright_doc::ObjectId;
 
 use super::card::{stack_of_five, two_hung_squares};
+use super::seams::{CLOSED_MM, squares_over_the_cube, widest_mm};
 use super::{assert_clean_step, cube_on_the_ground, horizontal_square_scene, level_piece};
 use crate::cloth_contact::card::CardContact;
 use crate::cloth_contact::card::tests::{pair_key, shared_run};
@@ -118,6 +119,23 @@ fn pinned_squares_have_the_processors_pairs() {
 }
 
 #[test]
+fn the_card_finds_the_same_pairs_with_a_seam() {
+    // Pass: two squares sewn at their facing edges and dropped onto the cube, stepped 480 times in
+    // Normal with the card's contact geometry, have the processor's pairs in every Newton
+    // iteration, close the seam and cross nowhere. A closed tie's two points lie within the reach
+    // of contact, so a card that did not leave them out would list pairs the processor does not.
+    let scene = squares_over_the_cube();
+    let (mut solver, run, _) = compared(scene.clone());
+    for _ in 0..480 {
+        solver.step();
+    }
+    assert!(run.failure().is_none(), "{:?}", run.failure());
+    let widest = widest_mm(&solver, &scene);
+    assert!(widest < CLOSED_MM, "a tie is {widest} mm long");
+    assert_eq!(solver.crossing_count(), 0, "edges pass through triangles");
+}
+
+#[test]
 fn cloth_thrown_onto_cloth_has_the_processors_pairs_and_does_not_cross() {
     // Pass: as above for a square moving down at 5 m/s from 50 mm above a clamped square, over
     // 120 steps. Each step is clean, so no edge passes through a triangle.
@@ -129,6 +147,7 @@ fn cloth_thrown_onto_cloth_has_the_processors_pairs_and_does_not_cross() {
         pieces: vec![clamped, thrown],
         solids: vec![],
         fabric: COTTON,
+        seams: Vec::new(),
     };
     let (mut solver, run, seen) = compared(scene);
     // Metres per second.
@@ -150,6 +169,7 @@ fn cloth_that_starts_overlapping_moves_on_the_card() {
         pieces: vec![first, second],
         solids: vec![],
         fabric: COTTON,
+        seams: Vec::new(),
     };
     let run = shared_run();
     let mut solver = Solver::with_parts(

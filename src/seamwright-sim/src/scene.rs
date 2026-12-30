@@ -49,5 +49,6 @@ pub fn sim_scene(document: &Document, cloths: &[PieceCloth]) -> SimScene {
         pieces,
         solids: document.objects().filter_map(solid_of).collect(),
         fabric: COTTON,
+        seams: Vec::new(),
     }
 }

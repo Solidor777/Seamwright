@@ -122,6 +122,7 @@ fn without_solids(pieces: Vec<SimPiece>) -> SimScene {
         pieces,
         solids: vec![],
         fabric: COTTON,
+        seams: Vec::new(),
     }
 }
 
@@ -137,6 +138,7 @@ fn square_over_the_cube(height_mm: f64) -> SimScene {
         pieces: vec![square],
         solids: vec![cube_on_the_ground()],
         fabric: COTTON,
+        seams: Vec::new(),
     }
 }
 

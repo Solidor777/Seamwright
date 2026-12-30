@@ -166,6 +166,7 @@ fn solver_new_uses_the_normal_settings() {
         pieces: vec![piece],
         solids: vec![],
         fabric: COTTON,
+        seams: Vec::new(),
     });
     assert_eq!(solver.settings(), SolverSettings::NORMAL);
 }
@@ -184,6 +185,7 @@ fn a_step_stays_within_its_newton_limit() {
                 pieces: vec![piece],
                 solids: vec![],
                 fabric: COTTON,
+                seams: Vec::new(),
             },
             settings,
         );
@@ -203,6 +205,7 @@ fn pinned_sheet(settings: SolverSettings) -> Solver {
             pieces: vec![piece],
             solids: vec![],
             fabric: COTTON,
+            seams: Vec::new(),
         },
         settings,
     )

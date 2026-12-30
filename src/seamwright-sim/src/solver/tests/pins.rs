@@ -29,6 +29,7 @@ fn solver_of(pieces: Vec<SimPiece>, solids: Vec<Solid>, settings: SolverSettings
             pieces,
             solids,
             fabric: COTTON,
+            seams: Vec::new(),
         },
         settings,
     )
