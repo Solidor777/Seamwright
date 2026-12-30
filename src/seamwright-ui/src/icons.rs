@@ -80,6 +80,10 @@ impl Icon {
 
     /// A clipboard, for the paste tool.
     pub const PASTE: Icon = Icon('\u{f0ea}');
+    /// Two chain links, for the Sew tool.
+    pub const LINK: Icon = Icon('\u{f0c1}');
+    /// Two arrows meeting lines, for the Free Sew tool.
+    pub const ARROWS_LEFT_RIGHT_TO_LINE: Icon = Icon('\u{e4ba}');
     /// A location pin, for the add point command.
     pub const LOCATION_DOT: Icon = Icon('\u{f3c5}');
     /// A route with two end marks, for the add curve point command.
@@ -125,7 +129,9 @@ impl Icon {
     pub const PERSON_WALKING: Icon = Icon('\u{f554}');
 
     /// Every icon the interface ships.
-    pub const ALL: [Icon; 41] = [
+    pub const ALL: [Icon; 43] = [
+        Icon::LINK,
+        Icon::ARROWS_LEFT_RIGHT_TO_LINE,
         Icon::NEW,
         Icon::OPEN,
         Icon::SAVE,

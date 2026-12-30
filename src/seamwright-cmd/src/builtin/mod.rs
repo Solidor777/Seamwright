@@ -22,7 +22,9 @@ pub use scene::{
     CMD_ADD_CAPSULE, CMD_ADD_CONE, CMD_ADD_CUBE, CMD_ADD_SPHERE, CMD_DELETE_VIEW, CMD_RENAME_VIEW,
     CMD_SAVE_VIEW, CMD_TRANSFORM, CMD_UPDATE_VIEW, PANEL_OBJECTS, SceneMod,
 };
-pub use sewing::{CMD_MOVE_SEAM_END, CMD_REVERSE_SEAM, CMD_SEW, SewingMod};
+pub use sewing::{
+    CMD_MOVE_SEAM_END, CMD_REVERSE_SEAM, CMD_SEW, SewingMod, TOOL_FREE_SEW, TOOL_SEW,
+};
 
 /// The built-in mods, in the order they register.
 ///

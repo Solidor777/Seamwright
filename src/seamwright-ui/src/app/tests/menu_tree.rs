@@ -315,10 +315,14 @@ fn the_draft_menu_is_laid_out_as_designed() {
     assert_eq!(menu_outline(Menu::Draft), expected);
 }
 
-/// The Sewing menu: the commands that change seams.
+/// The Sewing menu: the tools that sew, then the command that changes seams.
 #[test]
 fn the_sewing_menu_is_laid_out_as_designed() {
-    let expected = ["Reverse Seam [command sewing.reverse]"];
+    let expected = [
+        "Sew [tool sewing.sew_tool]",
+        "Free Sew [tool sewing.free_sew_tool]",
+        "Reverse Seam [command sewing.reverse]",
+    ];
     assert_eq!(menu_outline(Menu::Sewing), expected);
 }
 
