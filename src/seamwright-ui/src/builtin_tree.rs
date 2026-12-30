@@ -21,8 +21,8 @@ use seamwright_cmd::builtin::pattern::{
 };
 use seamwright_cmd::builtin::{
     CMD_ADD_CAPSULE, CMD_ADD_CONE, CMD_ADD_CUBE, CMD_ADD_SPHERE, CMD_CLOSE, CMD_DELETE,
-    CMD_DELETE_VIEW, CMD_NEW, CMD_OPEN, CMD_REDO, CMD_RENAME_VIEW, CMD_SAVE, CMD_SAVE_AS,
-    CMD_SAVE_VIEW, CMD_UNDO, CMD_UPDATE_VIEW,
+    CMD_DELETE_VIEW, CMD_NEW, CMD_OPEN, CMD_REDO, CMD_RENAME_VIEW, CMD_REVERSE_SEAM, CMD_SAVE,
+    CMD_SAVE_AS, CMD_SAVE_VIEW, CMD_UNDO, CMD_UPDATE_VIEW,
 };
 use seamwright_cmd::{CommandId, ToolId};
 
@@ -372,6 +372,9 @@ const DRAFT: &Rows = &[
     ),
 ];
 
+/// The Sewing menu.
+const SEWING: &Rows = &[(SEWING_SEAMS, &[Command(CMD_REVERSE_SEAM)])];
+
 /// The Window menu.
 const WINDOW: &Rows = &[
     (
@@ -396,7 +399,7 @@ const HELP: &Rows = &[(HELP_PALETTE, &[Command(CMD_COMMAND_PALETTE)])];
 pub(crate) fn register_builtin_tree(
     registrar: &mut UiRegistrar<'_>,
 ) -> Result<(), UiRegistryError> {
-    for rows in [FILE, EDIT, VIEW, TOOLS, PIECE, DRAFT, WINDOW, HELP] {
+    for rows in [FILE, EDIT, VIEW, TOOLS, PIECE, DRAFT, SEWING, WINDOW, HELP] {
         for (section, placements) in rows {
             for placement in *placements {
                 match placement {

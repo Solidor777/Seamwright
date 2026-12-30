@@ -166,6 +166,12 @@ pub const GUIDES_COMMANDS: MenuSection = MenuSection::new("guides.commands");
 /// The Draft menu group that takes entries placed in the Draft menu without naming a group.
 pub const DRAFT_MORE: MenuSection = MenuSection::new("draft.more");
 
+/// The seams group of the Sewing menu: tools and commands that change seams.
+pub const SEWING_SEAMS: MenuSection = MenuSection::new("sewing.seams");
+
+/// The Sewing menu group that takes entries placed in the Sewing menu without naming a group.
+pub const SEWING_MORE: MenuSection = MenuSection::new("sewing.more");
+
 /// The documents group of the Window menu: switching between open documents.
 pub const WINDOW_DOCUMENTS: MenuSection = MenuSection::new("window.documents");
 
@@ -185,7 +191,7 @@ pub const HELP_PALETTE: MenuSection = MenuSection::new("help.palette");
 pub const HELP_MORE: MenuSection = MenuSection::new("help.more");
 
 /// Every section a registration may name, in menu order.
-pub(crate) const PLACEABLE: [MenuSection; 59] = [
+pub(crate) const PLACEABLE: [MenuSection; 61] = [
     FILE_DOCUMENT,
     FILE_SAVE,
     FILE_EXCHANGE,
@@ -239,6 +245,8 @@ pub(crate) const PLACEABLE: [MenuSection; 59] = [
     DRAFT_GUIDES,
     GUIDES_COMMANDS,
     DRAFT_MORE,
+    SEWING_SEAMS,
+    SEWING_MORE,
     WINDOW_DOCUMENTS,
     WINDOW_LAYOUTS,
     LAYOUTS_COMMANDS,
@@ -257,6 +265,7 @@ pub(crate) fn closing_section(menu: Menu) -> MenuSection {
         Menu::Tools => TOOLS_MORE,
         Menu::Piece => PIECE_MORE,
         Menu::Draft => DRAFT_MORE,
+        Menu::Sewing => SEWING_MORE,
         Menu::Window => WINDOW_MORE,
         Menu::Help => HELP_MORE,
     }

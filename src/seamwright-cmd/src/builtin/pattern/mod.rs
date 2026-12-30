@@ -22,7 +22,7 @@ mod delete;
 #[cfg(test)]
 mod exit;
 #[cfg(test)]
-mod fixtures;
+pub(crate) mod fixtures;
 mod guides;
 mod internals;
 mod lock;

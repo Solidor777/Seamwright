@@ -46,6 +46,8 @@ pub enum Menu {
     Piece,
     /// Points, curves and guides.
     Draft,
+    /// Seams between pieces.
+    Sewing,
     /// The open documents and the window layout.
     Window,
     /// The command palette and help.

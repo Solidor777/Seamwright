@@ -8,7 +8,8 @@
 //! piece through [`ops::transform_points`](super::ops::transform_points). Pieces paste as new
 //! pieces; a pasted primitive keeps the placement and size it was copied with, so it lands on its
 //! original whatever the placement, count, interval and angle say, and a mirror paste refuses
-//! one. Contours paste into [`ops::target_piece`](super::ops::target_piece), each one checked by
+//! one. The seams between copied pieces are copied with them; a pasted seam has no record of a run
+//! and is not selected. Contours paste into [`ops::target_piece`](super::ops::target_piece), each one checked by
 //! [`ops::check_inside`](super::ops::check_inside). Copy records no undo step; a paste is one.
 
 use std::collections::BTreeSet;
@@ -18,6 +19,7 @@ use seamwright_doc::pattern::{
     ContourRole, PatternError, PatternGeometry, PatternKinds, PieceView,
 };
 use seamwright_doc::scene::SceneKinds;
+use seamwright_doc::sewing::{SeamView, SewingKinds};
 use seamwright_doc::{Fragment, ObjectId, ParamDef, ParamSchema, ParamType, ParamValues, Value};
 use seamwright_geom::{Aabb, reflection_across, rotation_about};
 
@@ -88,7 +90,7 @@ fn selected_internals(geometry: &PatternGeometry, selected: &[ObjectId]) -> Vec<
 }
 
 /// Sets the clipboard to the fragment of the selected pieces and primitives, or of the selected
-/// internal contours when neither is selected.
+/// internal contours when neither is selected. A seam between two copied pieces comes with them.
 fn run_copy(cx: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), CommandError> {
     let open = cx
         .session()
@@ -114,6 +116,20 @@ fn run_copy(cx: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), Co
     if roots.is_empty() {
         return Err(PatternError::NothingSelected.into());
     }
+    let seams: Vec<ObjectId> = document
+        .objects_of_kind(&SewingKinds::new().seam)
+        .filter(|object| {
+            SeamView::read(object).is_ok_and(|seam| {
+                seam.sides.iter().all(|side| {
+                    geometry
+                        .owner(side.contour)
+                        .is_some_and(|owner| roots.contains(&owner.piece))
+                })
+            })
+        })
+        .map(|object| object.id())
+        .collect();
+    roots.extend(seams);
     let fragment = Fragment::extract(document, &roots)?;
     cx.set_clipboard(fragment);
     Ok(())
@@ -182,6 +198,7 @@ fn run_paste(
         .cloned()
         .ok_or(PatternError::ClipboardEmpty)?;
     let kinds = PatternKinds::new();
+    let seam_kind = SewingKinds::new().seam;
     let kind_of = |root: ObjectId| {
         fragment
             .objects()
@@ -198,7 +215,9 @@ fn run_paste(
     }
     if !contours {
         let wrong = fragment.roots().iter().find(|&&root| {
-            kind_of(root).as_ref() != Some(&kinds.piece) && !is_primitive_root(&fragment, root)
+            kind_of(root).as_ref() != Some(&kinds.piece)
+                && kind_of(root).as_ref() != Some(&seam_kind)
+                && !is_primitive_root(&fragment, root)
         });
         if let Some(&object) = wrong {
             return Err(PatternError::WrongKind {
@@ -242,7 +261,21 @@ fn run_paste(
             let map = tx.insert_fragment(&fragment)?;
             copies.push(fragment.roots().iter().map(|root| map[root]).collect());
         }
-        let all: Vec<ObjectId> = copies.iter().flatten().copied().collect();
+        let mut all: Vec<ObjectId> = copies.iter().flatten().copied().collect();
+        let seams: BTreeSet<ObjectId> = all
+            .iter()
+            .copied()
+            .filter(|&id| {
+                tx.document()
+                    .object(id)
+                    .is_some_and(|object| *object.kind() == seam_kind)
+            })
+            .collect();
+        for &seam in &seams {
+            tx.set(seam, &pn("sewn"), Value::Bool(false))?;
+            tx.set(seam, &pn("pulls"), Value::List(Vec::new()))?;
+        }
+        all.retain(|id| !seams.contains(id));
         let piece_roots: Vec<usize> = fragment
             .roots()
             .iter()
