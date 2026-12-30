@@ -35,7 +35,7 @@ use crate::canvas::{
 use crate::clipboard::SystemClipboard;
 use crate::control::{Driver, Service, wake};
 use crate::dock::{Dock, LAYOUTS_FILE, LayoutProblem};
-use crate::frame_pacer::{FramePacer, frame_interval};
+use crate::frame_pacer::{FramePacer, cap_in_force, frame_interval};
 use crate::gpu::{self, GpuHealth};
 use crate::icons::install_fonts;
 use crate::invoke::{
@@ -968,13 +968,26 @@ impl ShellApp {
         self.service = service;
     }
 
+    /// Whether a control call is in progress, or a button or key one of them pressed is held.
+    fn control_busy(&self) -> bool {
+        self.driver.busy() || self.service.busy()
+    }
+
     /// Keeps the window drawing while a control call waits, which a hidden window does only
     /// when asked each time, and lets a send from another thread wake it.
     fn keep_control_awake(&mut self, ctx: &egui::Context) {
         self.driver.attach(ctx);
-        if self.driver.busy() || self.service.busy() {
+        if self.control_busy() {
             wake(ctx);
         }
+    }
+
+    /// The most frames a second the window draws now.
+    pub(crate) fn frame_rate_cap(&self, ctx: &egui::Context) -> u32 {
+        // A program that drives the window does so without giving it the focus, and its calls take
+        // one or more frames each.
+        let in_background = !ctx.input(|input| input.focused) && !self.control_busy();
+        cap_in_force(self.preferences.frame_rate_cap, in_background)
     }
 
     /// The session, for changes a control call or a test makes directly.
@@ -2679,8 +2692,8 @@ struct ShellWindow {
 impl ShellWindow {
     /// Starts a frame: waits until the frame rate cap allows it, then marks it for the scope
     /// timers. The wait comes before the mark, so a profile counts it as time between frames.
-    fn start_frame(&mut self) {
-        let interval = frame_interval(self.app.preferences().frame_rate_cap);
+    fn start_frame(&mut self, ctx: &egui::Context) {
+        let interval = frame_interval(self.app.frame_rate_cap(ctx));
         let wait = self.pacer.wait(Instant::now(), interval);
         if !wait.is_zero() {
             std::thread::sleep(wait);
@@ -2707,7 +2720,7 @@ impl eframe::App for ShellWindow {
         let frame = ui.ctx().cumulative_frame_nr();
         if self.started_frame != Some(frame) {
             self.started_frame = Some(frame);
-            self.start_frame();
+            self.start_frame(ui.ctx());
         }
         self.app.frame(ui);
         if self.app.should_close() {

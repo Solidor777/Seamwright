@@ -1187,6 +1187,13 @@ impl Shell {
         self.harness.run();
     }
 
+    /// Gives the window the focus or takes it away, as the operating system reports it, then
+    /// runs one frame.
+    pub(crate) fn set_window_focus(&mut self, focused: bool) {
+        self.harness.input_mut().focused = focused;
+        self.frame();
+    }
+
     /// Asks the window to close, as the operating system's close button does, then runs frames
     /// until idle. The close button is not a simulated input, so it is sent as a real window event.
     pub(crate) fn request_close(&mut self) {

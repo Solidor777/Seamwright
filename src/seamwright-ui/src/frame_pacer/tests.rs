@@ -3,7 +3,10 @@
 
 use std::time::{Duration, Instant};
 
+use seamwright_cmd::control::{ControlRequest, WaitUntil};
+
 use super::{FramePacer, frame_interval};
+use crate::fixtures::Shell;
 
 /// `n` milliseconds.
 fn ms(n: u64) -> Duration {
@@ -56,4 +59,39 @@ fn a_raised_cap_does_not_wait_out_the_slower_interval() {
     assert_eq!(pacer.wait(start, ms(100)), ms(0));
     assert_eq!(pacer.wait(start + ms(1), ms(2)), ms(0));
     assert_eq!(pacer.wait(start + ms(2), ms(2)), ms(1));
+}
+
+/// The frame rate cap in force for the frame last drawn.
+fn cap_of(shell: &Shell) -> u32 {
+    shell.app().frame_rate_cap(&shell.context())
+}
+
+#[test]
+fn a_window_without_the_focus_is_capped_at_ten_frames_a_second() {
+    let mut shell = Shell::start();
+    let preference = shell.app().preferences().frame_rate_cap;
+    assert_eq!(cap_of(&shell), preference);
+    shell.set_window_focus(false);
+    assert_eq!(cap_of(&shell), 10);
+    shell.set_window_focus(true);
+    assert_eq!(cap_of(&shell), preference);
+}
+
+#[test]
+fn a_control_call_in_progress_runs_at_the_preference_without_the_focus() {
+    let mut shell = Shell::start();
+    let preference = shell.app().preferences().frame_rate_cap;
+    shell.set_window_focus(false);
+    shell.app().control().send(
+        ControlRequest::Wait {
+            until: WaitUntil::Seconds(1.0),
+            limit_s: 5.0,
+        },
+        |_| {},
+    );
+    shell.frame();
+    assert_eq!(cap_of(&shell), preference);
+    shell.advance(2.0);
+    shell.step();
+    assert_eq!(cap_of(&shell), 10);
 }
