@@ -17,6 +17,7 @@ use glam::{DMat3, DVec3};
 
 mod accd;
 pub(crate) mod barrier;
+pub(crate) mod card;
 pub(crate) mod cubic;
 pub(crate) mod distance;
 mod friction;
@@ -34,9 +35,10 @@ use search::Candidates;
 #[cfg(test)]
 mod tests;
 
-/// The floor added to the swept check's offset, metres: the check stops pairs short of the
+/// The floor added to the swept check's offset, metres: the check stops a pair short of the
 /// barrier's offset plus this floor, so rounding in the distance of nearly parallel edges does not
-/// carry a pair to the offset. The reference's swept check has no floor of its own.
+/// carry it to the offset. A pair that starts within the floor, or barely above it, stops barely
+/// nearer than it starts. The reference's swept check has no floor of its own.
 pub(crate) const GAP_FLOOR_M: f64 = 1.0e-8;
 
 /// How far past a whole move the swept check looks, in units of the move; a move is then cut to

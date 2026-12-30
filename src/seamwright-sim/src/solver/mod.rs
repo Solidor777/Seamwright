@@ -56,11 +56,13 @@ use crate::prof::SIM;
 use crate::settings::SolverSettings;
 
 mod closing;
+mod contact_geometry;
 mod elements;
 mod linear_solve;
 
 use elements::ElementContact;
 
+pub(crate) use contact_geometry::{ContactGeometry, ProcessorContact};
 pub(crate) use linear_solve::{LinearSolver, ProcessorCg, SolveRequest};
 
 /// The time step of the Normal and Fitting settings, seconds.
@@ -365,6 +367,8 @@ pub struct Solver {
     pin_slots: Vec<Vec<BlockSlot>>,
     /// Solves the linear system of each Newton iteration.
     linear: Box<dyn LinearSolver>,
+    /// Gives the pairs of cloth elements near each other and the safe share of a move.
+    geometry: Box<dyn ContactGeometry>,
     /// The grabbed global vertex and its target, metres.
     grab: Option<(usize, DVec3)>,
     /// The time elapsed in the run, seconds.
@@ -496,6 +500,17 @@ impl Solver {
         scene: SimScene,
         settings: SolverSettings,
         linear: Box<dyn LinearSolver>,
+    ) -> Solver {
+        Solver::with_parts(scene, settings, linear, Box::new(ProcessorContact))
+    }
+
+    /// A solver as `Solver::with_linear` builds it that asks `geometry` for the pairs of cloth
+    /// elements near each other and for the safe share of each move.
+    pub(crate) fn with_parts(
+        scene: SimScene,
+        settings: SolverSettings,
+        linear: Box<dyn LinearSolver>,
+        geometry: Box<dyn ContactGeometry>,
     ) -> Solver {
         let mut x = Vec::new();
         let mut mass = Vec::new();
@@ -699,6 +714,7 @@ impl Solver {
             hinge_slots,
             pin_slots,
             linear,
+            geometry,
             grab: None,
             time_s: 0.0,
             missed_s: 0.0,
@@ -999,8 +1015,8 @@ impl Solver {
             {
                 seamwright_prof::scope!(SIM, "contact.pairs");
                 data.pairs = self
-                    .contact
-                    .find_pairs(&x)
+                    .geometry
+                    .pairs(&self.contact, &x)
                     .into_iter()
                     .map(|pair| ActivePair {
                         pair,
@@ -1034,7 +1050,7 @@ impl Solver {
             cg_iterations += report.iterations;
             let fraction = {
                 seamwright_prof::scope!(SIM, "contact.sweep");
-                self.contact.sweep_fraction(&x, &dx)
+                self.geometry.safe_share(&self.contact, &x, &dx)
             };
             if fraction == 0.0 {
                 tracing::debug!(
@@ -1138,7 +1154,7 @@ impl Solver {
 
     /// The values of the step that starts at the current positions and velocities: the inertial
     /// prediction, the first Newton iterate, the contact targets and the lagged friction.
-    fn step_data(&self) -> StepData {
+    fn step_data(&mut self) -> StepData {
         seamwright_prof::scope!(SIM, "predict");
         let h = self.step_time_s();
         let start = self.x.clone();
@@ -1160,7 +1176,7 @@ impl Solver {
         let (first, first_left) = {
             seamwright_prof::scope!(SIM, "contact.sweep");
             let moves: Vec<DVec3> = predicted.iter().zip(&start).map(|(p, s)| *p - *s).collect();
-            let fraction = self.contact.sweep_fraction(&start, &moves);
+            let fraction = self.geometry.safe_share(&self.contact, &start, &moves);
             if fraction == 1.0 {
                 (predicted.clone(), 0.0)
             } else {

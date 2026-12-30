@@ -37,7 +37,7 @@ mod tests;
 
 /// The box of the element with the given `vertices` (at most 3), grown by `margin_m` metres; a box
 /// that is not finite when a position is not finite.
-fn element_box(x: &[DVec3], vertices: &[u32], margin_m: f64) -> Aabb {
+pub(super) fn element_box(x: &[DVec3], vertices: &[u32], margin_m: f64) -> Aabb {
     let mut points = [DVec3::ZERO; 3];
     for (point, &v) in points.iter_mut().zip(vertices) {
         *point = x[v as usize];
@@ -47,7 +47,7 @@ fn element_box(x: &[DVec3], vertices: &[u32], margin_m: f64) -> Aabb {
 
 /// The box of the element with the given `vertices` (at most 3) over its positions at `x` and at
 /// `y`, grown by `margin_m` metres; a box that is not finite when a position is not finite.
-fn swept_box(x: &[DVec3], y: &[DVec3], vertices: &[u32], margin_m: f64) -> Aabb {
+pub(super) fn swept_box(x: &[DVec3], y: &[DVec3], vertices: &[u32], margin_m: f64) -> Aabb {
     let mut points = [DVec3::ZERO; 6];
     for (pair, &v) in points.as_chunks_mut::<2>().0.iter_mut().zip(vertices) {
         pair[0] = x[v as usize];
@@ -62,7 +62,7 @@ fn swept_box(x: &[DVec3], y: &[DVec3], vertices: &[u32], margin_m: f64) -> Aabb 
 /// saves. Chosen from profiles of drapes of about 800 and 6,000 vertices.
 const ELEMENTS_PER_TASK: usize = 2048;
 /// The elements one task takes of the loop that builds a candidate set.
-const BUILD_ELEMENTS_PER_TASK: usize = 128;
+pub(super) const BUILD_ELEMENTS_PER_TASK: usize = 128;
 
 /// How far a candidate set reaches past the boxes it is built from, on every side, metres: the
 /// skin of the neighbour list of Verlet 1967, "Computer Experiments on Classical Fluids". A wider
@@ -76,7 +76,7 @@ const COVER_GUARD_M: f64 = 1.0e-9;
 /// The results of `run` over runs of `per_task` indices that make up `0..count`, in index order.
 /// The runs are tasks on `rayon`'s pool; a count under twice `per_task` is one run on the calling
 /// thread.
-fn in_tasks<R: Send>(
+pub(super) fn in_tasks<R: Send>(
     count: usize,
     per_task: usize,
     run: impl Fn(Range<usize>) -> R + Sync,
@@ -93,9 +93,21 @@ fn in_tasks<R: Send>(
         .collect()
 }
 
+/// How much nearer than it starts a pair may come once it is at the gap floor, metres:
+/// above what rounding does to a 64-bit distance with coordinates of a few metres (one unit in
+/// the last place of 3 m is 4.4e-16 m).
+const SWEEP_ROUNDING_M: f64 = 1.0e-14;
+
+/// The settings of the swept check.
+const SWEEP_PARAMS: CcdParams = CcdParams {
+    line_search_max_t: LOOK_AHEAD,
+    ccd_reduction: GAP_REDUCTION,
+    ccd_max_iter: SWEEP_MAX_ITERATIONS,
+};
+
 /// One box for each vertex, edge and triangle.
 #[derive(Debug)]
-struct Boxes {
+pub(super) struct Boxes {
     /// The box of each vertex.
     vertices: Vec<Aabb>,
     /// The box of each edge.
@@ -104,18 +116,30 @@ struct Boxes {
     triangles: Vec<Aabb>,
 }
 
+impl Boxes {
+    /// The largest side of any finite box, metres.
+    pub(super) fn largest_side(&self) -> f64 {
+        [&self.vertices, &self.edges, &self.triangles]
+            .into_iter()
+            .flatten()
+            .filter(|b| b.is_finite())
+            .fold(0.0, |largest, b| largest.max((b.max - b.min).max_element()))
+    }
+}
+
 /// Lists of element indices, one list for each of a run of elements, in one allocation.
 #[derive(Debug, Default)]
-struct Rows {
+#[cfg_attr(test, derive(PartialEq))]
+pub(super) struct Rows {
     /// Where each list ends in `items`.
-    ends: Vec<usize>,
+    pub(super) ends: Vec<usize>,
     /// The lists, one after another.
-    items: Vec<u32>,
+    pub(super) items: Vec<u32>,
 }
 
 impl Rows {
     /// Appends a list of the indices of `items`.
-    fn push(&mut self, items: impl Iterator<Item = u32>) {
+    pub(super) fn push(&mut self, items: impl Iterator<Item = u32>) {
         self.items.extend(items);
         self.ends.push(self.items.len());
     }
@@ -127,7 +151,7 @@ impl Rows {
     }
 
     /// The lists of `parts`, in order.
-    fn join(parts: impl Iterator<Item = Rows>) -> Rows {
+    pub(super) fn join(parts: impl Iterator<Item = Rows>) -> Rows {
         let mut all = Rows::default();
         for part in parts {
             let offset = all.items.len();
@@ -145,14 +169,22 @@ impl Rows {
 pub(super) struct Candidates {
     /// The boxes the set is built from, grown by `CANDIDATE_SKIN_M`.
     reach: Boxes,
+    /// The pairs of the set.
+    lists: NearLists,
+}
+
+/// Ascending lists of the elements to test against each vertex or edge.
+#[derive(Debug)]
+#[cfg_attr(test, derive(PartialEq))]
+pub(super) struct NearLists {
     /// For each vertex, triangles.
-    vertex_triangles: Rows,
+    pub(super) vertex_triangles: Rows,
     /// For each vertex, edges.
-    vertex_edges: Rows,
+    pub(super) vertex_edges: Rows,
     /// For each vertex, smaller vertices.
-    vertex_vertices: Rows,
+    pub(super) vertex_vertices: Rows,
     /// For each edge, edges after it.
-    edge_edges: Rows,
+    pub(super) edge_edges: Rows,
 }
 
 impl Candidates {
@@ -217,7 +249,7 @@ fn edge_crosses_triangle(a: DVec3, b: DVec3, t: [DVec3; 3]) -> bool {
 impl ClothContact {
     /// The boxes of `vertex_count` vertices, of every edge and of every triangle, each as
     /// `box_of` gives it for the element's vertices.
-    fn boxes(&self, vertex_count: usize, box_of: impl Fn(&[u32]) -> Aabb) -> Boxes {
+    pub(super) fn boxes(&self, vertex_count: usize, box_of: impl Fn(&[u32]) -> Aabb) -> Boxes {
         Boxes {
             vertices: (0..vertex_count as u32).map(|v| box_of(&[v])).collect(),
             edges: self.edges.iter().map(|e| box_of(e)).collect(),
@@ -312,10 +344,12 @@ impl ClothContact {
         let [triangles, edges, vertices] = rows.map(|parts| Rows::join(parts.into_iter()));
         Candidates {
             reach,
-            vertex_triangles: triangles,
-            vertex_edges: edges,
-            vertex_vertices: vertices,
-            edge_edges: Rows::join(by_edge.into_iter()),
+            lists: NearLists {
+                vertex_triangles: triangles,
+                vertex_edges: edges,
+                vertex_vertices: vertices,
+                edge_edges: Rows::join(by_edge.into_iter()),
+            },
         }
     }
 
@@ -327,9 +361,9 @@ impl ClothContact {
     ///
     /// Candidates are the pairs the pair rules do not exclude whose boxes, around the positions at
     /// `x` and at `x + LOOK_AHEAD dx` and grown by `closest_m + GAP_FLOOR_M`, overlap; they are
-    /// visited in the order of `find_pairs`. A pair stops at `closest_m + GAP_FLOOR_M`, or at
-    /// `closest_m` when it starts within the floor. Capping a Newton move by a swept check follows
-    /// Li et al. 2020, "Incremental Potential Contact".
+    /// visited in the order of `find_pairs`. A pair stops at the offset `sweep_offset` gives.
+    /// Capping a Newton move by a swept check follows Li et al. 2020, "Incremental Potential
+    /// Contact".
     pub(crate) fn sweep_fraction(&self, x: &[DVec3], dx: &[DVec3]) -> f64 {
         if x.iter().chain(dx).any(|p| !p.is_finite()) {
             return 0.0;
@@ -343,21 +377,6 @@ impl ClothContact {
             .collect();
         let next: Vec<DVec3> = x.iter().zip(dx).map(|(p, d)| *p + *d).collect();
         let boxes = self.boxes(x.len(), |element| swept_box(x, &ahead, element, margin_m));
-        let params = CcdParams {
-            line_search_max_t: LOOK_AHEAD,
-            ccd_reduction: GAP_REDUCTION,
-            ccd_max_iter: SWEEP_MAX_ITERATIONS,
-        };
-        // The offset of a pair at distance `d0`, or none when it already lies within `closest_m`.
-        let offset_of = |d0: f64| {
-            if d0 <= closest_m {
-                None
-            } else if d0 <= margin_m {
-                Some(closest_m)
-            } else {
-                Some(margin_m)
-            }
-        };
         // A task gives the smallest time of impact of its pairs, or none when a pair lies within
         // `closest_m`.
         let sweep = |set: &Candidates| {
@@ -365,22 +384,11 @@ impl ClothContact {
                 let mut toi = LOOK_AHEAD;
                 for v in vertices {
                     let query = &boxes.vertices[v];
-                    for &t in set.vertex_triangles.row(v) {
+                    for &t in set.lists.vertex_triangles.row(v) {
                         if !query.overlaps(&boxes.triangles[t as usize]) {
                             continue;
                         }
-                        let triangle = self.triangles[t as usize];
-                        let p = x[v];
-                        let [t0, t1, t2] = triangle.map(|i| x[i as usize]);
-                        let distance = point_triangle_squared_dist(&[p, t0, t1, t2]).sqrt();
-                        let offset_m = offset_of(distance)?;
-                        toi = toi.min(point_triangle_ccd(
-                            [p, next[v]],
-                            [t0, t1, t2],
-                            triangle.map(|i| next[i as usize]),
-                            offset_m,
-                            &params,
-                        ));
+                        toi = toi.min(self.vertex_triangle_toi(x, &next, v, t)?);
                     }
                 }
                 Some(toi)
@@ -388,22 +396,11 @@ impl ClothContact {
             let from_edges = in_tasks(self.edges.len(), ELEMENTS_PER_TASK, |edges| {
                 let mut toi = LOOK_AHEAD;
                 for e in edges {
-                    let edge = self.edges[e];
-                    for &u in set.edge_edges.row(e) {
+                    for &u in set.lists.edge_edges.row(e) {
                         if !boxes.edges[e].overlaps(&boxes.edges[u as usize]) {
                             continue;
                         }
-                        let other = self.edges[u as usize];
-                        let ends = [edge[0], edge[1], other[0], other[1]];
-                        let [a0, a1, b0, b1] = ends.map(|i| x[i as usize]);
-                        let distance = edge_edge_squared_dist(&[a0, a1, b0, b1]).sqrt();
-                        let offset_m = offset_of(distance)?;
-                        toi = toi.min(edge_edge_ccd(
-                            [a0, a1, b0, b1],
-                            ends.map(|i| next[i as usize]),
-                            offset_m,
-                            &params,
-                        ));
+                        toi = toi.min(self.edge_edge_toi(x, &next, e, u)?);
                     }
                 }
                 Some(toi)
@@ -415,6 +412,74 @@ impl ClothContact {
         };
         let toi = self.with_candidates(&boxes, sweep);
         toi.map_or(0.0, |toi| (toi / LOOK_AHEAD).min(1.0))
+    }
+
+    /// The smallest time of impact, in units of the move and at most `LOOK_AHEAD`, of the listed
+    /// pairs, in 64-bit; none when one of them already lies within `closest_m`. A pair stops at the
+    /// offset `sweep_offset` gives.
+    ///
+    /// A pair is its kind (bits 30 and 31: 0 vertex and triangle, 3 edge and edge) with the first
+    /// element, then the second element. The positions `x` and moves `dx` (metres) are finite.
+    pub(super) fn listed_toi(&self, x: &[DVec3], dx: &[DVec3], pairs: &[[u32; 2]]) -> Option<f64> {
+        let next: Vec<DVec3> = x.iter().zip(dx).map(|(p, d)| *p + *d).collect();
+        let tasks = in_tasks(pairs.len(), ELEMENTS_PER_TASK, |range| {
+            let mut toi = LOOK_AHEAD;
+            for &[first, other] in &pairs[range] {
+                let element = (first & 0x3fff_ffff) as usize;
+                toi = toi.min(match first >> 30 {
+                    0 => self.vertex_triangle_toi(x, &next, element, other)?,
+                    _ => self.edge_edge_toi(x, &next, element, other)?,
+                });
+            }
+            Some(toi)
+        });
+        tasks
+            .into_iter()
+            .try_fold(LOOK_AHEAD, |smallest, task| Some(smallest.min(task?)))
+    }
+
+    /// The distance (metres) at which the swept check stops a pair that starts `distance_m`
+    /// apart; none when the pair already lies within `closest_m`. It is `closest_m + GAP_FLOOR_M`,
+    /// or `SWEEP_ROUNDING_M` under the starting distance where that is nearer, and at least
+    /// `closest_m`. So a pair starts with a gap above its offset that 64-bit numbers resolve, or
+    /// with its whole gap above `closest_m`.
+    fn sweep_offset(&self, distance_m: f64) -> Option<f64> {
+        let closest_m = self.closest_m();
+        (distance_m > closest_m)
+            .then(|| (distance_m - SWEEP_ROUNDING_M).clamp(closest_m, closest_m + GAP_FLOOR_M))
+    }
+
+    /// The time of impact of vertex `v` and triangle `t` moving from `x` to `next` (metres), in
+    /// units of the move, with the offset of `sweep_offset`; none when there is none.
+    fn vertex_triangle_toi(&self, x: &[DVec3], next: &[DVec3], v: usize, t: u32) -> Option<f64> {
+        let triangle = self.triangles[t as usize];
+        let p = x[v];
+        let [t0, t1, t2] = triangle.map(|i| x[i as usize]);
+        let distance = point_triangle_squared_dist(&[p, t0, t1, t2]).sqrt();
+        let offset_m = self.sweep_offset(distance)?;
+        Some(point_triangle_ccd(
+            [p, next[v]],
+            [t0, t1, t2],
+            triangle.map(|i| next[i as usize]),
+            offset_m,
+            &SWEEP_PARAMS,
+        ))
+    }
+
+    /// The time of impact of the edges `e` and `u` moving from `x` to `next` (metres), in units
+    /// of the move, with the offset as for `vertex_triangle_toi`.
+    fn edge_edge_toi(&self, x: &[DVec3], next: &[DVec3], e: usize, u: u32) -> Option<f64> {
+        let (edge, other) = (self.edges[e], self.edges[u as usize]);
+        let ends = [edge[0], edge[1], other[0], other[1]];
+        let [a0, a1, b0, b1] = ends.map(|i| x[i as usize]);
+        let distance = edge_edge_squared_dist(&[a0, a1, b0, b1]).sqrt();
+        let offset_m = self.sweep_offset(distance)?;
+        Some(edge_edge_ccd(
+            [a0, a1, b0, b1],
+            ends.map(|i| next[i as usize]),
+            offset_m,
+            &SWEEP_PARAMS,
+        ))
     }
 
     /// Links, for the life of the contact data, the vertices of every pair of elements that
@@ -514,66 +579,75 @@ impl ClothContact {
     /// not exclude it; an element with a position that is not finite forms no pair.
     pub(crate) fn find_pairs(&self, x: &[DVec3]) -> Vec<ContactPair> {
         let margin_m = self.reach_m() / 2.0;
-        let (offset_m, width_m) = (self.closest_m(), self.barrier_width_m());
         let boxes = self.boxes(x.len(), |element| element_box(x, element, margin_m));
-        let search = |set: &Candidates| {
-            let from_vertices = in_tasks(x.len(), ELEMENTS_PER_TASK, |vertices| {
-                let mut pairs = Vec::new();
-                for i in vertices {
-                    let query = &boxes.vertices[i];
-                    let v = i as u32;
-                    for &t in set.vertex_triangles.row(i) {
-                        if query.overlaps(&boxes.triangles[t as usize]) {
-                            let triangle = self.triangles[t as usize];
-                            pairs.extend(point_face(v, triangle, x, offset_m, width_m));
-                        }
-                    }
-                    for &e in set.vertex_edges.row(i) {
-                        if query.overlaps(&boxes.edges[e as usize]) {
-                            pairs.extend(point_edge(
-                                v,
-                                self.edges[e as usize],
-                                &self.edge_triangles[e as usize],
-                                &self.triangles,
-                                x,
-                                offset_m,
-                                width_m,
-                            ));
-                        }
-                    }
-                    for &u in set.vertex_vertices.row(i) {
-                        if query.overlaps(&boxes.vertices[u as usize]) {
-                            let around = Around {
-                                edges: &self.vertex_edges[u as usize],
-                                faces: &self.vertex_triangles[u as usize],
-                                all_edges: &self.edges,
-                                all_faces: &self.triangles,
-                            };
-                            pairs.extend(point_point(v, u, &around, x, offset_m, width_m));
-                        }
+        self.with_candidates(&boxes, |set| self.pairs_from(x, &boxes, &set.lists))
+    }
+
+    /// The pairs of `lists` whose boxes overlap and that the rules of `proximity` accept at the
+    /// positions `x` (metres, one per vertex): those of each vertex in turn (triangles, edges,
+    /// vertices), then those of each edge, each list in its own order.
+    pub(super) fn pairs_from(
+        &self,
+        x: &[DVec3],
+        boxes: &Boxes,
+        lists: &NearLists,
+    ) -> Vec<ContactPair> {
+        let (offset_m, width_m) = (self.closest_m(), self.barrier_width_m());
+        let from_vertices = in_tasks(x.len(), ELEMENTS_PER_TASK, |vertices| {
+            let mut pairs = Vec::new();
+            for i in vertices {
+                let query = &boxes.vertices[i];
+                let v = i as u32;
+                for &t in lists.vertex_triangles.row(i) {
+                    if query.overlaps(&boxes.triangles[t as usize]) {
+                        let triangle = self.triangles[t as usize];
+                        pairs.extend(point_face(v, triangle, x, offset_m, width_m));
                     }
                 }
-                pairs
-            });
-            let from_edges = in_tasks(self.edges.len(), ELEMENTS_PER_TASK, |edges| {
-                let mut pairs = Vec::new();
-                for e in edges {
-                    let edge = self.edges[e];
-                    for &u in set.edge_edges.row(e) {
-                        if boxes.edges[e].overlaps(&boxes.edges[u as usize]) {
-                            let other = self.edges[u as usize];
-                            pairs.extend(edge_edge(edge, other, x, offset_m, width_m));
-                        }
+                for &e in lists.vertex_edges.row(i) {
+                    if query.overlaps(&boxes.edges[e as usize]) {
+                        pairs.extend(point_edge(
+                            v,
+                            self.edges[e as usize],
+                            &self.edge_triangles[e as usize],
+                            &self.triangles,
+                            x,
+                            offset_m,
+                            width_m,
+                        ));
                     }
                 }
-                pairs
-            });
-            from_vertices
-                .into_iter()
-                .chain(from_edges)
-                .flatten()
-                .collect()
-        };
-        self.with_candidates(&boxes, search)
+                for &u in lists.vertex_vertices.row(i) {
+                    if query.overlaps(&boxes.vertices[u as usize]) {
+                        let around = Around {
+                            edges: &self.vertex_edges[u as usize],
+                            faces: &self.vertex_triangles[u as usize],
+                            all_edges: &self.edges,
+                            all_faces: &self.triangles,
+                        };
+                        pairs.extend(point_point(v, u, &around, x, offset_m, width_m));
+                    }
+                }
+            }
+            pairs
+        });
+        let from_edges = in_tasks(self.edges.len(), ELEMENTS_PER_TASK, |edges| {
+            let mut pairs = Vec::new();
+            for e in edges {
+                let edge = self.edges[e];
+                for &u in lists.edge_edges.row(e) {
+                    if boxes.edges[e].overlaps(&boxes.edges[u as usize]) {
+                        let other = self.edges[u as usize];
+                        pairs.extend(edge_edge(edge, other, x, offset_m, width_m));
+                    }
+                }
+            }
+            pairs
+        });
+        from_vertices
+            .into_iter()
+            .chain(from_edges)
+            .flatten()
+            .collect()
     }
 }

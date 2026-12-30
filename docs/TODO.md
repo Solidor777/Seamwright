@@ -102,7 +102,7 @@
 
 ## Simulation
 
-- Measure the graphics card's cloth solver on weak and built-in graphics, on macOS and on Linux; its speed measurements come from one discrete card on Vulkan.
+- Measure the graphics card's cloth solver, its linear solve and its contact work, on weak and built-in graphics, on macOS and on Linux; its speed measurements come from one discrete card on Vulkan.
 - Decide whether the Automatic solver choice looks at pins between cloths; it does not. The card is slower than the processor in the two small pinned scenes measured (121 vertices with one stiff pin, two 300 mm squares with 30 pins), and larger pinned garments are unmeasured.
 - Measure whether a simulation in an unfocused window is as fast as in a focused one while the process is opted out of execution-speed throttling.
 - Confirm the warp and weft order of the fabric source (Luible 2008 thesis, Annex G, cotton shirt) before a fabric panel cites its values; the solver reads the pattern x axis as warp and the y axis as weft.

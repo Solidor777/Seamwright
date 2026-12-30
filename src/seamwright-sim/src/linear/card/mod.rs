@@ -8,7 +8,7 @@ use seamwright_doc::{Message, ParamName, Value};
 
 use crate::cloth_solver::MachineTest;
 use crate::sim_mod::qn;
-use device::CardDevice;
+use device::{CardDevice, CardError};
 
 pub(crate) mod device;
 mod refine;
@@ -119,5 +119,53 @@ impl GraphicsCard {
     /// Drops the shared device, so that the next call of `device` opens a new one.
     fn forget(&self) {
         *self.device.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
+/// The graphics card as one run uses it.
+///
+/// Every user of the card in a run shares one of these, so that after a failure none of them asks
+/// the card again in that run and the run has one reason to report.
+pub(crate) struct CardRun {
+    /// The card.
+    card: Arc<GraphicsCard>,
+    /// Why the card is not used any more, once it has failed.
+    failure: OnceLock<Message>,
+}
+
+impl CardRun {
+    /// The use of `card` by a run that has met no failure.
+    pub(crate) fn new(card: Arc<GraphicsCard>) -> CardRun {
+        CardRun {
+            card,
+            failure: OnceLock::new(),
+        }
+    }
+
+    /// The shared device. A device that cannot be opened is a failure of the run. After any
+    /// failure this gives `CardError::Failed` without asking the card.
+    pub(crate) fn device(&self) -> Result<Arc<CardDevice>, CardError> {
+        // The reason is in `failure`, so the error carries no text.
+        let failed = || CardError::Failed(String::new());
+        if self.failure.get().is_some() {
+            return Err(failed());
+        }
+        self.card.device().map_err(|message| {
+            self.failure.get_or_init(|| message);
+            failed()
+        })
+    }
+
+    /// Records that the card failed with the device's text `detail`. The first failure of the
+    /// run is kept and drops the shared device; a later one changes nothing.
+    pub(crate) fn fail(&self, detail: String) {
+        if self.failure.set(card_failed(detail)).is_ok() {
+            self.card.forget();
+        }
+    }
+
+    /// Why the card is not used any more, once it has failed.
+    pub(crate) fn failure(&self) -> Option<&Message> {
+        self.failure.get()
     }
 }
