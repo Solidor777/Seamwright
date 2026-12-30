@@ -6,7 +6,8 @@
 //! pattern plane stays where it is in the world: the placement absorbs the motion and the stored
 //! mesh and the anchors of the pins held on it follow it in the pattern plane, as do the pinned
 //! points of the pins pinned to it. Any other change to a piece's outline, holes or internal lines
-//! puts the piece back to flat at its placement. A placement changed by the edit itself carries the
+//! puts the piece back to flat at its placement, and each seam with a side on it is then not sewn
+//! and holds no pulls. A placement changed by the edit itself carries the
 //! drape rigidly with the piece and leaves every pin alone, since a pin moves only with what it is
 //! pinned to. A pin whose target no longer exists is removed. The flat pattern stays the rest
 //! state: the rule never derives a rest shape from a drape.
@@ -15,6 +16,7 @@ use glam::{DVec2, DVec3};
 use seamwright_cmd::CommandError;
 use seamwright_doc::cloth::{ClothKinds, ClothView, PinView};
 use seamwright_doc::pattern::{PatternGeometry, PieceView, Placement};
+use seamwright_doc::sewing::{SeamView, SewingKinds};
 use seamwright_doc::{Document, KindId, ObjectId, ParamName, Transaction, Value};
 
 use crate::mesh::{PieceRings, piece_rings};
@@ -74,6 +76,36 @@ pub(crate) fn pins_pinned_to(document: &Document, target: ObjectId) -> Vec<(Obje
         .filter_map(|object| Some((object.id(), PinView::read(object).ok()?)))
         .filter(|(_, view)| view.to == Some(target))
         .collect()
+}
+
+/// Clears what a run stored of each seam with a side on `piece`, as `geometry` places the sides:
+/// the seam is then not sewn and holds no pulls. A value that is so already is not written.
+pub(crate) fn clear_seam_runs(
+    tx: &mut Transaction<'_>,
+    geometry: &PatternGeometry,
+    piece: ObjectId,
+) -> Result<(), CommandError> {
+    let on_piece: Vec<(ObjectId, SeamView)> = tx
+        .document()
+        .objects_of_kind(&SewingKinds::new().seam)
+        .filter_map(|object| Some((object.id(), SeamView::read(object).ok()?)))
+        .filter(|(_, seam)| {
+            seam.sides.iter().any(|side| {
+                geometry
+                    .owner(side.contour)
+                    .is_some_and(|owner| owner.piece == piece)
+            })
+        })
+        .collect();
+    for (id, seam) in on_piece {
+        if seam.sewn {
+            tx.set(id, &pn("sewn"), Value::Bool(false))?;
+        }
+        if !seam.pulls_n.is_empty() {
+            tx.set(id, &pn("pulls"), Value::List(Vec::new()))?;
+        }
+    }
+    Ok(())
 }
 
 /// Every point of the sampled boundary of a piece in order: the outline, the holes, then the
@@ -189,7 +221,8 @@ fn absorb_motion(
 /// not), and, for a piece whose sampled boundary changed, either absorbs one rigid 2D motion of
 /// every boundary point into the placement (the piece stays still in 3D; its pins' anchors and the
 /// pinned points of the pins pinned to it follow) or removes the piece's cloth (the piece is flat
-/// at its placement). Pins keep their anchors and pinned points in that second case. Nothing is written when nothing changes. Source of
+/// at its placement). Where it removes a cloth for either reason it also clears what a run stored of
+/// each seam with a side on the piece. Pins keep their anchors and pinned points in that second case. Nothing is written when nothing changes. Source of
 /// the rigid fit: Kabsch 1976, "A solution for the best rotation to relate two sets of vectors",
 /// through [`rigid_motion`].
 ///
@@ -249,6 +282,7 @@ pub(crate) fn keep_cloth_in_step(tx: &mut Transaction<'_>) -> Result<(), Command
             for (id, _) in cloths_of(tx.document(), piece.id) {
                 tx.remove(id)?;
             }
+            clear_seam_runs(tx, &now, piece.id)?;
             continue;
         }
         let (was, is) = (piece_rings(previous, was_mm), piece_rings(piece, is_mm));
@@ -261,6 +295,7 @@ pub(crate) fn keep_cloth_in_step(tx: &mut Transaction<'_>) -> Result<(), Command
                 for (id, _) in cloths_of(tx.document(), piece.id) {
                     tx.remove(id)?;
                 }
+                clear_seam_runs(tx, &now, piece.id)?;
             }
         }
     }

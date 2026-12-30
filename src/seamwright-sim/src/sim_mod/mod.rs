@@ -26,7 +26,7 @@ use crate::control::{SimControl, simulate_def};
 use crate::flat_positions;
 use crate::linear::card::{MSG_CARD_FAILED, MSG_NO_CARD};
 use crate::mesh::PieceMesh;
-use crate::rule::{cloths_of, keep_cloth_in_step, placement_of};
+use crate::rule::{clear_seam_runs, cloths_of, keep_cloth_in_step, placement_of};
 
 #[cfg(test)]
 mod tests;
@@ -90,7 +90,8 @@ pub(crate) fn newtons(pull_n: f64) -> Value {
 /// Puts the cloth of the selected pieces, or of every piece when none is selected, back to flat
 /// at its placement: the stored mesh is kept and its positions return to the flat positions. Pins
 /// stay where they are. A pin whose held or target piece is one of these has its pull set to
-/// 0 N, so a pin that was held back does not pull at full strength at once.
+/// 0 N, so a pin that was held back does not pull at full strength at once. Each seam with a side
+/// on one of these pieces is then not sewn and holds no pulls.
 fn reset(context: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), CommandError> {
     let selected: Vec<ObjectId> = context
         .session()
@@ -100,11 +101,8 @@ fn reset(context: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), 
         .ids()
         .to_vec();
     context.edit_active(|tx| {
-        let all: Vec<ObjectId> = PatternGeometry::build(tx.document())
-            .pieces()
-            .iter()
-            .map(|piece| piece.id)
-            .collect();
+        let geometry = PatternGeometry::build(tx.document());
+        let all: Vec<ObjectId> = geometry.pieces().iter().map(|piece| piece.id).collect();
         let chosen: Vec<ObjectId> = all
             .iter()
             .copied()
@@ -126,6 +124,7 @@ fn reset(context: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), 
             tx.set(id, &pn("pull"), newtons(0.0))?;
         }
         for piece in targets {
+            clear_seam_runs(tx, &geometry, piece)?;
             let Some(placement) = placement_of(tx.document(), piece) else {
                 continue;
             };

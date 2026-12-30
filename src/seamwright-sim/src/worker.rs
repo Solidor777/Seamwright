@@ -13,7 +13,7 @@ use seamwright_doc::{Message, ObjectId, QualifiedName};
 
 use crate::cloth_solver::{ClothSolver, PickedSolver, SOLVER_PROCESSOR};
 use crate::settings::SolverSettings;
-use crate::solver::{Grab, SimScene};
+use crate::solver::{Grab, SeamRun, SimScene};
 
 /// The most simulated time the run may fall behind the wall clock before the backlog is dropped,
 /// seconds. Dropping it makes a slow machine run in slow motion instead of never catching up.
@@ -37,6 +37,8 @@ pub struct Snapshot {
     pub pin_sides: Vec<f64>,
     /// The pull each pin has reached, newtons, in the order of `pin_sides`.
     pub pin_pulls_n: Vec<f64>,
+    /// Whether each seam is sewn and the pull of each of its ties, in scene order.
+    pub seams: Vec<SeamRun>,
     /// The id of the solver whose method steps the cloth: the picked one, or
     /// [`SOLVER_PROCESSOR`] once there is a `fallback`.
     pub solver: QualifiedName,
@@ -318,6 +320,7 @@ fn snapshot_of(solver: &dyn ClothSolver, source: &Source, steps: u64) -> Snapsho
         steps,
         pin_sides: solver.pin_sides(),
         pin_pulls_n: solver.pin_pulls_n(),
+        seams: solver.seam_runs(),
         solver: id,
         fallback,
     }

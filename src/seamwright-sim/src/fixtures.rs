@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use glam::{DVec2, DVec3};
-use seamwright_cmd::builtin::builtin_mods;
+use seamwright_cmd::builtin::{CMD_SEW, builtin_mods};
 use seamwright_cmd::{
     CommandDef, CommandError, CommandId, Mod, Registrar, Registry, RegistryError, Selection,
     Session,
@@ -14,7 +14,8 @@ use seamwright_cmd::{
 use seamwright_doc::cloth::{
     ClothKinds, ClothView, KIND_CLOTH, KIND_PIN, NAMESPACE, PinView, SECTION_VERSION, kind_schemas,
 };
-use seamwright_doc::pattern::PatternGeometry;
+use seamwright_doc::pattern::{ContourPlace, PatternGeometry, SeamSide};
+use seamwright_doc::sewing::{SeamView, SewingKinds, side_values};
 use seamwright_doc::{Document, KindId, ObjectId, ParamName, ParamValues, Value};
 
 use crate::sim_mod::register_document;
@@ -361,4 +362,71 @@ pub(crate) fn in_pools<R: Send>(run: impl Fn() -> R + Send + Sync) -> Vec<R> {
                 .install(&run)
         })
         .collect()
+}
+
+/// The first edge of the outline of `piece` that is `length_mm` long, as a whole side.
+pub(crate) fn edge_side(session: &Session, piece: ObjectId, length_mm: f64) -> SeamSide {
+    let geometry = PatternGeometry::build(document(session));
+    let outline = &geometry.piece(piece).unwrap().outline;
+    let edge = outline
+        .edges
+        .iter()
+        .find(|edge| (edge.length - length_mm).abs() < 1e-6)
+        .unwrap();
+    let place = |fraction| ContourPlace {
+        segment: edge.segment,
+        fraction,
+    };
+    SeamSide {
+        contour: outline.id,
+        from: place(0.0),
+        to: place(1.0),
+        forward: true,
+    }
+}
+
+/// Sews the first edge of `a_mm` of `a` to the first edge of `b_mm` of `b` and returns the seam.
+pub(crate) fn sew(
+    session: &mut Session,
+    a: ObjectId,
+    a_mm: f64,
+    b: ObjectId,
+    b_mm: f64,
+) -> ObjectId {
+    let mut values = side_values(0, &edge_side(session, a, a_mm));
+    values.extend(side_values(1, &edge_side(session, b, b_mm)));
+    let params: Vec<(&str, Value)> = values
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.clone()))
+        .collect();
+    run(session, CMD_SEW, &params);
+    let kind = SewingKinds::new().seam;
+    document(session)
+        .objects_of_kind(&kind)
+        .last()
+        .unwrap()
+        .id()
+}
+
+/// The seam object `id`, read.
+pub(crate) fn seam_view(session: &Session, id: ObjectId) -> SeamView {
+    SeamView::read(document(session).object(id).unwrap()).unwrap()
+}
+
+/// Stores in the seam `id` that it is sewn and pulls with `pulls_n` newtons.
+pub(crate) fn store_seam_run(session: &mut Session, id: ObjectId, pulls_n: &[f64]) {
+    let view = SeamView {
+        sewn: true,
+        pulls_n: pulls_n.to_vec(),
+        ..seam_view(session, id)
+    };
+    let values = view.values();
+    for name in ["sewn", "pulls"] {
+        let params = [
+            ("objects", Value::RefList(vec![id])),
+            ("param", Value::Text(name.to_owned())),
+            ("value", values[&ParamName::new(name).unwrap()].clone()),
+        ];
+        run(session, "seamwright.set_param", &params);
+    }
 }
