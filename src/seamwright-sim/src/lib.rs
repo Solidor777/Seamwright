@@ -5,6 +5,7 @@
 //! its boundary. Among the workspace crates this crate may depend only on `seamwright-geom`,
 //! `seamwright-doc` and `seamwright-cmd`.
 
+mod carry;
 mod cloth;
 mod cloth_contact;
 mod cloth_solver;

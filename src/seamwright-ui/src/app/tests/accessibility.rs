@@ -158,7 +158,7 @@ fn surfaces() -> Vec<Surface> {
         (
             "Appearance page",
             |s| preferences_page(s, PREFERENCE_PAGES[0]),
-            |s| s.has("Follow System"),
+            |s| s.has("System"),
         ),
         (
             "Language page",
@@ -218,7 +218,7 @@ fn surfaces() -> Vec<Surface> {
                 submenu(s, "Tools", &["pad"]);
                 s.click("Stamp");
             },
-            |s| s.has("Cancel Tool"),
+            |s| s.has("Cancel"),
         ),
         (
             "tab context menu",

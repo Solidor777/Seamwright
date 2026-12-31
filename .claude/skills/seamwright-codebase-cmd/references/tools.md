@@ -8,7 +8,7 @@ A tool is registered with `Registrar::tool(ToolDef { .. })`. The fields the inte
 - `create`: makes a running tool.
 - `finishes_without_click: FinishesWithoutClickFn` (`fn(&Session) -> bool`): true when the tool can finish without a click right now, computed from the session by the registrant. `ShellApp::start_tool` reads it for any tool and, when it holds, runs the tool's command at once instead of starting the tool; it names no command or kind. `pattern.paste_here` sets it to true when the clipboard holds only primitives (`clipboard::holds_only_primitives`, the check `run_paste` shares); a clipboard holding a piece still starts the tool. Every `ToolDef` literal states it (`|_| false` for a tool that always waits).
 - `tip: String`: what the tool does, in English, for its button's tooltip; empty for none. The interface prefers its `tip.tool.<id>` line.
-- `escape_steps_back: bool`: Escape sends `ToolInput::Back` while the prompt accepts `PickKind::Back`, and cancels the tool otherwise.
+- `escape_steps_back: bool`: Escape sends `ToolInput::Back` while the prompt accepts `PickKind::Back`. Otherwise the interface keeps a grid tool on and cancels any other (ui skill, `references/invoke-shortcuts-tool-bar.md`).
 
 `Tool::preview` returns a `Preview`: `shapes`, `note` (text beside a pattern point, millimetres) and `refused` (why a click would be refused). While `refused` is set the canvas draws the shapes in `CanvasPalette::warning` and the status bar shows the message in place of the prompt.
 

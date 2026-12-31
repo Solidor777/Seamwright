@@ -60,7 +60,7 @@ fn the_grid_places_the_tools_in_two_columns() {
         at("Pin Tool"),
         at("Add Cube"),
         at("Simulate"),
-        at("Reset Cloth"),
+        shell.view3d_button("Reset Cloth", false).center(),
     );
     assert!(select.x < mover.x && (select.y - mover.y).abs() <= 1.0);
     assert!(pin.y > select.y && (pin.x - select.x).abs() <= 1.0);

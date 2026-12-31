@@ -26,7 +26,7 @@ fn an_active_tool_shows_its_prompt_options_and_buttons() {
         "Anchor Y",
         "Apply",
         "Confirm",
-        "Cancel Tool",
+        "Cancel",
     ] {
         assert!(shell.has(label), "{label}");
     }

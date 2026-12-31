@@ -140,6 +140,14 @@ impl HiddenHandles {
             HiddenHandles::Locked => Text::StatusHandlesLocked,
         }
     }
+
+    /// The tooltip of the status bar text, when the text leaves something unsaid.
+    pub(crate) fn tip(self) -> Option<Text> {
+        match self {
+            HiddenHandles::ScalePieces => Some(Text::StatusHandlesScalePiecesTip),
+            HiddenHandles::Running | HiddenHandles::Locked => None,
+        }
+    }
 }
 
 /// What the commands and the view of the 3D view share: the screen rectangle the view last drew
@@ -369,6 +377,7 @@ fn apply_view_params() -> ParamSchema {
     ParamSchema::new(vec![ParamDef {
         name: ParamName::new(PARAM_VIEW).expect("the parameter name is valid"),
         label: "View".to_owned(),
+        tip: String::new(),
         ty: ParamType::Ref {
             kinds: vec![view],
             optional: false,
@@ -481,7 +490,8 @@ impl Mod for View3dMod {
         let apply =
             CommandId::parse(CMD_APPLY_VIEW).expect("the command id constants are qualified names");
         registrar.command(
-            CommandDef::new(apply, "Apply Named View", apply_view)
+            CommandDef::new(apply, "Apply View", apply_view)
+                .with_tip("Show the chosen named view.")
                 .with_params(apply_view_params())
                 .internal(),
         )?;
@@ -496,6 +506,7 @@ impl Mod for View3dMod {
         registrar.panel(PanelDef {
             id,
             label: "3D View".to_owned(),
+            tip: String::new(),
             default_dock: DockSide::Center,
             build: Arc::new(|_session| PanelContent { items: Vec::new() }),
         })
@@ -630,6 +641,12 @@ impl UiMod for View3dUiMod {
         let display = fixed(&[CMD_DISPLAY_WIREFRAME, CMD_DISPLAY_SHADED, CMD_DISPLAY_LIT]);
         let name = dropdown("view3d.display");
         registrar.bar_dropdown(&panel, BarGroup::Start, &name, "Display", display)?;
+        registrar.bar_button(
+            &panel,
+            BarGroup::Start,
+            &parse(CMD_RESET),
+            Icon::ARROW_ROTATE_LEFT,
+        )?;
         let pivot = fixed(&[CMD_PIVOT_ORIGIN, CMD_PIVOT_SELECTION, CMD_PIVOT_SMART]);
         let name = dropdown("view3d.pivot");
         registrar.bar_dropdown(&panel, BarGroup::End, &name, "Pivot", pivot)?;

@@ -87,6 +87,7 @@ fn text_def(default: Option<&str>) -> ParamDef {
     ParamDef {
         name: pn("text"),
         label: "Text".into(),
+        tip: String::new(),
         ty: ParamType::Text {
             multiline: false,
             max_chars: 200,
@@ -111,6 +112,7 @@ fn point_def(name: &str, label: &str) -> ParamDef {
     ParamDef {
         name: pn(name),
         label: label.into(),
+        tip: String::new(),
         ty: ParamType::Point,
         default: None,
     }
@@ -301,6 +303,7 @@ impl Mod for GeoMod {
         let note_def = ParamDef {
             name: pn("note"),
             label: "Note".into(),
+            tip: String::new(),
             ty: ParamType::Ref {
                 kinds: vec![note_kind()],
                 optional: false,
@@ -343,6 +346,7 @@ impl Mod for GeoMod {
         let closed = ParamDef {
             name: pn("closed"),
             label: "Closed".into(),
+            tip: String::new(),
             ty: ParamType::Bool,
             default: Some(Value::Bool(false)),
         };
@@ -368,6 +372,7 @@ impl Mod for GeoMod {
         registrar.panel(PanelDef {
             id: PanelId::parse("geo.notes").unwrap(),
             label: "Notes".into(),
+            tip: String::new(),
             default_dock: DockSide::Right,
             build: Arc::new(notes_panel),
         })?;
@@ -452,6 +457,7 @@ impl Mod for GeoMod {
         let x = ParamDef {
             name: pn("x"),
             label: "X".into(),
+            tip: String::new(),
             ty: ParamType::Number {
                 unit: Unit::Millimetre,
                 min: 0.0,
@@ -505,12 +511,14 @@ fn marker_params() -> ParamSchema {
     let at = ParamDef {
         name: pn("at"),
         label: "At".into(),
+        tip: String::new(),
         ty: ParamType::Point,
         default: Some(Value::Point(DVec2::ZERO)),
     };
     let size = ParamDef {
         name: pn("size"),
         label: "Size".into(),
+        tip: String::new(),
         ty: ParamType::Number {
             unit: Unit::Millimetre,
             min: 0.0,

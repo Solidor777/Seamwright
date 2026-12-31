@@ -1602,6 +1602,13 @@ impl UiRegistry {
         self.placed.contains(command)
     }
 
+    /// Whether `tool` has a button in a panel's grid, its own or one in a slot.
+    pub(crate) fn is_grid_tool(&self, tool: &ToolId) -> bool {
+        let action = Action::Tool(tool.clone());
+        let mut buttons = self.panel_toolbars.values().flatten();
+        buttons.any(|(button, _)| *button == action) || self.slot_of(&action).is_some()
+    }
+
     /// Whether `command` is a button in the grid of any panel, or a choice that a button opens
     /// when it is pressed and held.
     pub(crate) fn is_in_a_grid(&self, command: &CommandId) -> bool {

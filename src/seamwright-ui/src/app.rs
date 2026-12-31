@@ -21,7 +21,7 @@ use seamwright_cmd::recovery::{CrashedRun, RecoveryStore};
 use seamwright_cmd::{
     Action, CommandDef, CommandError, CommandId, DocumentHandle, InterfaceSettings, Key, Keymap,
     Mod, OpenDocument, PanelId, PickKind, Platform, RegistryError, Session, ToolError, ToolId,
-    ToolInput,
+    ToolInput, ToolProgress,
 };
 use seamwright_doc::{KindId, ParamName, ParamType, ParamValues, QualifiedName, Value};
 use seamwright_render::view3d::RenderThread;
@@ -35,7 +35,7 @@ use crate::canvas::{
 use crate::clipboard::SystemClipboard;
 use crate::control::{Driver, Service, wake};
 use crate::dock::{Dock, LAYOUTS_FILE, LayoutProblem};
-use crate::frame_pacer::{FramePacer, frame_interval};
+use crate::frame_pacer::{FramePacer, cap_in_force, frame_interval};
 use crate::gpu::{self, GpuHealth};
 use crate::icons::install_fonts;
 use crate::invoke::{
@@ -437,7 +437,7 @@ pub struct ShellApp {
     /// belonged to the field.
     text_was_focused: bool,
     /// Whether a widget that cancels its drag on Escape was being dragged at the end of the last
-    /// frame; an Escape press then belongs to that drag and does not end the running tool.
+    /// frame; an Escape press then belongs to that drag and does not reach the running tool.
     escape_claimed: bool,
     /// The latest pointer position, in screen points, or `None` while the pointer is outside the
     /// window.
@@ -454,6 +454,8 @@ pub struct ShellApp {
     preferences_window: Option<PrefsWindow>,
     /// The options of the tools and the values typed for the running tool.
     tool_bar: ToolBar,
+    /// The grid tool that the latest paste tool replaced, to start again when that paste ends.
+    resume: Option<ToolId>,
     /// This run's slot of the recovery store, or `None` when the store could not be opened and
     /// after the run has ended.
     recovery: Option<RecoveryStore>,
@@ -587,7 +589,13 @@ impl ShellApp {
         preferences.keymap.apply(session.keymap_mut(), &registry);
         sim.set_mode(preferences.simulation_mode);
         sim.set_solver_choice(preferences.cloth_solver.clone());
-        let status = unusable.map(|detail| Self::unusable_text(&strings, file.path(), &detail));
+        // What the lines about the files leave unsaid, for the tooltip of the status line.
+        let mut tips = Vec::new();
+        let status = unusable.map(|detail| {
+            let line = Self::unusable_text(&strings, file.path());
+            tips.push(detail);
+            line
+        });
 
         let mut canvas_file = SettingsFile::new(
             config.dirs.config.join(CANVAS_FILE),
@@ -602,8 +610,10 @@ impl ShellApp {
             SettingsLoad::Missing => None,
             SettingsLoad::Unusable { message } => Some(message),
         };
-        let canvas_unusable = canvas_unusable
-            .map(|detail| Self::unusable_text(&strings, canvas_file.path(), &detail));
+        let canvas_unusable = canvas_unusable.map(|detail| {
+            tips.push(detail);
+            Self::unusable_text(&strings, canvas_file.path())
+        });
 
         let layouts_path = config.dirs.config.join(LAYOUTS_FILE);
         let (dock, layout_messages) = Dock::load(layouts_path, &registry, &strings);
@@ -616,8 +626,13 @@ impl ShellApp {
             SettingsLoad::Missing => (RecentFiles::default(), None),
             SettingsLoad::Unusable { message } => (RecentFiles::default(), Some(message)),
         };
-        let recent_unusable = recent_unusable
-            .map(|detail| Self::unusable_text(&strings, recent_file.path(), &detail));
+        if !dock.load_tip().is_empty() {
+            tips.push(dock.load_tip().to_owned());
+        }
+        let recent_unusable = recent_unusable.map(|detail| {
+            tips.push(detail);
+            Self::unusable_text(&strings, recent_file.path())
+        });
         let session_file =
             SettingsFile::new(data.join(SESSION_FILE), SESSION_TAG, SETTINGS_VERSION);
         let (recovery, crashed, recovery_off) =
@@ -638,6 +653,8 @@ impl ShellApp {
             .chain(recent_unusable)
             .chain(recovery_off)
             .reduce(|all, next| all + " " + &next);
+        let status_detail = status.clone().filter(|_| !tips.is_empty());
+        let status_detail = status_detail.map(|line| (line, tips.join("\n")));
         let mut app = ShellApp {
             session,
             strings,
@@ -662,13 +679,14 @@ impl ShellApp {
             toggles,
             dock,
             status,
-            status_detail: None,
+            status_detail,
             close: false,
             file_dialogs: config.file_dialogs,
             prompt: None,
             palette: None,
             preferences_window: None,
             tool_bar: ToolBar::default(),
+            resume: None,
             clipboard: SystemClipboard::default(),
             shortcut_start: false,
             text_was_focused: false,
@@ -968,13 +986,26 @@ impl ShellApp {
         self.service = service;
     }
 
+    /// Whether a control call is in progress, or a button or key one of them pressed is held.
+    fn control_busy(&self) -> bool {
+        self.driver.busy() || self.service.busy()
+    }
+
     /// Keeps the window drawing while a control call waits, which a hidden window does only
     /// when asked each time, and lets a send from another thread wake it.
     fn keep_control_awake(&mut self, ctx: &egui::Context) {
         self.driver.attach(ctx);
-        if self.driver.busy() || self.service.busy() {
+        if self.control_busy() {
             wake(ctx);
         }
+    }
+
+    /// The most frames a second the window draws now.
+    pub(crate) fn frame_rate_cap(&self, ctx: &egui::Context) -> u32 {
+        // A program that drives the window does so without giving it the focus, and its calls take
+        // one or more frames each.
+        let in_background = !ctx.input(|input| input.focused) && !self.control_busy();
+        cap_in_force(self.preferences.frame_rate_cap, in_background)
     }
 
     /// The session, for changes a control call or a test makes directly.
@@ -1115,6 +1146,7 @@ impl ShellApp {
     }
 
     /// What every pane reads in one frame, from the parts of the shell it comes from.
+    /// `action_begun` is what `action_begun` reports.
     /// `keys_blocked` is what `shortcuts_blocked` reports, or a text field having had the focus at the
     /// end of the last frame.
     fn env_of<'a>(
@@ -1129,7 +1161,7 @@ impl ShellApp {
             &'a SlotState,
             &'a BTreeMap<KindId, KindDetails>,
         ),
-        keys_blocked: bool,
+        (keys_blocked, action_begun): (bool, bool),
     ) -> PanelEnv<'a> {
         PanelEnv {
             session,
@@ -1141,6 +1173,7 @@ impl ShellApp {
             platform: session.keymap().platform(),
             gpu_available: gpu.is_available(),
             keys_blocked,
+            action_begun,
             interface: frame.1,
             slots: frame.2,
             kind_details: frame.3,
@@ -1154,6 +1187,7 @@ impl ShellApp {
         // The dock is borrowed mutably to draw, so the panes read a copy of its overrides.
         let overrides = self.dock.unit_overrides().clone();
         let interface = self.interface_settings();
+        let action_begun = self.action_begun();
         let env = Self::env_of(
             &self.session,
             &self.strings,
@@ -1166,7 +1200,10 @@ impl ShellApp {
                 &self.slots,
                 self.ui_registry.details_by_kind(),
             ),
-            self.shortcuts_blocked(ui.ctx()) || self.text_was_focused,
+            (
+                self.shortcuts_blocked(ui.ctx()) || self.text_was_focused,
+                action_begun,
+            ),
         );
         let layouts = self.dock.names();
         let visible = self.dock.visible_panels();
@@ -1202,7 +1239,10 @@ impl ShellApp {
         let canvas_text = status_text(env.strings, env.units, &self.canvas);
         let remote_text = Self::remote_status(self.remote.as_ref(), env.strings, ui.ctx());
         let hidden_handles = self.view3d.hidden_handles(ui.ctx().cumulative_pass_nr());
-        let view3d_text = hidden_handles.map(|line| env.strings.text(line.text()));
+        let view3d_text = hidden_handles.map(|line| {
+            let tip = line.tip().map(|tip| env.strings.text(tip));
+            (env.strings.text(line.text()), tip)
+        });
         {
             seamwright_prof::scope!(UI, "status_bar");
             let refused = self
@@ -1277,7 +1317,7 @@ impl ShellApp {
             let buttons = [Text::QuitSaveAll, Text::QuitDiscard, Text::PromptCancel];
             let buttons = buttons.map(|text| strings.text(text));
             let title = strings.text(Text::QuitTitle);
-            show_dialog(ui.ctx(), "quit_dialog", title, &[], buttons)
+            show_dialog(ui.ctx(), "quit_dialog", title, &[], buttons, "")
         } else {
             DialogAnswer::Open
         };
@@ -1288,7 +1328,7 @@ impl ShellApp {
                 let title = strings.format(Text::CloseTitle, &[("title", name.as_str())]);
                 let buttons = [Text::CloseSave, Text::CloseDiscard, Text::PromptCancel];
                 let buttons = buttons.map(|text| strings.text(text));
-                show_dialog(ui.ctx(), "close_dialog", &title, &[], buttons)
+                show_dialog(ui.ctx(), "close_dialog", &title, &[], buttons, "")
             }
             None => DialogAnswer::Open,
         };
@@ -1507,6 +1547,12 @@ impl ShellApp {
     pub(crate) fn command_name(&self, command: &CommandId) -> String {
         let registry = self.session.registry();
         labels::command_name(&self.strings, registry, &self.toggles, command)
+    }
+
+    /// The tooltip of the command `def` as menus show it, empty for none.
+    pub(crate) fn command_tip(&self, def: &CommandDef) -> String {
+        let registry = self.session.registry();
+        labels::command_tip(&self.strings, registry, &self.toggles, def).to_owned()
     }
 
     /// The name of the tool `tool`, or the id's text for a tool no mod registered.
@@ -1844,10 +1890,11 @@ impl ShellApp {
     /// non-text widget does not stop a shortcut, except that a plain Space goes to a widget that
     /// has the keyboard focus and starts nothing, and a plain arrow key starts nothing while a
     /// pop-up menu is open.
-    /// While a tool runs, Escape cancels it, unless a drag that Escape cancels is running (a number
-    /// field, a ruler strip or the 3D view's drag), which then keeps the press; and Enter confirms
-    /// it when its prompt takes a confirmation, and Backspace sends the take-back input when its prompt takes one, even
-    /// when a non-text widget has the focus; that widget then does not see the press. Every
+    /// While a tool runs, Escape acts on it (`escape_tool`), unless a drag that Escape cancels is
+    /// running (a number field, a ruler strip or the 3D view's drag), which then keeps the press;
+    /// and Enter confirms it when its prompt takes a confirmation, and Backspace sends the
+    /// take-back input when its prompt takes one, even when a non-text widget has the focus; that
+    /// widget then does not see the press. Every
     /// other press is looked up in the keymap, with the panel the pointer is over, or the focused
     /// panel when the pointer is over no pane, so a shortcut limited to a panel starts only there.
     /// A press that starts something is removed from
@@ -1888,25 +1935,14 @@ impl ShellApp {
                     continue;
                 }
             }
-            if self.session.active_tool().is_some() {
+            if let Some(active) = self.session.active_tool().cloned() {
                 let accepts = |pick: &PickKind| {
                     let prompt = self.session.tool_prompt();
                     prompt.is_some_and(|prompt| prompt.accepts.contains(pick))
                 };
                 let (confirm, back) = (accepts(&PickKind::Confirm), accepts(&PickKind::Back));
                 if chord == plain(Key::Escape) {
-                    if !self.escape_claimed {
-                        let registry = self.session.registry();
-                        let active = self.session.active_tool();
-                        let steps_back = back
-                            && active
-                                .and_then(|tool| registry.tool(tool))
-                                .is_some_and(|def| def.escape_steps_back);
-                        self.apply(if steps_back {
-                            PanelEffect::ToolInput(ToolInput::Back)
-                        } else {
-                            PanelEffect::CancelTool
-                        });
+                    if !self.escape_claimed && self.escape_tool(&active, back) {
                         used.push(index);
                     }
                     continue;
@@ -2014,15 +2050,116 @@ impl ShellApp {
 
     /// Starts `tool` with `options` in the session and makes it the face of its tool slot. Every
     /// way of starting a tool goes through here.
+    ///
+    /// Pasting is no switch to another tool: a tool whose command reads the system clipboard
+    /// keeps the grid tool it replaces, which is on again once the paste ends.
     pub(crate) fn launch_tool(
         &mut self,
         tool: &ToolId,
         options: &ParamValues,
     ) -> Result<(), ToolError> {
+        let before = self.session.active_tool().cloned();
         self.session.start_tool(tool, options)?;
+        // A paste started over itself keeps what the first start of it kept.
+        if before.as_ref() != Some(tool) {
+            let registry = self.session.registry();
+            let command = registry
+                .tool(tool)
+                .and_then(|def| registry.command(&def.command));
+            let pastes = command.is_some_and(|command| command.reads_system_clipboard);
+            self.resume = before.filter(|before| pastes && self.ui_registry.is_grid_tool(before));
+        }
         self.slots
             .ran(&Action::Tool(tool.clone()), &self.ui_registry);
         Ok(())
+    }
+
+    /// Gives the running tool `input` and reports a failure in the status bar. A tool of a panel's
+    /// grid that finishes, whether or not its command succeeds, starts again, and a paste that
+    /// finishes gives back the tool it replaced.
+    fn tool_input(&mut self, input: ToolInput) {
+        let Some(running) = self.session.active_tool().cloned() else {
+            return;
+        };
+        let result = self.session.tool_input(input);
+        let finished = matches!(
+            result,
+            Ok(ToolProgress::Finished) | Err(ToolError::Command(_))
+        );
+        if let Err(error) = result {
+            self.report_tool_failure(&self.tool_name(&running), &error);
+        }
+        if !finished {
+            return;
+        }
+        if self.ui_registry.is_grid_tool(&running) {
+            self.restart_tool(&running);
+        } else {
+            self.resume_tool();
+        }
+    }
+
+    /// Starts again the tool that the paste that just ended replaced, if it replaced one.
+    fn resume_tool(&mut self) {
+        if let Some(tool) = self.resume.take() {
+            self.restart_tool(&tool);
+        }
+    }
+
+    /// Whether the running tool holds something that Escape and the Cancel button drop. For a
+    /// tool of a panel's grid that is a begun action, which shows as a prompt that differs from
+    /// the one a fresh start shows. Any other tool is itself what is dropped. False while no tool
+    /// runs.
+    fn action_begun(&self) -> bool {
+        let Some(tool) = self.session.active_tool() else {
+            return false;
+        };
+        if !self.ui_registry.is_grid_tool(tool) {
+            return true;
+        }
+        self.session.registry().tool(tool).is_some_and(|def| {
+            let options = def.options.resolve(&self.tool_bar.options_for(def));
+            options.is_ok_and(|options| {
+                Some((def.create)(&options).prompt()) != self.session.tool_prompt()
+            })
+        })
+    }
+
+    /// Starts `tool` at its first prompt with the options the user last gave it, and reports a
+    /// failure in the status bar.
+    fn restart_tool(&mut self, tool: &ToolId) {
+        let Some(def) = self.session.registry().tool(tool) else {
+            return;
+        };
+        let options = self.tool_bar.options_for(def);
+        self.tool_bar.clear_pending();
+        if let Err(error) = self.launch_tool(tool, &options) {
+            self.report_tool_failure(&self.tool_name(tool), &error);
+        }
+    }
+
+    /// Does what Escape asks of the running tool `tool`, whose prompt takes a step back when
+    /// `back` holds, and returns whether the key is used up. A tool of a panel's grid stays on: it
+    /// drops what was begun, and with nothing begun the key is left for the views. Any other tool
+    /// ends, and a paste that ends this way gives back the tool it replaced.
+    fn escape_tool(&mut self, tool: &ToolId, back: bool) -> bool {
+        let def = self.session.registry().tool(tool);
+        if back && def.is_some_and(|def| def.escape_steps_back) {
+            self.apply(PanelEffect::ToolInput(ToolInput::Back));
+            return true;
+        }
+        // A press the canvas holds for the tool is part of the action that Escape drops.
+        self.canvas.post(CanvasRequest::DropToolGesture);
+        if !self.ui_registry.is_grid_tool(tool) {
+            self.apply(PanelEffect::CancelTool);
+            self.resume_tool();
+            return true;
+        }
+        let begun = self.action_begun();
+        if begun {
+            self.restart_tool(tool);
+        }
+        begun
     }
 
     /// Does one thing a panel view asked for. A failure is reported in the status bar.
@@ -2040,15 +2177,23 @@ impl ShellApp {
                     self.session.set_selection(active, selection);
                 }
             }
-            PanelEffect::ToolInput(input) => {
-                let running = self.session.active_tool().cloned();
-                if let Err(error) = self.session.tool_input(input) {
-                    let name = running.map(|tool| self.tool_name(&tool));
-                    self.report_tool_failure(&name.unwrap_or_default(), &error);
+            PanelEffect::ToolInput(input) => self.tool_input(input),
+            PanelEffect::DoubleClick => {
+                let prompt = self.session.tool_prompt();
+                if prompt.is_some_and(|prompt| prompt.accepts.contains(&PickKind::Confirm)) {
+                    self.tool_input(ToolInput::Confirm);
                 }
             }
             PanelEffect::CancelTool => {
                 self.session.cancel_tool();
+            }
+            PanelEffect::EscapeTool => {
+                if let Some(tool) = self.session.active_tool().cloned() {
+                    let prompt = self.session.tool_prompt();
+                    let back =
+                        prompt.is_some_and(|prompt| prompt.accepts.contains(&PickKind::Back));
+                    self.escape_tool(&tool, back);
+                }
             }
             PanelEffect::CancelGesture(gesture) => {
                 self.session.cancel_gesture(gesture);
@@ -2112,6 +2257,8 @@ impl ShellApp {
             Ok(false) => {
                 let unusable = self.dock.unusable_message();
                 self.status = unusable.map(str::to_owned);
+                let tip = self.dock.load_tip().to_owned();
+                self.status_detail = self.status.clone().map(|line| (line, tip));
             }
             Ok(true) => {
                 let saved = self
@@ -2212,21 +2359,28 @@ impl ShellApp {
         }
     }
 
-    /// The status text that names the settings file at `path` as unusable, with the reason
-    /// `detail`.
-    fn unusable_text(strings: &Strings, path: &Path, detail: &str) -> String {
+    /// The status text that names the settings file at `path` as unusable.
+    fn unusable_text(strings: &Strings, path: &Path) -> String {
         let file = path.display().to_string();
-        let args = [("file", file.as_str()), ("detail", detail)];
-        strings.format(Text::StatusSettingsUnusable, &args)
+        strings.format(Text::StatusSettingsUnusable, &[("file", &file)])
     }
 
     /// Adds `message` after the status the shell already shows, so an earlier message stays
-    /// visible.
-    fn append_status(&mut self, message: String) {
-        self.status = Some(match self.status.take() {
+    /// visible, and `tip`, when there is one, to the tooltip of the line.
+    fn append_status(&mut self, message: String, tip: Option<String>) {
+        let earlier = self.status_detail.take();
+        let earlier = earlier.filter(|(of, _)| self.status.as_ref() == Some(of));
+        let earlier = earlier.map(|(_, detail)| detail);
+        let line = match self.status.take() {
             Some(shown) => shown + " " + &message,
             None => message,
-        });
+        };
+        let tips = earlier
+            .into_iter()
+            .chain(tip)
+            .reduce(|all, next| all + "\n" + &next);
+        self.status_detail = tips.map(|tips| (line.clone(), tips));
+        self.status = Some(line);
     }
 
     /// Opens the documents of the last session in order, except those a recovered document
@@ -2238,8 +2392,8 @@ impl ShellApp {
             SettingsLoad::Loaded(saved) => saved,
             SettingsLoad::Missing => SessionList::default(),
             SettingsLoad::Unusable { message } => {
-                let text = Self::unusable_text(&self.strings, self.session_file.path(), &message);
-                self.append_status(text);
+                let text = Self::unusable_text(&self.strings, self.session_file.path());
+                self.append_status(text, Some(message));
                 SessionList::default()
             }
         };
@@ -2255,7 +2409,7 @@ impl ShellApp {
                 let shown = path.display().to_string();
                 let args = [("path", shown.as_str())];
                 let text = self.strings.format(Text::StatusReopenFailed, &args);
-                self.append_status(text);
+                self.append_status(text, None);
             }
         }
         let active = saved.active.and_then(|at| saved.documents.get(at));
@@ -2485,7 +2639,7 @@ impl ShellApp {
                 &self.slots,
                 self.ui_registry.details_by_kind(),
             ),
-            false,
+            (false, self.action_begun()),
         );
         let entries = palette::entries(env, &self.dock.names(), self.recent.paths());
         let shown = palette.shown(&entries);
@@ -2533,7 +2687,7 @@ impl ShellApp {
                 &self.slots,
                 self.ui_registry.details_by_kind(),
             ),
-            false,
+            (false, self.action_begun()),
         );
         let layouts = self.dock.names();
         let visible = self.dock.visible_panels();
@@ -2565,7 +2719,7 @@ impl ShellApp {
                 &self.slots,
                 self.ui_registry.details_by_kind(),
             ),
-            false,
+            (false, self.action_begun()),
         );
         let layouts = self.dock.names();
         let visible = self.dock.visible_panels();
@@ -2679,8 +2833,8 @@ struct ShellWindow {
 impl ShellWindow {
     /// Starts a frame: waits until the frame rate cap allows it, then marks it for the scope
     /// timers. The wait comes before the mark, so a profile counts it as time between frames.
-    fn start_frame(&mut self) {
-        let interval = frame_interval(self.app.preferences().frame_rate_cap);
+    fn start_frame(&mut self, ctx: &egui::Context) {
+        let interval = frame_interval(self.app.frame_rate_cap(ctx));
         let wait = self.pacer.wait(Instant::now(), interval);
         if !wait.is_zero() {
             std::thread::sleep(wait);
@@ -2707,7 +2861,7 @@ impl eframe::App for ShellWindow {
         let frame = ui.ctx().cumulative_frame_nr();
         if self.started_frame != Some(frame) {
             self.started_frame = Some(frame);
-            self.start_frame();
+            self.start_frame(ui.ctx());
         }
         self.app.frame(ui);
         if self.app.should_close() {

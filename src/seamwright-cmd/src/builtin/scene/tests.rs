@@ -38,6 +38,7 @@ impl Mod for ApplyMod {
         let view = ParamDef {
             name: pn("view"),
             label: "View".to_owned(),
+            tip: String::new(),
             ty: ParamType::Ref {
                 kinds: Vec::new(),
                 optional: false,

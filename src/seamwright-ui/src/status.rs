@@ -7,7 +7,7 @@ use std::path::Path;
 
 use seamwright_cmd::Session;
 
-use crate::{Strings, Text};
+use crate::{Strings, Text, labels};
 
 /// The title of a document saved in `path`: the file's name, or the untitled text for a document
 /// with no file.
@@ -46,12 +46,16 @@ pub(crate) fn document_text(strings: &Strings, session: &Session) -> Option<Stri
     Some(strings.format(Text::StatusDocumentIndex, &args))
 }
 
+/// A line of the status bar and the text of its tooltip, if it has one.
+type Line<'a> = (&'a str, Option<&'a str>);
+
 /// Draws the status bar into `ui`: the running tool's prompt, then `message`, or the ready text
 /// when there is neither, and the text of the active document at the right edge. A message comes
 /// with the text of its tooltip, if it has one.
 ///
 /// `canvas` is the text about the canvas, shown left of the document text when there is one,
-/// `view3d` is the text that says why the 3D view shows no handles, shown left of that,
+/// `view3d` is the text that says why the 3D view shows no handles, with its tooltip if it has
+/// one, shown left of that,
 /// `remote` is the remote-control text, shown left of that, and `solver` names the cloth solver
 /// in use, shown left of that. `tool_prompt` draws the prompt into
 /// the bar and returns whether a tool runs.
@@ -59,8 +63,8 @@ pub(crate) fn show(
     ui: &mut egui::Ui,
     strings: &Strings,
     session: &Session,
-    message: Option<(&str, Option<&str>)>,
-    (canvas, view3d, remote, solver): (Option<&str>, Option<&str>, Option<&str>, Option<&str>),
+    message: Option<Line<'_>>,
+    (canvas, view3d, remote, solver): (Option<&str>, Option<Line<'_>>, Option<&str>, Option<&str>),
     tool_prompt: impl FnOnce(&mut egui::Ui) -> bool,
 ) {
     ui.horizontal(|ui| {
@@ -85,8 +89,8 @@ pub(crate) fn show(
             if let Some(canvas) = canvas {
                 ui.label(canvas);
             }
-            if let Some(view3d) = view3d {
-                let label = ui.label(view3d);
+            if let Some((view3d, tip)) = view3d {
+                let label = labels::tipped(ui.label(view3d), tip.unwrap_or_default());
                 crate::control::mark_status(&label);
             }
             if let Some(remote) = remote {

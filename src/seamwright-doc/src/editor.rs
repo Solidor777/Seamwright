@@ -75,7 +75,7 @@ pub enum EditError {
 /// # catalog.add_section(SectionSchema::new(Namespace::new("geo").unwrap(), 1)).unwrap();
 /// # let (note, width) = (KindId::parse("geo.note").unwrap(), ParamName::new("width").unwrap());
 /// # let ty = ParamType::Number { unit: Unit::Millimetre, min: 0.0, max: 1000.0 };
-/// # let def = ParamDef { name: width.clone(), label: "Width".into(), ty, default: Some(Value::mm(10.0)) };
+/// # let def = ParamDef { name: width.clone(), label: "Width".into(), tip: String::new(), ty, default: Some(Value::mm(10.0)) };
 /// # catalog.add_kind(KindSchema { id: note.clone(), label: "Note".into(), params: ParamSchema::new(vec![def]).unwrap() }).unwrap();
 /// # let (catalog, label) = (Arc::new(catalog), Message::parse("geo.add_note").unwrap());
 /// let mut editor = Editor::new(catalog);
@@ -209,7 +209,7 @@ impl Editor {
     /// # catalog.add_section(SectionSchema::new(Namespace::new("geo").unwrap(), 1)).unwrap();
     /// # let (note, width) = (KindId::parse("geo.note").unwrap(), ParamName::new("width").unwrap());
     /// # let ty = ParamType::Number { unit: Unit::Millimetre, min: 0.0, max: 1000.0 };
-    /// # let def = ParamDef { name: width.clone(), label: "Width".into(), ty, default: Some(Value::mm(10.0)) };
+    /// # let def = ParamDef { name: width.clone(), label: "Width".into(), tip: String::new(), ty, default: Some(Value::mm(10.0)) };
     /// # catalog.add_kind(KindSchema { id: note.clone(), label: "Note".into(), params: ParamSchema::new(vec![def]).unwrap() }).unwrap();
     /// # let (catalog, label) = (Arc::new(catalog), Message::parse("geo.add_note").unwrap());
     /// let mut editor = Editor::new(catalog);
@@ -525,7 +525,7 @@ impl Transaction<'_> {
     /// # catalog.add_section(SectionSchema::new(Namespace::new("geo").unwrap(), 1)).unwrap();
     /// # let (note, width) = (KindId::parse("geo.note").unwrap(), ParamName::new("width").unwrap());
     /// # let ty = ParamType::Number { unit: Unit::Millimetre, min: 0.0, max: 1000.0 };
-    /// # let def = ParamDef { name: width.clone(), label: "Width".into(), ty, default: Some(Value::mm(10.0)) };
+    /// # let def = ParamDef { name: width.clone(), label: "Width".into(), tip: String::new(), ty, default: Some(Value::mm(10.0)) };
     /// # catalog.add_kind(KindSchema { id: note.clone(), label: "Note".into(), params: ParamSchema::new(vec![def]).unwrap() }).unwrap();
     /// # let (catalog, label) = (Arc::new(catalog), Message::parse("geo.add_note").unwrap());
     /// let mut editor = Editor::new(catalog);
@@ -568,7 +568,7 @@ impl Transaction<'_> {
     /// # catalog.add_section(SectionSchema::new(Namespace::new("geo").unwrap(), 1)).unwrap();
     /// # let (note, width) = (KindId::parse("geo.note").unwrap(), ParamName::new("width").unwrap());
     /// # let ty = ParamType::Number { unit: Unit::Millimetre, min: 0.0, max: 1000.0 };
-    /// # let def = ParamDef { name: width.clone(), label: "Width".into(), ty, default: Some(Value::mm(10.0)) };
+    /// # let def = ParamDef { name: width.clone(), label: "Width".into(), tip: String::new(), ty, default: Some(Value::mm(10.0)) };
     /// # catalog.add_kind(KindSchema { id: note.clone(), label: "Note".into(), params: ParamSchema::new(vec![def]).unwrap() }).unwrap();
     /// # let (catalog, label) = (Arc::new(catalog), Message::parse("geo.add_note").unwrap());
     /// let mut editor = Editor::new(catalog);

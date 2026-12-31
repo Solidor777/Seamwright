@@ -8,6 +8,19 @@ use crate::prefs::FRAME_RATE_CAP_RANGE;
 #[cfg(test)]
 mod tests;
 
+/// The most frames a second a window without the focus draws.
+const UNFOCUSED_FRAME_RATE_CAP: u32 = 10;
+
+/// The cap in force in a frame: `preference`, or `UNFOCUSED_FRAME_RATE_CAP` when that is lower
+/// and `in_background`, which says that the window has no focus and no control call is in progress.
+pub(crate) fn cap_in_force(preference: u32, in_background: bool) -> u32 {
+    if in_background {
+        preference.min(UNFOCUSED_FRAME_RATE_CAP)
+    } else {
+        preference
+    }
+}
+
 /// The time from the start of one frame to the start of the next at `cap` frames per second.
 /// A cap outside `FRAME_RATE_CAP_RANGE` counts as the nearest end of the range.
 pub(crate) fn frame_interval(cap: u32) -> Duration {

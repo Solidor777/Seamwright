@@ -34,6 +34,7 @@ fn focus_outlines(dark: bool, focused: bool) -> usize {
         enabled: true,
         check: Some((CheckKind::Choice, true)),
         reason: None,
+        tip: "",
         gutter: false,
         icon: None,
     };

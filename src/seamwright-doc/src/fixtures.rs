@@ -45,6 +45,7 @@ fn def(name: &str, ty: ParamType, default: Value) -> ParamDef {
     ParamDef {
         name: p(name),
         label: name.to_owned(),
+        tip: String::new(),
         ty,
         default: Some(default),
     }
@@ -55,6 +56,7 @@ fn option(id: &str) -> ChoiceOption {
     ChoiceOption {
         id: id.to_owned(),
         label: id.to_owned(),
+        tip: String::new(),
     }
 }
 
@@ -390,5 +392,6 @@ pub(crate) fn square_cloth(piece: ObjectId, min: DVec2, side: f64) -> ClothView 
         boundary: vertices.len(),
         vertices,
         positions,
+        start: None,
     }
 }

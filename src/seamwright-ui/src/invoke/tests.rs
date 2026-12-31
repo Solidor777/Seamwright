@@ -392,17 +392,20 @@ impl Mod for AskMod {
         let option = |id: &str, label: &str| ChoiceOption {
             id: id.into(),
             label: label.into(),
+            tip: String::new(),
         };
         let params = ParamSchema::new(vec![
             ParamDef {
                 name: ParamName::new("pinned").unwrap(),
                 label: "Pinned".into(),
+                tip: String::new(),
                 ty: ParamType::Bool,
                 default: Some(Value::Bool(false)),
             },
             ParamDef {
                 name: ParamName::new("style").unwrap(),
                 label: "Style".into(),
+                tip: String::new(),
                 ty: ParamType::Choice {
                     options: vec![
                         option("plain", "Plain"),
@@ -485,6 +488,7 @@ impl Mod for ShowMod {
         let params = ParamSchema::new(vec![ParamDef {
             name: ParamName::new("label").unwrap(),
             label: "Label".into(),
+            tip: String::new(),
             ty: ParamType::Text {
                 multiline: false,
                 max_chars: 64,

@@ -34,6 +34,7 @@ impl Mod for Commands {
         registrar.panel(PanelDef {
             id: PanelId::parse("slot.grid").unwrap(),
             label: "Grid".into(),
+            tip: String::new(),
             default_dock: DockSide::Left,
             build: Arc::new(|_session| PanelContent { items: Vec::new() }),
         })?;

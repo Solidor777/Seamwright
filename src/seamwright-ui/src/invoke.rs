@@ -24,7 +24,7 @@ use crate::panel_context::PanelEffect;
 use crate::property_heading::{property_heading, rows_by_property};
 use crate::unit_overrides::{UnitOverrides, holds_length, prompt_scope};
 use crate::{
-    DisplayUnits, EditorEnv, FieldValue, ParamChange, ParamEdit, SchemaOwner, Strings, Text,
+    DisplayUnits, EditorEnv, FieldValue, ParamChange, ParamEdit, SchemaOwner, Strings, Text, labels,
 };
 
 #[cfg(test)]
@@ -631,7 +631,8 @@ impl ParamPrompt {
                         ui.checkbox(&mut self.keep_ratio[link], keep);
                     }
                     let name = env.strings.param_label(editor.owner, param);
-                    let label = ui.label(&name);
+                    let tip = env.strings.param_tip(editor.owner, param);
+                    let label = labels::tipped(ui.label(&name), tip);
                     let (change, response) = ui
                         .horizontal(|ui| {
                             let value = &self.values[index];

@@ -140,6 +140,7 @@ pub(super) fn def(name: &str, label: &str, ty: ParamType, default: Option<Value>
     ParamDef {
         name: pn(name),
         label: label.to_owned(),
+        tip: String::new(),
         ty,
         default,
     }
@@ -918,6 +919,7 @@ pub(super) fn option(id: &str) -> ChoiceOption {
     ChoiceOption {
         id: id.to_owned(),
         label,
+        tip: String::new(),
     }
 }
 
@@ -1066,7 +1068,10 @@ fn register_freeform(registrar: &mut Registrar<'_>) -> Result<(), RegistryError>
                     20.0,
                 ),
                 size_def(WIDTH, "Width"),
-                size_def(PITCH, "Spacing between turns"),
+                ParamDef {
+                    tip: "Distance from one turn of the spiral to the next.".to_owned(),
+                    ..size_def(PITCH, "Turn spacing")
+                },
                 size_def(LENGTH, "Length"),
                 edge,
                 side,

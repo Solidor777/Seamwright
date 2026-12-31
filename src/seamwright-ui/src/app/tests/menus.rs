@@ -428,20 +428,18 @@ type ToggleEntry = (
 
 /// Every canvas toggle entry with the menus that hold it and the setting its mark follows.
 const TOGGLE_ENTRIES: [ToggleEntry; 13] = [
-    ("Pan at Edges While Dragging", &["View"], |s| s.autopan),
+    ("Edge Panning", &["View"], |s| s.autopan),
     ("Show Grid", &["View", "Show"], |s| s.show_grid),
-    ("Grid Follows Zoom", &["View", "Show"], |s| s.grid_auto),
+    ("Adaptive Grid", &["View", "Show"], |s| s.grid_auto),
     ("Show Rulers", &["View", "Show"], |s| s.show_rulers),
     ("Show Guides", &["View", "Show"], |s| s.show_guides),
     ("Show Piece Names", &["View", "Show"], |s| s.show_names),
     ("Show Segment Lengths", &["View", "Show"], |s| {
         s.show_lengths
     }),
-    (
-        "Show Original Outline While Editing",
-        &["View", "Show"],
-        |s| s.show_reference_outline,
-    ),
+    ("Original Outline", &["View", "Show"], |s| {
+        s.show_reference_outline
+    }),
     ("Snap to Pattern", &["View", "Snapping"], |s| {
         s.snap_geometry
     }),
@@ -581,10 +579,10 @@ fn a_running_mod_tool_takes_the_radio_mark_in_its_submenu() {
 fn the_walk_toggle_marks_follow_the_walk_choices() {
     let mut shell = Shell::start();
     open(&mut shell, &["Tools", "Walk"]);
-    assert_eq!(shell.is_checked("Reverse Walk Direction"), Some(false));
-    shell.click("Reverse Walk Direction");
+    assert_eq!(shell.is_checked("Reverse Walk"), Some(false));
+    shell.click("Reverse Walk");
     open(&mut shell, &["Tools", "Walk"]);
-    assert_eq!(shell.is_checked("Reverse Walk Direction"), Some(true));
+    assert_eq!(shell.is_checked("Reverse Walk"), Some(true));
 }
 
 /// A panel entry reads as the panel's name and follows hide and show.

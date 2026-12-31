@@ -50,6 +50,42 @@ pub(crate) fn command_name(
     }
 }
 
+/// The tooltip of the command `def`: that of the panel it shows or hides when `toggles` pairs it
+/// with one, else its own. Empty for none.
+pub(crate) fn command_tip<'a>(
+    strings: &'a Strings,
+    registry: &'a Registry,
+    toggles: &BTreeMap<CommandId, PanelId>,
+    def: &'a CommandDef,
+) -> &'a str {
+    match toggles.get(&def.id) {
+        Some(panel) => registry
+            .panel(panel)
+            .map_or("", |panel| strings.panel_tip(panel)),
+        None => strings.command_tip(def),
+    }
+}
+
+/// Why the command `command` is off, translated, or `None` while it is on or gives no reason.
+pub(crate) fn disabled_reason(
+    strings: &Strings,
+    session: &Session,
+    units: &DisplayUnits,
+    command: &CommandId,
+) -> Option<String> {
+    let message = session.disabled_reason(command)?;
+    Some(strings.message(session.registry(), &message, units))
+}
+
+/// Shows `tip` while the pointer rests on `response`, whether the control is enabled or not.
+/// An empty tip shows nothing.
+pub(crate) fn tipped(response: egui::Response, tip: &str) -> egui::Response {
+    if tip.is_empty() {
+        return response;
+    }
+    response.on_hover_text(tip).on_disabled_hover_text(tip)
+}
+
 /// The name of the tool `tool`, or the id's text for a tool no mod registered.
 pub(crate) fn tool_name(strings: &Strings, registry: &Registry, tool: &ToolId) -> String {
     match registry.tool(tool) {

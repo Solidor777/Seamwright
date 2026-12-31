@@ -11,7 +11,7 @@ mod tests;
 const ESCAPE_CLAIM: &str = "seamwright_escape_claim";
 
 /// Says, for this frame, that a drag of a widget that cancels on Escape is running, so the shell
-/// leaves the next Escape press for that drag instead of ending the running tool with it. A
+/// leaves the next Escape press for that drag instead of giving it to the running tool. A
 /// widget calls this in every frame of its drag.
 pub(crate) fn claim_escape(ctx: &egui::Context) {
     ctx.data_mut(|data| data.insert_temp(egui::Id::unique(ESCAPE_CLAIM), true));

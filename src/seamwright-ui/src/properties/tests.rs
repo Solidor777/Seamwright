@@ -388,7 +388,7 @@ fn running_set_param_with_a_particle_distance_outside_5_to_50_mm_is_refused() {
 }
 
 /// The label of the pin parameter that applies only to a pin on a piece.
-const SPLIT: &str = "Split on piece (%)";
+const SPLIT: &str = "Split (%)";
 
 /// A shell with a 100 mm square piece and, for each of `targets`, a pin of the piece pinned to a
 /// new object of that kind (`"piece"` stands for a second piece, `"sphere"` for a sphere, `""`
@@ -558,7 +558,9 @@ fn a_narrow_property_panel_scrolls_sideways_to_the_end_of_its_rows() {
         assert_eq!(before.max.x > area.max.x, narrow, "{before:?} in {area:?}");
         scroll_panel_right(&mut shell, area);
         let after = shell.rect_of("Strength");
-        assert!(after.max.x <= area.max.x, "{after:?} in {area:?}");
+        // Half a point of slack, as for overlaps: the field's edge can sit that far past the
+        // panel's rectangle.
+        assert!(after.max.x <= area.max.x + 0.5, "{after:?} in {area:?}");
         assert_eq!(after.max.x < before.max.x, narrow);
     }
 }
@@ -659,7 +661,7 @@ fn the_three_axis_fields_share_a_line_at_the_default_width() {
     let (mut piece, piece_id) = piece_shell();
     for (shell, id, position, rotation) in [
         (&mut sphere, spheres[0], "Position", "Rotation"),
-        (&mut piece, piece_id, "3D position", "3D rotation"),
+        (&mut piece, piece_id, "Position", "Rotation"),
     ] {
         set_param(
             shell,

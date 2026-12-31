@@ -6,17 +6,12 @@
 
 - Design source: `docs/design/ARCHITECTURE.md`.
 - Feature source: `docs/research/commercial-capabilities/manual-inventory.md`. Each milestone names the inventory areas it covers.
-- Order of work: 3.6 (the sewn tube follows a 2D edit), then Milestone 9, then 3.7 onwards.
+- Order of work: Milestone 9, then 3.7 onwards.
 - Every milestone ends with a runnable program, passing gates on all three operating systems, and an entry appended to the work log.
 
 ## Milestone 3: First drape
 
 - Build in parts; design and plan each part when the part before it ends.
-
-### 3.6 Skirt on a cone
-
-- Keep the 3D mesh in step with 2D edits, carrying the draped shape onto the rebuilt mesh.
-- Exit: a tube skirt of two rectangles sewn at the sides, draped on a cone, follows a 2D edit.
 
 ### 3.7 Mesh import
 
@@ -25,6 +20,8 @@
 ### 3.8 Arrangement points
 
 - Add bounding volumes and arrangement points on primitives and imported meshes, and placement of pieces from them.
+- Draw each arrangement point as a circle in the 3D view, split into two halves: the blue half bends the piece around the bounding volume like a cylinder, as for a sleeve on an arm; the red half aligns the piece to the same place and keeps it flat.
+- Make Reset Cloth return a piece placed from a point to that placement, with its bend.
 
 - Inventory areas: simulation (core entries), sewing (core entries), arrangement (core entries), display (3D entries).
 
@@ -51,6 +48,7 @@
 - Add shapes and avatars that move during a run, with swept contact against the cloth.
 - Add vertex-cache import and export.
 - Add arrangement points and bounding volumes sized to the parametric avatar.
+- Add an editor for an avatar's bounding volumes and arrangement points: add, delete, reset, save and open; joints, size and shape of a volume; position, offset and wrap direction of a point.
 - Exit: a dressed parametric avatar plays a walk cycle and exports the garment animation.
 - Inventory areas: avatar, animation.
 

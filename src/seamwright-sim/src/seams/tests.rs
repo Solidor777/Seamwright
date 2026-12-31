@@ -120,6 +120,7 @@ fn a_seam_does_not_change_the_mesh_of_a_stored_drape() {
             triangles: flat.mesh.triangles.clone(),
             boundary: flat.mesh.boundary,
             positions: flat.positions.clone(),
+            start: None,
         };
         insert_sim(&mut session, KIND_CLOTH, &drape.values());
     }

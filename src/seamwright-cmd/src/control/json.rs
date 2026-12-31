@@ -754,12 +754,20 @@ fn sample_value(ty: &ParamType) -> Option<Value> {
     })
 }
 
+/// Adds `tip` to `out` under `tip`, unless it is empty.
+fn insert_tip(out: &mut Map<String, Json>, tip: &str) {
+    if !tip.is_empty() {
+        out.insert("tip".into(), json!(tip));
+    }
+}
+
 /// A parameter as JSON: its name, type tag, unit symbol (left out for a plain number), range,
-/// default, choices and the `write` form a value of it is written in.
+/// default, choices, its tooltip when it has one and the `write` form a value of it is written in.
 fn param_json(def: &ParamDef) -> Json {
     let mut out = Map::new();
     out.insert("name".into(), json!(def.name.as_str()));
     out.insert("type".into(), json!(type_tag(&def.ty)));
+    insert_tip(&mut out, &def.tip);
     match &def.ty {
         ParamType::Int { min, max } => {
             out.insert("min".into(), json!(min));
@@ -778,7 +786,13 @@ fn param_json(def: &ParamDef) -> Json {
         ParamType::Choice { options } => {
             let choices: Vec<Json> = options
                 .iter()
-                .map(|option| json!({ "id": option.id, "label": option.label }))
+                .map(|option| {
+                    let mut choice = Map::new();
+                    choice.insert("id".into(), json!(option.id));
+                    choice.insert("label".into(), json!(option.label));
+                    insert_tip(&mut choice, &option.tip);
+                    Json::Object(choice)
+                })
                 .collect();
             out.insert("choices".into(), Json::Array(choices));
         }
@@ -845,24 +859,32 @@ fn project_json(project: &ProjectInfo) -> Json {
 
 /// A command as JSON.
 fn command_json(command: &CommandInfo) -> Json {
-    json!({
+    let mut out = json!({
         "id": command.id,
         "label": command.label,
         "params": params_json(&command.params),
         "shortcut": command.shortcut,
         "can_run": command.can_run,
         "reason": command.reason,
-    })
+    });
+    if let Json::Object(out) = &mut out {
+        insert_tip(out, &command.tip);
+    }
+    out
 }
 
 /// A tool mode as JSON.
 fn tool_json(tool: &ToolInfo) -> Json {
-    json!({
+    let mut out = json!({
         "id": tool.id,
         "label": tool.label,
         "options": params_json(&tool.options),
         "on": tool.on,
-    })
+    });
+    if let Json::Object(out) = &mut out {
+        insert_tip(out, &tool.tip);
+    }
+    out
 }
 
 /// A control as JSON.

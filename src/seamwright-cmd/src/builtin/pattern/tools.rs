@@ -301,6 +301,17 @@ impl PolygonTool {
                 .is_some_and(|first| first.at.distance(pointer.press) <= pointer.tolerance)
     }
 
+    /// Whether the gesture `pointer` is a click on the last vertex placed, with no length typed:
+    /// it places nothing, so a double-click there leaves one vertex.
+    fn repeats_last(&self, pointer: &PointerInput) -> bool {
+        self.length.is_none()
+            && is_click(pointer)
+            && self
+                .vertices
+                .last()
+                .is_some_and(|last| last.at.distance(pointer.press) <= pointer.tolerance)
+    }
+
     /// The outline finishing with `vertices` creates. A closed tool with at least
     /// `MIN_VERTICES` vertices gives the closed outline of the command, mirror and curve
     /// vertices at the ends included. With fewer, or for an open line, finishing creates no
@@ -424,6 +435,9 @@ impl Tool for PolygonTool {
                 }
                 if self.closes(&pointer) {
                     return Ok(self.finish());
+                }
+                if self.repeats_last(&pointer) {
+                    return Ok(ToolStep::Continue);
                 }
                 let placed = self.placed(&pointer)?;
                 self.length = None;
@@ -904,11 +918,11 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         (PROMPT_POLYGON_FIRST, "Click to place the first point."),
         (
             PROMPT_POLYGON_NEXT,
-            "Click to add a corner, drag for a curve handle, Alt+click for a curve point. Click the first point or press Enter to close.",
+            "Click: corner. Drag: curve. Alt+click: curve point. Double click: close. Enter: close.",
         ),
         (
             PROMPT_SHAPE_FIRST,
-            "Drag a shape, or click its first corner. Shift keeps it square or round. Alt draws from the centre.",
+            "Drag, or click a corner. Shift: square. Alt: from centre.",
         ),
         (PROMPT_SHAPE_SECOND, "Click the opposite corner."),
         (PROMPT_FREEHAND, "Drag to draw the outline."),
@@ -916,10 +930,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
         (PROMPT_PICK_SOURCE, "Pick a point or a segment."),
         (PROMPT_PICK_CORNER, "Pick a corner to round."),
         (PROMPT_ROUND_LENGTH, "Click or type the rounding length."),
-        (
-            PROMPT_PICK_END,
-            "Pick the edge to end at, or press Enter to stop at the length or outline.",
-        ),
+        (PROMPT_PICK_END, "Pick the end edge, or press Enter."),
     ];
     for (key, english) in prompts {
         let qualified = QualifiedName::parse(key).expect("the prompt keys are qualified names");

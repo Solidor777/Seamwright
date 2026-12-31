@@ -85,9 +85,10 @@ pub(crate) fn newtons(pull_n: f64) -> Value {
     }
 }
 
-/// Puts the cloth of the selected pieces, or of every piece when none is selected, back to flat
-/// at its placement: their stored cloth is removed, so each piece is meshed afresh and takes the
-/// finer edge a seam asks for. Pins stay where they are. A pin whose held or target piece is one of these has its pull set to
+/// Puts the cloth of the selected pieces, or of every piece when none is selected, back to flat:
+/// their stored cloth is removed, so each piece is meshed afresh and takes the finer edge a seam
+/// asks for. A piece whose stored cloth holds a start takes it as its placement, locked or not;
+/// any other piece keeps its placement. Pins stay where they are. A pin whose held or target piece is one of these has its pull set to
 /// 0 N, so a pin that was held back does not pull at full strength at once. Each seam with a side
 /// on one of these pieces is then not sewn and holds no pulls.
 fn reset(context: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), CommandError> {
@@ -123,7 +124,11 @@ fn reset(context: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), 
         }
         for piece in targets {
             clear_seam_runs(tx, &geometry, piece)?;
-            for (id, _) in cloths_of(tx.document(), piece) {
+            for (id, view) in cloths_of(tx.document(), piece) {
+                if let Some(start) = view.start {
+                    tx.set(piece, &pn("position"), Value::Point3(start.position))?;
+                    tx.set(piece, &pn("rotation"), Value::Rotation(start.rotation))?;
+                }
                 tx.remove(id)?;
             }
         }
@@ -192,6 +197,7 @@ fn add_pin_params() -> ParamSchema {
     let def = |name: &str, label: &str, ty: ParamType, default: Option<Value>| ParamDef {
         name: pn(name),
         label: label.to_owned(),
+        tip: String::new(),
         ty,
         default,
     };
@@ -243,6 +249,9 @@ pub(crate) fn register_document(registrar: &mut Registrar<'_>) -> Result<(), Reg
     ))?;
     registrar.command(
         CommandDef::new(command_id(CMD_RESET), "Reset Cloth", reset)
+            .with_tip(
+                "Flatten pieces and return them to where they were before their first simulation.",
+            )
             .with_enabled_because(has_piece, qn(MSG_NO_PIECE)),
     )?;
     registrar.command(

@@ -40,7 +40,7 @@ fn view_ids(shell: &Shell) -> Vec<ObjectId> {
     objects.map(|object| object.id()).collect()
 }
 
-/// The start group holds the camera, projection and display lists, and the end group the pivot and
+/// The start group holds the camera, projection and display lists and the Reset Cloth button, and the end group the pivot and
 /// axes lists the three snap toggles with their steps and the Focus button last.
 #[test]
 fn the_3d_bar_holds_its_items_in_order() {
@@ -49,6 +49,7 @@ fn the_3d_bar_holds_its_items_in_order() {
         "dropdown view3d.camera",
         "dropdown view3d.projection",
         "dropdown view3d.display",
+        "button sim.reset",
     ];
     assert_eq!(items(&shell, BarGroup::Start), start);
     let end = [
@@ -126,9 +127,9 @@ fn the_camera_list_leaves_out_the_views_when_there_are_none() {
 fn update_rename_and_delete_are_disabled_in_the_camera_list_with_no_applied_view() {
     let mut shell = shell_with_view();
     shell.run_command("scene.save_view");
-    let acting = ["Update to Current View", "Rename View…", "Delete View"];
+    let acting = ["Update View", "Rename View…", "Delete View"];
     shell.click("Camera");
-    assert!(shell.is_enabled("Save Current View"));
+    assert!(shell.is_enabled("Save View"));
     for label in acting {
         assert!(!shell.is_enabled(label), "{label}");
     }

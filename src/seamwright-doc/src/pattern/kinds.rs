@@ -232,6 +232,7 @@ fn def(name: &str, label: &str, ty: ParamType, default: Option<Value>) -> ParamD
     ParamDef {
         name: ParamName::new(name).expect("the pattern parameter names are valid"),
         label: label.to_owned(),
+        tip: String::new(),
         ty,
         default,
     }
@@ -257,6 +258,7 @@ fn option(id: &str) -> ChoiceOption {
     ChoiceOption {
         id: id.to_owned(),
         label,
+        tip: String::new(),
     }
 }
 
@@ -454,7 +456,7 @@ pub fn kind_schemas() -> Vec<KindSchema> {
                     ),
                     def(
                         "position",
-                        "3D position",
+                        "Position",
                         ParamType::Point3,
                         Some(Value::Point3(DVec3::new(
                             0.0,
@@ -464,7 +466,7 @@ pub fn kind_schemas() -> Vec<KindSchema> {
                     ),
                     def(
                         "rotation",
-                        "3D rotation",
+                        "Rotation",
                         ParamType::Rotation,
                         Some(Value::Rotation(DVec3::ZERO)),
                     ),

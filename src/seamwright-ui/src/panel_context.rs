@@ -44,6 +44,10 @@ pub(crate) enum PanelEffect {
     ToolInput(ToolInput),
     /// Cancel the running tool.
     CancelTool,
+    /// Do to the running tool what Escape does to it.
+    EscapeTool,
+    /// Confirm the running tool, when its prompt takes a confirmation.
+    DoubleClick,
     /// Cancel a gesture: restore the document as it was before the gesture's first run.
     CancelGesture(GestureId),
     /// Make this the view state of the active document. It is no document edit: no undo step and
@@ -88,6 +92,8 @@ pub(crate) struct PanelEnv<'a> {
     pub(crate) slots: &'a SlotState,
     /// What the properties show beside the values of an object, for each kind that has it.
     pub(crate) kind_details: &'a BTreeMap<KindId, KindDetails>,
+    /// Whether the running tool holds something that Escape drops; false while no tool runs.
+    pub(crate) action_begun: bool,
 }
 
 /// Draws the rows of a panel with `add` inside the scroll area that every panel of rows shares, so
@@ -156,15 +162,13 @@ pub(crate) fn slot_row(
         enabled: env.session.active().is_some(),
         check,
         reason: None,
+        tip: registry
+            .tool(tool)
+            .map_or("", |def| env.strings.tool_tip(def)),
         gutter: false,
         icon: Some(icon),
     };
-    let response = menu::entry_response(ui, &look);
-    let tip = registry.tool(tool).map(|def| env.strings.tool_tip(def));
-    Some(match tip.filter(|tip| !tip.is_empty()) {
-        Some(tip) => response.on_hover_text(tip).on_disabled_hover_text(tip),
-        None => response,
-    })
+    Some(menu::entry_response(ui, &look))
 }
 
 /// Draws the menu row of `command` with the given `check` and `icon`: the command's text,
@@ -182,16 +186,14 @@ fn entry_of(
     let text = labels::command_text(env.strings, registry, env.toggles, def);
     let action = Action::Command(command.clone());
     let shortcut = labels::shortcut_text(env.session, &action, env.platform);
-    let reason = env
-        .session
-        .disabled_reason(command)
-        .map(|message| env.strings.message(registry, &message, env.units));
+    let reason = labels::disabled_reason(env.strings, env.session, env.units, command);
     let look = menu::EntryLook {
         text: &text,
         shortcut: shortcut.as_deref(),
         enabled: env.session.is_enabled(command),
         check,
         reason: reason.as_deref(),
+        tip: labels::command_tip(env.strings, registry, env.toggles, def),
         gutter: false,
         icon,
     };
@@ -255,6 +257,8 @@ pub struct PanelContext<'a> {
     slots: &'a SlotState,
     /// What the properties show beside the values of an object, for each kind that has it.
     kind_details: &'a BTreeMap<KindId, KindDetails>,
+    /// Whether the running tool holds something that Escape drops.
+    action_begun: bool,
     /// Whether the pane is the one the keyboard chose or the pointer last clicked.
     focused: bool,
     /// Whether the pane received the focus by keyboard and the view has not yet been told.
@@ -288,6 +292,7 @@ impl<'a> PanelContext<'a> {
             interface: env.interface,
             slots: env.slots,
             kind_details: env.kind_details,
+            action_begun: env.action_begun,
             focused: focus.focused,
             focus_requested: focus.requested,
             frame_request: focus.frame,
@@ -584,6 +589,12 @@ impl<'a> PanelContext<'a> {
         self.effects.push(PanelEffect::CancelTool);
     }
 
+    /// Asks the shell to confirm the running tool, when its prompt takes a confirmation by then:
+    /// the second click of a double-click, which may follow the first click in the same frame.
+    pub(crate) fn double_click(&mut self) {
+        self.effects.push(PanelEffect::DoubleClick);
+    }
+
     /// Asks the shell to cancel `gesture` after the frame, restoring the document as it was
     /// before the gesture's first run and leaving no redo step.
     pub(crate) fn cancel_gesture(&mut self, gesture: GestureId) {
@@ -627,6 +638,7 @@ impl<'a> PanelContext<'a> {
             interface: self.interface,
             slots: self.slots,
             kind_details: self.kind_details,
+            action_begun: self.action_begun,
         }
     }
 

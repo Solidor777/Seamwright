@@ -187,14 +187,14 @@ fn a_click_on_the_lit_pin_button_returns_to_the_tool_before() {
     assert!(!pin_on(&shell) && chosen(&shell, CMD_GIZMO_ROTATE));
 }
 
-/// Escape with Pin active and no pin started returns to the tool before Pin.
+/// Escape with Pin active and no pin started leaves Pin on.
 #[test]
-fn escape_with_no_pin_started_returns_from_pin_to_the_tool_before() {
+fn escape_with_no_pin_started_keeps_the_pin_tool_on() {
     let (mut shell, _) = piece_shell();
     shell.press_over("view3d.main", "E");
     shell.click("Pin Tool");
     shell.press_over("view3d.main", "Escape");
-    assert!(!pin_on(&shell) && chosen(&shell, CMD_GIZMO_SCALE));
+    assert!(pin_on(&shell) && !chosen(&shell, CMD_GIZMO_SCALE));
 }
 
 /// Escape never changes a transform tool.

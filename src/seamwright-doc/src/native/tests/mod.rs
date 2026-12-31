@@ -32,6 +32,7 @@ fn def(name: &str, ty: ParamType, default: Value) -> ParamDef {
     ParamDef {
         name: p(name),
         label: name.to_owned(),
+        tip: String::new(),
         ty,
         default: Some(default),
     }

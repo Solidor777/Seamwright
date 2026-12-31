@@ -233,6 +233,7 @@ fn layout_name_schema() -> ParamSchema {
     let name = ParamDef {
         name: layout_name_param(),
         label: "Name".to_owned(),
+        tip: String::new(),
         ty: ParamType::Text {
             multiline: false,
             max_chars: MAX_LAYOUT_NAME_CHARS,
@@ -300,6 +301,7 @@ impl ShellMod {
         let param = ParamDef {
             name: position.clone(),
             label: "Position".to_owned(),
+            tip: String::new(),
             ty: ParamType::Int {
                 min: 0,
                 max: i64::from(u32::MAX),
@@ -437,12 +439,14 @@ impl Mod for ShellMod {
         registrar.panel(PanelDef {
             id: panel_id(PANEL_DOCUMENT),
             label: "Document".to_owned(),
+            tip: String::new(),
             default_dock: DockSide::Center,
             build: Arc::new(|_session| PanelContent { items: Vec::new() }),
         })?;
         registrar.panel(PanelDef {
             id: panel_id(PANEL_PROPERTIES),
             label: "Properties".to_owned(),
+            tip: String::new(),
             default_dock: DockSide::Right,
             build: Arc::new(properties_content),
         })

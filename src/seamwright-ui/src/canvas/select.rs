@@ -216,6 +216,9 @@ pub(super) struct Frame<'a> {
     /// Whether a tool runs. A running tool owns the primary button, so it starts no selection and
     /// no hover; a secondary press still records the object it is on.
     pub(super) tool_running: bool,
+    /// Whether the running tool holds a begun action, which a right-click leaves the selection
+    /// alone for.
+    pub(super) action_begun: bool,
     /// Whether a drag from empty canvas draws a lasso instead of a box.
     pub(super) lasso: bool,
     /// The time of the frame in seconds, from any fixed start.
@@ -276,10 +279,26 @@ pub(super) struct SelectState {
     /// Where the held secondary button went down, on screen. Its release within the click slop
     /// is a right-click.
     secondary_start: Option<Pos2>,
-    /// Where and when the last click that could start a double-click happened.
-    last_click: Option<(Pos2, f64)>,
+    /// Tells a double-click from two clicks.
+    clicks: ClickPairs,
     /// The overlap list an Alt-click opened, until a choice or Escape closes it.
     pub(super) overlap: Option<OverlapList>,
+}
+
+/// Where and when the last click that could start a double-click happened.
+#[derive(Default)]
+pub(super) struct ClickPairs(Option<(Pos2, f64)>);
+
+impl ClickPairs {
+    /// Records a click released at `pos` at time `time` and says whether it completes a
+    /// double-click: a second click within `DOUBLE_CLICK_SECONDS` and the click slop of the first.
+    pub(super) fn completes_pair(&mut self, pos: Pos2, time: f64) -> bool {
+        let double = self.0.is_some_and(|(at, when)| {
+            time - when <= DOUBLE_CLICK_SECONDS && (pos - at).length() <= CLICK_SLOP_POINTS
+        });
+        self.0 = if double { None } else { Some((pos, time)) };
+        double
+    }
 }
 
 /// The pattern-plane position of the screen position `at` in a canvas whose top-left corner is
@@ -319,10 +338,10 @@ impl SelectState {
     ///
     /// A press that lands on an object and moves does nothing. A press on empty canvas that moves
     /// draws a box, and its release selects what the box encloses; Shift adds to the selection.
-    /// A secondary press records the object under it. When no tool runs and the secondary button
+    /// A secondary press records the object under it. When no action is begun and the secondary button
     /// is released within `CLICK_SLOP_POINTS` of the press, a recorded object that is unlocked
     /// and not in the selection becomes the whole selection; a locked or selected object, empty
-    /// canvas, a drag or a running tool leaves the selection as it is.
+    /// canvas, a drag or a begun action leaves the selection as it is.
     pub(super) fn update(&mut self, frame: &Frame<'_>) -> Option<Vec<ObjectId>> {
         let mut result = None;
         let filter = filter_for(frame.mode);
@@ -395,7 +414,7 @@ impl SelectState {
                     ..
                 } => {
                     let start = self.secondary_start.take();
-                    if !frame.tool_running
+                    if !frame.action_begun
                         && start.is_some_and(|start| (*pos - start).length() < CLICK_SLOP_POINTS)
                         && let Some(target) = self.context
                         && let Some(geometry) = frame.geometry
@@ -429,7 +448,7 @@ impl SelectState {
                             continue;
                         }
                         let current = selection_now(&result, frame.selection);
-                        let double = !press.moved && self.is_double_click(*pos, frame.time);
+                        let double = !press.moved && self.clicks.completes_pair(*pos, frame.time);
                         result = Some(match press.hit {
                             Some(Under::Object(PickTarget::Point(id))) if double => {
                                 owner_piece(frame.geometry, id).map_or(current, |piece| vec![piece])
@@ -472,16 +491,6 @@ impl SelectState {
             _ => None,
         };
         result
-    }
-
-    /// Records a click released at `pos` at time `time` and says whether it completes a
-    /// double-click: a second click within `DOUBLE_CLICK_SECONDS` and the click slop of the first.
-    fn is_double_click(&mut self, pos: Pos2, time: f64) -> bool {
-        let double = self.last_click.is_some_and(|(at, when)| {
-            time - when <= DOUBLE_CLICK_SECONDS && (pos - at).length() <= CLICK_SLOP_POINTS
-        });
-        self.last_click = if double { None } else { Some((pos, time)) };
-        double
     }
 
     /// The selection after the release of `press` at `pos`, when the selection was

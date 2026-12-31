@@ -14,10 +14,10 @@ use crate::view3d::{
 };
 
 /// The line shown while a simulation runs.
-const RUNNING: &str = "Handles are hidden while the simulation runs.";
+const RUNNING: &str = "Handles hidden while simulating";
 
 /// The line shown for Scale with only pieces selected.
-const SCALE_PIECES: &str = "Scale has no handles for pieces. Set a piece's size in the 2D view.";
+const SCALE_PIECES: &str = "No scale handles for pieces";
 
 /// The line shown for a locked selection.
 const LOCKED: &str = "The selection is locked.";

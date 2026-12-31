@@ -684,6 +684,7 @@ fn def(name: &str, ty: ParamType) -> ParamDef {
     ParamDef {
         name: pn(name),
         label: name.into(),
+        tip: String::new(),
         ty,
         default: None,
     }
@@ -719,10 +720,12 @@ fn a_parameter_listing_shows_the_form_a_value_is_written_in() {
                     ChoiceOption {
                         id: "left".into(),
                         label: "Left".into(),
+                        tip: String::new(),
                     },
                     ChoiceOption {
                         id: "right".into(),
                         label: "Right".into(),
+                        tip: String::new(),
                     },
                 ],
             },
@@ -760,6 +763,7 @@ fn a_parameter_listing_shows_the_form_a_value_is_written_in() {
     let info = CommandInfo {
         id: "geo.all".into(),
         label: "All".into(),
+        tip: String::new(),
         params: schema,
         shortcut: None,
         can_run: true,
@@ -813,6 +817,7 @@ fn a_parameter_listing_carries_tag_range_choices_and_default() {
             options: vec![ChoiceOption {
                 id: "left".into(),
                 label: "Left".into(),
+                tip: "Which side".into(),
             }],
         },
     );
@@ -821,6 +826,7 @@ fn a_parameter_listing_carries_tag_range_choices_and_default() {
     let tool = ToolInfo {
         id: "geo.t".into(),
         label: "T".into(),
+        tip: "What T does".into(),
         options: schema,
         on: true,
     };
@@ -828,11 +834,11 @@ fn a_parameter_listing_carries_tag_range_choices_and_default() {
     assert_eq!(
         listed,
         json!({ "tools": [{
-            "id": "geo.t", "label": "T", "on": true,
+            "id": "geo.t", "label": "T", "tip": "What T does", "on": true,
             "options": [
                 { "name": "width", "type": "number", "unit": "mm", "min": 1.0, "max": 9.0,
                   "write": { "mm": 0.0 }, "default": { "mm": 5.0 } },
-                { "name": "side", "type": "choice", "choices": [{ "id": "left", "label": "Left" }],
+                { "name": "side", "type": "choice", "choices": [{ "id": "left", "label": "Left", "tip": "Which side" }],
                   "write": { "choice": "left" }, "default": null },
                 { "name": "count", "type": "int", "min": 0, "max": 3,
                   "write": { "int": 0 }, "default": null },
@@ -861,13 +867,14 @@ fn every_answer_writes_the_json_a_caller_reads() {
             ControlAnswer::Commands(vec![CommandInfo {
                 id: "geo.x".into(),
                 label: "X".into(),
+                tip: "What X does".into(),
                 params: ParamSchema::empty(),
                 shortcut: Some("Mod+X".into()),
                 can_run: false,
                 reason: Some("No document is open.".into()),
             }]),
             json!({ "commands": [{
-                "id": "geo.x", "label": "X", "params": [], "shortcut": "Mod+X",
+                "id": "geo.x", "label": "X", "tip": "What X does", "params": [], "shortcut": "Mod+X",
                 "can_run": false, "reason": "No document is open.",
             }] }),
         ),

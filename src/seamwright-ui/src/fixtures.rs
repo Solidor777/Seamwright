@@ -117,6 +117,7 @@ fn def(name: &str, ty: ParamType, default: Value) -> ParamDef {
     ParamDef {
         name: pn(name),
         label: first.into_iter().chain(letters).collect(),
+        tip: String::new(),
         ty,
         default: Some(default),
     }
@@ -174,6 +175,7 @@ fn note_params() -> ParamSchema {
     let option = |id: &str, label: &str| ChoiceOption {
         id: id.into(),
         label: label.into(),
+        tip: String::new(),
     };
     let style = ParamType::Choice {
         options: vec![option("plain", "Plain"), option("bold", "Bold")],
@@ -343,6 +345,7 @@ impl Mod for PadMod {
         let path = ParamDef {
             name: pn("path"),
             label: "File".into(),
+            tip: String::new(),
             ty: ParamType::FilePath {
                 save: false,
                 extensions: vec!["txt".into()],
@@ -352,6 +355,7 @@ impl Mod for PadMod {
         let label = ParamDef {
             name: pn("label"),
             label: "Label".into(),
+            tip: String::new(),
             ty: ParamType::Text {
                 multiline: false,
                 max_chars: 32,
@@ -387,10 +391,12 @@ impl Mod for PadMod {
                         ChoiceOption {
                             id: "plain".into(),
                             label: "Plain".into(),
+                            tip: String::new(),
                         },
                         ChoiceOption {
                             id: "bold".into(),
                             label: "Bold".into(),
+                            tip: String::new(),
                         },
                     ],
                 },
@@ -474,6 +480,7 @@ impl Mod for PadMod {
         registrar.panel(PanelDef {
             id: PanelId::parse("pad.notes").unwrap(),
             label: "Notes".into(),
+            tip: String::new(),
             default_dock: DockSide::Left,
             build: Arc::new(notes_panel),
         })
@@ -519,6 +526,7 @@ impl Mod for LimitedMod {
         registrar.panel(PanelDef {
             id: view,
             label: "Limited View".into(),
+            tip: String::new(),
             default_dock: DockSide::Left,
             build: Arc::new(|_session| PanelContent { items: Vec::new() }),
         })
@@ -1187,6 +1195,13 @@ impl Shell {
         self.harness.run();
     }
 
+    /// Gives the window the focus or takes it away, as the operating system reports it, then
+    /// runs one frame.
+    pub(crate) fn set_window_focus(&mut self, focused: bool) {
+        self.harness.input_mut().focused = focused;
+        self.frame();
+    }
+
     /// Asks the window to close, as the operating system's close button does, then runs frames
     /// until idle. The close button is not a simulated input, so it is sent as a real window event.
     pub(crate) fn request_close(&mut self) {
@@ -1424,6 +1439,22 @@ impl Shell {
             .filter(|node| FIELDS.contains(&node.accesskit_node().role()))
             .collect();
         assert_eq!(found.len(), 1, "fields labelled `{label}`");
+        found.remove(0)
+    }
+
+    /// The rectangle on screen, in points, of the one button labelled `label` of the 3D view that
+    /// lies in its top bar when `in_bar` is set, else beside or below the bar. For a command with
+    /// a button in both places.
+    pub(crate) fn view3d_button(&self, label: &str, in_bar: bool) -> egui::Rect {
+        let view = self.app().view3d_rect().expect("the 3D view has drawn");
+        let mut found: Vec<egui::Rect> = self
+            .harness
+            .query_all_by_label(label)
+            .filter(|node| INTERACTIVE.contains(&node.accesskit_node().role()))
+            .map(|node| node.rect())
+            .filter(|rect| (rect.max.y <= view.min.y) == in_bar)
+            .collect();
+        assert_eq!(found.len(), 1, "3D view buttons labelled `{label}`");
         found.remove(0)
     }
 

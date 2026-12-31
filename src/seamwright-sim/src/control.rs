@@ -24,7 +24,7 @@ use seamwright_doc::{
 
 use crate::full_speed::FullSpeed;
 use crate::mesh::{PieceRings, piece_rings};
-use crate::rule::{flatten, particle_distance_of};
+use crate::rule::{flatten, particle_distance_of, placement_of};
 use crate::sim_mod::{MSG_NO_PIECE, command_id, has_piece, qn};
 use crate::{
     ClothSolverRegistry, FlatMeshes, Grab, SimMode, Snapshot, SolverChoice, Worker, piece_cloths,
@@ -192,6 +192,7 @@ fn writes_for(document: &Document, last: &Snapshot) -> Vec<Write> {
                     triangles: cloth.mesh.triangles.clone(),
                     boundary: cloth.mesh.boundary,
                     positions: positions.clone(),
+                    start: placement_of(document, *piece),
                 }),
             })
         })

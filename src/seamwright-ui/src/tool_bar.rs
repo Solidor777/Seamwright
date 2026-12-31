@@ -15,7 +15,7 @@ use crate::invoke::{attach_label, edited};
 use crate::panel_context::{PanelEffect, PanelEnv};
 use crate::property_heading::{property_heading, rows_by_property};
 use crate::unit_overrides::{holds_length, tool_scope};
-use crate::{EditorEnv, FieldValue, SchemaOwner, Text};
+use crate::{EditorEnv, FieldValue, SchemaOwner, Text, labels};
 
 #[cfg(test)]
 mod tests;
@@ -94,7 +94,10 @@ impl ToolBar {
         };
         let options = self.options_for(def);
         ui.horizontal(|ui| {
-            ui.strong(env.strings.tool_label(def));
+            labels::tipped(
+                ui.strong(env.strings.tool_label(def)),
+                env.strings.tool_tip(def),
+            );
             let scope = tool_scope(&def.id);
             let all: Vec<&ParamDef> = def.options.defs().iter().collect();
             for (group, params) in rows_by_property(&def.options, &all) {
@@ -118,7 +121,8 @@ impl ToolBar {
                 };
                 for param in params {
                     let name = env.strings.param_label(editor.owner, param);
-                    let label = ui.label(&name);
+                    let tip = env.strings.param_tip(editor.owner, param);
+                    let label = labels::tipped(ui.label(&name), tip);
                     let value = field_of(options.get(&param.name));
                     let (change, response) = ui
                         .push_id(self.options_set, |ui| {
@@ -144,8 +148,8 @@ impl ToolBar {
     /// The prompt's message comes first, or `refused`, the reason a click would be refused now, in
     /// its place. A pick of a typed value then has an editor for the
     /// parameter of the tool's command, or else of the tool's own `values`, and an apply button, a pick of a confirmation has a
-    /// confirm button, a pick of a back step has an undo-last-point button, and a cancel button
-    /// always ends the line. A pointer pick shows only the message. The buttons queue their input.
+    /// confirm button, a pick of a back step has an undo-last-point button, and a cancel button ends
+    /// the line while there is something for it to drop. A pointer pick shows only the message. The buttons queue their input.
     pub(crate) fn show_prompt(
         &mut self,
         ui: &mut egui::Ui,
@@ -163,7 +167,10 @@ impl ToolBar {
         };
         match refused {
             Some(reason) => ui.label(reason),
-            None => ui.label(env.strings.message(registry, &prompt.message, env.units)),
+            None => labels::tipped(
+                ui.label(env.strings.message(registry, &prompt.message, env.units)),
+                env.strings.message_tip(prompt.message.key()),
+            ),
         };
         for pick in &prompt.accepts {
             match pick {
@@ -185,8 +192,12 @@ impl ToolBar {
                 PickKind::Point | PickKind::Object { .. } | PickKind::Pointer { .. } => {}
             }
         }
-        if ui.button(env.strings.text(Text::ToolCancel)).clicked() {
-            effects.push(PanelEffect::CancelTool);
+        if env.action_begun {
+            let cancel = ui.button(env.strings.text(Text::ToolCancel));
+            let cancel = cancel.on_hover_text(env.strings.text(Text::ToolCancelTip));
+            if cancel.clicked() {
+                effects.push(PanelEffect::EscapeTool);
+            }
         }
         true
     }
@@ -243,7 +254,8 @@ impl ToolBar {
             }
         }
         let label_text = env.strings.param_label(editor.owner, param);
-        let label = ui.label(&label_text);
+        let tip = env.strings.param_tip(editor.owner, param);
+        let label = labels::tipped(ui.label(&label_text), tip);
         let (change, response) = show_field(ui, param, value, &editor);
         attach_label(&response, &label, &label_text, param);
         if let Some(change) = change {

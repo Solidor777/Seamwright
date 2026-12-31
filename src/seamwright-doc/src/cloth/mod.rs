@@ -3,7 +3,8 @@
 //!
 //! A `sim.cloth` object stores the mesh of one piece: the 2D vertices in pattern millimetres,
 //! the triangles as vertex indices, the number of leading vertices that lie on the piece's outline
-//! and internal contours, and the draped world positions in millimetres. A `sim.pin` object
+//! and internal contours, the draped world positions in millimetres and the start: the piece's
+//! placement before it was first draped, when it is known. A `sim.pin` object
 //! stores the held spot (the anchor on the piece in pattern millimetres), what the pin is pinned
 //! to (a primitive, another piece or nothing for a point in space), the pinned point in the frame of
 //! that target in millimetres, one strength in newtons per metre, the split (the share of the pull
@@ -13,7 +14,7 @@
 
 use glam::{DVec2, DVec3};
 
-use crate::pattern::{KIND_PIECE, PatternGeometry};
+use crate::pattern::{KIND_PIECE, PatternGeometry, Placement};
 use crate::scene::SceneKinds;
 use crate::{
     KindId, KindSchema, Message, Object, ObjectId, ParamDef, ParamGroup, ParamName, ParamSchema,
@@ -112,6 +113,7 @@ fn def(param: &str, label: &str, ty: ParamType, default: Option<Value>) -> Param
     ParamDef {
         name: name(param),
         label: label.to_owned(),
+        tip: String::new(),
         ty,
         default,
     }
@@ -141,6 +143,15 @@ fn list(item: ParamType) -> ParamType {
         item: Box::new(item),
         min_len: 0,
         max_len: MAX_MESH_ITEMS,
+    }
+}
+
+/// A list that holds one `item` value or none.
+fn at_most_one(item: ParamType) -> ParamType {
+    ParamType::List {
+        item: Box::new(item),
+        min_len: 0,
+        max_len: 1,
     }
 }
 
@@ -227,11 +238,32 @@ pub fn kind_schemas() -> Vec<KindSchema> {
                 Some(Value::Int(0)),
             ),
             def("positions", "Positions", list(ParamType::Point3), empty()),
+            // The start is a list so that a cloth with no known start holds no value.
+            def(
+                "start_position",
+                "Start position",
+                at_most_one(ParamType::Point3),
+                empty(),
+            ),
+            def(
+                "start_rotation",
+                "Start rotation",
+                at_most_one(ParamType::Rotation),
+                empty(),
+            ),
         ],
         group(
             KIND_CLOTH,
             "Cloth",
-            &["piece", "vertices", "triangles", "boundary", "positions"],
+            &[
+                "piece",
+                "vertices",
+                "triangles",
+                "boundary",
+                "positions",
+                "start_position",
+                "start_rotation",
+            ],
         ),
     );
     let pin = applies_to_piece(
@@ -257,16 +289,19 @@ pub fn kind_schemas() -> Vec<KindSchema> {
                     strength_type(),
                     Some(strength_value(DEFAULT_PIN_STRENGTH_N_M)),
                 ),
-                def(
-                    "split",
-                    "Split on piece (%)",
-                    ParamType::Number {
-                        unit: Unit::Dimensionless,
-                        min: 0.0,
-                        max: MAX_PIN_SPLIT_PERCENT,
-                    },
-                    Some(Value::number(DEFAULT_PIN_SPLIT_PERCENT)),
-                ),
+                ParamDef {
+                    tip: "Share of the pull that goes to the held piece.".to_owned(),
+                    ..def(
+                        "split",
+                        "Split (%)",
+                        ParamType::Number {
+                            unit: Unit::Dimensionless,
+                            min: 0.0,
+                            max: MAX_PIN_SPLIT_PERCENT,
+                        },
+                        Some(Value::number(DEFAULT_PIN_SPLIT_PERCENT)),
+                    )
+                },
                 // Any type keeps the pull out of the property panel, which lists editable types only.
                 def("pull", "Pull", ParamType::Any, Some(pull_value(0.0))),
             ],
@@ -357,7 +392,7 @@ fn items<T>(
     }
 }
 
-/// The mesh of one piece and its draped positions.
+/// The mesh of one piece, its draped positions and the placement it was draped from.
 ///
 /// # Examples
 ///
@@ -365,6 +400,7 @@ fn items<T>(
 /// use glam::{DVec2, DVec3};
 /// use seamwright_doc::ObjectId;
 /// use seamwright_doc::cloth::ClothView;
+/// use seamwright_doc::pattern::Placement;
 ///
 /// let cloth = ClothView {
 ///     piece: ObjectId::from_raw(1).unwrap(),
@@ -372,8 +408,9 @@ fn items<T>(
 ///     triangles: vec![[0, 1, 2]],
 ///     boundary: 3,
 ///     positions: vec![DVec3::ZERO, DVec3::X, DVec3::Y],
+///     start: Some(Placement::default()),
 /// };
-/// assert_eq!(cloth.values().len(), 5);
+/// assert_eq!(cloth.values().len(), 7);
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClothView {
@@ -388,6 +425,9 @@ pub struct ClothView {
     pub boundary: usize,
     /// The world position of each vertex, millimetres.
     pub positions: Vec<DVec3>,
+    /// The placement the piece had before it was first draped, in the world of now; `None` when
+    /// the file that stored the cloth holds none.
+    pub start: Option<Placement>,
 }
 
 impl ClothView {
@@ -456,12 +496,25 @@ impl ClothView {
         if !consistent {
             return Err(ClothError::Inconsistent);
         }
+        let start_position = items(object, "start_position", |v| match v {
+            Value::Point3(point) => Some(*point),
+            _ => None,
+        })?;
+        let start_rotation = items(object, "start_rotation", |v| match v {
+            Value::Rotation(angles) => Some(*angles),
+            _ => None,
+        })?;
+        let start = start_position
+            .first()
+            .zip(start_rotation.first())
+            .map(|(&position, &rotation)| Placement::new(position, rotation));
         Ok(ClothView {
             piece,
             vertices,
             triangles: triangles.to_vec(),
             boundary,
             positions,
+            start,
         })
     }
 
@@ -479,8 +532,9 @@ impl ClothView {
     ///     triangles: vec![],
     ///     boundary: 0,
     ///     positions: vec![],
+    ///     start: None,
     /// };
-    /// assert_eq!(cloth.values().len(), 5);
+    /// assert_eq!(cloth.values().len(), 7);
     /// ```
     pub fn values(&self) -> ParamValues {
         let indices = self.triangles.iter().flatten();
@@ -501,6 +555,24 @@ impl ClothView {
             (
                 name("positions"),
                 Value::List(self.positions.iter().map(|v| Value::Point3(*v)).collect()),
+            ),
+            (
+                name("start_position"),
+                Value::List(
+                    self.start
+                        .iter()
+                        .map(|p| Value::Point3(p.position))
+                        .collect(),
+                ),
+            ),
+            (
+                name("start_rotation"),
+                Value::List(
+                    self.start
+                        .iter()
+                        .map(|p| Value::Rotation(p.rotation))
+                        .collect(),
+                ),
             ),
         ])
     }
@@ -721,6 +793,7 @@ pub fn migrate_section(
 ///     triangles: vec![],
 ///     boundary: 1,
 ///     positions: vec![DVec3::ZERO],
+///     start: None,
 /// };
 /// assert!(!cloth_fits(&PatternGeometry::build(&Document::new()), &cloth));
 /// ```

@@ -268,7 +268,7 @@ fn play(address: SocketAddr) -> Seen {
     let piece = caller.objects("pattern.piece")[0]["id"].clone();
 
     caller.press("3D View");
-    caller.type_into("3D position Y", 350.0);
+    caller.type_into("Position Y", 350.0);
     caller.press("Piece");
     caller.press("Add Primitive");
     let item = caller.centre("Add Sphere", |c| c["rect"][2].as_f64().unwrap() > 50.0);

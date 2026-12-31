@@ -23,7 +23,7 @@ use seamwright_doc::view::ViewCamera;
 use seamwright_sim::Snapshot;
 
 /// The label of the pin's split in the property panel.
-const SPLIT: &str = "Split on piece (%)";
+const SPLIT: &str = "Split (%)";
 
 /// The pins of the active document.
 fn pins_of(shell: &Shell) -> Vec<PinView> {
@@ -168,7 +168,7 @@ fn a_started_pin_is_dropped_when_its_piece_is_gone() {
 fn a_started_pin_follows_the_moved_cloth() {
     let (mut shell, middle) = started_shell();
     let start = drawn_lines(&shell)[0].from;
-    shell.enter_value("3D position Z", &(start.z + 40.0).to_string());
+    shell.enter_value("Position Z", &(start.z + 40.0).to_string());
     let empty = above(middle);
     shell.move_view3d(shell.view3d_point(empty));
     shell.step();

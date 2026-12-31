@@ -328,3 +328,19 @@
 - A simulation pulls the sides together with ties. Pieces being sewn have no gravity until their seams close or stop closing.
 - Known limits: a seam that makes a piece turn over seldom closes (1 of 6 in the trial), a gathered seam can leave up to 4 of 16 ties open by up to 6.3 mm, and 3D seam lines run straight between ties.
 - Design: `docs/superpowers/specs/2026-12-30-sewing-two-pieces-design.md`.
+
+## 2026-12-31 — The drape follows a 2D edit
+
+- A 2D edit that changes a piece's shape or particle distance keeps the drape. The cloth stays where it is in 3D at the edit, sewn seams stay sewn and pins are kept; a simulation then settles the cloth to the new pattern. The stored mesh is moved with the outline, or made again and laid on the old drape when the edit needs it. A piece turned over still goes flat.
+- A tube skirt of two 450 x 400 mm rectangles sewn at the sides hangs on a cone (radius 250 mm, height 1000 mm) at 20 mm particle distance with the middle of its hems at 420 mm and its seam gaps at 0.3 mm. After a simulation following each edit (one run each, release build with profiling, Normal mode, automatic solver choice): front hem 100 mm down, hems at 403 mm front and 428 mm back, widest gap 1.8 mm; both hems 100 mm down, 398 and 400 mm, gap 1.2 mm; front side 40 mm out, 395 and 403 mm, gap 0.5 mm. A straight tube slides down a cone until its hem fits, so added length mostly raises its top.
+- Frame time during a drag in the 2D view, from a profile: a 500 x 500 mm piece at 20 mm (792 vertices) draped on a 200 mm cube, Simulate off, three runs of two drags of 78 frames each, release build with profiling, window never in front, machine loaded by other work (20 to 100 percent of 24 processors). The wait for the screen image, about 250 ms a frame in these runs, is left out. Median frame 4.1 to 6.3 ms, of which keeping the cloth in step takes 1.5 to 2.7 ms in the median frame. 5 of 468 frames passed 16.7 ms: one with an autosave (66 ms) and four without (up to 30 ms). No drag meshed the piece again.
+- A frame that meshes again: keeping the cloth in step took 7.3 to 7.8 ms in three edits of a skirt panel of about 580 vertices (another run, release build with profiling).
+- Known limits: a sewn side that was lengthened gets its finer edge points only when the piece is meshed again; an outline dragged across a hole or an internal line lays the piece flat until it is undone.
+- Design: `docs/superpowers/specs/2026-12-31-drape-follows-2d-edit-design.md`.
+
+## 2026-12-31 — Reset Cloth goes back to the start
+
+- Reset Cloth returns a piece to where it was before it was first simulated, flat, also after moves in 3D. One undo brings back the drape and the place. A 2D edit does not move that start in the world.
+- The 3D view's top bar has a Reset Cloth button; the grid's button stays.
+- A drape saved without a start resets flat at the piece's present place. A flip, or a new mesh that cannot be made, lays a piece flat and ends its start.
+- Design: `docs/superpowers/specs/2026-12-31-reset-to-the-start-design.md`.

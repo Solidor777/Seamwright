@@ -160,6 +160,7 @@ fn rename_params() -> ParamSchema {
     ParamSchema::new(vec![ParamDef {
         name: pn(NAME),
         label: "Name".to_owned(),
+        tip: String::new(),
         ty,
         default: None,
     }])
@@ -171,13 +172,13 @@ fn rename_params() -> ParamSchema {
 pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
     let id = |text: &str| CommandId::parse(text).expect("the command ids are qualified names");
     let reason = || qn(MSG_NO_APPLIED_VIEW);
-    registrar.command(CommandDef::new(
-        id(CMD_SAVE_VIEW),
-        "Save Current View",
-        save_view,
-    ))?;
     registrar.command(
-        CommandDef::new(id(CMD_UPDATE_VIEW), "Update to Current View", update_view)
+        CommandDef::new(id(CMD_SAVE_VIEW), "Save View", save_view)
+            .with_tip("Save the current camera as a named view."),
+    )?;
+    registrar.command(
+        CommandDef::new(id(CMD_UPDATE_VIEW), "Update View", update_view)
+            .with_tip("Replace the applied named view with the current camera.")
             .with_enabled_because(has_applied_view, reason()),
     )?;
     registrar.command(

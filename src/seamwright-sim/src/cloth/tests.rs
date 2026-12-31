@@ -54,6 +54,7 @@ fn a_stored_cloth_is_read_as_stored() {
             .iter()
             .map(|v| DVec3::new(v.x, 500.0 + v.y, -40.0))
             .collect(),
+        start: None,
     };
     insert_sim(&mut session, KIND_CLOTH, &draped.values());
     let document = document(&session);

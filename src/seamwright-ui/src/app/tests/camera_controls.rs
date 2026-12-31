@@ -133,7 +133,7 @@ fn orbit_in_a_side_camera_with_the_preference_off_and_on() {
     shell.click("Edit");
     shell.click("Preferences…");
     shell.click("Navigation");
-    shell.click("Orbiting a side view switches to the Free camera");
+    shell.click("Orbit leaves side views");
     shell.press("Escape");
     assert!(!shell.app().preferences_open());
 
@@ -155,7 +155,7 @@ fn save_rename_switch_away_and_apply_a_named_view() {
     shell.right_drag_view3d(from, from + vec2(60.0, 0.0), 6);
     let saved = pose(&shell);
 
-    choose_camera_entry(&mut shell, "Save Current View");
+    choose_camera_entry(&mut shell, "Save View");
     let views = named_views(&shell);
     assert_eq!(views.len(), 1);
     assert_eq!(views[0].name, "View 1");
@@ -239,7 +239,7 @@ fn save_reopen_and_find_the_same_camera_display_and_views() {
     shell.middle_drag_view3d(from, from + vec2(30.0, 10.0), 3);
     shell.click("Display");
     shell.click("Wireframe");
-    choose_camera_entry(&mut shell, "Save Current View");
+    choose_camera_entry(&mut shell, "Save View");
 
     let saved = state(&shell);
     assert_eq!(saved.active(), ViewCamera::Right);

@@ -347,6 +347,7 @@ fn step_def(
     let def = ParamDef {
         name: ParamName::new(PARAM_STEP).expect("the parameter name is valid"),
         label: "Step".to_owned(),
+        tip: String::new(),
         ty,
         default: None,
     };
@@ -380,10 +381,7 @@ pub(super) fn register(
         registrar.command(camera_def(camera, label, chord, shared))?;
     }
     let free_only = QualifiedName::parse(MSG_FREE_ONLY).expect("the message key is qualified");
-    registrar.message(MessageDef::new(
-        free_only,
-        "Only the Free camera can change its projection.",
-    ))?;
+    registrar.message(MessageDef::new(free_only, "Projection: Free camera only."))?;
     registrar.command(projection_def(
         CMD_PROJECTION_PERSPECTIVE,
         "Perspective",

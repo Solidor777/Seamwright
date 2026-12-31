@@ -390,7 +390,7 @@ impl PrefsWindow {
         });
     }
 
-    /// The row of `action`, named `label`: its name, a button for each chord that removes the
+    /// The row of `action`, named `label`: its name, with the command's or tool's tip, a button for each chord that removes the
     /// chord, and a button that starts the capture of a new chord.
     fn shortcut_row(
         &mut self,
@@ -401,7 +401,14 @@ impl PrefsWindow {
         answer: &mut PrefsAnswer,
     ) {
         let strings = env.strings;
-        ui.label(label);
+        let registry = env.session.registry();
+        let tip = match action {
+            Action::Command(command) => registry.command(command).map_or("", |def| {
+                labels::command_tip(strings, registry, env.toggles, def)
+            }),
+            Action::Tool(tool) => registry.tool(tool).map_or("", |def| strings.tool_tip(def)),
+        };
+        labels::tipped(ui.label(label), tip);
         let limit = env.session.keymap().limit_of(action);
         let panel = limit.map(|id| match env.session.registry().panel(id) {
             Some(def) => strings.panel_label(def),
@@ -457,6 +464,10 @@ fn appearance(
     for (choice, text) in choices {
         let mut current = theme;
         let radio = ui.radio_value(&mut current, choice, strings.text(text));
+        let radio = match choice {
+            ThemeChoice::System => labels::tipped(radio, strings.text(Text::PrefsThemeSystemTip)),
+            ThemeChoice::Light | ThemeChoice::Dark => radio,
+        };
         if radio.changed() {
             answer.changes.push(PrefsChange::Theme(current));
         }
@@ -464,14 +475,15 @@ fn appearance(
     ui.separator();
     ui.horizontal(|ui| {
         let name = strings.text(Text::PrefsFrameRateCap);
-        ui.label(name);
+        let tip = strings.text(Text::PrefsFrameRateCapTip);
+        labels::tipped(ui.label(name), tip);
         let mut cap = cap_drag.unwrap_or(preferences.frame_rate_cap);
         // A cap typed digit by digit, or dragged, passes through values the user does not mean,
         // so the field gives its value only when the edit or the drag ends.
         let field = egui::DragValue::new(&mut cap)
             .range(FRAME_RATE_CAP_RANGE)
             .update_while_editing(false);
-        let response = ui.add(field);
+        let response = labels::tipped(ui.add(field), tip);
         let dragged = response.dragged();
         response.accessible_name(name);
         if dragged {
@@ -612,7 +624,8 @@ fn simulation(
 ) {
     let resume_simulation = preferences.resume_simulation;
     let mut resume = resume_simulation;
-    ui.checkbox(&mut resume, strings.text(Text::PrefsResumeSimulation));
+    let carry_on = ui.checkbox(&mut resume, strings.text(Text::PrefsResumeSimulation));
+    labels::tipped(carry_on, strings.text(Text::PrefsResumeSimulationTip));
     if resume != resume_simulation {
         answer.changes.push(PrefsChange::ResumeSimulation(resume));
     }
@@ -783,10 +796,11 @@ fn navigation(ui: &mut egui::Ui, env: PanelEnv<'_>, answer: &mut PrefsAnswer) {
             map.wheel = wheel;
         }
     });
-    ui.checkbox(
+    let orbit = ui.checkbox(
         &mut map.orbit_side_switches_free,
         strings.text(Text::PrefsOrbitSideSwitchesFree),
     );
+    labels::tipped(orbit, strings.text(Text::PrefsOrbitSideSwitchesFreeTip));
     for (first, second) in map.conflicts() {
         let args = [
             ("first", nav_action_text(strings, first)),

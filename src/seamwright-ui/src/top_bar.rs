@@ -329,12 +329,16 @@ fn list_entries(ui: &mut egui::Ui, env: PanelEnv<'_>, listing: &Listing<'_>) -> 
             .clone()
             .unwrap_or_else(|| labels::command_name(env.strings, registry, env.toggles, command));
         let enabled = env.session.is_enabled(command);
+        let reason = labels::disabled_reason(env.strings, env.session, env.units, command);
         let look = menu::EntryLook {
             text: &text,
             shortcut: None,
             enabled,
             check: env.session.check_state(command),
-            reason: None,
+            reason: reason.as_deref(),
+            tip: registry.command(command).map_or("", |def| {
+                labels::command_tip(env.strings, registry, env.toggles, def)
+            }),
             gutter: false,
             icon: None,
         };
@@ -369,10 +373,18 @@ fn dropdown(
     };
     let own = env.strings.bar_label(name, label);
     let shown = checked_text(env, &listing).unwrap_or_else(|| own.clone());
-    let enabled = listing
-        .commands()
+    let commands = listing.commands();
+    let enabled = commands
         .iter()
         .any(|(command, _)| env.session.is_enabled(command));
+    // A greyed list says, on a new line under its name, why its first entry with a reason is off.
+    let reason = commands.iter().find_map(|(command, _)| {
+        labels::disabled_reason(env.strings, env.session, env.units, command)
+    });
+    let tip = match reason {
+        Some(reason) if !enabled => format!("{own}\n{reason}"),
+        _ => own.clone(),
+    };
     let mut picked = None;
     let opened = ui
         .add_enabled_ui(enabled, |ui| {
@@ -385,6 +397,7 @@ fn dropdown(
         })
         .inner;
     let id = opened.response.id;
+    labels::tipped(opened.response, &tip);
     ui.ctx().accesskit_node_builder(id, |node| {
         node.set_label(own);
         node.set_value(shown);
@@ -422,7 +435,13 @@ fn number_field(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, command: &CommandI
         enabled: env.session.is_enabled(command),
     };
     let (change, response) = show_field(ui, param, &shown, &editor);
-    response.accessible_name(&name);
+    let response = response.accessible_name(&name);
+    // The field has no visible name, so its hover text leads with the command's.
+    let tip = match env.strings.command_tip(def) {
+        "" => name.clone(),
+        tip => format!("{name}\n{tip}"),
+    };
+    labels::tipped(response, &tip);
     if matches!(
         param.ty,
         ParamType::Number {

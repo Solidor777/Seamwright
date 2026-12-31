@@ -211,7 +211,7 @@ fn a_freehand_drag_on_the_canvas_draws_a_piece() {
     shell.canvas_drag(dvec2(-40.0, -30.0), dvec2(40.0, 30.0), Modifiers::default());
     assert_eq!(undo_len(&shell), 1);
     assert_eq!(shell.app().canvas_status().unwrap().drawn_pieces, 1);
-    assert!(shell.app().session().active_tool().is_none());
+    assert!(shell.app().session().active_tool().is_some());
 }
 
 /// The first corner of a rectangle is the pattern point that was pressed, also when the drag

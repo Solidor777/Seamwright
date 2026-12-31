@@ -635,6 +635,7 @@ impl Registrar<'_> {
     ///         registrar.panel(PanelDef {
     ///             id: PanelId::parse("notes.list").unwrap(),
     ///             label: "Notes".into(),
+    ///             tip: String::new(),
     ///             default_dock: DockSide::Left,
     ///             build: Arc::new(|_session| PanelContent { items: Vec::new() }),
     ///         })

@@ -330,9 +330,7 @@ impl PatternError {
             "error_out_of_range" => "A value is outside its allowed range.",
             "error_convert_first" => "Convert this object to editable curves first.",
             "error_not_curved" => "This segment is not curved.",
-            "error_spiral_overlap" => {
-                "The strip width must be smaller than the spacing between turns."
-            }
+            "error_spiral_overlap" => "Width must be less than turn spacing.",
             "error_not_on_contour" => "The point is not on the contour.",
             "error_would_degenerate" => "This change would collapse the shape.",
             "error_clipboard_empty" => "The clipboard is empty.",
