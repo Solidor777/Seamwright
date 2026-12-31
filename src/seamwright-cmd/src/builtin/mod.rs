@@ -15,7 +15,7 @@ mod sewing;
 pub use delete::CMD_DELETE;
 pub use document::{
     CMD_CLOSE, CMD_NEW, CMD_OPEN, CMD_OPEN_RECOVERED, CMD_REDO, CMD_SAVE, CMD_SAVE_AS,
-    CMD_SET_PARAM, CMD_UNDO, DocumentMod, FORMAT_NATIVE,
+    CMD_SET_PARAM, CMD_UNDO, DocumentMod, DocumentSnapshot, FORMAT_NATIVE,
 };
 pub use pattern::PatternMod;
 pub use scene::{

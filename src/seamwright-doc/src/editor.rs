@@ -372,6 +372,36 @@ impl Editor {
         self.saved = None;
     }
 
+    /// A number for the document state the history is at. It differs after every recorded
+    /// edit, and returns to an earlier value when undo or redo returns to that state.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// let editor = seamwright_doc::Editor::new(Arc::new(seamwright_doc::Catalog::new()));
+    /// assert_eq!(editor.clone().position(), editor.position());
+    /// ```
+    pub fn position(&self) -> u64 {
+        self.history.position()
+    }
+
+    /// Records that the state numbered `position`, as `Editor::position` returned it, is the
+    /// saved one, so a document edited since then stays modified.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// let mut editor = seamwright_doc::Editor::new(Arc::new(seamwright_doc::Catalog::new()));
+    /// editor.mark_unsaved();
+    /// editor.mark_saved_at(editor.position());
+    /// assert!(!editor.is_modified());
+    /// ```
+    pub fn mark_saved_at(&mut self, position: u64) {
+        self.saved = Some(position);
+    }
+
     /// Whether the current state differs from the saved one.
     ///
     /// # Examples

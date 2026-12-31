@@ -14,13 +14,14 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use seamwright_doc::WriteError;
 use seamwright_doc::native::FILE_EXTENSION;
+use seamwright_doc::view::ViewState;
+use seamwright_doc::{Editor, WriteError};
 use serde_json::{Value as Json, json};
 
 use crate::builtin::FORMAT_NATIVE;
 use crate::retire::{recycle, write_replacing};
-use crate::{FormatId, Session};
+use crate::{FormatId, Session, WriteFn};
 
 #[cfg(test)]
 mod tests;
@@ -454,6 +455,79 @@ impl CrashedRun {
     }
 }
 
+/// One modified document as `RecoveryCopies` holds it.
+struct DocumentCopy {
+    /// The number of the document's handle, which names its copy.
+    number: u64,
+    /// The file the document is saved in, if it was.
+    original: Option<PathBuf>,
+    /// The document, its history and its catalog as they were.
+    editor: Editor,
+    /// The view as it was.
+    view_state: ViewState,
+}
+
+/// The modified documents of a session as they are now, which another thread can write to a
+/// recovery store while the session goes on editing.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+///
+/// use seamwright_cmd::Session;
+/// use seamwright_cmd::builtin::builtin_registry;
+/// use seamwright_cmd::recovery::RecoveryCopies;
+///
+/// let session = Session::new(Arc::new(builtin_registry().unwrap()));
+/// assert!(RecoveryCopies::of(&session).is_ok());
+/// ```
+pub struct RecoveryCopies {
+    /// The documents, in the session's order.
+    copies: Vec<DocumentCopy>,
+    /// The writer of the native format.
+    writer: WriteFn,
+}
+
+impl RecoveryCopies {
+    /// The modified documents of `session`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the session's registry has no native format with a writer.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::Session;
+    /// use seamwright_cmd::builtin::builtin_registry;
+    /// use seamwright_cmd::recovery::RecoveryCopies;
+    ///
+    /// let session = Session::new(Arc::new(builtin_registry().unwrap()));
+    /// assert!(RecoveryCopies::of(&session).is_ok());
+    /// ```
+    pub fn of(session: &Session) -> Result<RecoveryCopies, RecoveryError> {
+        let writer = FormatId::parse(FORMAT_NATIVE)
+            .ok()
+            .and_then(|id| session.registry().format(&id))
+            .and_then(|format| format.writer.clone())
+            .ok_or(RecoveryError::NoNativeFormat)?;
+        let copies = session
+            .documents()
+            .filter(|(_, open)| open.editor().is_modified())
+            .map(|(handle, open)| DocumentCopy {
+                number: handle.raw(),
+                original: open.path().map(Path::to_owned),
+                editor: open.editor().clone(),
+                view_state: open.view_state().clone(),
+            })
+            .collect();
+        Ok(RecoveryCopies { copies, writer })
+    }
+}
+
 /// This run's slot of the recovery store.
 ///
 /// Dropping the store without closing it writes nothing, which is what a crash leaves behind:
@@ -605,24 +679,48 @@ impl RecoveryStore {
     /// # seamwright_cmd::recycle(&root);
     /// ```
     pub fn write_modified(&mut self, session: &Session) -> Result<usize, RecoveryError> {
-        let registry = session.registry();
-        let writer = FormatId::parse(FORMAT_NATIVE)
-            .ok()
-            .and_then(|id| registry.format(&id))
-            .and_then(|format| format.writer.as_ref())
-            .ok_or(RecoveryError::NoNativeFormat)?;
+        self.write(&RecoveryCopies::of(session)?)
+    }
+
+    /// Writes a copy of every document `copies` holds, with its undo history, and returns how
+    /// many it wrote.
+    ///
+    /// The manifest is replaced only after every copy is written, so an error leaves the
+    /// earlier manifest in force. The copy of a document that `copies` does not hold goes to
+    /// the recycle bin.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a document cannot be written or the file system refuses.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::path::Path;
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::Session;
+    /// use seamwright_cmd::builtin::builtin_registry;
+    /// use seamwright_cmd::recovery::{RecoveryCopies, RecoveryStore};
+    ///
+    /// let temp = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("temp");
+    /// let root = temp.join(format!("seamwright-cmd-doc-{}-copies", std::process::id()));
+    /// let (mut store, _) = RecoveryStore::open(&root).unwrap();
+    /// let session = Session::new(Arc::new(builtin_registry().unwrap()));
+    /// let copies = RecoveryCopies::of(&session).unwrap();
+    /// assert_eq!(store.write(&copies), Ok(0));
+    /// store.close().unwrap();
+    /// # seamwright_cmd::recycle(&root);
+    /// ```
+    pub fn write(&mut self, copies: &RecoveryCopies) -> Result<usize, RecoveryError> {
         let mut listed = Vec::new();
-        for (handle, open) in session.documents() {
-            let editor = open.editor();
-            if !editor.is_modified() {
-                continue;
-            }
-            let file = copy_name(handle.raw());
-            let written = writer(
-                editor.document(),
-                Some(editor.history()),
-                Some(open.view_state()),
-                registry.catalog(),
+        for copy in &copies.copies {
+            let file = copy_name(copy.number);
+            let written = (copies.writer)(
+                copy.editor.document(),
+                Some(copy.editor.history()),
+                Some(&copy.view_state),
+                copy.editor.catalog(),
             );
             let bytes = written.map_err(|error| RecoveryError::Write {
                 path: self.slot.dir.join(&file),
@@ -631,7 +729,7 @@ impl RecoveryStore {
             self.slot.replace(&file, &bytes)?;
             listed.push(Entry {
                 file,
-                original: open.path().map(Path::to_owned),
+                original: copy.original.clone(),
             });
         }
         self.slot.write_manifest(State::Running, &listed)?;

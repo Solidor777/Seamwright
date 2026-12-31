@@ -781,6 +781,31 @@ impl Session {
         true
     }
 
+    /// Marks the state `position` of the document `document`, as `Editor::position` returned
+    /// it, as the saved one, so a document edited since then stays modified. Returns false when no
+    /// open document has the handle.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::Session;
+    /// use seamwright_cmd::builtin::builtin_registry;
+    ///
+    /// let mut session = Session::new(Arc::new(builtin_registry().unwrap()));
+    /// let handle = session.add_document(session.new_editor(), None, Vec::new());
+    /// let position = session.document(handle).unwrap().editor().position();
+    /// assert!(session.mark_saved_at(handle, position));
+    /// ```
+    pub fn mark_saved_at(&mut self, document: DocumentHandle, position: u64) -> bool {
+        let Some(open) = self.documents.get_mut(&document) else {
+            return false;
+        };
+        open.editor.mark_saved_at(position);
+        true
+    }
+
     /// Whether the command `id` can run now. False for an id that is not registered.
     ///
     /// # Examples
