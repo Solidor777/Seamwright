@@ -207,7 +207,10 @@ fn a_skirt_on_a_cone_follows_a_hem_drag() {
     shell.press("D");
     let grabbed = dvec2(WIDTH_MM / 2.0, 0.0);
     shell.canvas_drag(grabbed, grabbed - dvec2(0.0, DRAG_MM), Modifiers::default());
-    assert_eq!(world_positions(&shell), draped);
+    assert!(
+        world_positions(&shell) == draped,
+        "the edit moved the cloth in 3D"
+    );
     let after = seams(&shell);
     assert_eq!(after.len(), 2);
     assert!(after.iter().all(|seam| seam.sewn));
