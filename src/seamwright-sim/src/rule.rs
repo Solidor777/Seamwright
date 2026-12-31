@@ -6,20 +6,24 @@
 //! pattern plane stays where it is in the world: the placement absorbs the motion and the stored
 //! mesh and the anchors of the pins held on it follow it in the pattern plane, as do the pinned
 //! points of the pins pinned to it. Any other change to a piece's outline, holes or internal lines
-//! puts the piece back to flat at its placement, and each seam with a side on it is then not sewn
-//! and holds no pulls. A placement changed by the edit itself carries the
-//! drape rigidly with the piece and leaves every pin alone, since a pin moves only with what it is
-//! pinned to. A pin whose target no longer exists is removed. The flat pattern stays the rest
-//! state: the rule never derives a rest shape from a drape.
+//! carries the drape over to the new pattern: the cloth stays in place in 3D, its mesh is moved
+//! or made again, each seam with a side on the piece stays sewn or unsewn as it was and holds no
+//! pulls, and the pins stay on their spots of the cloth. A piece turned over, or whose new
+//! outline cannot be meshed when a new mesh is needed, goes flat at its placement, and each seam
+//! with a side on it is then not sewn and holds no pulls. A placement changed by the edit itself
+//! carries the drape rigidly with the piece and leaves every pin alone, since a pin moves only
+//! with what it is pinned to. A pin whose target no longer exists is removed. The flat pattern
+//! stays the rest state: the rule never derives a rest shape from a drape.
 
 use glam::{DVec2, DVec3};
 use seamwright_cmd::CommandError;
 use seamwright_doc::cloth::{ClothKinds, ClothView, PinView};
-use seamwright_doc::pattern::{PatternGeometry, PieceView, Placement};
+use seamwright_doc::pattern::{PatternGeometry, PieceGeom, PieceView, Placement};
 use seamwright_doc::sewing::{SeamView, SewingKinds};
 use seamwright_doc::{Document, KindId, ObjectId, ParamName, Transaction, Value};
 
-use crate::mesh::{PieceRings, piece_rings};
+use crate::carry::{carry_cloth, carry_point, keeps_segments};
+use crate::mesh::{PieceMesh, PieceRings, piece_rings};
 use crate::rigid_motion;
 
 #[cfg(test)]
@@ -78,15 +82,13 @@ pub(crate) fn pins_pinned_to(document: &Document, target: ObjectId) -> Vec<(Obje
         .collect()
 }
 
-/// Clears what a run stored of each seam with a side on `piece`, as `geometry` places the sides:
-/// the seam is then not sewn and holds no pulls. A value that is so already is not written.
-pub(crate) fn clear_seam_runs(
-    tx: &mut Transaction<'_>,
+/// The seams of `document` with a side on `piece`, as `geometry` places the sides, with their ids.
+fn seams_on(
+    document: &Document,
     geometry: &PatternGeometry,
     piece: ObjectId,
-) -> Result<(), CommandError> {
-    let on_piece: Vec<(ObjectId, SeamView)> = tx
-        .document()
+) -> Vec<(ObjectId, SeamView)> {
+    document
         .objects_of_kind(&SewingKinds::new().seam)
         .filter_map(|object| Some((object.id(), SeamView::read(object).ok()?)))
         .filter(|(_, seam)| {
@@ -96,11 +98,31 @@ pub(crate) fn clear_seam_runs(
                     .is_some_and(|owner| owner.piece == piece)
             })
         })
-        .collect();
-    for (id, seam) in on_piece {
+        .collect()
+}
+
+/// Clears what a run stored of each seam with a side on `piece`, as `geometry` places the sides:
+/// the seam is then not sewn and holds no pulls. A value that is so already is not written.
+pub(crate) fn clear_seam_runs(
+    tx: &mut Transaction<'_>,
+    geometry: &PatternGeometry,
+    piece: ObjectId,
+) -> Result<(), CommandError> {
+    for (id, seam) in seams_on(tx.document(), geometry, piece) {
         if seam.sewn {
             tx.set(id, &pn("sewn"), Value::Bool(false))?;
         }
+    }
+    clear_seam_pulls(tx, geometry, piece)
+}
+
+/// Clears the stored pulls of each seam with a side on `piece`; `sewn` stays.
+fn clear_seam_pulls(
+    tx: &mut Transaction<'_>,
+    geometry: &PatternGeometry,
+    piece: ObjectId,
+) -> Result<(), CommandError> {
+    for (id, seam) in seams_on(tx.document(), geometry, piece) {
         if !seam.pulls_n.is_empty() {
             tx.set(id, &pn("pulls"), Value::List(Vec::new()))?;
         }
@@ -211,20 +233,77 @@ fn absorb_motion(
     Ok(())
 }
 
+/// Carries the drape of the piece `was` over to the edited piece `is` of `geometry`, whose
+/// particle distance was and is `particle_mm` millimetres. A piece with no stored cloth only has
+/// its seams cleared.
+fn carry_drape(
+    tx: &mut Transaction<'_>,
+    geometry: &PatternGeometry,
+    was: &PieceGeom,
+    is: &PieceGeom,
+    particle_mm: [f64; 2],
+) -> Result<(), CommandError> {
+    let cloths = cloths_of(tx.document(), is.id);
+    if cloths.is_empty() {
+        return clear_seam_runs(tx, geometry, is.id);
+    }
+    for (id, view) in cloths {
+        let held = pins_of(tx.document(), is.id);
+        let pinned = pins_pinned_to(tx.document(), is.id);
+        let Some(carried) = carry_cloth(tx.document(), geometry, was, is, particle_mm, &view)
+        else {
+            tx.remove(id)?;
+            clear_seam_runs(tx, geometry, is.id)?;
+            continue;
+        };
+        let stored = view.values();
+        for (name, value) in carried.cloth.values() {
+            if stored.get(&name) != Some(&value) {
+                tx.set(id, &name, value)?;
+            }
+        }
+        clear_seam_pulls(tx, geometry, is.id)?;
+        let Some(moved) = carried.moved else {
+            continue;
+        };
+        let old = PieceMesh {
+            vertices: view.vertices,
+            triangles: view.triangles,
+            boundary: view.boundary,
+        };
+        for (pin, view) in held {
+            let anchor = carry_point(&old, &moved, view.anchor);
+            if anchor != view.anchor {
+                tx.set(pin, &pn("anchor"), Value::Point(anchor))?;
+            }
+        }
+        for (pin, view) in pinned {
+            let at = carry_point(&old, &moved, view.at.truncate()).extend(view.at.z);
+            if at != view.at {
+                tx.set(pin, &pn("at"), Value::Point3(at))?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Keeps stored cloth and pins consistent with what the edit did to the pattern.
 ///
 /// First, when a touched id names no object now, it removes every pin whose target names no
 /// object, whatever the kinds touched. Then it returns when no touched object is of a pattern or
 /// simulation kind, now or before the edit. Otherwise it removes the cloth and pins of removed
-/// pieces, carries the drape with a placement the edit changed (pins stay), removes the cloth of a piece whose
-/// particle distance changed (the interior refinement differs even when the boundary samples do
-/// not), and, for a piece whose sampled boundary changed, either absorbs one rigid 2D motion of
-/// every boundary point into the placement (the piece stays still in 3D; its pins' anchors and the
-/// pinned points of the pins pinned to it follow) or removes the piece's cloth (the piece is flat
-/// at its placement). Where it removes a cloth for either reason it also clears what a run stored of
-/// each seam with a side on the piece. Pins keep their anchors and pinned points in that second case. Nothing is written when nothing changes. Source of
-/// the rigid fit: Kabsch 1976, "A solution for the best rotation to relate two sets of vectors",
-/// through [`rigid_motion`].
+/// pieces and carries the drape with a placement the edit changed (pins stay). A piece whose
+/// particle distance and sampled boundary are both unchanged is left alone. A piece that keeps
+/// its particle distance and its segments, and whose every boundary point moved by one rigid 2D
+/// motion, has the motion absorbed into its placement (the piece stays still in 3D; its pins'
+/// anchors and the pinned points of the pins pinned to it follow). Each other changed piece keeps
+/// its drape on its new pattern: the stored cloth is moved or meshed again, the seams with a side
+/// on it lose their pulls and stay sewn or unsewn, and, when the segments are kept, its pins and
+/// the pins pinned to it stay on their spots of the cloth. When the drape cannot be carried the
+/// cloth is removed (the piece is flat at its placement) and the record of its seams cleared, as
+/// is the record of the seams of a changed piece that has no cloth. A value of the cloth or of a
+/// pin that does not change is not written. Source of the rigid fit: Kabsch 1976, "A solution for
+/// the best rotation to relate two sets of vectors", through [`rigid_motion`].
 ///
 /// # Errors
 ///
@@ -253,6 +332,7 @@ pub(crate) fn keep_cloth_in_step(tx: &mut Transaction<'_>) -> Result<(), Command
     if !relevant {
         return Ok(());
     }
+    seamwright_prof::scope!(crate::prof::SIM, "sim.keep_in_step");
     let before = before.unwrap_or_else(|| tx.before());
     remove_orphans(tx)?;
     let now = PatternGeometry::build(tx.document());
@@ -278,26 +358,21 @@ pub(crate) fn keep_cloth_in_step(tx: &mut Transaction<'_>) -> Result<(), Command
         ) else {
             continue;
         };
-        if was_mm != is_mm {
-            for (id, _) in cloths_of(tx.document(), piece.id) {
-                tx.remove(id)?;
+        if was_mm == is_mm {
+            let (was, is) = (piece_rings(previous, was_mm), piece_rings(piece, is_mm));
+            if was == is {
+                continue;
             }
-            clear_seam_runs(tx, &now, piece.id)?;
-            continue;
-        }
-        let (was, is) = (piece_rings(previous, was_mm), piece_rings(piece, is_mm));
-        if was == is {
-            continue;
-        }
-        match rigid_motion(&flatten(&was), &flatten(&is)) {
-            Some(motion) => absorb_motion(tx, piece.id, motion)?,
-            None => {
-                for (id, _) in cloths_of(tx.document(), piece.id) {
-                    tx.remove(id)?;
-                }
-                clear_seam_runs(tx, &now, piece.id)?;
+            // A hole turned into an internal shape leaves every sampled point where it was, which
+            // reads as no motion, and its mesh still lacks the filled part.
+            if keeps_segments(previous, piece)
+                && let Some(motion) = rigid_motion(&flatten(&was), &flatten(&is))
+            {
+                absorb_motion(tx, piece.id, motion)?;
+                continue;
             }
         }
+        carry_drape(tx, &now, previous, piece, [was_mm, is_mm])?;
     }
     Ok(())
 }
