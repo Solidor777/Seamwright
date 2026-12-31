@@ -227,6 +227,8 @@ define_texts! {
     PromptBack => "prompt.back",
     /// The button that ends the running tool without running its command.
     ToolCancel => "tool.cancel",
+    /// The tooltip of the button that drops what the tool has begun.
+    ToolCancelTip => "tool.cancel_tip",
     /// The accessible name and hint of the command palette's query field.
     PaletteQuery => "palette.query",
     /// The palette entry that makes a saved layout the current one. Placeholder: `name`.

@@ -367,14 +367,16 @@ fn a_right_drag_from_an_unselected_piece_keeps_the_selection() {
     assert_eq!(selection(&shell), vec![b]);
 }
 
-/// A right-click on an unselected piece while a drawing tool runs leaves the selection as it was.
+/// A right-click on an unselected piece during a begun drawing action leaves the selection as it
+/// was.
 #[test]
-fn a_right_click_while_a_tool_runs_keeps_the_selection() {
+fn a_right_click_during_a_begun_action_keeps_the_selection() {
     let mut shell = Shell::start();
     let (_, b) = two_pieces(&mut shell);
     shell.select(&[b]);
     shell.press("R");
     assert!(shell.app().session().active_tool().is_some());
+    shell.canvas_click(dvec2(150.0, 150.0));
     shell.canvas_right_click(dvec2(50.0, 50.0));
     assert_eq!(selection(&shell), vec![b]);
 }

@@ -454,6 +454,8 @@ pub struct ShellApp {
     preferences_window: Option<PrefsWindow>,
     /// The options of the tools and the values typed for the running tool.
     tool_bar: ToolBar,
+    /// The grid tool that the latest paste tool replaced, to start again when that paste ends.
+    resume: Option<ToolId>,
     /// This run's slot of the recovery store, or `None` when the store could not be opened and
     /// after the run has ended.
     recovery: Option<RecoveryStore>,
@@ -669,6 +671,7 @@ impl ShellApp {
             palette: None,
             preferences_window: None,
             tool_bar: ToolBar::default(),
+            resume: None,
             clipboard: SystemClipboard::default(),
             shortcut_start: false,
             text_was_focused: false,
@@ -1128,6 +1131,7 @@ impl ShellApp {
     }
 
     /// What every pane reads in one frame, from the parts of the shell it comes from.
+    /// `action_begun` is what `action_begun` reports.
     /// `keys_blocked` is what `shortcuts_blocked` reports, or a text field having had the focus at the
     /// end of the last frame.
     fn env_of<'a>(
@@ -1142,7 +1146,7 @@ impl ShellApp {
             &'a SlotState,
             &'a BTreeMap<KindId, KindDetails>,
         ),
-        keys_blocked: bool,
+        (keys_blocked, action_begun): (bool, bool),
     ) -> PanelEnv<'a> {
         PanelEnv {
             session,
@@ -1154,6 +1158,7 @@ impl ShellApp {
             platform: session.keymap().platform(),
             gpu_available: gpu.is_available(),
             keys_blocked,
+            action_begun,
             interface: frame.1,
             slots: frame.2,
             kind_details: frame.3,
@@ -1167,6 +1172,7 @@ impl ShellApp {
         // The dock is borrowed mutably to draw, so the panes read a copy of its overrides.
         let overrides = self.dock.unit_overrides().clone();
         let interface = self.interface_settings();
+        let action_begun = self.action_begun();
         let env = Self::env_of(
             &self.session,
             &self.strings,
@@ -1179,7 +1185,10 @@ impl ShellApp {
                 &self.slots,
                 self.ui_registry.details_by_kind(),
             ),
-            self.shortcuts_blocked(ui.ctx()) || self.text_was_focused,
+            (
+                self.shortcuts_blocked(ui.ctx()) || self.text_was_focused,
+                action_begun,
+            ),
         );
         let layouts = self.dock.names();
         let visible = self.dock.visible_panels();
@@ -2017,19 +2026,33 @@ impl ShellApp {
 
     /// Starts `tool` with `options` in the session and makes it the face of its tool slot. Every
     /// way of starting a tool goes through here.
+    ///
+    /// Pasting is no switch to another tool: a tool whose command reads the system clipboard
+    /// keeps the grid tool it replaces, which is on again once the paste ends.
     pub(crate) fn launch_tool(
         &mut self,
         tool: &ToolId,
         options: &ParamValues,
     ) -> Result<(), ToolError> {
+        let before = self.session.active_tool().cloned();
         self.session.start_tool(tool, options)?;
+        // A paste started over itself keeps what the first start of it kept.
+        if before.as_ref() != Some(tool) {
+            let registry = self.session.registry();
+            let command = registry
+                .tool(tool)
+                .and_then(|def| registry.command(&def.command));
+            let pastes = command.is_some_and(|command| command.reads_system_clipboard);
+            self.resume = before.filter(|before| pastes && self.ui_registry.is_grid_tool(before));
+        }
         self.slots
             .ran(&Action::Tool(tool.clone()), &self.ui_registry);
         Ok(())
     }
 
     /// Gives the running tool `input` and reports a failure in the status bar. A tool of a panel's
-    /// grid that finishes, whether or not its command succeeds, starts again.
+    /// grid that finishes, whether or not its command succeeds, starts again, and a paste that
+    /// finishes gives back the tool it replaced.
     fn tool_input(&mut self, input: ToolInput) {
         let Some(running) = self.session.active_tool().cloned() else {
             return;
@@ -2042,9 +2065,40 @@ impl ShellApp {
         if let Err(error) = result {
             self.report_tool_failure(&self.tool_name(&running), &error);
         }
-        if finished && self.ui_registry.is_grid_tool(&running) {
-            self.restart_tool(&running);
+        if !finished {
+            return;
         }
+        if self.ui_registry.is_grid_tool(&running) {
+            self.restart_tool(&running);
+        } else {
+            self.resume_tool();
+        }
+    }
+
+    /// Starts again the tool that the paste that just ended replaced, if it replaced one.
+    fn resume_tool(&mut self) {
+        if let Some(tool) = self.resume.take() {
+            self.restart_tool(&tool);
+        }
+    }
+
+    /// Whether the running tool holds something that Escape and the Cancel button drop. For a
+    /// tool of a panel's grid that is a begun action, which shows as a prompt that differs from
+    /// the one a fresh start shows. Any other tool is itself what is dropped. False while no tool
+    /// runs.
+    fn action_begun(&self) -> bool {
+        let Some(tool) = self.session.active_tool() else {
+            return false;
+        };
+        if !self.ui_registry.is_grid_tool(tool) {
+            return true;
+        }
+        self.session.registry().tool(tool).is_some_and(|def| {
+            let options = def.options.resolve(&self.tool_bar.options_for(def));
+            options.is_ok_and(|options| {
+                Some((def.create)(&options).prompt()) != self.session.tool_prompt()
+            })
+        })
     }
 
     /// Starts `tool` at its first prompt with the options the user last gave it, and reports a
@@ -2063,27 +2117,21 @@ impl ShellApp {
     /// Does what Escape asks of the running tool `tool`, whose prompt takes a step back when
     /// `back` holds, and returns whether the key is used up. A tool of a panel's grid stays on: it
     /// drops what was begun, and with nothing begun the key is left for the views. Any other tool
-    /// ends.
+    /// ends, and a paste that ends this way gives back the tool it replaced.
     fn escape_tool(&mut self, tool: &ToolId, back: bool) -> bool {
-        let registry = self.session.registry();
-        let def = registry.tool(tool);
+        let def = self.session.registry().tool(tool);
         if back && def.is_some_and(|def| def.escape_steps_back) {
             self.apply(PanelEffect::ToolInput(ToolInput::Back));
             return true;
         }
-        if !self.ui_registry.is_grid_tool(tool) {
-            self.apply(PanelEffect::CancelTool);
-            return true;
-        }
         // A press the canvas holds for the tool is part of the action that Escape drops.
         self.canvas.post(CanvasRequest::DropToolGesture);
-        // Begun means that the prompt differs from the one a fresh start shows.
-        let begun = def.is_some_and(|def| {
-            let options = def.options.resolve(&self.tool_bar.options_for(def));
-            options.is_ok_and(|options| {
-                Some((def.create)(&options).prompt()) != self.session.tool_prompt()
-            })
-        });
+        if !self.ui_registry.is_grid_tool(tool) {
+            self.apply(PanelEffect::CancelTool);
+            self.resume_tool();
+            return true;
+        }
+        let begun = self.action_begun();
         if begun {
             self.restart_tool(tool);
         }
@@ -2114,6 +2162,14 @@ impl ShellApp {
             }
             PanelEffect::CancelTool => {
                 self.session.cancel_tool();
+            }
+            PanelEffect::EscapeTool => {
+                if let Some(tool) = self.session.active_tool().cloned() {
+                    let prompt = self.session.tool_prompt();
+                    let back =
+                        prompt.is_some_and(|prompt| prompt.accepts.contains(&PickKind::Back));
+                    self.escape_tool(&tool, back);
+                }
             }
             PanelEffect::CancelGesture(gesture) => {
                 self.session.cancel_gesture(gesture);
@@ -2550,7 +2606,7 @@ impl ShellApp {
                 &self.slots,
                 self.ui_registry.details_by_kind(),
             ),
-            false,
+            (false, self.action_begun()),
         );
         let entries = palette::entries(env, &self.dock.names(), self.recent.paths());
         let shown = palette.shown(&entries);
@@ -2598,7 +2654,7 @@ impl ShellApp {
                 &self.slots,
                 self.ui_registry.details_by_kind(),
             ),
-            false,
+            (false, self.action_begun()),
         );
         let layouts = self.dock.names();
         let visible = self.dock.visible_panels();
@@ -2630,7 +2686,7 @@ impl ShellApp {
                 &self.slots,
                 self.ui_registry.details_by_kind(),
             ),
-            false,
+            (false, self.action_begun()),
         );
         let layouts = self.dock.names();
         let visible = self.dock.visible_panels();

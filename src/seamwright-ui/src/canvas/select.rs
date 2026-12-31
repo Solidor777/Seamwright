@@ -216,6 +216,9 @@ pub(super) struct Frame<'a> {
     /// Whether a tool runs. A running tool owns the primary button, so it starts no selection and
     /// no hover; a secondary press still records the object it is on.
     pub(super) tool_running: bool,
+    /// Whether the running tool holds a begun action, which a right-click leaves the selection
+    /// alone for.
+    pub(super) action_begun: bool,
     /// Whether a drag from empty canvas draws a lasso instead of a box.
     pub(super) lasso: bool,
     /// The time of the frame in seconds, from any fixed start.
@@ -335,10 +338,10 @@ impl SelectState {
     ///
     /// A press that lands on an object and moves does nothing. A press on empty canvas that moves
     /// draws a box, and its release selects what the box encloses; Shift adds to the selection.
-    /// A secondary press records the object under it. When no tool runs and the secondary button
+    /// A secondary press records the object under it. When no action is begun and the secondary button
     /// is released within `CLICK_SLOP_POINTS` of the press, a recorded object that is unlocked
     /// and not in the selection becomes the whole selection; a locked or selected object, empty
-    /// canvas, a drag or a running tool leaves the selection as it is.
+    /// canvas, a drag or a begun action leaves the selection as it is.
     pub(super) fn update(&mut self, frame: &Frame<'_>) -> Option<Vec<ObjectId>> {
         let mut result = None;
         let filter = filter_for(frame.mode);
@@ -411,7 +414,7 @@ impl SelectState {
                     ..
                 } => {
                     let start = self.secondary_start.take();
-                    if !frame.tool_running
+                    if !frame.action_begun
                         && start.is_some_and(|start| (*pos - start).length() < CLICK_SLOP_POINTS)
                         && let Some(target) = self.context
                         && let Some(geometry) = frame.geometry

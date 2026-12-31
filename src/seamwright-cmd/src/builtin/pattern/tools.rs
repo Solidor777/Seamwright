@@ -301,6 +301,17 @@ impl PolygonTool {
                 .is_some_and(|first| first.at.distance(pointer.press) <= pointer.tolerance)
     }
 
+    /// Whether the gesture `pointer` is a click on the last vertex placed, with no length typed:
+    /// it places nothing, so a double-click there leaves one vertex.
+    fn repeats_last(&self, pointer: &PointerInput) -> bool {
+        self.length.is_none()
+            && is_click(pointer)
+            && self
+                .vertices
+                .last()
+                .is_some_and(|last| last.at.distance(pointer.press) <= pointer.tolerance)
+    }
+
     /// The outline finishing with `vertices` creates. A closed tool with at least
     /// `MIN_VERTICES` vertices gives the closed outline of the command, mirror and curve
     /// vertices at the ends included. With fewer, or for an open line, finishing creates no
@@ -424,6 +435,9 @@ impl Tool for PolygonTool {
                 }
                 if self.closes(&pointer) {
                     return Ok(self.finish());
+                }
+                if self.repeats_last(&pointer) {
+                    return Ok(ToolStep::Continue);
                 }
                 let placed = self.placed(&pointer)?;
                 self.length = None;

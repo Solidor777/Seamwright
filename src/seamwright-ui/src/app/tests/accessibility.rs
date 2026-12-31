@@ -218,7 +218,7 @@ fn surfaces() -> Vec<Surface> {
                 submenu(s, "Tools", &["pad"]);
                 s.click("Stamp");
             },
-            |s| s.has("Cancel Tool"),
+            |s| s.has("Cancel"),
         ),
         (
             "tab context menu",

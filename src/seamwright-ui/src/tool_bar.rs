@@ -144,8 +144,8 @@ impl ToolBar {
     /// The prompt's message comes first, or `refused`, the reason a click would be refused now, in
     /// its place. A pick of a typed value then has an editor for the
     /// parameter of the tool's command, or else of the tool's own `values`, and an apply button, a pick of a confirmation has a
-    /// confirm button, a pick of a back step has an undo-last-point button, and a cancel button
-    /// always ends the line. A pointer pick shows only the message. The buttons queue their input.
+    /// confirm button, a pick of a back step has an undo-last-point button, and a cancel button ends
+    /// the line while there is something for it to drop. A pointer pick shows only the message. The buttons queue their input.
     pub(crate) fn show_prompt(
         &mut self,
         ui: &mut egui::Ui,
@@ -185,8 +185,12 @@ impl ToolBar {
                 PickKind::Point | PickKind::Object { .. } | PickKind::Pointer { .. } => {}
             }
         }
-        if ui.button(env.strings.text(Text::ToolCancel)).clicked() {
-            effects.push(PanelEffect::CancelTool);
+        if env.action_begun {
+            let cancel = ui.button(env.strings.text(Text::ToolCancel));
+            let cancel = cancel.on_hover_text(env.strings.text(Text::ToolCancelTip));
+            if cancel.clicked() {
+                effects.push(PanelEffect::EscapeTool);
+            }
         }
         true
     }

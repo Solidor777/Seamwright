@@ -44,8 +44,100 @@ fn a_grid_tool_starts_again_with_its_options_until_another_tool_is_chosen() {
     shell.press("Mod+Z");
     assert_eq!(pattern_geometry(&shell).pieces().len(), 2);
     assert_eq!(running(&shell).as_deref(), Some("pattern.rectangle"));
+    // Two corners on one line enclose nothing: the command fails and the tool stays on.
+    shell.canvas_click(dvec2(0.0, 100.0));
+    shell.canvas_click(dvec2(40.0, 100.0));
+    assert_eq!(undo_len(&shell), 1);
+    assert!(!shell.status().is_empty());
+    assert_eq!(running(&shell).as_deref(), Some("pattern.rectangle"));
     shell.press("V");
     assert_eq!(running(&shell), None);
+}
+
+/// A paste hands the pointer back: the tool that was on before is on again with its options,
+/// after the paste places its objects and after Escape drops it.
+#[test]
+fn a_paste_gives_back_the_tool_that_was_on() {
+    let mut shell = Shell::start();
+    let size = [("width", Value::mm(60.0)), ("height", Value::mm(40.0))];
+    shell.run_pattern("pattern.create_rectangle", &size);
+    shell.press("Mod+C");
+    let mut options = ParamValues::new();
+    options.insert(ParamName::new("count").unwrap(), Value::Int(2));
+    shell.control(ControlRequest::SetTool {
+        tool: "pattern.rectangle".into(),
+        on: true,
+        options,
+    });
+    shell.canvas_hover(dvec2(150.0, 100.0));
+    shell.press("Mod+V");
+    assert_eq!(pattern_geometry(&shell).pieces().len(), 2);
+    assert_eq!(running(&shell).as_deref(), Some("pattern.rectangle"));
+    shell.canvas_drag(
+        dvec2(-150.0, 0.0),
+        dvec2(-130.0, 20.0),
+        Modifiers::default(),
+    );
+    assert_eq!(pattern_geometry(&shell).pieces().len(), 4);
+
+    // With the pointer over the tool grid the paste waits for a click.
+    shell.click("Rectangle Piece");
+    shell.press("Mod+V");
+    assert_eq!(running(&shell).as_deref(), Some("pattern.paste_here"));
+    shell.press("Escape");
+    assert_eq!(running(&shell).as_deref(), Some("pattern.rectangle"));
+
+    shell.press("V");
+    shell.hover_panel("shell.properties");
+    shell.press("Mod+V");
+    assert_eq!(running(&shell).as_deref(), Some("pattern.paste_here"));
+    shell.press("Escape");
+    assert_eq!(running(&shell), None);
+}
+
+/// With a tool on and nothing begun, a right-click picks what the menu acts on.
+#[test]
+fn a_right_click_with_a_fresh_tool_selects_what_it_is_on() {
+    let mut shell = Shell::start();
+    shell.click("Rectangle Piece");
+    for x in [-150.0, 50.0] {
+        shell.canvas_drag(dvec2(x, 0.0), dvec2(x + 40.0, 40.0), Modifiers::default());
+    }
+    shell.canvas_right_click(dvec2(-130.0, 20.0));
+    shell.click("Delete");
+    let geometry = pattern_geometry(&shell);
+    assert_eq!(geometry.pieces().len(), 1);
+    assert!(geometry.bounds().unwrap().min.x > 0.0);
+    assert_eq!(running(&shell).as_deref(), Some("pattern.rectangle"));
+}
+
+/// A double-click on the point placed a while before ends the outline with one point there.
+#[test]
+fn a_double_click_on_the_last_point_adds_no_second_point() {
+    let mut shell = Shell::start();
+    shell.click("Polygon Piece");
+    for point in [dvec2(20.0, 20.0), dvec2(120.0, 20.0), dvec2(120.0, 120.0)] {
+        shell.canvas_click(point);
+    }
+    // Long enough that the next click starts a pair of its own.
+    for x in [0.0, 10.0, 0.0] {
+        shell.canvas_hover(dvec2(x, 150.0));
+    }
+    shell.canvas_double_click(dvec2(121.0, 121.0));
+    assert_eq!(outlines(&shell, false), [3]);
+}
+
+/// The tool bar's Cancel button is there while an action is begun and drops it, as Escape does.
+#[test]
+fn the_cancel_button_drops_a_begun_action_and_keeps_the_tool() {
+    let mut shell = Shell::start();
+    shell.click("Rectangle Piece");
+    assert!(!shell.has("Cancel"));
+    shell.canvas_click(dvec2(0.0, 0.0));
+    shell.click("Cancel");
+    assert!(!shell.has("Click the opposite corner."));
+    assert!(!shell.has("Cancel"));
+    assert_eq!(running(&shell).as_deref(), Some("pattern.rectangle"));
 }
 
 /// One press of Sew sews two seams in a row.

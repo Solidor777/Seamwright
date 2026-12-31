@@ -44,6 +44,8 @@ pub(crate) enum PanelEffect {
     ToolInput(ToolInput),
     /// Cancel the running tool.
     CancelTool,
+    /// Do to the running tool what Escape does to it.
+    EscapeTool,
     /// Confirm the running tool, when its prompt takes a confirmation.
     DoubleClick,
     /// Cancel a gesture: restore the document as it was before the gesture's first run.
@@ -90,6 +92,8 @@ pub(crate) struct PanelEnv<'a> {
     pub(crate) slots: &'a SlotState,
     /// What the properties show beside the values of an object, for each kind that has it.
     pub(crate) kind_details: &'a BTreeMap<KindId, KindDetails>,
+    /// Whether the running tool holds something that Escape drops; false while no tool runs.
+    pub(crate) action_begun: bool,
 }
 
 /// Draws the rows of a panel with `add` inside the scroll area that every panel of rows shares, so
@@ -257,6 +261,8 @@ pub struct PanelContext<'a> {
     slots: &'a SlotState,
     /// What the properties show beside the values of an object, for each kind that has it.
     kind_details: &'a BTreeMap<KindId, KindDetails>,
+    /// Whether the running tool holds something that Escape drops.
+    action_begun: bool,
     /// Whether the pane is the one the keyboard chose or the pointer last clicked.
     focused: bool,
     /// Whether the pane received the focus by keyboard and the view has not yet been told.
@@ -290,6 +296,7 @@ impl<'a> PanelContext<'a> {
             interface: env.interface,
             slots: env.slots,
             kind_details: env.kind_details,
+            action_begun: env.action_begun,
             focused: focus.focused,
             focus_requested: focus.requested,
             frame_request: focus.frame,
@@ -635,6 +642,7 @@ impl<'a> PanelContext<'a> {
             interface: self.interface,
             slots: self.slots,
             kind_details: self.kind_details,
+            action_begun: self.action_begun,
         }
     }
 

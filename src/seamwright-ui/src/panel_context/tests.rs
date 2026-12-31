@@ -47,6 +47,7 @@ fn with_context(
         interface: &InterfaceSettings::new(1.0),
         slots: &SlotState::default(),
         kind_details: &BTreeMap::new(),
+        action_begun: false,
     };
     let panel = PanelId::parse("shell.document").unwrap();
     let mut context = PanelContext::new(env, &panel, PaneFocus::default(), effects);
@@ -153,6 +154,7 @@ fn the_focus_request_is_taken_once() {
         interface: &InterfaceSettings::new(1.0),
         slots: &SlotState::default(),
         kind_details: &BTreeMap::new(),
+        action_begun: false,
     };
     let panel = PanelId::parse("shell.document").unwrap();
     let focus = PaneFocus {

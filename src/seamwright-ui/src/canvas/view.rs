@@ -560,6 +560,7 @@ impl CanvasView {
             pointer,
             active: self.pan_from.is_none() && !grabbed,
             tool_running,
+            action_begun: cx.env().action_begun,
             lasso: settings.lasso,
             time,
         };
