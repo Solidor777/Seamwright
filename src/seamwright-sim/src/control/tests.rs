@@ -12,14 +12,14 @@ use seamwright_cmd::builtin::{
     CMD_CLOSE, CMD_OPEN, CMD_REDO, CMD_SAVE_AS, CMD_TRANSFORM, CMD_UNDO,
 };
 use seamwright_cmd::{CheckKind, CommandId, DocumentHandle, Session};
-use seamwright_doc::cloth::{ClothKinds, ClothView, PinView};
+use seamwright_doc::cloth::{ClothKinds, ClothView};
 use seamwright_doc::pattern::{PatternGeometry, PieceView};
 use seamwright_doc::{GestureId, KindId, ObjectId, ParamName, ParamValues, QualifiedName, Value};
 
 use super::CMD_SIMULATE;
 use crate::fixtures::{
-    add_pin, add_rectangle, document, pin_view, run, seam_view, select, sew, sim_session, snapshot,
-    stored_positions, try_run, undo, undo_len,
+    add_pin, add_rectangle, document, run, select, sew, sim_session, snapshot, stored_positions,
+    try_run, undo_len,
 };
 use crate::sim_mod::MSG_NO_PIECE;
 use crate::worker::tests::{FAILING, failing, failing_reason};
@@ -814,54 +814,6 @@ fn a_new_choice_applies_to_the_next_run() {
     drop(held);
 }
 
-/// A running document with one 100 millimetre square piece held by a pin 100 millimetres above
-/// one of its corners, waited on until it rests. Returns the session, the control, the piece and
-/// the pin, with the undo depth and the pin from before the run started.
-fn pinned_and_settled() -> (Session, SimControl, ObjectId, ObjectId, usize, PinView) {
-    let control = SimControl::new();
-    let mut session = sim_session(&control);
-    let piece = add_rectangle(&mut session, 100.0, 100.0);
-    let (anchor, corner) = {
-        let document = document(&session);
-        let geometry = PatternGeometry::build(document);
-        let cloths = piece_cloths(document, &geometry, &mut FlatMeshes::new());
-        (cloths[0].mesh.vertices[0], cloths[0].positions[0])
-    };
-    let pin = add_pin(&mut session, piece, anchor, corner + DVec3::Y * 100.0);
-    let (steps, before) = (undo_len(&session), pin_view(&session, pin));
-    run(&mut session, CMD_SIMULATE, &[]);
-    let handle = session.active().unwrap();
-    wait_until(&control, handle, |snapshot| snapshot.settled);
-    (session, control, piece, pin, steps, before)
-}
-
-#[test]
-fn a_run_writes_each_pins_pull_with_the_cloth_in_one_undo_step() {
-    let (mut session, _control, _piece, pin, steps, before) = pinned_and_settled();
-    run(&mut session, CMD_SIMULATE, &[]);
-    assert_eq!(undo_len(&session), steps + 1);
-    let stored = pin_view(&session, pin);
-    assert!(stored.pull_n > 0.0, "{} N", stored.pull_n);
-    assert_eq!(
-        PinView {
-            pull_n: 0.0,
-            ..stored
-        },
-        before
-    );
-    undo(&mut session);
-    assert_eq!(pin_view(&session, pin).pull_n, 0.0);
-    assert!(cloths(&session).is_empty());
-}
-
-#[test]
-fn a_pin_added_while_simulating_finds_the_earlier_pins_pull_stored() {
-    let (mut session, _control, piece, first, _steps, before) = pinned_and_settled();
-    let second = add_pin(&mut session, piece, before.anchor, before.at);
-    assert!(pin_view(&session, first).pull_n > 0.0);
-    assert_eq!(pin_view(&session, second).pull_n, 0.0);
-}
-
 /// A document with two level pieces of 100 by 60 millimetres side by side, `apart_mm` between
 /// their near edges, 500 millimetres above the floor.
 fn two_rectangles(control: SimControl, apart_mm: f64) -> (Session, SimControl, [ObjectId; 2]) {
@@ -890,57 +842,6 @@ fn two_rectangles(control: SimControl, apart_mm: f64) -> (Session, SimControl, [
         piece
     });
     (session, control, pieces)
-}
-
-/// The number of ties the solver scene of the active document has for its one seam, and the pulls
-/// the scene starts them with, newtons.
-fn scene_ties(session: &Session) -> (usize, Vec<f64>) {
-    let document = document(session);
-    let geometry = PatternGeometry::build(document);
-    let cloths = piece_cloths(document, &geometry, &mut FlatMeshes::new());
-    let seam = sim_scene(document, &geometry, &cloths).seams.remove(0);
-    (seam.ties.len(), seam.pulls_n)
-}
-
-#[test]
-fn a_run_stores_its_seams_with_the_cloth_in_one_undo_step() {
-    let (mut session, control, [a, b]) = two_rectangles(SimControl::new(), 30.0);
-    let seam = sew(&mut session, a, 100.0, b, 100.0);
-    let (ties, _) = scene_ties(&session);
-    let steps = undo_len(&session);
-    run(&mut session, CMD_SIMULATE, &[]);
-    let handle = session.active().unwrap();
-    wait_until(&control, handle, |snapshot| {
-        snapshot.seams.iter().all(|seam| seam.sewn)
-    });
-    run(&mut session, CMD_SIMULATE, &[]);
-    assert_eq!(undo_len(&session), steps + 1);
-    let stored = seam_view(&session, seam);
-    assert!(stored.sewn);
-    assert_eq!(stored.pulls_n.len(), ties);
-    assert_eq!(cloths(&session).len(), 2);
-    undo(&mut session);
-    let undone = seam_view(&session, seam);
-    assert!(!undone.sewn);
-    assert!(undone.pulls_n.is_empty());
-    assert!(cloths(&session).is_empty());
-}
-
-#[test]
-fn a_run_stopped_while_sewing_goes_on_where_it_was() {
-    // 3 metres apart, the edges take over 10 seconds to meet, so the stop comes while sewing.
-    let (mut session, control, [a, b]) = two_rectangles(SimControl::new(), 3000.0);
-    let seam = sew(&mut session, a, 100.0, b, 100.0);
-    run(&mut session, CMD_SIMULATE, &[]);
-    let handle = session.active().unwrap();
-    wait_until(&control, handle, |snapshot| snapshot.time_s >= 0.1);
-    run(&mut session, CMD_SIMULATE, &[]);
-    let stored = seam_view(&session, seam);
-    assert!(!stored.sewn);
-    assert!(stored.pulls_n.iter().any(|&pull| pull > 0.0), "{stored:?}");
-    let (ties, pulls_n) = scene_ties(&session);
-    assert_eq!(stored.pulls_n.len(), ties);
-    assert_eq!(pulls_n, stored.pulls_n);
 }
 
 /// The id of the solver that [`recording`] registers.

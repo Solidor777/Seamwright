@@ -5,16 +5,18 @@
 //! corners of a mesh triangle, with w the barycentric weights. A force on x goes to the corners in
 //! proportion to the weights.
 //!
-//! Every pin is one spring of strength k on a gap vector g with a rest length L, metres:
-//! E = k (|g| - L)^2 / 2. A rest length above 0 lets a pin whose spot starts away from its aim
-//! close gradually as the solver shrinks L; at L = 0 the energy is k |g|^2 / 2, a plain quadratic
-//! spring with a constant, positive semi-definite Hessian, which keeps the step a single
-//! minimisation (Martin et al. 2011, "Example-based elastic materials"; the same form as the grab
-//! spring of the solver). The second derivative by g is k (n n^T + (1 - L / |g|) (I - n n^T)) with
-//! n the unit gap; its part across the gap is dropped when the gap is shorter than the rest length,
-//! where it would be negative, so the matrix stays positive semi-definite (the projection of Choi
-//! and Ko 2002, "Stable but responsive cloth"). A rest length can also wait within a step for cloth
-//! that does not follow ([`Reel`]).
+//! Every pin is one spring of strength k on a gap vector g, metres, whose pull is capped by the
+//! gap's length l = |g| alone ([`PullLaw`]). With F the far pull in newtons and D = [`NEAR_M`]:
+//!
+//! cap(l) = F + max(0, k D - F) clamp((2 D - l) / D, 0, 1), and the pull is min(k l, cap(l))
+//! along g.
+//!
+//! So a gap up to D is a plain spring, a strong spring's pull then falls on a straight line to F at
+//! 2 D, and farther off it is F. A spring whose pull at D is not above F is the plain spring until
+//! it reaches F. Nothing is kept between steps. A plain spring ([`PullLaw::plain`], F infinite)
+//! has a constant, positive semi-definite Hessian, which keeps the step a single minimisation
+//! (Martin et al. 2011, "Example-based elastic materials"; the same form as the grab spring of the
+//! solver). With a finite F the matrix is the secant stiffness ([`PullLaw::matrix`]).
 //!
 //! A pin to a place that is not cloth (a point in space or a primitive) is [`PinSpring`]: g is the
 //! held point less its place, which is constant.
@@ -27,7 +29,7 @@
 //! may share vertices. A rigid motion of the whole cloth leaves it unchanged (the normal turns with
 //! the triangle), so its forces sum to zero and so do their moments. Its gradient is exact (the
 //! normal's derivative included); its matrix is the Gauss-Newton form J^T H J (Nocedal and Wright
-//! 2006, "Numerical Optimization", section 10.3), with H the matrix by g above, which is
+//! 2006, "Numerical Optimization", section 10.3), with H the matrix of the pull law, which is
 //! symmetric and positive semi-definite.
 //!
 //! A split s shares the pull of a [`ClothPull`] between its two sides, in whatever direction the gap
@@ -79,94 +81,89 @@ impl ClothSpot {
     }
 }
 
-/// The spring of a pin during one step: its strength and how its rest length shortens in it.
+/// The distance up to which a pull is a plain spring, metres; at twice this it is the far pull.
+pub(crate) const NEAR_M: f64 = 0.005;
+
+/// How hard a spring pulls at a gap of each length: `strength_n_m` times the length, but never more
+/// than a cap that is the far pull `far_n` from 2 [`NEAR_M`] on, the larger of the far pull and
+/// the spring's pull at [`NEAR_M`] up to [`NEAR_M`], and on a straight line between.
 ///
-/// The rest length goes from `from_m` to `rest_m` unless the pull reaches `limit_n` first: it then
-/// stops where the pull is `limit_n`. With l the gap's length, k the strength and F the limit, the
-/// pull is k (l - rest) up to F, then F while l is less than from + F / k, and k (l - from) beyond,
-/// where the cloth is drawn away faster than the pin shortens. The pull never falls as l grows, so
-/// the energy is convex along the gap and the step stays one minimisation.
-///
-/// While the rest length waits, the matrix along the gap is the secant stiffness F / (l - rest_m),
-/// not the second derivative, which is 0 there. For l from rest_m to from + F / k the energy is the
-/// Huber function of l - rest_m; below rest_m it stays quadratic, also past rest_m - F / k, where the
-/// Huber function turns linear again. A weight equal to the derivative over the residual is how iteratively
-/// reweighted least squares minimises that function (Abolmasoumi, Netto and Mili 2021, "Robust
-/// Dynamic Mode Decomposition", which prefers it to Newton's method for its convergence and
-/// stability). The step of such a spring alone ends at `rest_m`. With 0 nothing in the matrix
-/// bounds the move along the gap: F / k is about a micrometre for the strongest pin on a small
-/// piece, the move passes that rise of the pull by millimetres, and every halving of the line
-/// search still passes it.
+/// The pull falls between [`NEAR_M`] and twice that for a strong spring, so the second derivative
+/// of the energy along the gap is negative there. The matrix is the secant stiffness, pull over
+/// length, in every direction. It never rises with the length, so the quadratic it gives lies above
+/// the energy and a step stays a descent: a weight equal to the derivative over the residual is how
+/// iteratively reweighted least squares minimises such a function (Abolmasoumi, Netto and Mili 2021,
+/// "Robust Dynamic Mode Decomposition", which prefers it to Newton's method for its convergence and
+/// stability).
 #[derive(Clone, Copy)]
-pub(crate) struct Reel {
+pub(crate) struct PullLaw {
     /// The stiffness, newtons per metre.
     pub(crate) strength_n_m: f64,
-    /// The rest length at the end of the step when the pull stays below the limit, metres. Between
-    /// steps, the rest length.
-    pub(crate) rest_m: f64,
-    /// The rest length at the start of the step, metres; not below `rest_m`.
-    pub(crate) from_m: f64,
-    /// The pull at which the rest length stops shortening, newtons.
-    pub(crate) limit_n: f64,
+    /// The cap on the pull of a gap of 2 [`NEAR_M`] or longer, newtons.
+    pub(crate) far_n: f64,
 }
 
-impl Reel {
-    /// A spring of rest length `rest_m` metres that does not shorten and has no limit.
-    pub(crate) fn fixed(strength_n_m: f64, rest_m: f64) -> Reel {
-        Reel {
+impl PullLaw {
+    /// A spring with no far pull: `far_n` is infinite.
+    pub(crate) fn plain(strength_n_m: f64) -> PullLaw {
+        PullLaw {
             strength_n_m,
-            rest_m,
-            from_m: rest_m,
-            limit_n: f64::INFINITY,
+            far_n: f64::INFINITY,
         }
     }
 
-    /// The rest length at the end of a step whose gap is then `length_m` metres long, metres.
-    pub(crate) fn rest_at(&self, length_m: f64) -> f64 {
-        (length_m - self.limit_n / self.strength_n_m)
-            .max(self.rest_m)
-            .min(self.from_m)
+    /// The cap on the pull at a gap of `length_m` metres, newtons.
+    fn cap_n(&self, length_m: f64) -> f64 {
+        let near_n = self.strength_n_m * NEAR_M;
+        let fade = ((2.0 * NEAR_M - length_m) / NEAR_M).clamp(0.0, 1.0);
+        self.far_n + (near_n - self.far_n).max(0.0) * fade
     }
 
-    /// The energy at the gap `gap` (metres), joules.
+    /// Whether the pull at a gap of `length_m` metres is the strength times the length.
+    fn is_spring(&self, length_m: f64) -> bool {
+        self.strength_n_m * length_m <= self.cap_n(length_m)
+    }
+
+    /// The size of the pull at a gap of `length_m` metres, newtons.
+    pub(crate) fn size_n(&self, length_m: f64) -> f64 {
+        (self.strength_n_m * length_m).min(self.cap_n(length_m))
+    }
+
+    /// The energy at the gap `gap` (metres), joules: the integral of the pull over the length.
     pub(crate) fn energy(&self, gap: DVec3) -> f64 {
         let length = gap.length();
-        let rest = self.rest_at(length);
-        let over = length - rest;
-        // The work of the limit over the length the pin did not shorten.
-        let waited = if rest > self.rest_m {
-            self.limit_n * (rest - self.rest_m)
-        } else {
-            0.0
-        };
-        0.5 * self.strength_n_m * over * over + waited
+        let (k, far) = (self.strength_n_m, self.far_n);
+        if self.is_spring(length) {
+            return 0.5 * k * length * length;
+        }
+        if k * NEAR_M <= far {
+            // The spring up to the length F / k, then the far pull.
+            return far * length - far * far / (2.0 * k);
+        }
+        let past = (length - NEAR_M).clamp(0.0, NEAR_M);
+        0.5 * k * NEAR_M * NEAR_M
+            + k * NEAR_M * past
+            + (far - k * NEAR_M) * past * past / (2.0 * NEAR_M)
+            + far * (length - 2.0 * NEAR_M).max(0.0)
     }
 
     /// The derivative of the energy by the gap, newtons.
     pub(crate) fn pull(&self, gap: DVec3) -> DVec3 {
-        let rest = self.rest_at(gap.length());
-        if rest == 0.0 {
+        let length = gap.length();
+        if self.is_spring(length) {
             return self.strength_n_m * gap;
         }
-        self.strength_n_m * (gap - rest * gap.normalize_or_zero())
+        gap * (self.size_n(length) / length)
     }
 
-    /// The Newton matrix of the energy by the gap, newtons per metre: the second derivative made
-    /// positive semi-definite, with the secant stiffness along the gap while the rest length waits.
+    /// The Newton matrix of the energy by the gap, newtons per metre: the secant stiffness, which
+    /// is the strength while the spring is below its cap.
     pub(crate) fn matrix(&self, gap: DVec3) -> DMat3 {
         let length = gap.length();
-        let rest = self.rest_at(length);
-        if rest == 0.0 {
+        if self.is_spring(length) {
             return DMat3::IDENTITY * self.strength_n_m;
         }
-        let along = outer(gap.normalize_or_zero());
-        let along_n_m = if rest > self.rest_m && rest < self.from_m {
-            self.limit_n / (length - self.rest_m)
-        } else {
-            self.strength_n_m
-        };
-        let across_n_m = self.strength_n_m * (1.0 - rest / length).max(0.0);
-        along * along_n_m + (DMat3::IDENTITY - along) * across_n_m
+        DMat3::IDENTITY * (self.size_n(length) / length)
     }
 }
 
@@ -182,7 +179,7 @@ pub(crate) struct PinSpring {
     /// The place the held point is pulled to, metres.
     pub(crate) place_m: DVec3,
     /// The spring.
-    pub(crate) reel: Reel,
+    pub(crate) law: PullLaw,
 }
 
 impl PinSpring {
@@ -193,13 +190,13 @@ impl PinSpring {
 
     /// The energy at the positions `x` (metres), joules.
     pub(crate) fn energy(&self, x: &[DVec3]) -> f64 {
-        self.reel.energy(self.gap(x))
+        self.law.energy(self.gap(x))
     }
 
     /// The derivative of the energy with respect to the positions `x` (metres) of the held
     /// triangle's corners, newtons: each corner and its share.
     pub(crate) fn gradient(&self, x: &[DVec3]) -> [(u32, DVec3); 3] {
-        self.held.shares(self.reel.pull(self.gap(x)))
+        self.held.shares(self.law.pull(self.gap(x)))
     }
 
     /// The Newton matrix of the energy at the positions `x` (metres) as blocks (row vertex, column
@@ -207,7 +204,7 @@ impl PinSpring {
     /// symmetric.
     pub(crate) fn hessian(&self, x: &[DVec3]) -> Vec<(u32, u32, DMat3)> {
         self.held
-            .spring_blocks(self.reel.matrix(self.gap(x)))
+            .spring_blocks(self.law.matrix(self.gap(x)))
             .collect()
     }
 }
@@ -235,7 +232,7 @@ pub(crate) struct ClothPull {
     /// The target point. Its triangle may share vertices with the held one.
     pub(crate) target: ClothSpot,
     /// The spring.
-    pub(crate) reel: Reel,
+    pub(crate) law: PullLaw,
     /// The distance of the held side from the target, metres: the collision thickness.
     pub(crate) thickness_m: f64,
     /// The side of the target the held point is aimed at: 1 along the target triangle's front
@@ -244,8 +241,8 @@ pub(crate) struct ClothPull {
     /// The share of the pull that goes to the held side, 0 to 1; the target side gets the rest.
     pub(crate) split: f64,
     /// The most of the pull that the split shares unevenly, newtons; what is above it is shared
-    /// equally. The uneven part pushes the pair as a whole, and without this limit pins that wait
-    /// can throw it.
+    /// equally. The uneven part pushes the pair as a whole, and without this limit pins that cannot
+    /// close can throw it.
     pub(crate) uneven_limit_n: f64,
 }
 
@@ -302,7 +299,7 @@ impl ClothPull {
 
     /// The energy of the spring at the positions `x` (metres), joules.
     pub(crate) fn energy(&self, x: &[DVec3]) -> f64 {
-        self.reel.energy(self.gap(x))
+        self.law.energy(self.gap(x))
     }
 
     /// The gap of the held point from its place on the target and its derivative with respect to
@@ -349,13 +346,13 @@ impl ClothPull {
     /// newtons: the vertex and its share. Each vertex appears once.
     pub(crate) fn gradient(&self, x: &[DVec3]) -> Vec<(u32, DVec3)> {
         let (gap, rows) = self.gap_rows(x, 1.0, 1.0);
-        row_shares(&rows, self.reel.pull(gap))
+        row_shares(&rows, self.law.pull(gap))
     }
 
     /// The part of the pull that the split adds to the spring's equal forces, at the positions `x`
     /// (metres), as the negated force on each vertex it acts on, newtons: the vertex and its share.
     /// Each vertex appears once. It follows the pull up to `uneven_limit_n`. Empty at a split of 0.5,
-    /// where the spring's forces are the whole pull. A gap shorter than the rest length has none.
+    /// where the spring's forces are the whole pull.
     pub(crate) fn uneven(&self, x: &[DVec3]) -> Vec<(u32, DVec3)> {
         let excess = 2.0 * self.split - 1.0;
         if excess == 0.0 {
@@ -363,8 +360,8 @@ impl ClothPull {
         }
         let (gap, rows) = self.gap_rows(x, excess, -excess);
         let distance_m = gap.length();
-        let pull_n = self.reel.strength_n_m * (distance_m - self.reel.rest_m);
-        let size_n = uneven_share(distance_m) * pull_n.clamp(0.0, self.uneven_limit_n);
+        let pull_n = self.law.size_n(distance_m);
+        let size_n = uneven_share(distance_m) * pull_n.min(self.uneven_limit_n);
         row_shares(&rows, size_n * gap.normalize_or_zero())
     }
 
@@ -374,7 +371,7 @@ impl ClothPull {
     /// matrix is symmetric.
     pub(crate) fn hessian(&self, x: &[DVec3]) -> Vec<(u32, u32, DMat3)> {
         let (gap, rows) = self.gap_rows(x, 1.0, 1.0);
-        let inner = self.reel.matrix(gap);
+        let inner = self.law.matrix(gap);
         let mut blocks = Vec::new();
         for (a, (va, ja)) in rows.iter().enumerate() {
             for (vb, jb) in &rows[a..] {

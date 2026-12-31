@@ -3,7 +3,7 @@
 
 use glam::{DMat3, DVec3, dvec3};
 
-use super::{ClothPull, ClothSpot, PinSpring, Reel};
+use super::{ClothPull, ClothSpot, PinSpring, PullLaw};
 
 /// The finite difference step, metres.
 const H: f64 = 1.0e-6;
@@ -79,14 +79,14 @@ fn assert_derivatives(
     }
 }
 
-/// A spring on the point of `interior` to a place `offset` from it at `positions`, metres, with a
-/// rest length of `rest` times that distance.
-fn spring(offset: DVec3, rest: f64, strength_n_m: f64) -> PinSpring {
+/// A spring with no far pull on the point of `interior` to a place `offset` from it at
+/// `positions`, metres.
+fn spring(offset: DVec3, strength_n_m: f64) -> PinSpring {
     let held = interior();
     PinSpring {
         place_m: held.point(&positions()) + offset,
         held,
-        reel: Reel::fixed(strength_n_m, rest * offset.length()),
+        law: PullLaw::plain(strength_n_m),
     }
 }
 
@@ -106,80 +106,15 @@ fn assert_spring_derivatives(spring: &PinSpring, limit: f64) {
 fn pin_spring_gradient_and_hessian_match_finite_differences_at_an_interior_point() {
     // The place 0.5 mm and 300 mm from the held point.
     for offset in [dvec3(0.0003, -0.0004, 0.0), dvec3(0.18, 0.24, 0.0)] {
-        assert_spring_derivatives(&spring(offset, 0.0, 1000.0), 1e-2);
+        assert_spring_derivatives(&spring(offset, 1000.0), 1e-2);
     }
 }
 
 #[test]
 fn the_pin_energy_is_half_the_strength_times_the_squared_distance() {
-    let spring = spring(dvec3(0.0, 0.0, 0.1), 0.0, 200.0);
+    let spring = spring(dvec3(0.0, 0.0, 0.1), 200.0);
     let e = spring.energy(&positions());
     assert!((e - 1.0).abs() < 1e-12);
-}
-
-#[test]
-fn a_spring_with_a_rest_length_has_the_derivatives_of_its_energy() {
-    let spring = spring(dvec3(0.018, 0.024, 0.0), 0.5, 1000.0);
-    assert_spring_derivatives(&spring, 1e-5 * 1000.0);
-}
-
-#[test]
-fn a_spring_that_waits_pulls_with_its_limit_and_its_newton_step_ends_at_the_shortest_rest_length() {
-    // Pass: over a 30 mm gap at 1,000 N/m, with a rest length that may go from 28 mm to 10 mm, a
-    // limit of 5 N stops it at 25 mm, one of 1 N leaves it at 28 mm and the pull at 2 N, and one of
-    // 50 N never stops it. The pull is the derivative of the energy in each. The matrix across the
-    // gap is the derivative of the pull; along the gap it is the strength, except at 5 N, where the
-    // step of the pull over it is the 20 mm to the shortest rest length.
-    let gap = dvec3(0.018, 0.024, 0.0);
-    let along = gap.normalize();
-    for (limit_n, pull_n, along_n_m) in [
-        (5.0, 5.0, 5.0 / 0.02),
-        (1.0, 2.0, 1000.0),
-        (50.0, 20.0, 1000.0),
-    ] {
-        let reel = Reel {
-            strength_n_m: 1000.0,
-            rest_m: 0.01,
-            from_m: 0.028,
-            limit_n,
-        };
-        let off = (reel.pull(gap) - pull_n * along).length();
-        assert!(off < 1e-9, "limit {limit_n} N: the pull is off by {off} N");
-        for axis in DVec3::AXES {
-            let slope = (reel.energy(gap + H * axis) - reel.energy(gap - H * axis)) / (2.0 * H);
-            let off = (slope - reel.pull(gap).dot(axis)).abs();
-            assert!(off < 1e-6, "limit {limit_n} N, {axis}: off by {off} N");
-        }
-        let matrix = reel.matrix(gap);
-        let off = (matrix * along - along_n_m * along).length();
-        assert!(off < 1e-6, "limit {limit_n} N: along off by {off} N/m");
-        for axis in [DVec3::Z, along.cross(DVec3::Z)] {
-            let turned = (reel.pull(gap + H * axis) - reel.pull(gap - H * axis)) / (2.0 * H);
-            let off = (matrix * axis - turned).length();
-            assert!(off < 1e-2, "limit {limit_n} N, {axis}: off by {off} N/m");
-        }
-    }
-}
-
-#[test]
-fn a_spring_shorter_than_its_rest_length_keeps_only_the_matrix_along_the_gap() {
-    let k = 1000.0;
-    let offset = dvec3(0.018, 0.024, 0.0);
-    let spring = spring(offset, 2.0, k);
-    let n = -offset.normalize();
-    let along = DMat3::from_cols(n * n.x, n * n.y, n * n.z);
-    let weights = spring.held.weights.to_array();
-    for (row, column, block) in spring.hessian(&positions()) {
-        let weight = |v: u32| weights[spring.held.vertices.iter().position(|&h| h == v).unwrap()];
-        let want = along * (k * weight(row) * weight(column));
-        for axis in 0..3 {
-            let off = (block.col(axis) - want.col(axis)).length();
-            assert!(
-                off < 1e-9 * k,
-                "({row}, {column}) axis {axis}: off by {off}"
-            );
-        }
-    }
 }
 
 /// The positions of six vertices, metres: the corners of a tilted triangle about 10 cm across, then
@@ -196,15 +131,15 @@ fn positions() -> Vec<DVec3> {
 }
 
 /// A pull with the held point `held` and the target point in the triangle of vertices 0, 1 and 2,
-/// with an even split.
-fn pull(held: ClothSpot, strength_n_m: f64, thickness_m: f64, rest_m: f64) -> ClothPull {
+/// with no far pull and an even split.
+fn pull(held: ClothSpot, strength_n_m: f64, thickness_m: f64) -> ClothPull {
     ClothPull {
         held,
         target: ClothSpot {
             vertices: [0, 1, 2],
             weights: dvec3(0.2, 0.3, 0.5),
         },
-        reel: Reel::fixed(strength_n_m, rest_m),
+        law: PullLaw::plain(strength_n_m),
         thickness_m,
         side: 1.0,
         split: 0.5,
@@ -224,13 +159,15 @@ fn held_spots() -> [ClothSpot; 4] {
     ]
 }
 
-/// The pulls under test: each held point of `held_spots` at two strengths, with no rest length and
-/// with one of 5 mm.
-fn cases(thickness_m: f64) -> Vec<ClothPull> {
+/// The pulls under test: each held point of `held_spots` at two strengths, with the far pull
+/// `far_n`, newtons.
+fn cases(thickness_m: f64, far_n: f64) -> Vec<ClothPull> {
     let mut cases = Vec::new();
     for held in held_spots() {
-        for (strength_n_m, rest_m) in [(700.0, 0.0), (300.0, 0.005)] {
-            cases.push(pull(held, strength_n_m, thickness_m, rest_m));
+        for strength_n_m in [700.0, 300.0] {
+            let mut case = pull(held, strength_n_m, thickness_m);
+            case.law.far_n = far_n;
+            cases.push(case);
         }
     }
     cases
@@ -239,7 +176,10 @@ fn cases(thickness_m: f64) -> Vec<ClothPull> {
 #[test]
 fn the_cloth_pull_gradient_matches_finite_differences_also_with_shared_vertices() {
     let x = positions();
-    for pull in cases(0.002) {
+    for pull in [f64::INFINITY, 0.2]
+        .into_iter()
+        .flat_map(|far_n| cases(0.002, far_n))
+    {
         let gradient = dense_gradient(&pull.gradient(&x), x.len());
         for vertex in 0..x.len() {
             for axis in 0..3 {
@@ -252,9 +192,9 @@ fn the_cloth_pull_gradient_matches_finite_differences_also_with_shared_vertices(
                 let analytic = gradient[vertex][axis];
                 assert!(
                     (numeric - analytic).abs() < 1e-6 * (1.0 + analytic.abs()),
-                    "held {:?} rest {} vertex {vertex} axis {axis}: {numeric} vs {analytic}",
+                    "held {:?} strength {} vertex {vertex} axis {axis}: {numeric} vs {analytic}",
                     pull.held.vertices,
-                    pull.reel.rest_m
+                    pull.law.strength_n_m
                 );
             }
         }
@@ -264,7 +204,10 @@ fn the_cloth_pull_gradient_matches_finite_differences_also_with_shared_vertices(
 #[test]
 fn the_pull_forces_on_the_vertices_sum_to_zero_and_so_do_their_moments() {
     let x = positions();
-    for pull in cases(0.002) {
+    for pull in [f64::INFINITY, 0.2]
+        .into_iter()
+        .flat_map(|far_n| cases(0.002, far_n))
+    {
         let forces = pull.gradient(&x);
         let force: DVec3 = forces.iter().map(|(_, share)| -*share).sum();
         let moment: DVec3 = forces
@@ -283,20 +226,19 @@ fn the_pull_forces_on_the_vertices_sum_to_zero_and_so_do_their_moments() {
 #[test]
 fn the_cloth_pull_matrix_is_the_derivative_of_the_gradient_when_the_gap_is_linear() {
     // With no offset along the normal the gap is linear in the positions, so the Gauss-Newton
-    // matrix is the exact derivative of the gradient while the gap is longer than the rest length.
-    for pull in cases(0.0) {
+    // matrix of a plain spring is the exact derivative of the gradient.
+    for pull in cases(0.0, f64::INFINITY) {
         let x = positions();
-        assert!(
-            pull.gap(&x).length() > pull.reel.rest_m,
-            "the gap is too short"
-        );
         assert_derivatives(
             &x,
             |x| pull.energy(x),
             |x| pull.gradient(x),
             &pull.hessian(&x),
-            1e-5 * pull.reel.strength_n_m,
-            &format!("held {:?} rest {}", pull.held.vertices, pull.reel.rest_m),
+            1e-5 * pull.law.strength_n_m,
+            &format!(
+                "held {:?} strength {}",
+                pull.held.vertices, pull.law.strength_n_m
+            ),
         );
     }
 }
@@ -313,11 +255,11 @@ fn the_split_shares_the_pull_between_the_two_sides_in_a_sloping_direction() {
     // spring, the spring and the uneven part together pull the held corners by 2 s F and the target
     // corners by 2 (1 - s) F the other way, at splits s of 1, 0.25 and 0.
     let x = positions();
-    let mut pull = pull(interior(), 700.0, 0.002, 0.005);
+    let mut pull = pull(interior(), 700.0, 0.002);
     let gap = pull.gap(&x);
     let slope = gap.y.abs() / gap.length();
     assert!((0.1..0.9).contains(&slope), "the gap {gap} does not slope");
-    let force = 700.0 * (gap - 0.005 * gap.normalize());
+    let force = 700.0 * gap;
     for split in [1.0, 0.25, 0.0] {
         pull.split = split;
         let mut shares = pull.gradient(&x);
@@ -338,9 +280,9 @@ fn the_split_shares_the_pull_between_the_two_sides_in_a_sloping_direction() {
 
 #[test]
 fn the_uneven_part_of_a_pull_is_gone_at_the_target() {
-    // Pass: with no rest length and a split of 1, the held side's uneven part over its strength
+    // Pass: with no far pull and a split of 1, the held side's uneven part over its strength
     // times its distance from the aim is 0 at 1.99 mm, 0.5 at 3 mm and 1 at 4.01 mm.
-    let mut pull = pull(interior(), 700.0, 0.002, 0.0);
+    let mut pull = pull(interior(), 700.0, 0.002);
     pull.split = 1.0;
     for (distance_m, want) in [(0.00199, 0.0), (0.003, 0.5), (0.00401, 1.0)] {
         let mut x = positions();
@@ -351,5 +293,53 @@ fn the_uneven_part_of_a_pull_is_gone_at_the_target() {
         let held = spot_share(&pull.uneven(&x), &pull.held).length();
         let share = held / (700.0 * distance_m);
         assert!((share - want).abs() < 1e-9, "{share} at {distance_m} m");
+    }
+}
+
+#[test]
+fn the_pull_follows_the_distance_for_a_tie_and_for_pins_of_two_strengths() {
+    // Pass: with a far pull of 0.2 N, the pull at 0, 2.5, 5, 7.5, 10 and 100 mm is the table's,
+    // within 1e-9 N, for a tie that holds 20 mm of seam (3,000 N/m) and pins of 1,000 and 5 N/m.
+    let lengths_mm = [0.0, 2.5, 5.0, 7.5, 10.0, 100.0];
+    for (strength_n_m, want_n) in [
+        (3000.0, [0.0, 7.5, 15.0, 7.6, 0.2, 0.2]),
+        (1000.0, [0.0, 2.5, 5.0, 2.6, 0.2, 0.2]),
+        (5.0, [0.0, 0.0125, 0.025, 0.0375, 0.05, 0.2]),
+    ] {
+        let law = PullLaw {
+            strength_n_m,
+            far_n: 0.2,
+        };
+        for (length_mm, want) in lengths_mm.into_iter().zip(want_n) {
+            let gap = dvec3(0.6, 0.0, 0.8) * (length_mm / 1000.0);
+            let pull = law.pull(gap);
+            let off = (pull - want * dvec3(0.6, 0.0, 0.8)).length();
+            assert!(off < 1e-9, "{strength_n_m} N/m at {length_mm} mm: {pull} N");
+        }
+    }
+}
+
+#[test]
+fn the_pull_is_the_slope_of_its_energy_and_the_matrix_its_secant() {
+    // Pass: with a far pull of 0.2 N, at gaps of 2, 7 and 60 mm and strengths of 1,000 and 5 N/m,
+    // the central difference of the energy along each axis is the pull within 1e-6 N, and the
+    // matrix times the gap is the pull within 1e-9 N.
+    for strength_n_m in [1000.0, 5.0] {
+        let law = PullLaw {
+            strength_n_m,
+            far_n: 0.2,
+        };
+        for length_mm in [2.0, 7.0, 60.0] {
+            let gap = dvec3(0.6, 0.0, 0.8) * (length_mm / 1000.0);
+            let case = format!("{strength_n_m} N/m at {length_mm} mm");
+            let pull = law.pull(gap);
+            for axis in DVec3::AXES {
+                let slope = (law.energy(gap + H * axis) - law.energy(gap - H * axis)) / (2.0 * H);
+                let off = (slope - pull.dot(axis)).abs();
+                assert!(off < 1e-6, "{case}, {axis}: off by {off} N");
+            }
+            let off = (law.matrix(gap) * gap - pull).length();
+            assert!(off < 1e-9, "{case}: the secant is off by {off} N");
+        }
     }
 }

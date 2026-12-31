@@ -149,18 +149,18 @@ fn a_seam_does_not_change_the_mesh_of_a_stored_drape() {
 }
 
 #[test]
-fn a_flat_piece_ripples_only_when_its_sewing_starts() {
+fn a_flat_piece_ripples_only_while_a_seam_of_its_group_is_open() {
     let mut session = session();
     let a = add_rectangle(&mut session, 300.0, 200.0);
     let b = add_rectangle(&mut session, 300.0, 200.0);
     add_rectangle(&mut session, 100.0, 60.0);
-    // The two sewn pieces cover the same x and y, 3 mm apart in z.
+    // The two sewn pieces cover the same x and y, 30 mm apart in z.
     let corner = |piece| {
         let geometry = PatternGeometry::build(document(&session));
         geometry.piece(piece).unwrap().bounds.min
     };
     let (at_a, at_b) = (corner(a), corner(b));
-    for (piece, at, z) in [(a, at_a, 300.0), (b, at_b, 303.0)] {
+    for (piece, at, z) in [(a, at_a, 300.0), (b, at_b, 330.0)] {
         let position = DVec3::new(-at.x, 500.0 - at.y, z);
         set(&mut session, piece, "position", Value::Point3(position));
     }
@@ -170,7 +170,7 @@ fn a_flat_piece_ripples_only_when_its_sewing_starts() {
         assert_eq!(piece.positions, cloth.positions, "no seam, no ripple");
     }
 
-    let seam = sew(&mut session, a, 300.0, b, 300.0);
+    sew(&mut session, a, 300.0, b, 300.0);
     let flat = cloths(&session).1;
     let rippled = scene(&session);
     assert_eq!(rippled.pieces, scene(&session).pieces);
@@ -192,13 +192,15 @@ fn a_flat_piece_ripples_only_when_its_sewing_starts() {
     for (p, q) in first.iter().zip(second) {
         let apart = *q - *p;
         assert!(
-            apart.distance(DVec3::new(0.0, 0.0, 3.0)) < 1e-6,
+            apart.distance(DVec3::new(0.0, 0.0, 30.0)) < 1e-6,
             "{apart} mm"
         );
     }
 
-    set(&mut session, seam, "sewn", Value::Bool(true));
+    let position = DVec3::new(-at_b.x, 500.0 - at_b.y, 303.0);
+    set(&mut session, b, "position", Value::Point3(position));
+    let flat = cloths(&session).1;
     for (piece, cloth) in scene(&session).pieces.iter().zip(&flat) {
-        assert_eq!(piece.positions, cloth.positions, "sewn, no ripple");
+        assert_eq!(piece.positions, cloth.positions, "closed, no ripple");
     }
 }

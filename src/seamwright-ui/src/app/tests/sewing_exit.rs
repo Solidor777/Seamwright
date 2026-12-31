@@ -166,8 +166,7 @@ fn two_squares_sewn_with_clicks_hang_over_a_cube() {
     assert!(!simulate_on(&shell));
     stop(&mut shell);
 
-    let (id, seam) = the_only_seam(&shell);
-    assert!(seam.sewn);
+    let (id, _) = the_only_seam(&shell);
     let gap = widest_gap_mm(&shell);
     assert!(gap < 0.5, "the seam is {gap} mm open");
     let height = seam_middle_height_mm(&shell);

@@ -13,8 +13,8 @@ use eframe::wgpu;
 use glam::{DVec3, dvec2};
 use seamwright_doc::{Message, ParamName, ParamValues, QualifiedName, Value};
 use seamwright_sim::{
-    ClothSolver, ClothSolverDef, Grab, MachineTest, SOLVER_GRAPHICS_CARD, SeamRun, Solver,
-    SolverChoice, SolverSettings, StepReport,
+    ClothSolver, ClothSolverDef, Grab, MachineTest, SOLVER_GRAPHICS_CARD, Solver, SolverChoice,
+    SolverSettings, StepReport,
 };
 
 use super::drape::{click_simulate, simulate_on, snapshot, stop};
@@ -66,14 +66,6 @@ impl ClothSolver for Failing {
 
     fn pin_sides(&self) -> Vec<f64> {
         self.solver.pin_sides()
-    }
-
-    fn pin_pulls_n(&self) -> Vec<f64> {
-        ClothSolver::pin_pulls_n(&self.solver)
-    }
-
-    fn seam_runs(&self) -> Vec<SeamRun> {
-        ClothSolver::seam_runs(&self.solver)
     }
 
     fn set_grab(&mut self, grab: Option<Grab>) {

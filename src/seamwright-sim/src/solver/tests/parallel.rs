@@ -33,16 +33,12 @@ fn cloth_pin(
         corners,
         weights,
     };
-    let mut pin = vertex_pin(
+    vertex_pin(
         held,
         nearest_vertex(held, at),
         goal,
         DEFAULT_PIN_STRENGTH_N_M,
-    );
-    // The pull of a pin stretched over 1 m, longer than any gap here, so the pin is closed and
-    // pulls at full strength from the first step, which brings cloth near cloth within ten steps.
-    pin.pull_n = DEFAULT_PIN_STRENGTH_N_M;
-    pin
+    )
 }
 
 /// The side of the lower piece of the small oracle scene, millimetres.
@@ -55,7 +51,7 @@ const WIDE_SIDE_MM: f64 = 800.0;
 /// A Fitting solver whose step assembles every kind of term. Piece 0 is a square of `side_mm`
 /// 1 mm above the floor, so floor contact and friction act, with a point pin at its corner and a
 /// cloth pin whose held vertex is a corner of its own target triangle. Piece 1 is a 100 mm square
-/// 200 mm up with a cloth pin to piece 0, so its held vertex comes after its target's corners. A
+/// 20 mm up with a cloth pin to piece 0, so its held vertex comes after its target's corners. A
 /// vertex of piece 0 is grabbed.
 fn oracle_scene_of(side_mm: f64) -> Solver {
     let lower_mesh = rectangle(side_mm, side_mm, 20.0);
@@ -75,7 +71,7 @@ fn oracle_scene_of(side_mm: f64) -> Solver {
     lower.pins.push(own);
     let mut upper = piece(
         &upper_mesh,
-        |p| dvec3(p.x + 50.0, 200.0, -p.y - 50.0),
+        |p| dvec3(p.x + 50.0, 20.0, -p.y - 50.0),
         |_| false,
     );
     upper.piece = ObjectId::from_raw(2).unwrap();

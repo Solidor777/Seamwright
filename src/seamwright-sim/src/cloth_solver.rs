@@ -13,7 +13,7 @@ use seamwright_doc::{Message, QualifiedName};
 
 use crate::cloth_contact::card::CardContact;
 use crate::linear::card::{CardCg, CardRun, GraphicsCard};
-use crate::{Grab, SeamRun, SimMode, SimScene, Solver, SolverSettings, StepReport};
+use crate::{Grab, SimMode, SimScene, Solver, SolverSettings, StepReport};
 
 #[cfg(test)]
 mod tests;
@@ -99,32 +99,6 @@ pub trait ClothSolver: Send {
     /// ```
     fn pin_sides(&self) -> Vec<f64>;
 
-    /// Each pin's pull, newtons, in scene pin order, as `pin_sides`: its strength times how far its
-    /// gap is longer than the rest length it is closing with, or before the first step the pull the
-    /// pin was given.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use seamwright_sim::{ClothSolver, COTTON, SimScene, Solver};
-    ///
-    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON, seams: Vec::new() };
-    /// assert!(ClothSolver::pin_pulls_n(&Solver::new(scene)).is_empty());
-    /// ```
-    fn pin_pulls_n(&self) -> Vec<f64>;
-
-    /// What the run knows of each seam, in scene order.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use seamwright_sim::{ClothSolver, COTTON, SimScene, Solver};
-    ///
-    /// let scene = SimScene { pieces: Vec::new(), solids: Vec::new(), fabric: COTTON, seams: Vec::new() };
-    /// assert!(ClothSolver::seam_runs(&Solver::new(scene)).is_empty());
-    /// ```
-    fn seam_runs(&self) -> Vec<SeamRun>;
-
     /// Sets or clears the grabbed vertex and its target.
     ///
     /// # Examples
@@ -183,14 +157,6 @@ impl ClothSolver for Solver {
 
     fn pin_sides(&self) -> Vec<f64> {
         Solver::pin_sides(self)
-    }
-
-    fn pin_pulls_n(&self) -> Vec<f64> {
-        Solver::pin_pulls_n(self)
-    }
-
-    fn seam_runs(&self) -> Vec<SeamRun> {
-        Solver::seam_runs(self)
     }
 
     fn set_grab(&mut self, grab: Option<Grab>) {

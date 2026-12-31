@@ -51,7 +51,7 @@ pub(super) fn nearest_vertex(mesh: &PieceMesh, at: DVec2) -> u32 {
 }
 
 /// A pin of `strength_n_m` that holds the vertex `vertex` of `mesh` and pulls it toward `goal`, with
-/// an even split and no pull from an earlier run.
+/// an even split.
 pub(super) fn vertex_pin(
     mesh: &PieceMesh,
     vertex: u32,
@@ -65,7 +65,6 @@ pub(super) fn vertex_pin(
         goal,
         strength_n_m,
         split: 0.5,
-        pull_n: 0.0,
     }
 }
 

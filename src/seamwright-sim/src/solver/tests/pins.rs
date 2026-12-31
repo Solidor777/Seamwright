@@ -185,7 +185,6 @@ fn a_pin_inside_a_triangle_holds_its_point_at_the_sag_of_the_load() {
         goal: PinGoal::Point(place),
         strength_n_m: WEAK_N_M,
         split: 0.5,
-        pull_n: 0.0,
     };
     let square = hung(&mesh, 1, 0.0, vec![pin]);
     let mut solver = solver_of(vec![square], vec![], SolverSettings::NORMAL);
@@ -207,9 +206,8 @@ fn a_pin_inside_a_triangle_holds_its_point_at_the_sag_of_the_load() {
 #[test]
 fn a_pin_on_a_sphere_holds_its_spot_one_thickness_off_the_surface() {
     // Pass: the middle of a 300 mm square dropped over a sphere of radius 100 mm is pinned to the
-    // sphere top moved 2 mm out; after 24 steps the spot is still more than 20 mm from that place,
-    // which the pin approaches gradually; the cloth settles within 4800 steps and the spot is
-    // within 1 mm of that place.
+    // sphere top moved 2 mm out; the cloth settles within 4800 steps and the spot is within 1 mm
+    // of that place.
     let sphere = Solid::new(
         SolidShape::Sphere { radius: 100.0 },
         dvec3(0.0, 100.0, 0.0),
@@ -227,11 +225,6 @@ fn a_pin_on_a_sphere_holds_its_spot_one_thickness_off_the_surface() {
     );
     square.pins = vec![point_pin(&mesh, middle, place, DEFAULT_PIN_STRENGTH_N_M)];
     let mut solver = solver_of(vec![square], vec![sphere], SolverSettings::NORMAL);
-    for _ in 0..24 {
-        solver.step();
-    }
-    let early = solver.positions_mm()[0][middle as usize].distance(place);
-    assert!(early > 20.0, "{early} mm from its place after 24 steps");
     assert!(
         steps_to_settle(&mut solver, 4800).is_some(),
         "not settled in 4800 steps"

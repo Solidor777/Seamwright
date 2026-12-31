@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The run control of the Simulate command: one cloth run per document, on its own thread.
 //!
-//! A run writes the positions of the stored cloth, the pull of each pin, and of each seam whether
-//! it is sewn and the pull of each tie, and nothing else.
+//! A run writes the stored cloth, its positions or a new cloth, and nothing else.
 //!
 //! A run is started by `sim.simulate`, which installs a pending edit on the document. Before any
 //! command edits the document the pending edit stops the run's worker and writes the cloth the
@@ -19,20 +18,17 @@ use seamwright_cmd::{
 };
 use seamwright_doc::cloth::{ClothKinds, ClothView};
 use seamwright_doc::pattern::PatternGeometry;
-use seamwright_doc::sewing::SeamView;
 use seamwright_doc::{
     Document, EditError, Editor, GestureId, Message, ObjectId, ParamName, Transaction, Value,
 };
 
-use crate::fabric::COTTON;
 use crate::full_speed::FullSpeed;
 use crate::mesh::{PieceRings, piece_rings};
-use crate::place::resolve_pins;
 use crate::rule::{flatten, particle_distance_of};
-use crate::sim_mod::{MSG_NO_PIECE, command_id, has_piece, newtons, qn};
+use crate::sim_mod::{MSG_NO_PIECE, command_id, has_piece, qn};
 use crate::{
-    ClothSolverRegistry, FlatMeshes, Grab, SeamRun, SimMode, Snapshot, SolverChoice, Worker,
-    piece_cloths, rigid_motion, sim_scene,
+    ClothSolverRegistry, FlatMeshes, Grab, SimMode, Snapshot, SolverChoice, Worker, piece_cloths,
+    rigid_motion, sim_scene,
 };
 
 #[cfg(test)]
@@ -41,17 +37,12 @@ mod tests;
 /// The id of the command that turns the cloth run of the active document on or off.
 pub const CMD_SIMULATE: &str = "sim.simulate";
 
-/// One change a run writes: the new positions of a stored cloth, a new stored cloth, or the pull
-/// of a pin.
+/// One change a run writes: the new positions of a stored cloth, or a new stored cloth.
 enum Write {
     /// Sets the world positions, millimetres, of the stored cloth object.
     Positions(ObjectId, Vec<DVec3>),
     /// Stores the cloth of a piece that had none.
     Insert(ClothView),
-    /// Sets the pull, newtons, of the pin object.
-    Pull(ObjectId, f64),
-    /// Sets whether the seam object is sewn and the pull of each of its ties.
-    Seam(SeamRun),
 }
 
 /// The run of one document.
@@ -181,29 +172,11 @@ fn same_shape(
         })
 }
 
-/// The writes that bring the stored cloth, pins and seams of `document` to `last`: one per piece
-/// whose positions differ from its current cloth, one per pin whose stored pull differs from the
-/// pull it has reached, and one per seam whose stored flag or pulls differ from the run's. `document` is the one the run's scene is built from, so its pins resolve
-/// in the order of `last.pin_pulls_n`.
+/// The writes that bring the stored cloth of `document` to `last`: one per piece whose positions
+/// differ from its current cloth.
 fn writes_for(document: &Document, last: &Snapshot) -> Vec<Write> {
     let geometry = PatternGeometry::build(document);
     let cloths = piece_cloths(document, &geometry, &mut FlatMeshes::new());
-    let pulls = resolve_pins(document, &cloths, COTTON.thickness_m * 1000.0)
-        .into_iter()
-        .flatten()
-        .zip(&last.pin_pulls_n)
-        .filter(|((_, pin), pull_n)| pin.pull_n != **pull_n)
-        .map(|((id, _), pull_n)| Write::Pull(id, *pull_n));
-    let seams = last
-        .seams
-        .iter()
-        .filter(|run| {
-            document
-                .object(run.seam)
-                .and_then(|object| SeamView::read(object).ok())
-                .is_some_and(|seam| seam.sewn != run.sewn || seam.pulls_n != run.pulls_n)
-        })
-        .map(|run| Write::Seam(run.clone()));
     last.pieces
         .iter()
         .filter_map(|(piece, positions)| {
@@ -222,8 +195,6 @@ fn writes_for(document: &Document, last: &Snapshot) -> Vec<Write> {
                 }),
             })
         })
-        .chain(pulls)
-        .chain(seams)
         .collect()
 }
 
@@ -242,25 +213,6 @@ fn apply(tx: &mut Transaction<'_>, writes: Vec<Write>) -> Result<(), EditError> 
             }
             Write::Insert(view) => {
                 tx.insert(&kinds.cloth, view.values())?;
-            }
-            Write::Pull(id, pull_n) => {
-                tx.set(
-                    id,
-                    &ParamName::new("pull").expect("pull is a parameter name"),
-                    newtons(pull_n),
-                )?;
-            }
-            Write::Seam(run) => {
-                tx.set(
-                    run.seam,
-                    &ParamName::new("sewn").expect("sewn is a parameter name"),
-                    Value::Bool(run.sewn),
-                )?;
-                tx.set(
-                    run.seam,
-                    &ParamName::new("pulls").expect("pulls is a parameter name"),
-                    Value::List(run.pulls_n.into_iter().map(newtons).collect()),
-                )?;
             }
         }
     }

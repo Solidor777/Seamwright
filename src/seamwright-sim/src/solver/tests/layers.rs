@@ -161,7 +161,7 @@ fn a_grab_pulling_cloth_through_cloth_has_its_moves_cut_short() {
 #[test]
 fn a_step_pressing_cloth_through_cloth_runs_on_while_its_moves_are_cut_short() {
     // Pass: a 100 mm piece 3 mm above a clamped 300 mm piece, every vertex of it pinned at
-    // 100,000 N/m to the floor point below it, has at least one Newton move cut by the swept check
+    // 100,000 N/m to the point 5 mm below it, has at least one Newton move cut by the swept check
     // in each of its first two Fitting steps, and each of those steps runs to the Fitting limit of
     // 40 Newton iterations or ends on an iteration whose move the check does not allow at all.
     let lower = level_piece(300.0, 10.0, 0.0, 0.0, true);
@@ -173,12 +173,9 @@ fn a_step_pressing_cloth_through_cloth_runs_on_while_its_moves_are_cut_short() {
         .iter()
         .enumerate()
         .map(|(v, p)| {
-            let goal = PinGoal::Point(dvec3(p.x, 0.0, p.z));
-            let mut pin = vertex_pin(&mesh, v as u32, goal, CLAMP_N_M);
-            // The pull of a clamp pin stretched over the 11 mm down to the floor's thickness, so
-            // the pin is closed and presses at full strength from the first step.
-            pin.pull_n = CLAMP_N_M * 0.011;
-            pin
+            // 5 mm below the vertex, where a clamp pin's spring pulls with its whole 500 N.
+            let goal = PinGoal::Point(dvec3(p.x, 8.0, p.z));
+            vertex_pin(&mesh, v as u32, goal, CLAMP_N_M)
         })
         .collect();
     let mut solver = scene_solver(vec![lower, upper], vec![], SolverSettings::FITTING);

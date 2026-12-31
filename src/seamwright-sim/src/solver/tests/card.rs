@@ -199,7 +199,7 @@ fn the_card_solves_each_kind_of_scene_to_the_asked_residual() {
     assert_card_solves(stack_of_five(20.0), 61, 63);
     assert_card_solves(two_hung_squares(), 21, 21);
     // The seam of the two squares is still closing.
-    assert_card_solves(squares_over_the_cube(), 21, 21);
+    assert_card_solves(squares_over_the_cube(), 5, 5);
 }
 
 /// The most a vertex of the card's drape may lie from the processor's, millimetres. At 34 mm

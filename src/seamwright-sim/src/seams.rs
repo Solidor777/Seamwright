@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The seams of a document laid along its cloth: the ties of each seam, the finer sampling a
-//! longer side needs, and the ripple a flat piece starts its sewing with.
+//! longer side needs, and the ripple of a flat piece whose seams are open.
 //!
 //! A tie joins the points at one share of the length of both sides. Sides are nearly equal when
 //! their lengths differ by at most `NEARLY_EQUAL` of the shorter. The ties then sit at the mesh
@@ -19,7 +19,7 @@ use crate::cloth::PieceCloth;
 use crate::mesh::sample_contour;
 use crate::place::locate;
 use crate::rule::particle_distance_of;
-use crate::solver::{SimPiece, SimSeam, SimTie, TieEnd, unsewn_groups};
+use crate::solver::{SimPiece, SimSeam, SimTie, TieEnd, open_groups};
 
 #[cfg(test)]
 mod tests;
@@ -95,8 +95,6 @@ pub struct SeamPlaces {
 struct ReadSeam<'a> {
     /// The seam object.
     seam: ObjectId,
-    /// The seam's values.
-    view: SeamView,
     /// Its sides.
     sides: [SideGeom<'a>; 2],
     /// The piece of each side.
@@ -117,7 +115,6 @@ fn read_seams<'a>(document: &Document, geometry: &'a PatternGeometry) -> Vec<Rea
             let sides = [SideGeom::read(geometry, &a)?, SideGeom::read(geometry, &b)?];
             Some(ReadSeam {
                 seam: object.id(),
-                view,
                 sides,
                 pieces,
             })
@@ -245,8 +242,6 @@ pub(crate) fn sim_seams(
             Some(SimSeam {
                 seam: seam.seam,
                 ties,
-                sewn: seam.view.sewn,
-                pulls_n: seam.view.pulls_n,
             })
         })
         .collect()
@@ -321,16 +316,16 @@ fn largest_axis(normal: DVec3) -> usize {
         .expect("a component is the largest")
 }
 
-/// Ripples each flat piece of a group of seamed pieces that has a seam not yet sewn: cloth in one
-/// exact plane cannot buckle.
+/// Ripples each flat piece of a group of seamed pieces that has a tie longer than 5 millimetres:
+/// cloth in one exact plane cannot buckle.
 ///
 /// Each vertex moves along the plane's normal by `RIPPLE_MM` times sin(u / `RIPPLE_U_MM`) times
 /// cos(v / `RIPPLE_V_MM`), where u and v are its world position along two axes of the plane that
 /// depend on the normal alone, so parallel layers ripple alike and do not meet.
 pub(crate) fn ripple(pieces: &mut [SimPiece], seams: &[SimSeam]) {
-    let (label, unsewn) = unsewn_groups(seams, pieces.len());
+    let (label, open) = open_groups(seams, pieces);
     for (index, piece) in pieces.iter_mut().enumerate() {
-        if !unsewn.contains(&label[index]) {
+        if !open.contains(&label[index]) {
             continue;
         }
         let Some(normal) = plane_of(piece) else {

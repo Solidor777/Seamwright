@@ -48,26 +48,26 @@ use seamwright_geom::Solid;
 use crate::cloth_contact::barrier::compute_stiffness;
 use crate::cloth_contact::{ActivePair, ClothContact, PairFriction, cubic};
 use crate::contact::{Friction, penalty, targets};
-use crate::energy::{ClothPull, ClothSpot, Hinge, Membrane, PinSpring, Reel, hinges};
+use crate::energy::{ClothPull, ClothSpot, Hinge, Membrane, PinSpring, PullLaw, hinges};
 use crate::fabric::Fabric;
 use crate::linear::{BlockMatrix, BlockPattern, BlockSlot, sorted_pairs};
 use crate::place::{IN_PLANE_M, above_floor, goal_place, held_side};
 use crate::prof::SIM;
 use crate::settings::SolverSettings;
 
-mod closing;
 mod contact_geometry;
 mod elements;
 mod linear_solve;
+mod pin_limits;
 mod ties;
 
 use elements::ElementContact;
-pub(crate) use ties::unsewn_groups;
-use ties::{Seams, linked_pairs};
+pub(crate) use ties::open_groups;
+use ties::{Tie, linked_pairs, ties_of};
 
 pub(crate) use contact_geometry::{ContactGeometry, ProcessorContact};
 pub(crate) use linear_solve::{LinearSolver, ProcessorCg, SolveRequest};
-pub use ties::{SeamRun, SimSeam, SimTie, TieEnd};
+pub use ties::{SimSeam, SimTie, TieEnd};
 
 /// The time step of the Normal and Fitting settings, seconds.
 pub const TIME_STEP_S: f64 = 1.0 / 240.0;
@@ -148,11 +148,12 @@ pub struct SimPiece {
 ///
 /// The held point is the sum of three vertices of the piece times their barycentric weights. The
 /// pin is a spring of `strength_n_m` from the held point to its goal: a point in the world, or a
-/// point of cloth, which it then pulls toward the held point too. A pin whose held point starts
-/// away from its goal closes the distance at 250 millimetres per second of the run, and waits while
-/// it takes a pull of twice the weight that can hang from it to close it further. That is the weight
-/// of every piece that pins join to its own, directly or through others, less the lighter of its two
-/// pieces when it joins two.
+/// point of cloth, which it then pulls toward the held point too. Its pull depends on the distance
+/// alone: the strength times the distance up to 5 millimetres, never more from 10 millimetres on
+/// than its far pull, and in between no more than a cap that runs straight from the one to the
+/// other. The far pull is twice the weight that can hang from the pin: the weight of every piece
+/// that pins join to its own, directly or through others, less the lighter of its two pieces when
+/// it joins two.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SimPin {
     /// The vertices of the held triangle of the piece, counter-clockwise in the pattern plane.
@@ -169,9 +170,6 @@ pub struct SimPin {
     /// weights, each over the number of pins on it, the part above is shared equally. A point goal
     /// never reads it.
     pub split: f64,
-    /// The pull the pin starts with, newtons, kept from an earlier run; 0 for a pin that has not
-    /// run.
-    pub pull_n: f64,
 }
 
 /// Where a pin pulls the point it holds.
@@ -192,13 +190,8 @@ pub enum PinGoal {
 
 /// A pin with its held triangle and a cloth goal's triangle as global indices.
 struct SolverPin {
-    /// How the pin pulls: with the held point and the rest length, which it alone stores.
+    /// How the pin pulls: with the held point, the goal and the law of its pull.
     force: PinForce,
-    /// The pull at the end of the last step, newtons; before the first step, the one the pin was
-    /// given.
-    pull_n: f64,
-    /// Whether the last step's shortening stopped at the pull's limit to wait for the cloth.
-    waits: bool,
 }
 
 /// The force of a pin, by the kind of its goal.
@@ -381,13 +374,10 @@ pub struct Solver {
     /// The positions of the blocks of each pin's `PinSpring::hessian`, or `ClothPull::hessian` for
     /// a pin to cloth, in its order.
     pin_slots: Vec<Vec<BlockSlot>>,
-    /// The ties of the seams, and the groups of pieces still being sewn.
-    seams: Seams,
+    /// The ties of the seams.
+    ties: Vec<Tie>,
     /// The positions of the blocks of each tie's `Tie::hessian`, in its order.
     tie_slots: Vec<Vec<BlockSlot>>,
-    /// The gravitational acceleration of each vertex along -Y, metres per second squared: 0 for
-    /// cloth being sewn.
-    gravity: Vec<f64>,
     /// Solves the linear system of each Newton iteration.
     linear: Box<dyn LinearSolver>,
     /// Gives the pairs of cloth elements near each other and the safe share of a move.
@@ -574,7 +564,7 @@ impl Solver {
                             |_, _| DVec3::ZERO,
                             scene.fabric.thickness_m,
                         ),
-                        reel: Reel::fixed(pin.strength_n_m, 0.0),
+                        law: PullLaw::plain(pin.strength_n_m),
                     }),
                     PinGoal::Cloth {
                         piece: target,
@@ -588,7 +578,7 @@ impl Solver {
                                 vertices: [a, b, c],
                                 weights,
                             },
-                            reel: Reel::fixed(pin.strength_n_m, 0.0),
+                            law: PullLaw::plain(pin.strength_n_m),
                             thickness_m: scene.fabric.thickness_m,
                             side: 1.0,
                             split: pin.split,
@@ -603,11 +593,7 @@ impl Solver {
                 for (i, &a) in vertices.iter().enumerate() {
                     pairs.extend(vertices[i + 1..].iter().map(|&b| (a, b)));
                 }
-                pins.push(SolverPin {
-                    force,
-                    pull_n: pin.pull_n,
-                    waits: false,
-                });
+                pins.push(SolverPin { force });
                 pin_pieces.push(match pin.goal {
                     PinGoal::Point(_) => [index, index],
                     PinGoal::Cloth { piece: target, .. } => [index, target],
@@ -647,18 +633,11 @@ impl Solver {
             .iter()
             .map(|range| GRAVITY_M_S2 * mass[Range::clone(range)].iter().sum::<f64>())
             .collect();
-        closing::limit_pulls(&mut pins, &pin_pieces, &weights_n);
+        pin_limits::limit_pulls(&mut pins, &pin_pieces, &weights_n);
         choose_sides(&mut pins, &x, scene.fabric.thickness_m, false);
-        for pin in &mut pins {
-            pin.start_closing(&x);
-        }
-        let seams = Seams::new(&scene.seams, &x, &ranges, &weights_n);
-        pairs.extend(seams.ties.iter().flat_map(ties::Tie::pairs));
+        let ties = ties_of(&scene.seams, &ranges, &weights_n);
+        pairs.extend(ties.iter().flat_map(Tie::pairs));
         let count = x.len();
-        let mut gravity = vec![GRAVITY_M_S2; count];
-        for vertex in seams.weightless() {
-            gravity[vertex] = 0.0;
-        }
         let mut edge_index = BTreeMap::new();
         let mut edges: Vec<[u32; 2]> = Vec::new();
         let triangle_edges: Vec<[u32; 3]> = membranes
@@ -707,8 +686,7 @@ impl Solver {
                     .collect()
             })
             .collect();
-        let tie_slots = seams
-            .ties
+        let tie_slots = ties
             .iter()
             .map(|tie| {
                 tie.hessian(&x)
@@ -762,9 +740,8 @@ impl Solver {
             membrane_slots,
             hinge_slots,
             pin_slots,
-            seams,
+            ties,
             tie_slots,
-            gravity,
             linear,
             geometry,
             grab: None,
@@ -919,19 +896,10 @@ impl Solver {
         self.kinetic
     }
 
-    /// Each pin's pull, newtons, in the order the scene lists its pins: its strength times how far
-    /// its gap is longer than its rest length at the end of the last step, or before the first step
-    /// the pull the pin was given.
-    pub(crate) fn pin_pulls_n(&self) -> Vec<f64> {
-        self.pins.iter().map(|pin| pin.pull_n).collect()
-    }
-
     /// Whether the kinetic energy per kilogram has stayed below `SETTLE_J_PER_KG` on each of the
     /// last 60 steps at a time step of 1/240 s, or 120 at 1/480 s, so the turning point of an
     /// oscillation never counts as rest. A step counts once whatever time it covers, so these
-    /// steps can cover less than 0.25 s. False before that many steps have run, while a pin or a
-    /// seam's tie is closing its gap, and while a seam is being sewn; a pin or tie that waits for
-    /// cloth it cannot move does not count as closing.
+    /// steps can cover less than 0.25 s. False before that many steps have run.
     ///
     /// # Examples
     ///
@@ -952,8 +920,6 @@ impl Solver {
     pub fn is_settled(&self) -> bool {
         let window = (SETTLE_WINDOW_S / self.settings.time_step_s - 1e-9).ceil() as usize;
         self.calm_steps >= window
-            && !self.pins.iter().any(SolverPin::is_closing)
-            && self.seams.is_at_rest()
     }
 
     /// The side of its target that each pin aims its held point at, 1 for the front and -1 for the
@@ -965,12 +931,6 @@ impl Solver {
             .iter()
             .map(|pin| pin.pull().map_or(1.0, |pull| pull.side))
             .collect()
-    }
-
-    /// What the run knows of each seam, in scene order: whether its sewing is over, and the pull
-    /// of each tie at the end of the last step, or before the first step the one it was given.
-    pub(crate) fn seam_runs(&self) -> Vec<SeamRun> {
-        self.seams.runs()
     }
 
     /// The time the run's steps have covered, seconds. It can be less than the step count times
@@ -1006,7 +966,8 @@ impl Solver {
     /// loop with the positions unchanged. The loop runs at most the settings' Newton iterations, or
     /// 40 in a scene with a cloth-to-cloth pin. The step ends when the longest vertex move of the
     /// full Newton direction, before the line search and the swept check shorten it, is below 1e-5
-    /// metres; in a scene with a cloth-to-cloth pin in Normal, below 0.024 m/s times the time step.
+    /// metres; in a scene with a cloth-to-cloth pin in Normal, below `PULL_NORMAL_CONVERGED_M_S`
+    /// times the time step.
     ///
     /// A step covers its whole time when the swept check allows the whole move to the prediction,
     /// when its last Newton direction is within the stop tolerance above, or when no move was
@@ -1015,15 +976,6 @@ impl Solver {
     /// swept check allows and a1, a2, ... are the shares of the Newton moves. The time advances by
     /// what the step covers, and velocity is (x - xn) over it. The next step also covers what is
     /// missed, up to one time step, and time missed beyond that is dropped.
-    ///
-    /// Before the loop, each pin's rest length drops to at most its gap. In the step it shortens by
-    /// 250 mm/s over the time the step is to cover, or until the pull reaches twice the weight that can
-    /// hang from the pin (see [`SimPin`]). A seam's tie closes in the same way, up to its share, by
-    /// length, of twice the weight of its heavier piece; a tie that has closed has no limit.
-    ///
-    /// Pieces that seams join have no gravity while one of those seams is not sewn. After a step
-    /// in which every tie of such a group has closed, or half a second of the run in which no tie
-    /// came 5 mm shorter, the seams are sewn and gravity acts from the next step.
     ///
     /// # Examples
     ///
@@ -1047,15 +999,8 @@ impl Solver {
         seamwright_prof::scope!(SIM, "solver.step");
         let h = self.step_time_s();
         choose_sides(&mut self.pins, &self.x, self.fabric.thickness_m, true);
-        // Read before the rest lengths shorten, so it is the uneven part of the pull the last step
-        // ended with. Read after, it holds a force the spring gives up as the step closes the gap.
+        // Read at the positions the step starts from, on the sides it has just chosen.
         let uneven = self.uneven_forces();
-        for pin in &mut self.pins {
-            pin.close(&self.x, h);
-        }
-        for tie in &mut self.seams.ties {
-            tie.close(&self.x, h);
-        }
         let mut data = self.step_data();
         data.uneven = uneven;
         let mut x = data.first.clone();
@@ -1168,18 +1113,10 @@ impl Solver {
             self.v[i] = (xi - data.start[i]) / covered_s;
         }
         self.x = x;
-        for pin in &mut self.pins {
-            pin.record_pull(&self.x);
-        }
-        for tie in &mut self.seams.ties {
-            tie.record(&self.x);
-        }
         self.time_s += covered_s;
-        let weighted = self.seams.look(self.time_s, &mut self.gravity);
         self.missed_s = (h - covered_s).min(self.settings.time_step_s);
         self.kinetic = self.kinetic_energy();
-        // Cloth that was calm without weight says nothing about cloth with it.
-        self.calm_steps = if !weighted && self.kinetic < SETTLE_J_PER_KG {
+        self.calm_steps = if self.kinetic < SETTLE_J_PER_KG {
             self.calm_steps + 1
         } else {
             0
@@ -1225,7 +1162,7 @@ impl Solver {
         self.contact.crossing_count(&self.x)
     }
 
-    /// The uneven part of every pin to cloth at the current positions and rest lengths: each vertex
+    /// The uneven part of every pin to cloth at the current positions: each vertex
     /// and the negated force on it, newtons.
     fn uneven_forces(&self) -> Vec<(u32, DVec3)> {
         let pulls = self.pins.iter().filter_map(SolverPin::pull);
@@ -1316,7 +1253,7 @@ impl Solver {
             let m = self.mass[i];
             energy += m / (2.0 * h * h) * (xi - data.predicted[i]).length_squared();
             energy += DAMPING_PER_S * m / (2.0 * h) * (xi - data.start[i]).length_squared();
-            energy += m * self.gravity[i] * xi.y;
+            energy += m * GRAVITY_M_S2 * xi.y;
             energy += penalty(&self.solids, x[i], m, &data.targets[i]).energy;
             energy += data.friction[i].iter().map(|f| f.energy(x[i])).sum::<f64>();
         }
@@ -1333,7 +1270,7 @@ impl Solver {
                 PinForce::Spring(spring) => spring.energy(x),
             };
         }
-        for tie in &self.seams.ties {
+        for tie in &self.ties {
             energy += tie.energy(x);
         }
         for (vertex, share) in &data.uneven {
@@ -1365,7 +1302,7 @@ impl Solver {
                 let m = self.mass[i];
                 gradient[i] += m / (h * h) * (x[i] - data.predicted[i])
                     + DAMPING_PER_S * m / h * (x[i] - data.start[i])
-                    + DVec3::new(0.0, m * self.gravity[i], 0.0);
+                    + DVec3::new(0.0, m * GRAVITY_M_S2, 0.0);
                 let inertia = m / (h * h) + DAMPING_PER_S * m / h;
                 matrix.add(
                     i as u32,
@@ -1405,7 +1342,7 @@ impl Solver {
                     }
                 }
             }
-            for (tie, slots) in self.seams.ties.iter().zip(&self.tie_slots) {
+            for (tie, slots) in self.ties.iter().zip(&self.tie_slots) {
                 for (vertex, share) in tie.gradient(x) {
                     gradient[vertex as usize] += share;
                 }
@@ -1527,7 +1464,7 @@ impl Solver {
                 add_pin_blocks(&mut matrix, pull.hessian(&self.x), slots);
             }
         }
-        for (tie, slots) in self.seams.ties.iter().zip(&self.tie_slots) {
+        for (tie, slots) in self.ties.iter().zip(&self.tie_slots) {
             add_pin_blocks(&mut matrix, tie.hessian(&self.x), slots);
         }
         for ((terms, (triangle, _)), slots) in self

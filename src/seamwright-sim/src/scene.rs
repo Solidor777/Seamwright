@@ -17,8 +17,8 @@ mod tests;
 /// The scene a run starts from: one piece per cloth with its pins bound to points of the cloth, every
 /// primitive of `document` as a solid in object order, the cotton fabric, and the ties of each seam of
 /// `document` along the cloth, read against `geometry`. A seam with a piece that has no cloth in
-/// `cloths` is left out. A flat piece of a group of seamed pieces that has a seam not yet sewn starts
-/// with a ripple of at most 1 mm out of its plane.
+/// `cloths` is left out. A flat piece of a group of seamed pieces that has a tie longer than
+/// 5 millimetres starts with a ripple of at most 1 mm out of its plane.
 ///
 /// A `sim.pin` pulls the point of its piece's cloth at its anchor toward its place with a
 /// spring of the pin's one strength. For a pin to another piece or spot of cloth the same spring

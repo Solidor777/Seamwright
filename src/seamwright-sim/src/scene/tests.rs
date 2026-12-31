@@ -67,7 +67,7 @@ fn sim_scene_binds_each_pin_to_the_cloth_at_its_anchor_with_its_strength() {
     for (anchor, at, strength) in [(anchors[0], at_a, 100.0), (anchors[1], at_b, 5000.0)] {
         let mut pin = space_pin(piece, anchor, at, strength);
         if at == at_b {
-            (pin.split_percent, pin.pull_n) = (25.0, 2.0);
+            pin.split_percent = 25.0;
         }
         insert_sim(&mut session, KIND_PIN, &pin.values());
     }
@@ -86,7 +86,6 @@ fn sim_scene_binds_each_pin_to_the_cloth_at_its_anchor_with_its_strength() {
                 goal: PinGoal::Point(at_a),
                 strength_n_m: 100.0,
                 split: 0.5,
-                pull_n: 0.0,
             },
             SimPin {
                 corners: b.0,
@@ -94,7 +93,6 @@ fn sim_scene_binds_each_pin_to_the_cloth_at_its_anchor_with_its_strength() {
                 goal: PinGoal::Point(at_b),
                 strength_n_m: 5000.0,
                 split: 0.25,
-                pull_n: 2.0,
             },
         ]
     );
