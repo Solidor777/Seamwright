@@ -20,6 +20,8 @@
 ### 3.8 Arrangement points
 
 - Add bounding volumes and arrangement points on primitives and imported meshes, and placement of pieces from them.
+- Draw each arrangement point as a circle in the 3D view, split into two halves: the blue half bends the piece around the bounding volume like a cylinder, as for a sleeve on an arm; the red half aligns the piece to the same place and keeps it flat.
+- Make Reset Cloth return a piece placed from a point to that placement, with its bend.
 
 - Inventory areas: simulation (core entries), sewing (core entries), arrangement (core entries), display (3D entries).
 
@@ -46,6 +48,7 @@
 - Add shapes and avatars that move during a run, with swept contact against the cloth.
 - Add vertex-cache import and export.
 - Add arrangement points and bounding volumes sized to the parametric avatar.
+- Add an editor for an avatar's bounding volumes and arrangement points: add, delete, reset, save and open; joints, size and shape of a volume; position, offset and wrap direction of a point.
 - Exit: a dressed parametric avatar plays a walk cycle and exports the garment animation.
 - Inventory areas: avatar, animation.
 
