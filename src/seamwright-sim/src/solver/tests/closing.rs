@@ -9,8 +9,8 @@ use seamwright_doc::cloth::DEFAULT_PIN_STRENGTH_N_M;
 use seamwright_geom::{Solid, SolidShape};
 
 use super::{
-    assert_clean_step, cube_on_the_ground, level_piece, mass_centre_mm, nearest_vertex, piece,
-    rectangle, scene_solver, steps_to_settle, vertex_pin,
+    CLAMP_N_M, assert_clean_step, cube_on_the_ground, level_piece, mass_centre_mm, nearest_vertex,
+    piece, rectangle, scene_solver, steps_to_settle, vertex_pin, with_strength,
 };
 use crate::place::{cloth_point, locate};
 use crate::settings::SolverSettings;
@@ -89,17 +89,12 @@ fn step_pair(solver: &mut Solver) {
     }
 }
 
-/// Asserts that every pin of `pair` has closed flat: its two points less than `apart_mm` apart in
-/// the ground plane, and each piece less than `height_mm` from its lowest vertex to its highest.
-fn assert_closed_flat(positions: &[Vec<DVec3>], apart_mm: f64, height_mm: f64) {
+/// Asserts that every pin of `pair` has closed: its two points less than `apart_mm` apart in the
+/// ground plane.
+fn assert_closed(positions: &[Vec<DVec3>], apart_mm: f64) {
     for (held, target) in pair_spots(positions) {
         let apart = (held.x - target.x).hypot(held.z - target.z);
         assert!(apart < apart_mm, "a pin's points are {apart} mm apart");
-    }
-    for piece in positions {
-        let low = piece.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
-        let high = piece.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
-        assert!(high - low < height_mm, "a piece spans {} mm", high - low);
     }
 }
 
@@ -118,15 +113,21 @@ fn a_pair_on_the_floor_closes_its_pins_flat_and_comes_to_rest_at_uneven_splits()
             solver.is_settled()
         });
         assert!(settled.is_some(), "split {split}: not settled");
-        assert_closed_flat(&solver.positions_mm(), apart_mm, 6.0);
+        let positions = solver.positions_mm();
+        assert_closed(&positions, apart_mm);
+        for piece in &positions {
+            let low = piece.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+            let high = piece.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
+            assert!(high - low < 6.0, "a piece spans {} mm", high - low);
+        }
     }
 }
 
 #[test]
-fn a_falling_pair_closes_its_pins_flat_and_level_with_a_free_pair() {
+fn a_falling_pair_closes_its_pins_and_falls_level_with_a_free_pair() {
     // Pass: two squares falling from 10 m, pinned by 30 pins of split 0.5, end 240 steps with their
-    // centre of mass less than 1 mm from the height of the same pair with no pins, every pin's
-    // points less than 1 mm apart in the ground plane and each piece spanning less than 15 mm.
+    // centre of mass less than 1 mm from the height of the same pair with no pins and every pin's
+    // points less than 1 mm apart in the ground plane.
     let run = |pinned: bool| {
         let pieces = pair(10_000.0, 10_001.8, 0.5, pinned);
         let mut solver = scene_solver(pieces, vec![], SolverSettings::NORMAL);
@@ -136,7 +137,7 @@ fn a_falling_pair_closes_its_pins_flat_and_level_with_a_free_pair() {
     let (pinned, free) = (run(true), run(false));
     let apart = (mass_centre_mm(&pinned).y - mass_centre_mm(&free).y).abs();
     assert!(apart < 1.0, "{apart} mm from the free pair's height");
-    assert_closed_flat(&pinned.positions_mm(), 1.0, 15.0);
+    assert_closed(&pinned.positions_mm(), 1.0);
 }
 
 #[test]
@@ -338,4 +339,83 @@ fn a_pair_over_a_sphere_pinned_at_an_uneven_split_comes_to_rest() {
         steps_to_settle(&mut solver, 480).is_some(),
         "not settled in 480 steps"
     );
+}
+
+/// The widest distance, millimetres, of a pin to cloth of `solver` from its aim.
+fn widest_cloth_gap_mm(solver: &Solver) -> f64 {
+    let pulls = solver.pins.iter().filter_map(|pin| pin.pull());
+    pulls
+        .map(|pull| pull.gap(&solver.x).length() * 1000.0)
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn a_strong_pin_closes_no_slower_than_a_default_one() {
+    // Pass: of two squares falling from 10 m, the upper pinned to the lower 60 mm along by one pin,
+    // the pin is less than 2 mm from its aim within 480 steps at the default strength, and at
+    // 100,000 N/m after no more steps than that.
+    let steps_to_close = |strength_n_m: f64| {
+        let mut pieces = pair(10_000.0, 10_001.8, 0.5, true);
+        pieces[1].pins = vec![SimPin {
+            strength_n_m,
+            ..pieces[1].pins[12]
+        }];
+        let mut solver = scene_solver(pieces, vec![], SolverSettings::NORMAL);
+        (1..=480).find(|_| {
+            solver.step();
+            widest_cloth_gap_mm(&solver) < 2.0
+        })
+    };
+    let default = steps_to_close(DEFAULT_PIN_STRENGTH_N_M).expect("the default pin closes");
+    let strong = steps_to_close(100_000.0);
+    assert!(
+        strong.is_some_and(|steps| steps <= default),
+        "the strong pin took {strong:?} steps, the default one {default}"
+    );
+}
+
+#[test]
+fn a_pair_joined_by_closed_pins_stays_closed_under_a_strong_tug() {
+    // Pass: of two hanging 300 mm squares, the upper clamped at every vertex and the lower joined
+    // edge to edge below it by 5 closed pins, with 10 times its weight pulling down on its lowest
+    // row for 0.5 s and then let go, every pin stays less than 1 mm from its aim in every step, the
+    // 2 s after the tug included.
+    let mesh = rectangle(300.0, 300.0, 20.0);
+    let upper = with_strength(
+        piece(&mesh, |p| dvec3(p.x, p.y + 400.0, 0.0), |_| true),
+        CLAMP_N_M,
+    );
+    let mut lower = piece(&mesh, |p| dvec3(p.x, p.y + 100.0, 2.0), |_| false);
+    lower.piece = ObjectId::from_raw(2).unwrap();
+    lower.pins = (0..5)
+        .map(|i| {
+            let x = 75.0 * f64::from(i);
+            let (at, to) = (dvec2(x, 300.0), dvec2(x, 0.0));
+            level_pin(300.0, at, to, DEFAULT_PIN_STRENGTH_N_M)
+        })
+        .collect();
+    let mut solver = scene_solver(vec![upper, lower], vec![], SolverSettings::NORMAL);
+    for _ in 0..480 {
+        solver.step();
+    }
+    let below = solver.ranges[1].clone();
+    let weight_n = GRAVITY_M_S2 * solver.mass[below.clone()].iter().sum::<f64>();
+    let low = below
+        .clone()
+        .map(|i| solver.x[i].y)
+        .fold(f64::INFINITY, f64::min);
+    let row: Vec<usize> = below.filter(|&i| solver.x[i].y < low + 0.003).collect();
+    let force_n = 10.0 * weight_n / row.len() as f64;
+    let h = solver.settings().time_step_s;
+    for step in 1..=600 {
+        if step <= 120 {
+            // A steady force over one step of backward Euler is the change of velocity h F / m.
+            for &i in &row {
+                solver.v[i].y -= h * force_n / solver.mass[i];
+            }
+        }
+        solver.step();
+        let gap = widest_cloth_gap_mm(&solver);
+        assert!(gap < 1.0, "a pin is {gap} mm open in step {step}");
+    }
 }

@@ -29,6 +29,14 @@ matrix  = identity * k while k l <= cap(l), else identity * P(l) / l
 
 The matrix is the secant stiffness, not the second derivative. The pull falls between D and 2 D, so the second derivative is negative there. The secant never rises with l, so the quadratic it gives lies above the energy and a step stays a descent (iteratively reweighted least squares; `energy/pin.rs` already cites Abolmasoumi, Netto and Mili 2021 for it).
 
+A pin, to cloth or to a point, also has the damping c (N s/m), worked out from the length l0 at the start of each step:
+
+```text
+c = max(P(l0) / v, 2 sqrt(s m)),  v = 1 m/s,  s = P(l0) / l0 (k while the spring is below its cap)
+```
+
+m is the weight of its held piece over gravity and over the number of pins on it. The first term makes a far gap close at v at most, at any strength and for any number of pins; the second is critical damping of the secant stiffness and calms the last millimetres. Over a step of h seconds it adds c (l - l0)^2 / (2 h) to E, c (l - l0) / h along the gap to the pull and c / h along the gap to the matrix, which stays positive semi-definite because c is fixed during the step and never negative. It is no part of P, so the split does not share it (Baraff and Witkin 1998, "Large Steps in Cloth Simulation"). A tie has none. l0 and h are read anew each step, so nothing is kept. Measured: one pin closes 60 mm in 0.14 to 0.17 s from 100 to 100,000 N/m, and 5 pins over a cube lift the pair to 233 mm at most in the three modes. Accepted cost: falling pieces joined by many pins crumple (two 300 mm squares with 30 pins span 23 to 27 mm). A test asks that a strong pin closes no slower than a default one.
+
 F is 2 weights. For a pin: every piece that pins join to its own, less the lighter of its own two when it joins two (`limit_pulls` works this out today). For a tie: the heavier of its two pieces, times the tie's length over the seam's length (`Seams::new` works this out today).
 
 ## Global Constraints

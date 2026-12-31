@@ -154,6 +154,11 @@ pub struct SimPiece {
 /// other. The far pull is twice the weight that can hang from the pin: the weight of every piece
 /// that pins join to its own, directly or through others, less the lighter of its two pieces when
 /// it joins two.
+///
+/// The pin also damps the speed at which its gap changes, by the pull at the gap each step starts
+/// from: enough to close a far gap at no more than about 1 m/s at any strength, and at least
+/// critical for the stiffness of the pull there and the mass the pin moves, the weight of its piece
+/// over gravity and over the number of pins on it. A seam has no such damping.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SimPin {
     /// The vertices of the held triangle of the piece, counter-clockwise in the pattern plane.
@@ -203,6 +208,21 @@ enum PinForce {
 }
 
 impl SolverPin {
+    /// Gives the pin's damping the gap at the positions `x` (metres), from which the next step of
+    /// `step_s` seconds starts.
+    fn begin_step(&mut self, x: &[DVec3], step_s: f64) {
+        match &mut self.force {
+            PinForce::Spring(spring) => {
+                let gap = spring.gap(x);
+                spring.law.begin_step(gap, step_s);
+            }
+            PinForce::Pull(pull) => {
+                let gap = pull.gap(x);
+                pull.law.begin_step(gap, step_s);
+            }
+        }
+    }
+
     /// The pull of a pin to a cloth goal; `None` for a point goal.
     fn pull(&self) -> Option<&ClothPull> {
         match &self.force {
@@ -999,6 +1019,9 @@ impl Solver {
         seamwright_prof::scope!(SIM, "solver.step");
         let h = self.step_time_s();
         choose_sides(&mut self.pins, &self.x, self.fabric.thickness_m, true);
+        for pin in &mut self.pins {
+            pin.begin_step(&self.x, h);
+        }
         // Read at the positions the step starts from, on the sides it has just chosen.
         let uneven = self.uneven_forces();
         let mut data = self.step_data();

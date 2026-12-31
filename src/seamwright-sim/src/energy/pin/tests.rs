@@ -307,8 +307,8 @@ fn the_pull_follows_the_distance_for_a_tie_and_for_pins_of_two_strengths() {
         (5.0, [0.0, 0.0125, 0.025, 0.0375, 0.05, 0.2]),
     ] {
         let law = PullLaw {
-            strength_n_m,
             far_n: 0.2,
+            ..PullLaw::plain(strength_n_m)
         };
         for (length_mm, want) in lengths_mm.into_iter().zip(want_n) {
             let gap = dvec3(0.6, 0.0, 0.8) * (length_mm / 1000.0);
@@ -326,8 +326,8 @@ fn the_pull_is_the_slope_of_its_energy_and_the_matrix_its_secant() {
     // matrix times the gap is the pull within 1e-9 N.
     for strength_n_m in [1000.0, 5.0] {
         let law = PullLaw {
-            strength_n_m,
             far_n: 0.2,
+            ..PullLaw::plain(strength_n_m)
         };
         for length_mm in [2.0, 7.0, 60.0] {
             let gap = dvec3(0.6, 0.0, 0.8) * (length_mm / 1000.0);

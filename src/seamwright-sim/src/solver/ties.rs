@@ -166,8 +166,8 @@ pub(super) fn ties_of(seams: &[SimSeam], ranges: &[Range<usize>], weights_n: &[f
             ties.push(Tie {
                 rows: merged.into_iter().collect(),
                 law: PullLaw {
-                    strength_n_m: STRENGTH_N_M_PER_M * tie.length_mm * M_PER_MM,
                     far_n: FAR_PULL_IN_WEIGHTS * heavier_n * tie.length_mm / seam_mm,
+                    ..PullLaw::plain(STRENGTH_N_M_PER_M * tie.length_mm * M_PER_MM)
                 },
             });
         }

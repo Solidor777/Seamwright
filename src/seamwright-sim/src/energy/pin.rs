@@ -18,6 +18,25 @@
 //! (Martin et al. 2011, "Example-based elastic materials"; the same form as the grab spring of the
 //! solver). With a finite F the matrix is the secant stiffness ([`PullLaw::matrix`]).
 //!
+//! The pull of a pin also has a damping coefficient c, N s/m, on the speed at which the gap's length
+//! changes (Baraff and Witkin 1998, "Large Steps in Cloth Simulation": damping along the derivative
+//! of the condition, here the length l). Over a step of h seconds that starts at the length l0 it
+//! adds c (l - l0) / h along g, the derivative of the energy c (l - l0)^2 / (2 h). With P the pull
+//! above, m the mass the pin moves and v = `CLOSING_M_S`, c is the larger of two:
+//!
+//! - P(l0) / v: a damper c balances a constant force P at the speed P / c, so a far gap closes at v
+//!   at most, whatever the strength is and however many pins pull at once, since each brings its own;
+//! - 2 sqrt(s m), critical damping of the secant stiffness s = P(l0) / l0: it calms the last
+//!   millimetres, where P(l0) / v goes to 0.
+//!
+//! c is fixed during a step, so the step stays a minimisation, and it is never negative, so its
+//! matrix c / h along g is positive semi-definite. The step in which a strong pin's gap falls below
+//! 2 D still has the damping of the far pull while the pull has risen, so that step can close the
+//! rest at once, faster than v. [`PullLaw::begin_step`] works c out from the step about to run, so
+//! nothing is carried between steps. The damping is not part of the pull that the split shares, so
+//! between two cloths its two sides feel equal and opposite forces at any split. The tie of a seam
+//! never begins a step and has no damping.
+//!
 //! A pin to a place that is not cloth (a point in space or a primitive) is [`PinSpring`]: g is the
 //! held point less its place, which is constant.
 //!
@@ -84,6 +103,11 @@ impl ClothSpot {
 /// The distance up to which a pull is a plain spring, metres; at twice this it is the far pull.
 pub(crate) const NEAR_M: f64 = 0.005;
 
+/// The speed, metres per second, at which the far pull of a pin and the damping made from it balance.
+/// At this speed a pin closes 60 mm in under 0.2 s and pins that close at once do not throw a pair
+/// off a cube.
+const CLOSING_M_S: f64 = 1.0;
+
 /// How hard a spring pulls at a gap of each length: `strength_n_m` times the length, but never more
 /// than a cap that is the far pull `far_n` from 2 [`NEAR_M`] on, the larger of the far pull and
 /// the spring's pull at [`NEAR_M`] up to [`NEAR_M`], and on a straight line between.
@@ -101,15 +125,53 @@ pub(crate) struct PullLaw {
     pub(crate) strength_n_m: f64,
     /// The cap on the pull of a gap of 2 [`NEAR_M`] or longer, newtons.
     pub(crate) far_n: f64,
+    /// The mass the pull moves, kilograms, which the damping reads.
+    pub(crate) mass_kg: f64,
+    /// The damping of the speed at which the gap's length changes, N s/m; 0 until
+    /// [`PullLaw::begin_step`] sets it.
+    pub(crate) damping_ns_m: f64,
+    /// The length of the gap at the start of the step, metres.
+    pub(crate) start_m: f64,
+    /// The time the step covers, seconds.
+    pub(crate) step_s: f64,
 }
 
 impl PullLaw {
-    /// A spring with no far pull: `far_n` is infinite.
+    /// A spring with no far pull, so `far_n` is infinite, and no damping.
     pub(crate) fn plain(strength_n_m: f64) -> PullLaw {
         PullLaw {
             strength_n_m,
             far_n: f64::INFINITY,
+            mass_kg: 0.0,
+            damping_ns_m: 0.0,
+            start_m: 0.0,
+            step_s: 1.0,
         }
+    }
+
+    /// Sets the damping of the step about to run from the length of `gap` (metres) at its start and
+    /// the time `step_s` (seconds) it covers: the larger of the pull there over [`CLOSING_M_S`]
+    /// and critical damping of the secant stiffness there.
+    pub(crate) fn begin_step(&mut self, gap: DVec3, step_s: f64) {
+        self.start_m = gap.length();
+        self.step_s = step_s;
+        let limiting = self.size_n(self.start_m) / CLOSING_M_S;
+        let critical = 2.0 * (self.secant_n_m(self.start_m) * self.mass_kg).sqrt();
+        self.damping_ns_m = limiting.max(critical);
+    }
+
+    /// The secant stiffness at a gap of `length_m` metres, newtons per metre: the pull over the
+    /// length, which is the strength while the spring is below its cap.
+    fn secant_n_m(&self, length_m: f64) -> f64 {
+        if self.is_spring(length_m) {
+            return self.strength_n_m;
+        }
+        self.size_n(length_m) / length_m
+    }
+
+    /// The damping's stiffness over the step, c / h, newtons per metre.
+    fn damping_n_m(&self) -> f64 {
+        self.damping_ns_m / self.step_s
     }
 
     /// The cap on the pull at a gap of `length_m` metres, newtons.
@@ -124,14 +186,21 @@ impl PullLaw {
         self.strength_n_m * length_m <= self.cap_n(length_m)
     }
 
-    /// The size of the pull at a gap of `length_m` metres, newtons.
+    /// The size of the pull at a gap of `length_m` metres, without the damping, newtons.
     pub(crate) fn size_n(&self, length_m: f64) -> f64 {
         (self.strength_n_m * length_m).min(self.cap_n(length_m))
     }
 
-    /// The energy at the gap `gap` (metres), joules: the integral of the pull over the length.
+    /// The energy at the gap `gap` (metres), joules: the integral over the length of the pull and
+    /// the damping.
     pub(crate) fn energy(&self, gap: DVec3) -> f64 {
         let length = gap.length();
+        let damping = 0.5 * self.damping_n_m() * (length - self.start_m).powi(2);
+        self.pull_energy(length) + damping
+    }
+
+    /// The integral of the pull over the length, up to `length` metres, joules.
+    fn pull_energy(&self, length: f64) -> f64 {
         let (k, far) = (self.strength_n_m, self.far_n);
         if self.is_spring(length) {
             return 0.5 * k * length * length;
@@ -150,20 +219,17 @@ impl PullLaw {
     /// The derivative of the energy by the gap, newtons.
     pub(crate) fn pull(&self, gap: DVec3) -> DVec3 {
         let length = gap.length();
-        if self.is_spring(length) {
-            return self.strength_n_m * gap;
-        }
-        gap * (self.size_n(length) / length)
+        let change_m = length - self.start_m;
+        let damping = gap.normalize_or_zero() * (self.damping_n_m() * change_m);
+        gap * self.secant_n_m(length) + damping
     }
 
     /// The Newton matrix of the energy by the gap, newtons per metre: the secant stiffness, which
-    /// is the strength while the spring is below its cap.
+    /// is the strength while the spring is below its cap, and along the gap the damping's c / h.
     pub(crate) fn matrix(&self, gap: DVec3) -> DMat3 {
         let length = gap.length();
-        if self.is_spring(length) {
-            return DMat3::IDENTITY * self.strength_n_m;
-        }
-        DMat3::IDENTITY * (self.size_n(length) / length)
+        let damping = outer(gap.normalize_or_zero()) * self.damping_n_m();
+        DMat3::IDENTITY * self.secant_n_m(length) + damping
     }
 }
 
