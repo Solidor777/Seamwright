@@ -40,3 +40,5 @@ Files: `prefs_window` (the window), `theme` (colours), `prefs` (the data and its
   the capture with no message and no change.
 - The harness starts dark, so a theme test chooses Light and asserts `!is_dark()`.
 - Fixture `ClashMod` (namespace `clash`) gives `Mod+N` to a second command so the registry-conflict list is not empty.
+
+- **The focus outline is `widgets.active.bg_stroke`**, set for both looks by `theme::apply_theme` (2 logical pixels; `theme/tests.rs` asserts a contrast of at least 3 against the panel and window fills). The dock outlines the focused pane with the same stroke.
