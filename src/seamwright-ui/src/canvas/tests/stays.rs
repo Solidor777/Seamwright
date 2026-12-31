@@ -44,14 +44,26 @@ fn a_grid_tool_starts_again_with_its_options_until_another_tool_is_chosen() {
     shell.press("Mod+Z");
     assert_eq!(pattern_geometry(&shell).pieces().len(), 2);
     assert_eq!(running(&shell).as_deref(), Some("pattern.rectangle"));
-    // Two corners on one line enclose nothing: the command fails and the tool stays on.
-    shell.canvas_click(dvec2(0.0, 100.0));
-    shell.canvas_click(dvec2(40.0, 100.0));
-    assert_eq!(undo_len(&shell), 1);
-    assert!(!shell.status().is_empty());
-    assert_eq!(running(&shell).as_deref(), Some("pattern.rectangle"));
     shell.press("V");
     assert_eq!(running(&shell), None);
+}
+
+/// A tool whose command is refused is on again: an internal shape may not cross the outline.
+#[test]
+fn a_refused_command_leaves_the_tool_on() {
+    let mut shell = Shell::start();
+    let size = [("width", Value::mm(200.0)), ("height", Value::mm(200.0))];
+    shell.run_pattern("pattern.create_rectangle", &size);
+    let steps = undo_len(&shell);
+    shell.click("Internal Rectangle");
+    shell.canvas_click(dvec2(50.0, 50.0));
+    shell.canvas_click(dvec2(250.0, 80.0));
+    assert_eq!(undo_len(&shell), steps);
+    assert!(!shell.status().is_empty());
+    assert_eq!(
+        running(&shell).as_deref(),
+        Some("pattern.internal_rectangle")
+    );
 }
 
 /// A paste hands the pointer back: the tool that was on before is on again with its options,
