@@ -25,3 +25,5 @@
 - [Simulation] A gathered seam can come to rest with ties open: up to 4 of 16, by up to 6.3 mm.
 - [Interface] The status bar shows a tool's new refusal one frame after the canvas works it out.
 - [Test] The test run of `seamwright-sim` can stop for good: seen once in two full runs with Rust 1.101.0 on Windows with an NVIDIA card. One thread ran at full load, every other one waited, and tests that use no card stood still too. The cause is unknown; seven repeats of the tests that were running then passed. A list of all threads taken during a stop would show it.
+- [Interface] Autosave runs on the interface thread: in a small project with unsaved changes it takes up to about 61 ms of one frame every 120 s, over the 16.7 ms frame budget. Read from profiles of a release build.
+- [Test] On Windows, a program that has ended can stay in the process list and hold its files while the file driver of a cloud drive is running. Seen twice, with test programs that move files to the recycle bin. The cause is inferred from driver warnings logged at the same second.
