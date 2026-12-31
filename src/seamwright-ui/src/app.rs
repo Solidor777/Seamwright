@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 
@@ -71,14 +71,14 @@ use crate::{
     labels, prefs, status, theme,
 };
 
+mod saving;
 #[cfg(test)]
 mod tests;
 
+use saving::Saving;
+
 /// The width and height a new window opens with, in logical pixels.
 const WINDOW_SIZE: [f32; 2] = [1280.0, 800.0];
-
-/// The time between two autosaves, unless the configuration sets another.
-const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(120);
 
 /// How long the status bar says a program called after its last call, in seconds of wall time.
 const CALLER_SHOWN: Duration = Duration::from_secs(30);
@@ -146,8 +146,8 @@ pub struct ShellConfig {
     tables: Vec<StringTable>,
     /// The system file pickers, when the program has them.
     file_dialogs: Option<Box<dyn FileDialogs>>,
-    /// The time between two autosaves.
-    autosave_interval: Duration,
+    /// The time between two crash copies in place of the preference's, set by a test.
+    crash_copy_interval: Option<Duration>,
     /// The server that carries calls from other programs, when the program has one.
     remote_server: Option<Box<dyn RemoteServer>>,
     /// The cloth solvers added after the built-in ones, in the order added.
@@ -175,7 +175,7 @@ impl ShellConfig {
             ui_mods: Vec::new(),
             tables: Vec::new(),
             file_dialogs: None,
-            autosave_interval: AUTOSAVE_INTERVAL,
+            crash_copy_interval: None,
             remote_server: None,
             cloth_solvers: Vec::new(),
         }
@@ -354,10 +354,10 @@ impl ShellConfig {
         self
     }
 
-    /// Sets the time between two autosaves.
+    /// Sets the time between two crash copies, whatever the preference says.
     #[cfg(test)]
-    pub(crate) fn with_autosave_interval(mut self, interval: Duration) -> ShellConfig {
-        self.autosave_interval = interval;
+    pub(crate) fn with_crash_copy_interval(mut self, interval: Duration) -> ShellConfig {
+        self.crash_copy_interval = Some(interval);
         self
     }
 
@@ -457,8 +457,8 @@ pub struct ShellApp {
     /// The grid tool that the latest paste tool replaced, to start again when that paste ends.
     resume: Option<ToolId>,
     /// This run's slot of the recovery store, or `None` when the store could not be opened and
-    /// after the run has ended.
-    recovery: Option<RecoveryStore>,
+    /// after the run has ended. The writer thread writes into it.
+    recovery: Option<Arc<Mutex<RecoveryStore>>>,
     /// The open dialog that offers the documents crashed runs left, if any. The session is not
     /// restored while it is open.
     recovery_dialog: Option<RecoveryDialog>,
@@ -470,12 +470,8 @@ pub struct ShellApp {
     recent_file: SettingsFile,
     /// The file the open documents are saved to.
     session_file: SettingsFile,
-    /// The time between two autosaves.
-    autosave_interval: Duration,
-    /// The input-clock time of the next autosave, or `None` before the first frame.
-    next_autosave: Option<f64>,
-    /// Whether the last autosave failed, so that a run of failures reports once.
-    autosave_failing: bool,
+    /// The autosaves and crash copies: the thread that writes them and when each is due.
+    saving: Saving,
     /// Whether the dialog that asks what to do with unsaved documents on quitting is open.
     quit_dialog: bool,
     /// The documents this quit has saved. A saved document whose run goes on keeps a pending
@@ -692,15 +688,13 @@ impl ShellApp {
             text_was_focused: false,
             escape_claimed: false,
             pointer: None,
-            recovery,
+            recovery: recovery.map(|store| Arc::new(Mutex::new(store))),
             recovery_dialog: (!crashed.is_empty()).then(|| RecoveryDialog::new(crashed)),
             recovered_originals: Vec::new(),
             recent,
             recent_file,
             session_file,
-            autosave_interval: config.autosave_interval,
-            next_autosave: None,
-            autosave_failing: false,
+            saving: Saving::new(config.crash_copy_interval),
             quit_dialog: false,
             quit_saved: Vec::new(),
             close_dialog: None,
@@ -745,6 +739,10 @@ impl ShellApp {
             .input(|input| input.pointer.latest_pos())
             .filter(|at| ctx.layer_id_at(*at) == Some(layer));
         self.sync_theme(ui.ctx());
+        {
+            seamwright_prof::scope!(UI, "written");
+            self.collect_written();
+        }
         // Runs before any command of this frame so that a command sees the run as the last
         // frame's edits left it; a command's own pending edit stops the worker first.
         {
@@ -815,7 +813,7 @@ impl ShellApp {
         }
         {
             seamwright_prof::scope!(UI, "autosave");
-            self.autosave_tick(ui.ctx());
+            self.saving_tick(ui.ctx());
         }
         self.text_was_focused = ui.ctx().text_edit_focused();
         self.escape_claimed = take_escape_claim(ui.ctx());
@@ -1130,6 +1128,12 @@ impl ShellApp {
         self.status.as_deref()
     }
 
+    /// Forgets the last report.
+    #[cfg(test)]
+    pub(crate) fn clear_status(&mut self) {
+        self.status = None;
+    }
+
     /// Takes a request to close the window as the quit command, unless the close dialog is
     /// open or a save is waiting on its prompt; that dialog or prompt stays as the only
     /// modal. The request itself is always cancelled, so the window closes only once the
@@ -1395,6 +1399,12 @@ impl ShellApp {
         match change {
             PrefsChange::Theme(theme) => self.preferences.theme = theme,
             PrefsChange::FrameRateCap(cap) => self.preferences.frame_rate_cap = cap,
+            PrefsChange::AutosaveMinutes(minutes) => self.preferences.autosave_minutes = minutes,
+            PrefsChange::AutosaveTo(target) => self.preferences.autosave_to = target,
+            PrefsChange::AutosaveKeep(keep) => self.preferences.autosave_keep = keep,
+            PrefsChange::CrashCopyMinutes(minutes) => {
+                self.preferences.crash_copy_minutes = minutes;
+            }
             PrefsChange::Language(code) => {
                 if self.strings.set_language(&code) {
                     self.preferences.language = code;
@@ -1593,10 +1603,14 @@ impl ShellApp {
         params: &ParamValues,
         gesture: Option<seamwright_doc::GestureId>,
     ) -> Result<(), CommandError> {
+        let name = command.to_string();
+        // These commands read or end what the writer thread is writing: its writes come first.
+        if [CMD_OPEN, CMD_SAVE, CMD_SAVE_AS, CMD_CLOSE].contains(&name.as_str()) {
+            self.finish_writes();
+        }
         self.session.run(command, params, gesture)?;
         self.slots
             .ran(&Action::Command(command.clone()), &self.ui_registry);
-        let name = command.to_string();
         if [CMD_OPEN, CMD_SAVE, CMD_SAVE_AS].contains(&name.as_str()) {
             let path = self.session.active_document().and_then(|open| open.path());
             if let Some(path) = path.map(Path::to_path_buf) {
@@ -1605,9 +1619,12 @@ impl ShellApp {
             }
         }
         if [CMD_SAVE, CMD_SAVE_AS, CMD_CLOSE].contains(&name.as_str()) {
+            if name != CMD_CLOSE {
+                self.note_saved_by_hand();
+            }
             // The user has not seen a failure of this write, so the latch of an earlier failure
             // must not silence it.
-            self.autosave_failing = false;
+            self.saving.copies_failing = false;
             self.write_copies();
         }
         Ok(())
@@ -2219,6 +2236,8 @@ impl ShellApp {
                 self.preferences_window.get_or_insert_with(PrefsWindow::new);
             }
             ShellRequest::Quit => {
+                // An autosave to a project file may be about to mark its document saved.
+                self.finish_writes();
                 self.quit_saved.clear();
                 if self.quit_asks() {
                     self.quit_dialog = true;
@@ -2252,6 +2271,8 @@ impl ShellApp {
     /// Keeps the current layout under `name`, writes the layouts file, and reports the result
     /// in the status bar.
     fn save_layout(&mut self, name: &str) {
+        // The writer thread may be writing the layouts file.
+        self.finish_writes();
         self.dock.save_named(name);
         match self.dock.save() {
             Ok(false) => {
@@ -2297,66 +2318,35 @@ impl ShellApp {
     /// writes nothing while the recovery dialog is open, because the session is not restored
     /// yet and the file still holds the last run's.
     fn write_session(&self) {
-        if self.recovery_dialog.is_some() {
-            return;
-        }
-        let list = SessionList::of(&self.session);
-        if let Err(error) = self.session_file.save(session_to_json(&list)) {
+        if let Some(body) = self.session_body()
+            && let Err(error) = self.session_file.save(body)
+        {
             tracing::warn!(%error, "the session could not be saved");
         }
     }
 
-    /// Ends the run in order: writes the session and the layouts, tells the recovery store the
-    /// run ended, and sets the close flag.
+    /// The body `write_session` writes, or `None` while the session file is left as it is.
+    fn session_body(&self) -> Option<serde_json::Map<String, serde_json::Value>> {
+        self.recovery_dialog
+            .is_none()
+            .then(|| session_to_json(&SessionList::of(&self.session)))
+    }
+
+    /// Ends the run in order: waits for the writer thread, writes the session and the layouts,
+    /// tells the recovery store the run ended, and sets the close flag.
     fn finish_quit(&mut self) {
+        self.finish_writes();
         self.write_session();
         self.save_layouts();
-        if let Some(store) = self.recovery.take()
-            && let Err(error) = store.close()
+        if let Some(store) = self.recovery.take().and_then(Arc::into_inner)
+            && let Err(error) = store
+                .into_inner()
+                .unwrap_or_else(PoisonError::into_inner)
+                .close()
         {
             tracing::warn!(%error, "the recovery store could not be closed");
         }
         self.close = true;
-    }
-
-    /// Writes the recovery copies, the session and the layouts when the autosave interval has
-    /// passed on the input clock, and asks for a repaint when the next one is due, so that an
-    /// idle window still autosaves.
-    fn autosave_tick(&mut self, ctx: &egui::Context) {
-        let now = ctx.input(|input| input.time);
-        let seconds = self.autosave_interval.as_secs_f64();
-        let mut next = *self.next_autosave.get_or_insert(now + seconds);
-        if now >= next {
-            self.autosave();
-            next = now + seconds;
-            self.next_autosave = Some(next);
-        }
-        ctx.request_repaint_after(Duration::from_secs_f64(next - now));
-    }
-
-    /// One autosave: the recovery copies, the session and the layouts.
-    fn autosave(&mut self) {
-        self.write_copies();
-        self.write_session();
-        self.save_layouts();
-    }
-
-    /// Writes the recovery copies of the modified documents. A failure is reported once, until a
-    /// write succeeds again, and the next write tries again.
-    fn write_copies(&mut self) {
-        if let Some(store) = self.recovery.as_mut() {
-            match store.write_modified(&self.session) {
-                Ok(_) => self.autosave_failing = false,
-                Err(error) => {
-                    if !self.autosave_failing {
-                        let detail = error.to_string();
-                        let args = [("detail", detail.as_str())];
-                        self.status = Some(self.strings.format(Text::StatusRecoveryOff, &args));
-                    }
-                    self.autosave_failing = true;
-                }
-            }
-        }
     }
 
     /// The status text that names the settings file at `path` as unusable.
@@ -2475,10 +2465,11 @@ impl ShellApp {
                 opened.push(run);
             }
         }
-        let written = self
-            .recovery
-            .as_mut()
-            .map(|store| store.write_modified(&self.session));
+        self.finish_writes();
+        let written = self.recovery.as_ref().map(|store| {
+            let mut store = store.lock().unwrap_or_else(PoisonError::into_inner);
+            store.write_modified(&self.session)
+        });
         if let Some(Err(error)) = written {
             let name = self.strings.text(Text::RecoveryRecover).to_owned();
             self.report_failure(&name, &error.to_string());

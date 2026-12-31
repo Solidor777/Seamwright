@@ -606,6 +606,12 @@ impl Dock {
     /// Writes the current layout and the named layouts to the layouts file. Returns
     /// `Ok(false)`, and writes nothing, when the file was found unusable in this run.
     pub(crate) fn save(&self) -> Result<bool, SettingsError> {
+        let (file, body) = self.to_save()?;
+        file.save(body)
+    }
+
+    /// The layouts file and the body `save` writes into it, for a write made elsewhere.
+    pub(crate) fn to_save(&self) -> Result<(SettingsFile, Map<String, Json>), SettingsError> {
         let current = self.layout_json().map_err(|error| SettingsError::Io {
             path: self.file.path().to_path_buf(),
             message: error.to_string(),
@@ -614,7 +620,7 @@ impl Dock {
         let mut body = Map::new();
         body.insert("current".to_owned(), current);
         body.insert("named".to_owned(), Json::Object(named));
-        self.file.save(body)
+        Ok((self.file.clone(), body))
     }
 
     /// The rectangle `panel` was drawn in during the last frame, in screen points from the

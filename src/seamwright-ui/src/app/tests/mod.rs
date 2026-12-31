@@ -2,6 +2,7 @@
 //! Tests that drive the whole shell through its accessibility tree, split by subject.
 
 mod accessibility;
+mod autosave;
 mod camera_controls;
 mod cloth_solver;
 mod context_menus;

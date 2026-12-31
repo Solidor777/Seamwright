@@ -40,6 +40,33 @@ pub enum ThemeChoice {
     Dark,
 }
 
+/// The minutes between two autosaves, unless the user sets another.
+pub(crate) const DEFAULT_AUTOSAVE_MINUTES: u32 = 15;
+
+/// The minutes between two crash copies, unless the user sets another.
+pub(crate) const DEFAULT_CRASH_COPY_MINUTES: u32 = 2;
+
+/// The values the two intervals allow, in minutes: one minute to one day.
+pub(crate) const INTERVAL_MINUTES_RANGE: std::ops::RangeInclusive<u32> = 1..=1440;
+
+/// What an autosave writes.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_ui::{AutosaveTarget, Preferences};
+///
+/// assert_eq!(Preferences::default().autosave_to, AutosaveTarget::NumberedFiles);
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AutosaveTarget {
+    /// A new numbered file beside the project's.
+    #[default]
+    NumberedFiles,
+    /// The project's own file, as Save writes it.
+    ProjectFile,
+}
+
 /// The user's changes to the default keymap.
 ///
 /// The chords are as a keymap stores them: normalized for the keymap's platform.
@@ -235,6 +262,14 @@ pub struct Preferences {
     pub frame_rate_cap: u32,
     /// The cloth solver new simulation runs are asked for.
     pub cloth_solver: SolverChoice,
+    /// The minutes between two autosaves of the projects that have a file, 1 to 1440.
+    pub autosave_minutes: u32,
+    /// What an autosave writes.
+    pub autosave_to: AutosaveTarget,
+    /// The most numbered autosaves a project keeps, or `None` to keep all.
+    pub autosave_keep: Option<u32>,
+    /// The minutes between two crash copies, 1 to 1440.
+    pub crash_copy_minutes: u32,
 }
 
 impl Default for Preferences {
@@ -253,6 +288,10 @@ impl Default for Preferences {
             remote: RemotePreferences::default(),
             frame_rate_cap: DEFAULT_FRAME_RATE_CAP,
             cloth_solver: SolverChoice::Automatic,
+            autosave_minutes: DEFAULT_AUTOSAVE_MINUTES,
+            autosave_to: AutosaveTarget::default(),
+            autosave_keep: None,
+            crash_copy_minutes: DEFAULT_CRASH_COPY_MINUTES,
         }
     }
 }

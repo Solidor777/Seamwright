@@ -1105,11 +1105,11 @@ impl Shell {
         shell
     }
 
-    /// A shell whose per-user folders are under `root`, with `PadMod` added and an autosave
+    /// A shell whose per-user folders are under `root`, with `PadMod` added and a crash copy
     /// interval of 1 second.
     pub(crate) fn start_quick_at(root: &Path) -> Shell {
         let one_second = Duration::from_secs(1);
-        Shell::start_at(root, |config| config.with_autosave_interval(one_second))
+        Shell::start_at(root, |config| config.with_crash_copy_interval(one_second))
     }
 
     /// The shell, now responsible for recycling `scratch` after the shell is dropped. For a shell
@@ -1149,6 +1149,7 @@ impl Shell {
         while now(&self.harness) - start < seconds {
             self.harness.step();
         }
+        self.app_mut().finish_writes();
     }
 
     /// Drops the shell without quitting, as a crash leaves it, and returns the root of its

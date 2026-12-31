@@ -61,6 +61,10 @@ fn preferences_round_trip_through_json() {
         },
         frame_rate_cap: 144,
         cloth_solver: SolverChoice::Solver(QualifiedName::parse(SOLVER_PROCESSOR).unwrap()),
+        autosave_minutes: 1440,
+        autosave_to: AutosaveTarget::ProjectFile,
+        autosave_keep: Some(7),
+        crash_copy_minutes: 1,
     };
     assert_eq!(from_json(&to_json(&p)), Ok(p));
 }
@@ -181,6 +185,32 @@ fn the_frame_rate_cap_defaults_to_sixty_and_round_trips() {
     }
 }
 
+/// A file without the saving choices reads them as their defaults, and a value one of them does
+/// not allow is refused by name.
+#[test]
+fn the_saving_choices_default_when_absent_and_are_refused_by_name() {
+    let mut body = to_json(&Preferences::default());
+    for field in [
+        "autosave_minutes",
+        "autosave_to",
+        "autosave_keep",
+        "crash_copy_minutes",
+    ] {
+        body.remove(field);
+    }
+    assert_eq!(from_json(&body), Ok(Preferences::default()));
+    for (field, refused) in [
+        ("autosave_minutes", serde_json::json!(0)),
+        ("autosave_to", serde_json::json!("elsewhere")),
+        ("autosave_keep", serde_json::json!(0)),
+        ("crash_copy_minutes", serde_json::json!(1441)),
+    ] {
+        let mut body = to_json(&Preferences::default());
+        body.insert(field.to_owned(), refused);
+        assert!(from_json(&body).unwrap_err().contains(field), "{field}");
+    }
+}
+
 /// Preferences saved to their settings file load back the same.
 #[test]
 fn preferences_save_to_their_file_and_load_back() {
@@ -230,7 +260,11 @@ fn the_default_body_has_the_documented_shape() {
         "simulation_mode": "normal",
         "remote": { "on": false, "keep_on": false, "key": null },
         "frame_rate_cap": 60,
-        "cloth_solver": "automatic"
+        "cloth_solver": "automatic",
+        "autosave_minutes": 15,
+        "autosave_to": "numbered",
+        "autosave_keep": null,
+        "crash_copy_minutes": 2
     });
     assert_eq!(
         serde_json::Value::Object(to_json(&Preferences::default())),
