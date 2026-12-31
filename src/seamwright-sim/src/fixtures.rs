@@ -3,7 +3,9 @@
 //! the simulation kinds and two commands that insert a stored cloth or pin, and a session over the
 //! document half of the simulation mod, and a session over the whole simulation mod.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use glam::{DVec2, DVec3};
 use seamwright_cmd::builtin::{CMD_SEW, builtin_mods};
@@ -429,4 +431,55 @@ pub(crate) fn store_seam_run(session: &mut Session, id: ObjectId, pulls_n: &[f64
         ];
         run(session, "seamwright.set_param", &params);
     }
+}
+
+/// A folder under the workspace `temp/` that is recycled when dropped.
+pub(crate) struct Scratch(pub(crate) PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        seamwright_cmd::recycle(&self.0);
+    }
+}
+
+/// A fresh scratch folder.
+pub(crate) fn scratch() -> Scratch {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("temp")
+        .join(format!("seamwright-sim-{}-{}", std::process::id(), n));
+    std::fs::create_dir_all(&dir).unwrap();
+    Scratch(dir)
+}
+
+/// The id of the outline vertex of `piece` at `at`, millimetres in the pattern plane.
+pub(crate) fn vertex_at(session: &Session, piece: ObjectId, at: DVec2) -> ObjectId {
+    let geometry = PatternGeometry::build(document(session));
+    let vertices = geometry.piece(piece).unwrap().outline.vertices();
+    vertices
+        .into_iter()
+        .find(|&id| geometry.point(id).unwrap().distance(at) < 1e-6)
+        .unwrap()
+}
+
+/// Selects the pattern points `points` and moves them by `delta` millimetres.
+pub(crate) fn move_points(session: &mut Session, points: &[ObjectId], delta: DVec2) {
+    select(session, points);
+    run(session, "pattern.move", &[("delta", Value::Point(delta))]);
+}
+
+/// Sets the particle distance of `piece` to `mm` millimetres through the shared property command.
+pub(crate) fn set_particle_distance(session: &mut Session, piece: ObjectId, mm: f64) {
+    run(
+        session,
+        "seamwright.set_param",
+        &[
+            ("objects", Value::RefList(vec![piece])),
+            ("param", Value::Text("particle_distance".into())),
+            ("value", Value::mm(mm)),
+        ],
+    );
 }

@@ -345,7 +345,7 @@ fn reset_gives_a_piece_sewn_after_its_drape_the_finer_edge() {
 }
 
 #[test]
-fn reset_and_a_changed_outline_clear_the_record() {
+fn reset_clears_the_record_of_the_pieces_seams() {
     let mut session = document_session();
     let [a, b, c, d] = [(); 4].map(|()| add_rectangle(&mut session, 100.0, 60.0));
     for piece in [a, b, c, d] {
@@ -361,17 +361,4 @@ fn reset_and_a_changed_outline_clear_the_record() {
     run(&mut session, "sim.reset", &[]);
     assert!(has_no_record(&session, first));
     assert!(!has_no_record(&session, other));
-
-    let corner = PatternGeometry::build(document(&session))
-        .piece(d)
-        .unwrap()
-        .outline
-        .vertices()[0];
-    select(&mut session, &[corner]);
-    run(
-        &mut session,
-        "pattern.move",
-        &[("delta", Value::Point(DVec2::new(-5.0, -3.0)))],
-    );
-    assert!(has_no_record(&session, other));
 }

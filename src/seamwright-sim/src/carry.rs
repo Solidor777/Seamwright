@@ -16,6 +16,8 @@ use crate::mesh::{PieceMesh, mesh_rings, sampled_rings};
 use crate::{edge_samples, locate};
 
 mod smooth;
+#[cfg(test)]
+mod tests;
 
 /// The least angle of a kept mesh, degrees: half the least angle of a fresh mesh of a rectangle,
 /// a circle, a square with a hole and a square with a 5 mm edge.

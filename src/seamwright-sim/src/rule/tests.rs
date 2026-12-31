@@ -6,8 +6,9 @@ use seamwright_doc::pattern::{PatternGeometry, PieceView};
 use seamwright_doc::{Document, ObjectId, Value};
 
 use crate::fixtures::{
-    add_pin_to, add_rectangle, cloth_view, document, document_session, draped_piece, pin_view, run,
-    select, snapshot, undo, undo_len,
+    add_pin_to, add_rectangle, cloth_view, document, document_session, drape, draped_piece,
+    move_points, pin_view, run, seam_view, select, sew, snapshot, store_seam_run, undo, undo_len,
+    vertex_at,
 };
 use crate::{FlatMeshes, piece_cloths};
 
@@ -103,33 +104,21 @@ fn flipping_a_piece_makes_it_flat() {
 }
 
 #[test]
-fn scaling_a_piece_makes_it_flat() {
-    let (mut session, _piece, cloth, _pin) = draped_piece();
-    run(
-        &mut session,
-        "pattern.scale",
-        &[("x", Value::number(2.0)), ("y", Value::number(0.5))],
+fn a_pin_keeps_its_spot_when_its_piece_changes_shape() {
+    // Pass: with the side at x = 100 mm moved 20 mm out, the anchor at (30, 20) is at (36, 20) and
+    // the pin's target and pull are untouched.
+    let (mut session, piece, _cloth, pin) = draped_piece();
+    let old = pin_view(&session, pin);
+    let corners = [0.0, 60.0].map(|y| vertex_at(&session, piece, DVec2::new(100.0, y)));
+    move_points(&mut session, &corners, DVec2::new(20.0, 0.0));
+    let new = pin_view(&session, pin);
+    assert!(
+        new.anchor.distance(DVec2::new(36.0, 20.0)) <= TOLERANCE_MM,
+        "{}",
+        new.anchor
     );
-    assert!(document(&session).object(cloth).is_none());
-}
-
-#[test]
-fn moving_one_corner_makes_the_piece_flat_and_keeps_its_pins() {
-    let (mut session, piece, cloth, pin) = draped_piece();
-    let anchor = pin_view(&session, pin).anchor;
-    let corner = PatternGeometry::build(document(&session))
-        .piece(piece)
-        .unwrap()
-        .outline
-        .vertices()[0];
-    select(&mut session, &[corner]);
-    run(
-        &mut session,
-        "pattern.move",
-        &[("delta", Value::Point(DVec2::new(5.0, 3.0)))],
-    );
-    assert!(document(&session).object(cloth).is_none());
-    assert_eq!(pin_view(&session, pin).anchor, anchor);
+    assert_eq!(new.at, old.at);
+    assert_eq!(new.pull_n, old.pull_n);
 }
 
 #[test]
@@ -306,41 +295,43 @@ fn an_edit_to_a_primitive_leaves_cloth_alone() {
     assert_eq!(document(&session).object(pin), before.object(pin));
 }
 
-/// Sets the particle distance of `piece` to `mm` millimetres through the shared property command.
-fn set_particle_distance(session: &mut seamwright_cmd::Session, piece: ObjectId, mm: f64) {
-    run(
-        session,
-        "seamwright.set_param",
-        &[
-            ("objects", Value::RefList(vec![piece])),
-            ("param", Value::Text("particle_distance".into())),
-            ("value", Value::mm(mm)),
-        ],
+#[test]
+fn a_pin_keeps_its_target_spot_when_the_target_piece_changes_shape() {
+    // Pass: with the target's side at x = 80 mm moved 20 mm out, the pinned point at x = 30 mm is
+    // at x = 37.5 mm with its y and z unchanged, and the anchor is untouched.
+    let (mut session, _held, target, pin) = pin_between_pieces();
+    drape(&mut session, target);
+    let old = pin_view(&session, pin);
+    let corners = [0.0, 80.0].map(|y| vertex_at(&session, target, DVec2::new(80.0, y)));
+    move_points(&mut session, &corners, DVec2::new(20.0, 0.0));
+    let new = pin_view(&session, pin);
+    assert!(
+        new.at.distance(DVec3::new(37.5, 20.0, 5.0)) <= TOLERANCE_MM,
+        "{}",
+        new.at
     );
+    assert_eq!(new.at.z, old.at.z);
+    assert_eq!(new.anchor, old.anchor);
 }
 
 #[test]
-fn changing_the_particle_distance_makes_the_piece_flat_and_keeps_its_pins() {
-    let (mut session, piece, cloth, pin) = draped_piece();
-    let before = snapshot(&session);
-    let old_pin = pin_view(&session, pin);
-    let steps = undo_len(&session);
-    set_particle_distance(&mut session, piece, 30.0);
-    assert!(document(&session).object(cloth).is_none());
-    let pin_now = pin_view(&session, pin);
-    assert_eq!(pin_now.anchor, old_pin.anchor);
-    assert_eq!(pin_now.at, old_pin.at);
-    assert_eq!(undo_len(&session), steps + 1);
-    undo(&mut session);
-    assert_eq!(document(&session).content(), before.content());
-    assert!(document(&session).object(cloth).is_some());
-}
-
-#[test]
-fn a_distance_change_that_keeps_the_boundary_samples_still_drops_the_cloth() {
+fn a_sewn_seam_stays_sewn_when_a_side_changes() {
+    // Pass: after a corner of one side's piece moves, a sewn seam is still sewn and holds no
+    // pulls, and a seam that is not sewn stays so.
     let mut session = document_session();
-    let piece = add_rectangle(&mut session, 500.0, 500.0);
-    let cloth = crate::fixtures::drape(&mut session, piece);
-    set_particle_distance(&mut session, piece, 20.5);
-    assert!(document(&session).object(cloth).is_none());
+    let [a, b, c, d] = [(); 4].map(|()| add_rectangle(&mut session, 100.0, 60.0));
+    for piece in [a, b, c, d] {
+        drape(&mut session, piece);
+    }
+    let sewn = sew(&mut session, a, 100.0, b, 100.0);
+    let unsewn = sew(&mut session, c, 100.0, d, 100.0);
+    store_seam_run(&mut session, sewn, &[1.0, 2.0]);
+    for piece in [a, c] {
+        let corner = vertex_at(&session, piece, DVec2::ZERO);
+        move_points(&mut session, &[corner], DVec2::new(-5.0, -3.0));
+    }
+    let now = seam_view(&session, sewn);
+    assert!(now.sewn);
+    assert!(now.pulls_n.is_empty());
+    assert!(!seam_view(&session, unsewn).sewn);
 }
