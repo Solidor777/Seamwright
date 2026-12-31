@@ -70,7 +70,8 @@ fn space_switches_simulate_over_either_view_and_after_a_grid_click() {
     shell.press_over("canvas.pattern", "Space");
     assert!(!simulate_on(&shell));
     shell.show_panel("view3d.main");
-    shell.click("Reset Cloth");
+    let reset = shell.view3d_button("Reset Cloth", false).center();
+    shell.click_view3d(reset, false);
     assert_eq!(
         shell.focused_label(),
         None,

@@ -28,7 +28,7 @@ use crate::fabric::COTTON;
 use crate::full_speed::FullSpeed;
 use crate::mesh::{PieceRings, piece_rings};
 use crate::place::resolve_pins;
-use crate::rule::{flatten, particle_distance_of};
+use crate::rule::{flatten, particle_distance_of, placement_of};
 use crate::sim_mod::{MSG_NO_PIECE, command_id, has_piece, newtons, qn};
 use crate::{
     ClothSolverRegistry, FlatMeshes, Grab, SeamRun, SimMode, Snapshot, SolverChoice, Worker,
@@ -219,6 +219,7 @@ fn writes_for(document: &Document, last: &Snapshot) -> Vec<Write> {
                     triangles: cloth.mesh.triangles.clone(),
                     boundary: cloth.mesh.boundary,
                     positions: positions.clone(),
+                    start: placement_of(document, *piece),
                 }),
             })
         })

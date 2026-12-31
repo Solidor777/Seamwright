@@ -68,8 +68,13 @@ pub(crate) fn carry_cloth(
         triangles: cloth.triangles.clone(),
         boundary: cloth.boundary,
     };
-    let again =
-        |mesh: &PieceMesh| mesh_again(document, geometry, is, is_mm, mesh, &cloth.positions);
+    let again = |mesh: &PieceMesh| {
+        let new = mesh_again(document, geometry, is, is_mm, mesh, &cloth.positions)?;
+        Some(ClothView {
+            start: cloth.start,
+            ..new
+        })
+    };
     if !keeps_segments(was, is) {
         return Some(Carried {
             cloth: again(&old)?,
@@ -87,6 +92,7 @@ pub(crate) fn carry_cloth(
         triangles: moved.triangles.clone(),
         boundary: moved.boundary,
         positions: cloth.positions.clone(),
+        start: cloth.start,
     };
     if was_mm != is_mm || worn.any_turned || !cloth_fits(geometry, &carried) {
         carried = again(&moved)?;
@@ -280,5 +286,6 @@ fn mesh_again(
         triangles: mesh.triangles,
         boundary: mesh.boundary,
         positions: laid,
+        start: None,
     })
 }

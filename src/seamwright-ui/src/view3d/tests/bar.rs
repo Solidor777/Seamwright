@@ -40,7 +40,7 @@ fn view_ids(shell: &Shell) -> Vec<ObjectId> {
     objects.map(|object| object.id()).collect()
 }
 
-/// The start group holds the camera, projection and display lists, and the end group the pivot and
+/// The start group holds the camera, projection and display lists and the Reset Cloth button, and the end group the pivot and
 /// axes lists the three snap toggles with their steps and the Focus button last.
 #[test]
 fn the_3d_bar_holds_its_items_in_order() {
@@ -49,6 +49,7 @@ fn the_3d_bar_holds_its_items_in_order() {
         "dropdown view3d.camera",
         "dropdown view3d.projection",
         "dropdown view3d.display",
+        "button sim.reset",
     ];
     assert_eq!(items(&shell, BarGroup::Start), start);
     let end = [

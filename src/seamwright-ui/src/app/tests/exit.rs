@@ -58,7 +58,8 @@ fn commands_run_from_the_menu(size: Option<(f32, f32)>) {
             shell.click(&entry);
         } else if case.grid_only {
             let label = shell.palette_label(&case.command);
-            shell.click(&label);
+            let at = shell.view3d_button(&label, false).center();
+            shell.click_view3d(at, false);
         } else {
             click_menu(&mut shell, &case.command);
         }

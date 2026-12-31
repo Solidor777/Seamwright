@@ -641,6 +641,12 @@ impl UiMod for View3dUiMod {
         let display = fixed(&[CMD_DISPLAY_WIREFRAME, CMD_DISPLAY_SHADED, CMD_DISPLAY_LIT]);
         let name = dropdown("view3d.display");
         registrar.bar_dropdown(&panel, BarGroup::Start, &name, "Display", display)?;
+        registrar.bar_button(
+            &panel,
+            BarGroup::Start,
+            &parse(CMD_RESET),
+            Icon::ARROW_ROTATE_LEFT,
+        )?;
         let pivot = fixed(&[CMD_PIVOT_ORIGIN, CMD_PIVOT_SELECTION, CMD_PIVOT_SMART]);
         let name = dropdown("view3d.pivot");
         registrar.bar_dropdown(&panel, BarGroup::End, &name, "Pivot", pivot)?;

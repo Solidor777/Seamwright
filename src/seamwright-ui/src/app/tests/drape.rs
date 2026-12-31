@@ -10,7 +10,7 @@ use egui::Modifiers;
 use glam::{DVec3, dvec2};
 use seamwright_cmd::{CheckKind, CommandId};
 use seamwright_doc::cloth::{ClothKinds, ClothView};
-use seamwright_doc::pattern::PatternGeometry;
+use seamwright_doc::pattern::{PatternGeometry, PieceView, Placement};
 use seamwright_doc::{ObjectId, Value};
 use seamwright_sim::{CMD_SIMULATE, FlatMeshes, SimMode, Snapshot, TIME_STEP_S, piece_cloths};
 
@@ -21,6 +21,9 @@ use crate::fixtures::{FakeDialogs, Shell, piece_bounds, scratch_dir, shell_rect,
 
 /// The longest any wait for the worker lasts, in seconds.
 const WAIT_BOUND_S: u64 = 10;
+
+/// The longest a wait that only sets a test up lasts, in seconds.
+const SETUP_BOUND_S: u64 = 60;
 
 /// The side of the square piece that drapes over the cube, in millimetres.
 const BIG_MM: f64 = 500.0;
@@ -425,11 +428,46 @@ fn timed_reset_while_simulating_removes_the_cloth_and_keeps_running() {
     let (mut shell, _dialogs, _piece) = big_scene();
     click_simulate(&mut shell);
     wait_for_steps(&mut shell, 48);
-    let at = shell.rect_of("Reset Cloth").center();
+    let at = shell.view3d_button("Reset Cloth", false).center();
     shell.click_view3d(at, false);
     assert!(simulate_on(&shell) && running(&shell));
     assert!(stored_cloths(&shell).is_empty());
     stop(&mut shell);
+}
+
+/// The placement of `piece` in the active document.
+fn placement(shell: &Shell, piece: ObjectId) -> Placement {
+    let open = shell.app().session().active_document().unwrap();
+    let object = open.editor().document().object(piece).unwrap();
+    PieceView::read(object).unwrap().placement
+}
+
+/// A piece that was draped and then moved in 3D goes back, flat, to where it was draped from on a
+/// click on the Reset Cloth button of the 3D view's top bar.
+#[test]
+fn the_bar_button_takes_a_draped_and_moved_piece_back_to_its_start() {
+    let (mut shell, _dialogs, piece) = big_scene();
+    let start = placement(&shell, piece);
+    click_simulate(&mut shell);
+    let bound = Instant::now() + Duration::from_secs(SETUP_BOUND_S);
+    while snapshot(&shell).is_none_or(|snapshot| snapshot.steps < 5) {
+        assert!(Instant::now() < bound, "no steps within the bound");
+        std::thread::sleep(Duration::from_millis(1));
+        shell.step();
+    }
+    click_simulate(&mut shell);
+    let moved = Value::List(vec![Value::Point3(DVec3::new(300.0, 700.0, -80.0))]);
+    let params = [
+        ("objects", Value::RefList(vec![piece])),
+        ("position", moved),
+    ];
+    shell.run_pattern("scene.transform", &params);
+    assert_ne!(placement(&shell, piece), start);
+    assert_eq!(stored_cloths(&shell).len(), 1);
+    let at = shell.view3d_button("Reset Cloth", true).center();
+    shell.click_view3d(at, false);
+    assert_eq!(placement(&shell, piece), start);
+    assert!(stored_cloths(&shell).is_empty());
 }
 
 /// While the cloth runs, thirty frames each return within 500 ms.

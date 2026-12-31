@@ -4,8 +4,9 @@
 //! Every command edit runs the rule, so no command declares what kind of edit it made; the rule
 //! reads it from the document. A piece that keeps its particle distance and its segments, and
 //! whose sampled boundary moved as one rigid motion of the pattern plane, stays where it is in the
-//! world: the placement absorbs the motion and the stored mesh and the anchors of the pins held on
-//! it follow it in the pattern plane, as do the pinned points of the pins pinned to it. Any other
+//! world: the placement absorbs the motion, as does the start stored with the cloth, and the
+//! stored mesh and the anchors of the pins held on it follow it in the pattern plane, as do the
+//! pinned points of the pins pinned to it. Any other
 //! change to a piece's outline, holes or internal lines, and a change of its segments or its
 //! particle distance, carries the drape over to the new pattern: the cloth stays in place in 3D,
 //! its mesh is moved or made again, each seam with a side on the piece stays sewn or unsewn as it
@@ -224,6 +225,14 @@ fn absorb_motion(
                 .collect(),
         );
         tx.set(id, &pn("vertices"), vertices)?;
+        // The start takes the motion in as the placement does, so it stays put in the world.
+        if let Some(start) = view.start {
+            let start = start.after_rigid_2d(motion.angle, motion.offset);
+            let position = Value::List(vec![Value::Point3(start.position)]);
+            let rotation = Value::List(vec![Value::Rotation(start.rotation)]);
+            tx.set(id, &pn("start_position"), position)?;
+            tx.set(id, &pn("start_rotation"), rotation)?;
+        }
     }
     for (id, view) in pins_of(tx.document(), piece) {
         tx.set(id, &pn("anchor"), Value::Point(motion.apply(view.anchor)))?;

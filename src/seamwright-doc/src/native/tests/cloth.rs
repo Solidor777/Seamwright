@@ -347,3 +347,53 @@ fn a_damaged_version_one_section_is_a_read_error() {
         assert_eq!(err.location.entry.as_deref(), Some("sections/sim.json"));
     }
 }
+
+/// A catalog whose cloth kind holds no start.
+fn catalog_without_a_start() -> std::sync::Arc<Catalog> {
+    let mut catalog = (*pattern_catalog()).clone();
+    catalog
+        .add_section(SectionSchema::new(
+            Namespace::new(cloth::NAMESPACE).unwrap(),
+            cloth::SECTION_VERSION,
+        ))
+        .unwrap();
+    let mut schemas = cloth::kind_schemas().into_iter();
+    let stored = schemas.next().unwrap();
+    let defs: Vec<ParamDef> = stored
+        .params
+        .defs()
+        .iter()
+        .filter(|def| !def.name.as_str().starts_with("start_"))
+        .cloned()
+        .collect();
+    catalog
+        .add_kind(KindSchema {
+            id: stored.id,
+            label: stored.label,
+            params: ParamSchema::new(defs).unwrap(),
+        })
+        .unwrap();
+    std::sync::Arc::new(catalog)
+}
+
+/// A file whose cloth holds no start opens with its drape, no known start and its history.
+#[test]
+fn a_cloth_saved_without_a_start_opens_with_its_drape() {
+    let old = catalog_without_a_start();
+    let mut editor = Editor::new(old.clone());
+    let cloth = editor
+        .edit(&msg("sim.edit"), None, |tx| {
+            let piece = insert_rect_piece(tx, DVec2::ZERO, dvec2(100.0, 100.0), "Square");
+            let mut values = square_cloth(piece, DVec2::ZERO, 100.0).values();
+            values.retain(|name, _| !name.as_str().starts_with("start_"));
+            tx.insert(&ClothKinds::new().cloth, values)
+        })
+        .unwrap();
+    let bytes = native::write(editor.document(), Some(editor.history()), None, &old).unwrap();
+    let loaded = native::read(&bytes, &cloth_catalog()).unwrap();
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    assert_eq!(loaded.history.undo_len(), 1);
+    let view = ClothView::read(loaded.document.object(cloth).unwrap()).unwrap();
+    assert_eq!(view.start, None);
+    assert!(!view.positions.is_empty());
+}

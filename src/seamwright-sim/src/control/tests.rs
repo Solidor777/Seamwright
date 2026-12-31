@@ -11,7 +11,7 @@ use seamwright_cmd::builtin::{
 };
 use seamwright_cmd::{CheckKind, CommandId, DocumentHandle, Session};
 use seamwright_doc::cloth::{ClothKinds, ClothView, PinView};
-use seamwright_doc::pattern::{PatternGeometry, PieceView};
+use seamwright_doc::pattern::{PatternGeometry, PieceView, Placement};
 use seamwright_doc::{GestureId, KindId, ObjectId, ParamName, ParamValues, QualifiedName, Value};
 
 use super::CMD_SIMULATE;
@@ -103,7 +103,12 @@ fn scene_with(control: SimControl) -> Scene {
 
 /// Waits until the run of `handle` has taken at least `steps` steps.
 fn wait_steps(control: &SimControl, handle: DocumentHandle, steps: u64) {
-    let bound = Instant::now() + Duration::from_secs(WAIT_BOUND_S);
+    wait_steps_within(control, handle, steps, WAIT_BOUND_S);
+}
+
+/// Waits at most `bound_s` seconds until the run of `handle` has taken at least `steps` steps.
+fn wait_steps_within(control: &SimControl, handle: DocumentHandle, steps: u64, bound_s: u64) {
+    let bound = Instant::now() + Duration::from_secs(bound_s);
     loop {
         if control
             .snapshot(handle)
@@ -972,4 +977,64 @@ fn a_seam_added_during_a_run_keeps_the_drape() {
             "the cloth has not draped"
         );
     }
+}
+
+/// The longest a wait that only sets a test up lasts, in seconds.
+const SETUP_BOUND_S: u64 = 60;
+
+/// The placement of `piece`.
+fn placement(session: &Session, piece: ObjectId) -> Placement {
+    PieceView::read(document(session).object(piece).unwrap())
+        .unwrap()
+        .placement
+}
+
+/// Moves and turns `piece` in 3D, away from the place the scene gives it.
+fn move_piece_in_3d(session: &mut Session, piece: ObjectId) {
+    let params = [
+        ("objects", Value::RefList(vec![piece])),
+        (
+            "position",
+            Value::List(vec![Value::Point3(DVec3::new(600.0, 700.0, -90.0))]),
+        ),
+        (
+            "rotation",
+            Value::List(vec![Value::Rotation(DVec3::new(0.3, 0.5, 0.1))]),
+        ),
+    ];
+    run(session, CMD_TRANSFORM, &params);
+}
+
+#[test]
+fn a_reset_takes_a_simulated_and_moved_piece_back_to_its_start() {
+    let mut s = scene();
+    let start = placement(&s.session, s.piece);
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps_within(&s.control, s.handle, 5, SETUP_BOUND_S);
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    move_piece_in_3d(&mut s.session, s.piece);
+    let moved = snapshot(&s.session);
+    let steps = undo_len(&s.session);
+    run(&mut s.session, "sim.reset", &[]);
+    assert_eq!(placement(&s.session, s.piece), start);
+    assert!(cloths(&s.session).is_empty());
+    assert_eq!(undo_len(&s.session), steps + 1);
+    run(&mut s.session, CMD_UNDO, &[]);
+    assert_eq!(document(&s.session).content(), moved.content());
+}
+
+#[test]
+fn a_reset_during_a_later_run_takes_the_piece_to_the_first_start() {
+    let mut s = scene();
+    let start = placement(&s.session, s.piece);
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps_within(&s.control, s.handle, 5, SETUP_BOUND_S);
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    move_piece_in_3d(&mut s.session, s.piece);
+    run(&mut s.session, CMD_SIMULATE, &[]);
+    wait_steps_within(&s.control, s.handle, 5, SETUP_BOUND_S);
+    run(&mut s.session, "sim.reset", &[]);
+    assert_eq!(placement(&s.session, s.piece), start);
+    assert!(cloths(&s.session).is_empty());
+    run(&mut s.session, CMD_SIMULATE, &[]);
 }

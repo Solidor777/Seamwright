@@ -1442,6 +1442,22 @@ impl Shell {
         found.remove(0)
     }
 
+    /// The rectangle on screen, in points, of the one button labelled `label` of the 3D view that
+    /// lies in its top bar when `in_bar` is set, else beside or below the bar. For a command with
+    /// a button in both places.
+    pub(crate) fn view3d_button(&self, label: &str, in_bar: bool) -> egui::Rect {
+        let view = self.app().view3d_rect().expect("the 3D view has drawn");
+        let mut found: Vec<egui::Rect> = self
+            .harness
+            .query_all_by_label(label)
+            .filter(|node| INTERACTIVE.contains(&node.accesskit_node().role()))
+            .map(|node| node.rect())
+            .filter(|rect| (rect.max.y <= view.min.y) == in_bar)
+            .collect();
+        assert_eq!(found.len(), 1, "3D view buttons labelled `{label}`");
+        found.remove(0)
+    }
+
     /// The rectangle on screen of the one interactive node with the label `label`, in points.
     pub(crate) fn rect_of(&self, label: &str) -> egui::Rect {
         self.interactive(label).rect()

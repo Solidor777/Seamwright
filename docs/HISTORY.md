@@ -337,3 +337,10 @@
 - A frame that meshes again: keeping the cloth in step took 7.3 to 7.8 ms in three edits of a skirt panel of about 580 vertices (another run, release build with profiling).
 - Known limits: a sewn side that was lengthened gets its finer edge points only when the piece is meshed again; an outline dragged across a hole or an internal line lays the piece flat until it is undone.
 - Design: `docs/superpowers/specs/2026-12-31-drape-follows-2d-edit-design.md`.
+
+## 2026-12-31 — Reset Cloth goes back to the start
+
+- Reset Cloth returns a piece to where it was before it was first simulated, flat, also after moves in 3D. One undo brings back the drape and the place. A 2D edit does not move that start in the world.
+- The 3D view's top bar has a Reset Cloth button; the grid's button stays.
+- A drape saved without a start resets flat at the piece's present place. A flip, or a new mesh that cannot be made, lays a piece flat and ends its start.
+- Design: `docs/superpowers/specs/2026-12-31-reset-to-the-start-design.md`.

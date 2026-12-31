@@ -2,7 +2,7 @@
 //! Tests of the rule that keeps stored cloth and pins in step with edits.
 
 use glam::{DMat2, DVec2, DVec3};
-use seamwright_doc::pattern::{PatternGeometry, PieceView};
+use seamwright_doc::pattern::{PatternGeometry, PieceView, Placement};
 use seamwright_doc::{Document, ObjectId, Value};
 
 use crate::fixtures::{
@@ -63,6 +63,42 @@ fn moving_a_piece_in_2d_keeps_it_still_in_3d() {
     );
     undo(&mut session);
     assert_eq!(document(&session).content(), before.content());
+}
+
+#[test]
+fn a_2d_move_leaves_the_start_where_it_is_in_the_world() {
+    let (mut session, _piece, cloth, _pin) = draped_piece();
+    let start = Placement::new(DVec3::new(50.0, 900.0, -20.0), DVec3::new(0.4, 0.2, 0.7));
+    for (name, value) in [
+        ("start_position", Value::Point3(start.position)),
+        ("start_rotation", Value::Rotation(start.rotation)),
+    ] {
+        run(
+            &mut session,
+            "seamwright.set_param",
+            &[
+                ("objects", Value::RefList(vec![cloth])),
+                ("param", Value::Text(name.to_owned())),
+                ("value", Value::List(vec![value])),
+            ],
+        );
+    }
+    let (angle, pivot) = (30.0_f64.to_radians(), DVec2::new(10.0, 20.0));
+    run(
+        &mut session,
+        "pattern.rotate",
+        &[
+            ("angle", Value::rad(angle)),
+            ("pivot_mode", Value::Choice("point".into())),
+            ("pivot", Value::Point(pivot)),
+        ],
+    );
+    let moved = cloth_view(&session, cloth).start.unwrap();
+    assert_ne!(moved, start);
+    for point in [DVec2::ZERO, DVec2::new(100.0, 60.0)] {
+        let turned = pivot + DMat2::from_angle(angle) * (point - pivot);
+        assert!(moved.to_world(turned).distance(start.to_world(point)) <= TOLERANCE_MM);
+    }
 }
 
 #[test]

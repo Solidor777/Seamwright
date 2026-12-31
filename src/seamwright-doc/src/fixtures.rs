@@ -392,5 +392,6 @@ pub(crate) fn square_cloth(piece: ObjectId, min: DVec2, side: f64) -> ClothView 
         boundary: vertices.len(),
         vertices,
         positions,
+        start: None,
     }
 }

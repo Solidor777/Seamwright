@@ -236,6 +236,7 @@ pub(crate) fn drape(session: &mut Session, piece: ObjectId) -> ObjectId {
             .iter()
             .map(|v| draped_position(*v))
             .collect(),
+        start: None,
     };
     let params: Vec<(&str, Value)> = vec![
         ("piece", Value::Ref(Some(piece))),
