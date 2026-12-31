@@ -18,7 +18,7 @@ use crate::editors::{
 use crate::panel_context::{follow_focus, scrolled_rows};
 use crate::property_heading::{property_heading, rows_by_property, unit_list};
 use crate::unit_overrides::holds_length;
-use crate::{LengthUnit, PanelContext, PanelView, SchemaOwner, Text};
+use crate::{LengthUnit, PanelContext, PanelView, SchemaOwner, Text, labels};
 
 #[cfg(test)]
 mod tests;
@@ -159,6 +159,13 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
                 };
                 let button = egui::Button::new(strings.button_label(def));
                 let response = ui.add_enabled(session.is_enabled(command), button);
+                let reason = session
+                    .disabled_reason(command)
+                    .map(|message| strings.message(registry, &message, cx.units()));
+                let tip = reason
+                    .as_deref()
+                    .unwrap_or_else(|| strings.command_tip(def));
+                let response = labels::tipped(response, tip);
                 follow_focus(&response);
                 if response.clicked() {
                     pressed.push(command.clone());
@@ -209,7 +216,8 @@ pub(crate) fn object_fields(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, ids: &
                             ),
                             _ => name.clone(),
                         };
-                        let label = ui.label(&shown_name);
+                        let label =
+                            labels::tipped(ui.label(&shown_name), strings.param_tip(owner, def));
                         let (change, response) =
                             show_field_with(ui, def, &value, &env, Suffix::Hidden);
                         // A point's, 3D point's or rotation's fields are named by their axis, which

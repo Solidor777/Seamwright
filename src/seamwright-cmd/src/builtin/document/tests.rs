@@ -701,6 +701,7 @@ impl Mod for SolidMod {
         let def = |param: &str, ty, default| ParamDef {
             name: pn(param),
             label: param.into(),
+            tip: String::new(),
             ty,
             default: Some(default),
         };

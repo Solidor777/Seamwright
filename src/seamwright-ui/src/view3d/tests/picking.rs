@@ -159,7 +159,7 @@ fn a_click_picks_an_unlocked_primitive_behind_a_locked_one() {
 #[test]
 fn without_a_gpu_the_view_shows_its_message() {
     let shell = shell_with_view();
-    assert!(shell.has("The 3D view needs a graphics adapter, and none is available."));
+    assert!(shell.has("No graphics adapter for the 3D view."));
 }
 
 /// A selection of a piece and a primitive still draws the canvas, and the transform panel

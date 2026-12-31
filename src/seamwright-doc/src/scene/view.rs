@@ -70,6 +70,7 @@ fn option(id: &str, label: &str) -> ChoiceOption {
     ChoiceOption {
         id: id.to_owned(),
         label: label.to_owned(),
+        tip: String::new(),
     }
 }
 

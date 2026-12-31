@@ -162,15 +162,13 @@ pub(crate) fn slot_row(
         enabled: env.session.active().is_some(),
         check,
         reason: None,
+        tip: registry
+            .tool(tool)
+            .map_or("", |def| env.strings.tool_tip(def)),
         gutter: false,
         icon: Some(icon),
     };
-    let response = menu::entry_response(ui, &look);
-    let tip = registry.tool(tool).map(|def| env.strings.tool_tip(def));
-    Some(match tip.filter(|tip| !tip.is_empty()) {
-        Some(tip) => response.on_hover_text(tip).on_disabled_hover_text(tip),
-        None => response,
-    })
+    Some(menu::entry_response(ui, &look))
 }
 
 /// Draws the menu row of `command` with the given `check` and `icon`: the command's text,
@@ -198,6 +196,7 @@ fn entry_of(
         enabled: env.session.is_enabled(command),
         check,
         reason: reason.as_deref(),
+        tip: labels::command_tip(env.strings, registry, env.toggles, def),
         gutter: false,
         icon,
     };

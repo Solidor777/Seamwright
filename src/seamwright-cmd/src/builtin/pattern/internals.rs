@@ -128,32 +128,50 @@ pub(super) fn closed_def() -> ParamDef {
 /// The four placement parameters: where each distance starts and how many millimetres it is.
 fn placement_defs() -> Vec<ParamDef> {
     let range = (-PLACEMENT_LIMIT_MM, PLACEMENT_LIMIT_MM);
+    let side = "Which side of the piece the distance is measured from.";
+    let distance = "Distance from that side to the shape.";
+    let tipped = |def: ParamDef, tip: &str| ParamDef {
+        tip: tip.to_owned(),
+        ..def
+    };
     vec![
-        def(
-            HORIZONTAL_FROM,
-            "Horizontal from",
-            choice_type(&["left", "centre", "right"]),
-            Some(Value::Choice("left".to_owned())),
+        tipped(
+            def(
+                HORIZONTAL_FROM,
+                "X from",
+                choice_type(&["left", "centre", "right"]),
+                Some(Value::Choice("left".to_owned())),
+            ),
+            side,
         ),
-        number_def(
-            HORIZONTAL_DISTANCE,
-            "Horizontal distance",
-            seamwright_doc::Unit::Millimetre,
-            range,
-            PLACEMENT_DEFAULT_MM,
+        tipped(
+            number_def(
+                HORIZONTAL_DISTANCE,
+                "X distance",
+                seamwright_doc::Unit::Millimetre,
+                range,
+                PLACEMENT_DEFAULT_MM,
+            ),
+            distance,
         ),
-        def(
-            VERTICAL_FROM,
-            "Vertical from",
-            choice_type(&["top", "centre", "bottom"]),
-            Some(Value::Choice("top".to_owned())),
+        tipped(
+            def(
+                VERTICAL_FROM,
+                "Y from",
+                choice_type(&["top", "centre", "bottom"]),
+                Some(Value::Choice("top".to_owned())),
+            ),
+            side,
         ),
-        number_def(
-            VERTICAL_DISTANCE,
-            "Vertical distance",
-            seamwright_doc::Unit::Millimetre,
-            range,
-            PLACEMENT_DEFAULT_MM,
+        tipped(
+            number_def(
+                VERTICAL_DISTANCE,
+                "Y distance",
+                seamwright_doc::Unit::Millimetre,
+                range,
+                PLACEMENT_DEFAULT_MM,
+            ),
+            distance,
         ),
     ]
 }

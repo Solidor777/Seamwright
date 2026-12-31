@@ -72,6 +72,7 @@ fn one_param(name: &str, ty: ParamType) -> ParamSchema {
     let def = ParamDef {
         name: ParamName::new(name).unwrap(),
         label: name.to_owned(),
+        tip: String::new(),
         ty,
         default: None,
     };
@@ -95,6 +96,7 @@ impl Mod for BarMod {
             registrar.panel(PanelDef {
                 id: PanelId::parse(id).unwrap(),
                 label: label.to_owned(),
+                tip: String::new(),
                 default_dock: DockSide::Center,
                 build: Arc::new(|_| PanelContent { items: Vec::new() }),
             })?;

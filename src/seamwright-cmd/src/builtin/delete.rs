@@ -38,21 +38,27 @@ fn name(text: &str) -> ParamName {
 
 /// The parameter schema of the delete command.
 fn delete_params() -> ParamSchema {
-    let option = |id: &str, label: &str| ChoiceOption {
+    let option = |id: &str, label: &str, tip: &str| ChoiceOption {
         id: id.to_owned(),
         label: label.to_owned(),
+        tip: tip.to_owned(),
     };
     let objects = ParamDef {
         name: name(OBJECTS),
         label: "Objects".to_owned(),
+        tip: String::new(),
         ty: ParamType::RefList { kinds: Vec::new() },
         default: Some(Value::RefList(Vec::new())),
     };
     let curves = ParamDef {
         name: name(CURVES),
         label: "Curves".to_owned(),
+        tip: String::new(),
         ty: ParamType::Choice {
-            options: vec![option(CHANGE, "Change"), option(KEEP_SHAPE, "Keep shape")],
+            options: vec![
+                option(CHANGE, "Change", "Change the neighbouring curve."),
+                option(KEEP_SHAPE, "Keep shape", "Keep its shape."),
+            ],
         },
         default: Some(Value::Choice(CHANGE.to_owned())),
     };

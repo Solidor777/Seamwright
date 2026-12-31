@@ -99,6 +99,7 @@ fn def(param: &str, label: &str, ty: ParamType, default: Option<Value>) -> Param
     ParamDef {
         name: name(param),
         label: label.to_owned(),
+        tip: String::new(),
         ty,
         default,
     }

@@ -112,6 +112,7 @@ fn def(param: &str, label: &str, ty: ParamType, default: Option<Value>) -> Param
     ParamDef {
         name: name(param),
         label: label.to_owned(),
+        tip: String::new(),
         ty,
         default,
     }
@@ -257,16 +258,19 @@ pub fn kind_schemas() -> Vec<KindSchema> {
                     strength_type(),
                     Some(strength_value(DEFAULT_PIN_STRENGTH_N_M)),
                 ),
-                def(
-                    "split",
-                    "Split on piece (%)",
-                    ParamType::Number {
-                        unit: Unit::Dimensionless,
-                        min: 0.0,
-                        max: MAX_PIN_SPLIT_PERCENT,
-                    },
-                    Some(Value::number(DEFAULT_PIN_SPLIT_PERCENT)),
-                ),
+                ParamDef {
+                    tip: "Share of the pull that goes to the held piece.".to_owned(),
+                    ..def(
+                        "split",
+                        "Split (%)",
+                        ParamType::Number {
+                            unit: Unit::Dimensionless,
+                            min: 0.0,
+                            max: MAX_PIN_SPLIT_PERCENT,
+                        },
+                        Some(Value::number(DEFAULT_PIN_SPLIT_PERCENT)),
+                    )
+                },
                 // Any type keeps the pull out of the property panel, which lists editable types only.
                 def("pull", "Pull", ParamType::Any, Some(pull_value(0.0))),
             ],

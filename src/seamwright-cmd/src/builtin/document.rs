@@ -138,6 +138,7 @@ fn path_params(save: bool) -> ParamSchema {
     one_param(ParamDef {
         name: name(PATH),
         label: "File".into(),
+        tip: String::new(),
         ty: ParamType::FilePath {
             save,
             extensions: vec![FILE_EXTENSION.to_owned()],
@@ -175,10 +176,12 @@ fn set_param_params() -> ParamSchema {
     let option = |id: &str, label: &str| ChoiceOption {
         id: id.into(),
         label: label.into(),
+        tip: String::new(),
     };
     let def = |text: &str, label: &str, ty: ParamType, default: Option<Value>| ParamDef {
         name: name(text),
         label: label.into(),
+        tip: String::new(),
         ty,
         default,
     };
@@ -224,12 +227,14 @@ fn open_recovered_params() -> ParamSchema {
         ParamDef {
             name: name(PATH),
             label: "Recovered copy".into(),
+            tip: String::new(),
             ty: file(false),
             default: None,
         },
         ParamDef {
             name: name(ORIGINAL),
             label: "Original file".into(),
+            tip: String::new(),
             ty: file(true),
             default: Some(Value::Path(PathBuf::new())),
         },
@@ -513,6 +518,7 @@ impl Mod for DocumentMod {
                 .with_params(one_param(ParamDef {
                     name: name(DISCARD),
                     label: "Discard changes".into(),
+                    tip: String::new(),
                     ty: ParamType::Bool,
                     default: Some(Value::Bool(false)),
                 }))

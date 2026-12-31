@@ -149,9 +149,7 @@ fn remote_control_is_off_at_first() {
     let shell = shell_with(Recording::new(&record));
     assert!(shell.has("Allow remote control"));
     assert!(shell.has("Keep on after a restart"));
-    assert!(shell.has(
-        "A program with this key can change open projects and open and save files, as you can."
-    ));
+    assert!(shell.has("With this key a program can edit, open and save files as you."));
     let remote = &shell.app().preferences().remote;
     assert!(!remote.on && !remote.keep_on && remote.key.is_none());
     assert!(record.log().is_empty());

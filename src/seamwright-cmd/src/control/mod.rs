@@ -318,6 +318,7 @@ pub enum ControlAnswer {
 /// let info = CommandInfo {
 ///     id: "notes.clear".into(),
 ///     label: "Clear notes".into(),
+///     tip: String::new(),
 ///     params: ParamSchema::empty(),
 ///     shortcut: None,
 ///     can_run: true,
@@ -331,6 +332,8 @@ pub struct CommandInfo {
     pub id: String,
     /// The command's English label.
     pub label: String,
+    /// What the command does, for a reader the label does not tell; empty for none.
+    pub tip: String,
     /// The parameters a run takes.
     pub params: ParamSchema,
     /// The shortcut, as chord text, when the command has one now.
@@ -389,7 +392,7 @@ pub struct ObjectChanges {
 /// use seamwright_cmd::control::ToolInfo;
 /// use seamwright_doc::ParamSchema;
 ///
-/// let tool = ToolInfo { id: "view3d.pin_tool".into(), label: "Pin Tool".into(), options: ParamSchema::empty(), on: false };
+/// let tool = ToolInfo { id: "view3d.pin_tool".into(), label: "Pin Tool".into(), tip: String::new(), options: ParamSchema::empty(), on: false };
 /// assert!(!tool.on);
 /// ```
 #[derive(Debug, Clone, PartialEq)]
@@ -398,6 +401,8 @@ pub struct ToolInfo {
     pub id: String,
     /// The tool mode's English label.
     pub label: String,
+    /// What the tool mode does, for a reader the label does not tell; empty for none.
+    pub tip: String,
     /// The options the tool mode takes.
     pub options: ParamSchema,
     /// Whether the tool mode is on.

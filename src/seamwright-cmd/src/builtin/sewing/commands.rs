@@ -208,6 +208,7 @@ fn move_end_params() -> ParamSchema {
     let def = |name: &str, label: &str, ty: ParamType| ParamDef {
         name: pn(name),
         label: label.to_owned(),
+        tip: String::new(),
         ty,
         default: None,
     };
@@ -218,6 +219,7 @@ fn move_end_params() -> ParamSchema {
     let option = |id: &str, label: &str| ChoiceOption {
         id: id.to_owned(),
         label: label.to_owned(),
+        tip: String::new(),
     };
     let ends = ParamType::Choice {
         options: vec![option(FROM, "From"), option(TO, "To")],

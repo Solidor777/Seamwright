@@ -93,6 +93,7 @@ pub type PanelBuildFn = Arc<dyn Fn(&Session) -> PanelContent + Send + Sync>;
 /// let notes = PanelDef {
 ///     id: PanelId::parse("notes.list").unwrap(),
 ///     label: "Notes".into(),
+///     tip: String::new(),
 ///     default_dock: DockSide::Right,
 ///     build: Arc::new(|_session| PanelContent { items: Vec::new() }),
 /// };
@@ -104,6 +105,8 @@ pub struct PanelDef {
     pub id: PanelId,
     /// The panel's English text.
     pub label: String,
+    /// What the panel is for, in English, for its tooltip; empty for none.
+    pub tip: String,
     /// The side the panel docks to until the user moves it.
     pub default_dock: DockSide,
     /// Builds the panel's content.

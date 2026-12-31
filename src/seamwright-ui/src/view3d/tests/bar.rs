@@ -126,9 +126,9 @@ fn the_camera_list_leaves_out_the_views_when_there_are_none() {
 fn update_rename_and_delete_are_disabled_in_the_camera_list_with_no_applied_view() {
     let mut shell = shell_with_view();
     shell.run_command("scene.save_view");
-    let acting = ["Update to Current View", "Rename View…", "Delete View"];
+    let acting = ["Update View", "Rename View…", "Delete View"];
     shell.click("Camera");
-    assert!(shell.is_enabled("Save Current View"));
+    assert!(shell.is_enabled("Save View"));
     for label in acting {
         assert!(!shell.is_enabled(label), "{label}");
     }

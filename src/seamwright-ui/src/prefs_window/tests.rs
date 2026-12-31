@@ -149,9 +149,9 @@ fn escape_cancels_a_capture_and_keeps_the_window() {
     let mut shell = Shell::start();
     open_page(&mut shell, "Keyboard");
     start_quit_capture(&mut shell);
-    assert!(shell.has("Press the new shortcut, or Escape to cancel"));
+    assert!(shell.has("Press keys (Esc cancels)"));
     shell.press("Escape");
-    assert!(!shell.has("Press the new shortcut, or Escape to cancel"));
+    assert!(!shell.has("Press keys (Esc cancels)"));
     assert!(shell.app().preferences_open());
     shell.press("Mod+N");
     assert_eq!(shell.app().session().documents().count(), 2);
@@ -237,7 +237,7 @@ fn the_navigation_page_toggles_the_orbit_side_switch() {
 fn the_frame_rate_cap_field_sets_the_preference() {
     let mut shell = Shell::start();
     open_page(&mut shell, "Appearance");
-    let label = "Frame rate limit (frames per second)";
+    let label = "Frame rate limit (FPS)";
     assert_eq!(shell.app().preferences().frame_rate_cap, 60);
     shell.enter_value(label, "120");
     assert_eq!(shell.app().preferences().frame_rate_cap, 120);
@@ -252,7 +252,7 @@ fn the_frame_rate_cap_field_sets_the_preference() {
 fn a_drag_on_the_frame_rate_cap_field_sets_the_preference_when_it_ends() {
     let mut shell = Shell::start();
     open_page(&mut shell, "Appearance");
-    let label = "Frame rate limit (frames per second)";
+    let label = "Frame rate limit (FPS)";
     let end = shell.hold_drag(label, 40.0, 4);
     assert_eq!(shell.app().preferences().frame_rate_cap, 60);
     let shown = shell.control_value(label);
@@ -271,7 +271,7 @@ fn a_drag_on_the_frame_rate_cap_field_sets_the_preference_when_it_ends() {
 fn the_resume_simulation_box_sets_the_preference() {
     let mut shell = Shell::start();
     open_page(&mut shell, "Simulation");
-    let label = "Resume simulation after a 2D edit";
+    let label = "Resume after 2D edits";
     assert!(!shell.app().preferences().resume_simulation);
     shell.click(label);
     assert!(stored_prefs(&shell).resume_simulation);
@@ -342,7 +342,7 @@ fn an_unwritable_preferences_file_is_left_alone_after_changes() {
 }
 
 /// The label shown while a chord is being captured.
-const PRESS_KEYS: &str = "Press the new shortcut, or Escape to cancel";
+const PRESS_KEYS: &str = "Press keys (Esc cancels)";
 
 /// The line shown when a key that moves between or presses the controls is pressed during a capture.
 const KEY_RESERVED: &str = "Enter and Tab cannot be shortcuts";

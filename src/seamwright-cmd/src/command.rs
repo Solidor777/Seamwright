@@ -256,6 +256,8 @@ pub struct CommandDef {
     pub id: CommandId,
     /// The command's English text, shown in menus and as the undo label.
     pub label: String,
+    /// What the command does, in English, for its tooltip; empty for none.
+    pub tip: String,
     /// The shortcut the command has until the user changes it.
     pub default_shortcut: Option<KeyChord>,
     /// The panel the command's shortcuts are limited to, when it has one: a shortcut of the command
@@ -323,6 +325,7 @@ impl CommandDef {
         CommandDef {
             id,
             label: label.to_owned(),
+            tip: String::new(),
             default_shortcut: None,
             shortcut_panel: None,
             params: ParamSchema::empty(),
@@ -470,6 +473,23 @@ impl CommandDef {
         self
     }
 
+    /// Sets what the command does, in English, for its tooltip.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use seamwright_cmd::{CommandDef, CommandId};
+    ///
+    /// let id = CommandId::parse("notes.clear").unwrap();
+    /// let clear = CommandDef::new(id, "Clear notes", |_, _| Ok(()))
+    ///     .with_tip("Remove every note.");
+    /// assert_eq!(clear.tip, "Remove every note.");
+    /// ```
+    pub fn with_tip(mut self, tip: &str) -> CommandDef {
+        self.tip = tip.to_owned();
+        self
+    }
+
     /// Limits the command's shortcuts to the panel `panel`.
     ///
     /// # Examples
@@ -499,6 +519,7 @@ impl CommandDef {
     /// let all = ParamDef {
     ///     name: ParamName::new("all").unwrap(),
     ///     label: "All".into(),
+    ///     tip: String::new(),
     ///     ty: ParamType::Bool,
     ///     default: Some(Value::Bool(false)),
     /// };

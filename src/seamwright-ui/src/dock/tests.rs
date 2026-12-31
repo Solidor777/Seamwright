@@ -20,6 +20,7 @@ fn empty_panel(id: &str, label: &str, default_dock: DockSide) -> PanelDef {
     PanelDef {
         id: p(id),
         label: label.to_owned(),
+        tip: String::new(),
         default_dock,
         build: Arc::new(|_session| PanelContent { items: Vec::new() }),
     }

@@ -22,5 +22,6 @@ mod remote;
 mod sewing_exit;
 mod startup;
 mod suggest;
+mod tips;
 mod toolbar;
 mod views_exit;

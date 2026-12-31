@@ -456,6 +456,7 @@ fn free_sew_values() -> ParamSchema {
     ParamSchema::new(vec![ParamDef {
         name: length_name(),
         label: "Length".to_owned(),
+        tip: String::new(),
         ty: ParamType::Number {
             unit: Unit::Millimetre,
             min: MIN_SIDE_MM,

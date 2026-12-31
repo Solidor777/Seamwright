@@ -335,6 +335,9 @@ fn list_entries(ui: &mut egui::Ui, env: PanelEnv<'_>, listing: &Listing<'_>) -> 
             enabled,
             check: env.session.check_state(command),
             reason: None,
+            tip: registry.command(command).map_or("", |def| {
+                labels::command_tip(env.strings, registry, env.toggles, def)
+            }),
             gutter: false,
             icon: None,
         };
@@ -385,6 +388,7 @@ fn dropdown(
         })
         .inner;
     let id = opened.response.id;
+    labels::tipped(opened.response, &own);
     ui.ctx().accesskit_node_builder(id, |node| {
         node.set_label(own);
         node.set_value(shown);
@@ -422,7 +426,13 @@ fn number_field(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, command: &CommandI
         enabled: env.session.is_enabled(command),
     };
     let (change, response) = show_field(ui, param, &shown, &editor);
-    response.accessible_name(&name);
+    let response = response.accessible_name(&name);
+    // The field has no visible name, so its hover text leads with the command's.
+    let tip = match env.strings.command_tip(def) {
+        "" => name.clone(),
+        tip => format!("{name}\n{tip}"),
+    };
+    labels::tipped(response, &tip);
     if matches!(
         param.ty,
         ParamType::Number {

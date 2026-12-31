@@ -76,7 +76,7 @@ fn deleting_a_curve_point_asks_and_keeping_the_shape_runs() {
     shell.press("Delete");
     assert!(shell.prompt_open());
     assert_eq!(undo_len(&shell), steps);
-    shell.answer_prompt(&[("Curves", "Keep the shape")]);
+    shell.answer_prompt(&[("Curves", "Keep shape")]);
     assert!(!shell.prompt_open());
     assert!(!exists(&shell, vias[0]));
     assert_eq!(undo_len(&shell), steps + 1);
@@ -133,9 +133,9 @@ fn deleting_a_sharp_corner_offers_only_changing_the_curve() {
     shell.select(&[corner]);
     shell.press("Delete");
     open_curve_options(&mut shell);
-    assert!(shell.has("Change the curve"));
-    assert!(!shell.has("Keep the shape"));
-    shell.click("Change the curve");
+    assert!(shell.has("Change"));
+    assert!(!shell.has("Keep shape"));
+    shell.click("Change");
     shell.click("Run");
     assert!(!exists(&shell, corner));
 }
@@ -164,13 +164,13 @@ fn deleting_a_smooth_vertex_or_a_curve_point_offers_both_answers() {
     shell.select(&[joint]);
     shell.press("Delete");
     open_curve_options(&mut shell);
-    assert!(shell.has("Change the curve") && shell.has("Keep the shape"));
-    shell.click("Change the curve");
+    assert!(shell.has("Change") && shell.has("Keep shape"));
+    shell.click("Change");
     shell.click("Cancel");
     shell.select(&[vias[0]]);
     shell.press("Delete");
     open_curve_options(&mut shell);
-    assert!(shell.has("Change the curve") && shell.has("Keep the shape"));
+    assert!(shell.has("Change") && shell.has("Keep shape"));
 }
 
 /// A delete that holds a sharp corner and a smooth vertex shares one answer, so it offers only
@@ -182,6 +182,6 @@ fn a_delete_of_sharp_and_smooth_vertices_offers_only_changing_the_curve() {
     shell.select(&[vias[0], corner]);
     shell.press("Delete");
     open_curve_options(&mut shell);
-    assert!(shell.has("Change the curve"));
-    assert!(!shell.has("Keep the shape"));
+    assert!(shell.has("Change"));
+    assert!(!shell.has("Keep shape"));
 }

@@ -589,7 +589,13 @@ impl ShellApp {
         preferences.keymap.apply(session.keymap_mut(), &registry);
         sim.set_mode(preferences.simulation_mode);
         sim.set_solver_choice(preferences.cloth_solver.clone());
-        let status = unusable.map(|detail| Self::unusable_text(&strings, file.path(), &detail));
+        // What the lines about the files leave unsaid, for the tooltip of the status line.
+        let mut tips = Vec::new();
+        let status = unusable.map(|detail| {
+            let line = Self::unusable_text(&strings, file.path());
+            tips.push(detail);
+            line
+        });
 
         let mut canvas_file = SettingsFile::new(
             config.dirs.config.join(CANVAS_FILE),
@@ -604,8 +610,10 @@ impl ShellApp {
             SettingsLoad::Missing => None,
             SettingsLoad::Unusable { message } => Some(message),
         };
-        let canvas_unusable = canvas_unusable
-            .map(|detail| Self::unusable_text(&strings, canvas_file.path(), &detail));
+        let canvas_unusable = canvas_unusable.map(|detail| {
+            tips.push(detail);
+            Self::unusable_text(&strings, canvas_file.path())
+        });
 
         let layouts_path = config.dirs.config.join(LAYOUTS_FILE);
         let (dock, layout_messages) = Dock::load(layouts_path, &registry, &strings);
@@ -618,8 +626,13 @@ impl ShellApp {
             SettingsLoad::Missing => (RecentFiles::default(), None),
             SettingsLoad::Unusable { message } => (RecentFiles::default(), Some(message)),
         };
-        let recent_unusable = recent_unusable
-            .map(|detail| Self::unusable_text(&strings, recent_file.path(), &detail));
+        if !dock.load_tip().is_empty() {
+            tips.push(dock.load_tip().to_owned());
+        }
+        let recent_unusable = recent_unusable.map(|detail| {
+            tips.push(detail);
+            Self::unusable_text(&strings, recent_file.path())
+        });
         let session_file =
             SettingsFile::new(data.join(SESSION_FILE), SESSION_TAG, SETTINGS_VERSION);
         let (recovery, crashed, recovery_off) =
@@ -640,6 +653,8 @@ impl ShellApp {
             .chain(recent_unusable)
             .chain(recovery_off)
             .reduce(|all, next| all + " " + &next);
+        let status_detail = status.clone().filter(|_| !tips.is_empty());
+        let status_detail = status_detail.map(|line| (line, tips.join("\n")));
         let mut app = ShellApp {
             session,
             strings,
@@ -664,7 +679,7 @@ impl ShellApp {
             toggles,
             dock,
             status,
-            status_detail: None,
+            status_detail,
             close: false,
             file_dialogs: config.file_dialogs,
             prompt: None,
@@ -1224,7 +1239,10 @@ impl ShellApp {
         let canvas_text = status_text(env.strings, env.units, &self.canvas);
         let remote_text = Self::remote_status(self.remote.as_ref(), env.strings, ui.ctx());
         let hidden_handles = self.view3d.hidden_handles(ui.ctx().cumulative_pass_nr());
-        let view3d_text = hidden_handles.map(|line| env.strings.text(line.text()));
+        let view3d_text = hidden_handles.map(|line| {
+            let tip = line.tip().map(|tip| env.strings.text(tip));
+            (env.strings.text(line.text()), tip)
+        });
         {
             seamwright_prof::scope!(UI, "status_bar");
             let refused = self
@@ -1299,7 +1317,7 @@ impl ShellApp {
             let buttons = [Text::QuitSaveAll, Text::QuitDiscard, Text::PromptCancel];
             let buttons = buttons.map(|text| strings.text(text));
             let title = strings.text(Text::QuitTitle);
-            show_dialog(ui.ctx(), "quit_dialog", title, &[], buttons)
+            show_dialog(ui.ctx(), "quit_dialog", title, &[], buttons, "")
         } else {
             DialogAnswer::Open
         };
@@ -1310,7 +1328,7 @@ impl ShellApp {
                 let title = strings.format(Text::CloseTitle, &[("title", name.as_str())]);
                 let buttons = [Text::CloseSave, Text::CloseDiscard, Text::PromptCancel];
                 let buttons = buttons.map(|text| strings.text(text));
-                show_dialog(ui.ctx(), "close_dialog", &title, &[], buttons)
+                show_dialog(ui.ctx(), "close_dialog", &title, &[], buttons, "")
             }
             None => DialogAnswer::Open,
         };
@@ -1529,6 +1547,12 @@ impl ShellApp {
     pub(crate) fn command_name(&self, command: &CommandId) -> String {
         let registry = self.session.registry();
         labels::command_name(&self.strings, registry, &self.toggles, command)
+    }
+
+    /// The tooltip of the command `def` as menus show it, empty for none.
+    pub(crate) fn command_tip(&self, def: &CommandDef) -> String {
+        let registry = self.session.registry();
+        labels::command_tip(&self.strings, registry, &self.toggles, def).to_owned()
     }
 
     /// The name of the tool `tool`, or the id's text for a tool no mod registered.
@@ -2233,6 +2257,8 @@ impl ShellApp {
             Ok(false) => {
                 let unusable = self.dock.unusable_message();
                 self.status = unusable.map(str::to_owned);
+                let tip = self.dock.load_tip().to_owned();
+                self.status_detail = self.status.clone().map(|line| (line, tip));
             }
             Ok(true) => {
                 let saved = self
@@ -2333,21 +2359,28 @@ impl ShellApp {
         }
     }
 
-    /// The status text that names the settings file at `path` as unusable, with the reason
-    /// `detail`.
-    fn unusable_text(strings: &Strings, path: &Path, detail: &str) -> String {
+    /// The status text that names the settings file at `path` as unusable.
+    fn unusable_text(strings: &Strings, path: &Path) -> String {
         let file = path.display().to_string();
-        let args = [("file", file.as_str()), ("detail", detail)];
-        strings.format(Text::StatusSettingsUnusable, &args)
+        strings.format(Text::StatusSettingsUnusable, &[("file", &file)])
     }
 
     /// Adds `message` after the status the shell already shows, so an earlier message stays
-    /// visible.
-    fn append_status(&mut self, message: String) {
-        self.status = Some(match self.status.take() {
+    /// visible, and `tip`, when there is one, to the tooltip of the line.
+    fn append_status(&mut self, message: String, tip: Option<String>) {
+        let earlier = self.status_detail.take();
+        let earlier = earlier.filter(|(of, _)| self.status.as_ref() == Some(of));
+        let earlier = earlier.map(|(_, detail)| detail);
+        let line = match self.status.take() {
             Some(shown) => shown + " " + &message,
             None => message,
-        });
+        };
+        let tips = earlier
+            .into_iter()
+            .chain(tip)
+            .reduce(|all, next| all + "\n" + &next);
+        self.status_detail = tips.map(|tips| (line.clone(), tips));
+        self.status = Some(line);
     }
 
     /// Opens the documents of the last session in order, except those a recovered document
@@ -2359,8 +2392,8 @@ impl ShellApp {
             SettingsLoad::Loaded(saved) => saved,
             SettingsLoad::Missing => SessionList::default(),
             SettingsLoad::Unusable { message } => {
-                let text = Self::unusable_text(&self.strings, self.session_file.path(), &message);
-                self.append_status(text);
+                let text = Self::unusable_text(&self.strings, self.session_file.path());
+                self.append_status(text, Some(message));
                 SessionList::default()
             }
         };
@@ -2376,7 +2409,7 @@ impl ShellApp {
                 let shown = path.display().to_string();
                 let args = [("path", shown.as_str())];
                 let text = self.strings.format(Text::StatusReopenFailed, &args);
-                self.append_status(text);
+                self.append_status(text, None);
             }
         }
         let active = saved.active.and_then(|at| saved.documents.get(at));

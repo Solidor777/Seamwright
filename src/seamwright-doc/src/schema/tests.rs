@@ -14,6 +14,7 @@ fn flag(name: &str) -> ParamDef {
     ParamDef {
         name: n(name),
         label: name.into(),
+        tip: String::new(),
         ty: ParamType::Bool,
         default: None,
     }
@@ -84,6 +85,7 @@ fn width() -> ParamDef {
     ParamDef {
         name: n("width"),
         label: "Width".into(),
+        tip: String::new(),
         ty: ParamType::Number {
             unit: Unit::Millimetre,
             min: 0.0,
@@ -136,6 +138,7 @@ fn int_check_enforces_the_range() {
     let count = ParamDef {
         name: n("count"),
         label: "Count".into(),
+        tip: String::new(),
         ty: ParamType::Int { min: 1, max: 4 },
         default: None,
     };
@@ -159,6 +162,7 @@ fn text_limit_counts_characters_not_bytes() {
     let t = ParamDef {
         name: n("label"),
         label: "Label".into(),
+        tip: String::new(),
         ty: ParamType::Text {
             multiline: false,
             max_chars: 3,
@@ -184,15 +188,18 @@ fn choice_and_reference_rules() {
         ChoiceOption {
             id: "solid".into(),
             label: "Solid".into(),
+            tip: String::new(),
         },
         ChoiceOption {
             id: "dashed".into(),
             label: "Dashed".into(),
+            tip: String::new(),
         },
     ];
     let style = ParamDef {
         name: n("style"),
         label: "Style".into(),
+        tip: String::new(),
         ty: ParamType::Choice { options },
         default: None,
     };
@@ -204,6 +211,7 @@ fn choice_and_reference_rules() {
     let required = ParamDef {
         name: n("anchor"),
         label: "Anchor".into(),
+        tip: String::new(),
         ty: ParamType::Ref {
             kinds: vec![],
             optional: false,
@@ -225,6 +233,7 @@ fn choice_and_reference_rules() {
     let any = ParamDef {
         name: n("value"),
         label: "Value".into(),
+        tip: String::new(),
         ty: ParamType::Any,
         default: None,
     };
@@ -237,6 +246,7 @@ fn point_path_and_blob_check_only_the_variant() {
     let def = |ty| ParamDef {
         name: n("p"),
         label: "P".into(),
+        tip: String::new(),
         ty,
         default: None,
     };
@@ -277,6 +287,7 @@ fn points_and_any_typed_values_must_be_finite() {
     let def = |ty| ParamDef {
         name: n("p"),
         label: "P".into(),
+        tip: String::new(),
         ty,
         default: None,
     };
@@ -296,6 +307,7 @@ fn resolve_fills_defaults_and_rejects_unknown_and_missing() {
     let label = ParamDef {
         name: n("label"),
         label: "Label".into(),
+        tip: String::new(),
         ty: ParamType::Text {
             multiline: false,
             max_chars: 50,
@@ -362,6 +374,7 @@ fn schema_rejects_bad_definitions() {
     let no_options = ParamDef {
         name: n("style"),
         label: "Style".into(),
+        tip: String::new(),
         ty: ParamType::Choice { options: vec![] },
         default: None,
     };
@@ -381,6 +394,7 @@ fn schema_names_every_definition_fault() {
         let def = ParamDef {
             name: n("p"),
             label: "P".into(),
+            tip: String::new(),
             ty,
             default: None,
         };
@@ -392,6 +406,7 @@ fn schema_names_every_definition_fault() {
     let option = |id: &str| ChoiceOption {
         id: id.into(),
         label: "Option".into(),
+        tip: String::new(),
     };
     assert_eq!(
         reason_of(ParamType::Number {
@@ -466,6 +481,7 @@ fn vertices() -> ParamDef {
     ParamDef {
         name: n("vertices"),
         label: "Vertices".into(),
+        tip: String::new(),
         ty: ParamType::List {
             item: Box::new(ParamType::Point),
             min_len: 3,
@@ -533,6 +549,7 @@ fn list_definitions_refuse_nested_or_reference_items() {
         let def = ParamDef {
             name: n("l"),
             label: "L".into(),
+            tip: String::new(),
             ty: ParamType::List {
                 item: Box::new(item),
                 min_len: 0,
@@ -557,6 +574,7 @@ fn list_definitions_check_the_length_range_and_take_the_item_unit() {
     let list = |min_len, max_len| ParamDef {
         name: n("l"),
         label: "L".into(),
+        tip: String::new(),
         ty: ParamType::List {
             item: Box::new(ParamType::Number {
                 unit: Unit::Millimetre,
@@ -592,6 +610,7 @@ fn height() -> ParamDef {
     ParamDef {
         name: n("height"),
         label: "Height".into(),
+        tip: String::new(),
         ..width()
     }
 }
@@ -616,12 +635,14 @@ fn ratio_link_refuses_unsuitable_pairs() {
     let flag = ParamDef {
         name: n("flag"),
         label: "Flag".into(),
+        tip: String::new(),
         ty: ParamType::Bool,
         default: None,
     };
     let turn = ParamDef {
         name: n("turn"),
         label: "Turn".into(),
+        tip: String::new(),
         ty: ParamType::Number {
             unit: Unit::Radian,
             min: 0.0,
@@ -660,6 +681,7 @@ fn applies_to_is_stored_and_read_back() {
     let to = ParamDef {
         name: n("to"),
         label: "To".into(),
+        tip: String::new(),
         ty: ParamType::Ref {
             kinds: Vec::new(),
             optional: true,
@@ -686,6 +708,7 @@ fn applies_to_refuses_unsuitable_rules() {
     let to = ParamDef {
         name: n("to"),
         label: "To".into(),
+        tip: String::new(),
         ty: ParamType::Ref {
             kinds: Vec::new(),
             optional: true,
@@ -731,6 +754,7 @@ fn point3_and_rotation_check_their_type_and_finiteness() {
     let def = |ty| ParamDef {
         name: n("at"),
         label: "At".into(),
+        tip: String::new(),
         ty,
         default: None,
     };
@@ -784,6 +808,7 @@ fn a_list_may_hold_point3_and_rotation_items() {
         let def = ParamDef {
             name: n("items"),
             label: "Items".into(),
+            tip: String::new(),
             ty: ParamType::List {
                 item: Box::new(item),
                 min_len: 0,

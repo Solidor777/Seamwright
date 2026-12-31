@@ -220,9 +220,9 @@ fn timed_clicking_simulate_again_records_one_undo_step() {
 fn typing_a_3d_position_in_the_property_panel_moves_the_piece() {
     let (mut shell, _dialogs, _piece) = big_scene();
     let before = drawn(&shell);
-    shell.enter_value("3D position X", "0");
-    shell.enter_value("3D position Y", "600");
-    shell.enter_value("3D position Z", "0");
+    shell.enter_value("Position X", "0");
+    shell.enter_value("Position Y", "600");
+    shell.enter_value("Position Z", "0");
     shell.step();
     let after = drawn(&shell);
     assert_eq!(before.len(), after.len());
@@ -291,7 +291,7 @@ fn timed_the_resume_preference_turns_simulate_back_on_after_a_2d_edit() {
     shell.click("Edit");
     shell.click("Preferences…");
     shell.click("Simulation");
-    shell.click("Resume simulation after a 2D edit");
+    shell.click("Resume after 2D edits");
     assert!(shell.app().preferences().resume_simulation);
     shell.press("Escape");
     click_simulate(&mut shell);

@@ -186,6 +186,7 @@ fn a_value_beyond_a_bound_shown_in_inches_stays_within_the_bound() {
     let def = ParamDef {
         name: ParamName::new("width").unwrap(),
         label: "Width".into(),
+        tip: String::new(),
         ty: ParamType::Number {
             unit: Unit::Millimetre,
             min: 0.0,
@@ -219,6 +220,7 @@ fn dragging_a_mixed_number_starts_from_the_first_objects_value() {
     let def = ParamDef {
         name: ParamName::new("width").unwrap(),
         label: "Width".into(),
+        tip: String::new(),
         ty: ParamType::Number {
             unit: Unit::Millimetre,
             min: 0.0,
@@ -284,6 +286,7 @@ fn a_read_only_row_keeps_its_value_text_and_has_the_parameter_name() {
     let def = ParamDef {
         name: ParamName::new("data").unwrap(),
         label: "Data".into(),
+        tip: String::new(),
         ty: ParamType::Blob,
         default: None,
     };
@@ -302,6 +305,7 @@ fn list_def(item: ParamType) -> ParamDef {
     ParamDef {
         name: ParamName::new("vertices").unwrap(),
         label: "Vertices".into(),
+        tip: String::new(),
         ty: ParamType::List {
             item: Box::new(item),
             min_len: 0,
@@ -529,6 +533,7 @@ fn width_def() -> ParamDef {
     ParamDef {
         name: ParamName::new("width").unwrap(),
         label: "Width".into(),
+        tip: String::new(),
         ty: ParamType::Number {
             unit: Unit::Millimetre,
             min: 0.0,
@@ -593,6 +598,7 @@ fn typed_arithmetic_writes_the_result_read_in_the_display_unit() {
     let angle = ParamDef {
         name: ParamName::new("angle").unwrap(),
         label: "Angle".into(),
+        tip: String::new(),
         ty: ParamType::Number {
             unit: Unit::Radian,
             min: 0.0,
@@ -726,6 +732,7 @@ fn an_int_field_refuses_a_result_that_is_not_whole() {
     let def = ParamDef {
         name: ParamName::new("count").unwrap(),
         label: "Count".into(),
+        tip: String::new(),
         ty: ParamType::Int { min: 0, max: 100 },
         default: Some(Value::Int(1)),
     };
@@ -748,6 +755,7 @@ fn each_point_coordinate_is_its_own_expression() {
     let def = ParamDef {
         name: ParamName::new("anchor").unwrap(),
         label: "Anchor".into(),
+        tip: String::new(),
         ty: ParamType::Point,
         default: Some(Value::Point(DVec2::ZERO)),
     };
@@ -774,6 +782,7 @@ fn position_def() -> ParamDef {
     ParamDef {
         name: ParamName::new("position").unwrap(),
         label: "Position".into(),
+        tip: String::new(),
         ty: ParamType::Point3,
         default: Some(Value::Point3(DVec3::ZERO)),
     }
@@ -784,6 +793,7 @@ fn rotation_def() -> ParamDef {
     ParamDef {
         name: ParamName::new("rotation").unwrap(),
         label: "Rotation".into(),
+        tip: String::new(),
         ty: ParamType::Rotation,
         default: Some(Value::Rotation(DVec3::ZERO)),
     }

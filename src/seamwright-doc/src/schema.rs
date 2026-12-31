@@ -24,7 +24,7 @@ pub type ParamValues = BTreeMap<ParamName, Value>;
 /// ```
 /// use seamwright_doc::{ChoiceOption, ParamType};
 ///
-/// let solid = ChoiceOption { id: "solid".into(), label: "Solid".into() };
+/// let solid = ChoiceOption { id: "solid".into(), label: "Solid".into(), tip: String::new() };
 /// let style = ParamType::Choice { options: vec![solid] };
 /// assert!(matches!(style, ParamType::Choice { .. }));
 /// ```
@@ -34,6 +34,8 @@ pub struct ChoiceOption {
     pub id: String,
     /// The option's English text.
     pub label: String,
+    /// What the option does, in English, for its tooltip; empty for none.
+    pub tip: String,
 }
 
 /// The type of a parameter and its limits.
@@ -375,6 +377,7 @@ pub struct ParamGroup {
 /// let closed = ParamDef {
 ///     name: ParamName::new("closed").unwrap(),
 ///     label: "Closed".into(),
+///     tip: String::new(),
 ///     ty: ParamType::Bool,
 ///     default: Some(Value::Bool(false)),
 /// };
@@ -386,6 +389,8 @@ pub struct ParamDef {
     pub name: ParamName,
     /// The parameter's English text.
     pub label: String,
+    /// What the parameter is, in English, for its tooltip; empty for none.
+    pub tip: String,
     /// The type of value the parameter takes, and its limits.
     pub ty: ParamType,
     /// The value used when none is given. `None` makes the parameter required.
@@ -408,6 +413,7 @@ impl ParamDef {
     /// let width = ParamDef {
     ///     name: ParamName::new("width").unwrap(),
     ///     label: "Width".into(),
+    ///     tip: String::new(),
     ///     ty: ParamType::Number { unit: Unit::Millimetre, min: 0.0, max: 1000.0 },
     ///     default: None,
     /// };
@@ -450,6 +456,7 @@ impl ParamDef {
                 let item_def = ParamDef {
                     name: name(),
                     label: String::new(),
+                    tip: String::new(),
                     ty: (**item).clone(),
                     default: None,
                 };
@@ -544,6 +551,7 @@ impl ParamDef {
     /// let at = ParamDef {
     ///     name: ParamName::new("at").unwrap(),
     ///     label: "Position".into(),
+    ///     tip: String::new(),
     ///     ty: ParamType::Point,
     ///     default: None,
     /// };
@@ -557,6 +565,7 @@ impl ParamDef {
             ParamType::List { item, .. } => ParamDef {
                 name: self.name.clone(),
                 label: String::new(),
+                tip: String::new(),
                 ty: (**item).clone(),
                 default: None,
             }
@@ -599,6 +608,7 @@ impl ParamSchema {
     /// let flag = ParamDef {
     ///     name: ParamName::new("flag").unwrap(),
     ///     label: "Flag".into(),
+    ///     tip: String::new(),
     ///     ty: ParamType::Bool,
     ///     default: None,
     /// };
@@ -651,6 +661,7 @@ impl ParamSchema {
     /// let side = |name: &str| ParamDef {
     ///     name: ParamName::new(name).unwrap(),
     ///     label: name.into(),
+    ///     tip: String::new(),
     ///     ty: ParamType::Number { unit: Unit::Millimetre, min: 0.0, max: 1000.0 },
     ///     default: None,
     /// };
@@ -718,10 +729,11 @@ impl ParamSchema {
     ///     ParamDef {
     ///         name: name("to"),
     ///         label: "To".into(),
+    ///         tip: String::new(),
     ///         ty: ParamType::Ref { kinds: vec![], optional: true },
     ///         default: None,
     ///     },
-    ///     ParamDef { name: name("flag"), label: "Flag".into(), ty: ParamType::Bool, default: None },
+    ///     ParamDef { name: name("flag"), label: "Flag".into(), tip: String::new(), ty: ParamType::Bool, default: None },
     /// ])
     /// .unwrap()
     /// .with_applies_to(name("flag"), name("to"), vec![sphere.clone()])
@@ -787,6 +799,7 @@ impl ParamSchema {
     /// let schema = ParamSchema::new(vec![ParamDef {
     ///     name: flag.clone(),
     ///     label: "Flag".into(),
+    ///     tip: String::new(),
     ///     ty: ParamType::Bool,
     ///     default: None,
     /// }])
@@ -836,6 +849,7 @@ impl ParamSchema {
     /// let schema = ParamSchema::new(vec![ParamDef {
     ///     name: ParamName::new("flag").unwrap(),
     ///     label: "Flag".into(),
+    ///     tip: String::new(),
     ///     ty: ParamType::Bool,
     ///     default: None,
     /// }])
@@ -931,6 +945,7 @@ impl ParamSchema {
     /// let schema = ParamSchema::new(vec![ParamDef {
     ///     name: flag.clone(),
     ///     label: "Flag".into(),
+    ///     tip: String::new(),
     ///     ty: ParamType::Bool,
     ///     default: Some(Value::Bool(false)),
     /// }])

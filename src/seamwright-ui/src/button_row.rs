@@ -6,6 +6,7 @@ use std::borrow::Cow;
 
 use egui::vec2;
 use seamwright_cmd::{Action, CheckKind, CommandId, Session};
+use seamwright_doc::Message;
 
 use crate::icons::ICON_FAMILY;
 use crate::panel_context::{PanelEnv, command_row, slot_row};
@@ -17,6 +18,9 @@ pub(crate) const HOLD_SECONDS: f64 = 0.5;
 
 #[cfg(test)]
 mod tests;
+
+/// The key of the message that says why a tool button is off.
+const MSG_NO_DOCUMENT: &str = "seamwright.no_document";
 
 /// The side of a button in a panel's grid, in points.
 const BUTTON_POINTS: f32 = 28.0;
@@ -69,7 +73,8 @@ fn name_of(env: PanelEnv<'_>, action: &Action) -> Option<String> {
 /// Draws the button of `action` showing `icon`, at least `side` points square, and returns its
 /// response and its accessible name; `None` when no mod registered the command or tool.///
 /// The accessible name is the command's or tool's text, and the tooltip is that text with the
-/// first shortcut, when there is one, and then a tool's tip on a new line, when it has one. A command button is greyed out while the command is
+/// first shortcut, when there is one, and then, on a new line, the command's or tool's tip, when
+/// it has one, or why the button is off, when it is. A command button is greyed out while the command is
 /// disabled and shows as pressed while its check mark is on. A tool button is greyed out while no
 /// document is open and shows as pressed while its tool runs. A button that gains the keyboard
 /// focus scrolls into view. With `corner` set, a small filled triangle in the lower right corner,
@@ -89,15 +94,27 @@ pub(crate) fn draw_button(
         }
         None => name.clone(),
     };
-    let tool_tip = match action {
-        Action::Command(_) => None,
-        Action::Tool(tool) => env.session.registry().tool(tool),
+    let registry = env.session.registry();
+    let described = match action {
+        Action::Command(command) => registry.command(command).map_or("", |def| {
+            labels::command_tip(env.strings, registry, env.toggles, def)
+        }),
+        Action::Tool(tool) => registry
+            .tool(tool)
+            .map_or("", |def| env.strings.tool_tip(def)),
+    };
+    // A disabled button says why it is off in place of what it does, as a menu entry does.
+    let reason = match action {
+        Action::Command(command) => env.session.disabled_reason(command),
+        Action::Tool(_) if env.session.active().is_none() => Message::parse(MSG_NO_DOCUMENT).ok(),
+        Action::Tool(_) => None,
     }
-    .map(|def| env.strings.tool_tip(def))
-    .filter(|tool_tip| !tool_tip.is_empty());
-    let tip = match tool_tip {
-        Some(tool_tip) => format!("{tip}\n{tool_tip}"),
-        None => tip,
+    .map(|message| env.strings.message(registry, &message, env.units));
+    let described = reason.as_deref().unwrap_or(described);
+    let tip = if described.is_empty() {
+        tip
+    } else {
+        format!("{tip}\n{described}")
     };
     let (enabled, pressed) = match action {
         Action::Command(command) => (
@@ -133,7 +150,7 @@ pub(crate) fn draw_button(
         response.scroll_to_me(None);
     }
     let response = response.accessible_name(&name);
-    let response = response.on_hover_text(&tip).on_disabled_hover_text(&tip);
+    let response = labels::tipped(response, &tip);
     Some((response, name))
 }
 

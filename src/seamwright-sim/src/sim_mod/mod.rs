@@ -192,6 +192,7 @@ fn add_pin_params() -> ParamSchema {
     let def = |name: &str, label: &str, ty: ParamType, default: Option<Value>| ParamDef {
         name: pn(name),
         label: label.to_owned(),
+        tip: String::new(),
         ty,
         default,
     };

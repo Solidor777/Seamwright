@@ -314,6 +314,8 @@ pub(crate) struct Dock {
     /// The message the load gave for a layouts file it could not use, kept to show again when a
     /// save finds nothing can be written. `None` when the file was usable or missing.
     unusable: Option<String>,
+    /// What the load's message leaves unsaid, for its tooltip; empty without a message.
+    load_tip: String,
     /// The current layout.
     tree: Tree<Pane>,
     /// The length units the user picked in the current layout.
@@ -355,6 +357,7 @@ impl Dock {
         let mut dock = Dock {
             file: SettingsFile::new(path, LAYOUTS_TAG, LAYOUTS_VERSION),
             unusable: None,
+            load_tip: String::new(),
             tree: default_tree(&slots),
             units: UnitOverrides::default(),
             named: BTreeMap::new(),
@@ -375,13 +378,16 @@ impl Dock {
                         dock.tree = tree;
                         dock.units = units;
                     }
-                    None => messages.push(strings.text(Text::StatusLayoutDefault).to_owned()),
+                    None => {
+                        messages.push(strings.text(Text::StatusLayoutDefault).to_owned());
+                        dock.load_tip = strings.text(Text::StatusLayoutDefaultTip).to_owned();
+                    }
                 }
             }
             SettingsLoad::Unusable { message } => {
                 let file = dock.file.path().display().to_string();
-                let args = [("file", file.as_str()), ("detail", message.as_str())];
-                let text = strings.format(Text::StatusSettingsUnusable, &args);
+                let text = strings.format(Text::StatusSettingsUnusable, &[("file", &file)]);
+                dock.load_tip = message;
                 dock.unusable = Some(text.clone());
                 messages.push(text);
             }
@@ -392,6 +398,12 @@ impl Dock {
     /// The message the load gave for a layouts file it could not use, if it could not.
     pub(crate) fn unusable_message(&self) -> Option<&str> {
         self.unusable.as_deref()
+    }
+
+    /// What the message of the load leaves unsaid, for its tooltip; empty when the load gave
+    /// no message.
+    pub(crate) fn load_tip(&self) -> &str {
+        &self.load_tip
     }
 
     /// Makes the default layout for the panels of `registry` the current one, with no unit

@@ -136,6 +136,8 @@ define_texts! {
     StatusHandlesRunning => "status.handles_running",
     /// The status bar text while Scale is active and only pieces are selected.
     StatusHandlesScalePieces => "status.handles_scale_pieces",
+    /// The tooltip of the line that says Scale has no handles for pieces.
+    StatusHandlesScalePiecesTip => "tip.status.handles_scale_pieces",
     /// The status bar text while the whole selection is locked.
     StatusHandlesLocked => "status.handles_locked",
     /// The status bar text while remote control is on. Placeholder: `address`.
@@ -162,6 +164,8 @@ define_texts! {
     MenuNoLayouts => "menu.no_layouts",
     /// The status line when the saved layout was for other panels and the default is used.
     StatusLayoutDefault => "status.layout_default",
+    /// The tooltip of the line that says the default layout is used.
+    StatusLayoutDefaultTip => "tip.status.layout_default",
     /// The status line after a layout was saved under a name. Placeholder: `name`.
     StatusLayoutSaved => "status.layout_saved",
     /// The status line after a layout that was never saved was asked for. Placeholder: `name`.
@@ -331,6 +335,8 @@ define_texts! {
     CanvasFitAll => "canvas.fit_all",
     /// The entry of the zoom field that fits the selection in the canvas.
     CanvasFitSelection => "canvas.fit_selection",
+    /// The tooltip of the canvas zoom field.
+    CanvasZoomTip => "tip.canvas.zoom",
     /// The pattern position under the pointer. Placeholders: `x` and `y`, with their units.
     StatusCursor => "status.cursor",
     /// The title of the preferences window.
@@ -347,6 +353,8 @@ define_texts! {
     PrefsNavigation => "prefs.navigation",
     /// The choice of the colours the operating system is set to.
     PrefsThemeSystem => "prefs.theme_system",
+    /// The tooltip of the theme choice that follows the computer.
+    PrefsThemeSystemTip => "tip.prefs.theme_system",
     /// The choice of the light colours.
     PrefsThemeLight => "prefs.theme_light",
     /// The choice of the dark colours.
@@ -405,10 +413,14 @@ define_texts! {
     PrefsOrbitSideSwitchesFree => "prefs.orbit_side_switches_free",
     /// The field of the most frames the window draws in a second.
     PrefsFrameRateCap => "prefs.frame_rate_cap",
+    /// The tooltip of the frame rate limit.
+    PrefsFrameRateCapTip => "tip.prefs.frame_rate_cap",
     /// The preferences page of the cloth simulation.
     PrefsSimulation => "prefs.simulation",
     /// The checkbox that carries a simulation run on after a 2D edit that changes a flat shape.
     PrefsResumeSimulation => "prefs.resume_simulation",
+    /// The tooltip of the check box that carries a run on after a 2D edit.
+    PrefsResumeSimulationTip => "tip.prefs.resume_simulation",
     /// The name of the list of cloth solvers.
     PrefsClothSolver => "prefs.cloth_solver",
     /// The entry of the cloth solver list that leaves the pick to the program.
@@ -482,6 +494,8 @@ define_texts! {
     RecoveryDiscard => "recovery.discard",
     /// The button that closes the recovery dialog and offers the documents again next time.
     RecoveryLater => "recovery.later",
+    /// The tooltip of the button that offers the documents again next time.
+    RecoveryLaterTip => "tip.recovery.later",
     /// The submenu of the files opened last.
     MenuOpenRecent => "menu.open_recent",
     /// One file of the recent-files submenu. Placeholders: `name`, `folder`.
@@ -1014,6 +1028,46 @@ impl Strings {
             .unwrap_or(&tool.tip)
     }
 
+    /// The tooltip of a command: the text of `tip.command.<id>`, else the command's own tip.
+    /// Empty for a command without one.
+    pub(crate) fn command_tip<'a>(&'a self, def: &'a CommandDef) -> &'a str {
+        self.lookup(&format!("tip.command.{}", def.id))
+            .unwrap_or(&def.tip)
+    }
+
+    /// The tooltip of a panel: the text of `tip.panel.<id>`, else the panel's own tip.
+    pub(crate) fn panel_tip<'a>(&'a self, def: &'a PanelDef) -> &'a str {
+        self.lookup(&format!("tip.panel.{}", def.id))
+            .unwrap_or(&def.tip)
+    }
+
+    /// The tooltip of a parameter of `owner`: the text of
+    /// `tip.param.<owner>.<owner id>.<param>`, else the parameter's own tip.
+    pub(crate) fn param_tip<'a>(&'a self, owner: SchemaOwner<'_>, param: &'a ParamDef) -> &'a str {
+        let key = format!("tip.param.{}.{}", owner.key_part(), param.name.as_str());
+        self.lookup(&key).unwrap_or(&param.tip)
+    }
+
+    /// The tooltip of one option of a choice parameter of `owner`: the text of
+    /// `tip.choice.<owner>.<owner id>.<param>.<option id>`, else the option's own tip.
+    pub(crate) fn choice_tip<'a>(
+        &'a self,
+        owner: SchemaOwner<'_>,
+        param: &ParamDef,
+        option: &'a ChoiceOption,
+    ) -> &'a str {
+        let (owner, param) = (owner.key_part(), param.name.as_str());
+        let key = format!("tip.choice.{owner}.{param}.{}", option.id);
+        self.lookup(&key).unwrap_or(&option.tip)
+    }
+
+    /// The tooltip of the tool prompt whose message has `key`: the text of
+    /// `tip.message.<key>`, else empty.
+    pub(crate) fn message_tip(&self, key: &QualifiedName) -> &str {
+        self.lookup(&format!("tip.message.{key}"))
+            .unwrap_or_default()
+    }
+
     /// The name of a panel: the text of `panel.<id>`, else the panel's own label.
     ///
     /// # Examples
@@ -1027,6 +1081,7 @@ impl Strings {
     /// let notes = PanelDef {
     ///     id: PanelId::parse("notes.list").unwrap(),
     ///     label: "Notes".into(),
+    ///     tip: String::new(),
     ///     default_dock: DockSide::Right,
     ///     build: Arc::new(|_session| PanelContent { items: Vec::new() }),
     /// };

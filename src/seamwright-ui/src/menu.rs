@@ -32,6 +32,8 @@ pub(crate) struct EntryLook<'a> {
     pub(crate) check: Option<(CheckKind, bool)>,
     /// Why the entry is off; shown as the hover text while the entry is disabled.
     pub(crate) reason: Option<&'a str>,
+    /// The tooltip of what the entry stands for, shown when `reason` is not; empty for none.
+    pub(crate) tip: &'a str,
     /// Whether a plain entry keeps the width of a mark free, so it lines up with the marked
     /// entries of its list. A marked entry ignores it.
     pub(crate) gutter: bool,
@@ -83,7 +85,7 @@ pub(crate) fn entry_response(ui: &mut egui::Ui, look: &EntryLook<'_>) -> egui::R
     };
     let response = match look.reason {
         Some(reason) if !look.enabled => response.on_disabled_hover_text(reason),
-        _ => response,
+        _ => labels::tipped(response, look.tip),
     };
     let response = response.accessible_name(look.text);
     if let Some(shortcut) = look.shortcut {
@@ -126,6 +128,8 @@ pub(crate) enum MenuEntry {
         check: Option<(CheckKind, bool)>,
         /// Why the entry is off, when it is off and the command says so.
         reason: Option<String>,
+        /// The tooltip of the command or tool; empty for none.
+        tip: String,
     },
     /// The name of a saved layout; a click makes the layout the current one.
     Layout {
@@ -321,6 +325,7 @@ impl MenuBar<'_> {
                 shortcut,
                 enabled,
                 reason,
+                tip,
                 ..
             }) = self.command(&def.id)
             else {
@@ -338,6 +343,7 @@ impl MenuBar<'_> {
                 enabled,
                 check,
                 reason,
+                tip,
             });
         }
         entries
@@ -413,6 +419,7 @@ impl MenuBar<'_> {
             enabled: true,
             check: Some((CheckKind::Choice, running)),
             reason: None,
+            tip: self.env.strings.tool_tip(tool).to_owned(),
             action,
         }
     }
@@ -436,6 +443,8 @@ impl MenuBar<'_> {
             enabled: session.is_enabled(id),
             check: session.check_state(id),
             reason,
+            tip: labels::command_tip(self.env.strings, session.registry(), self.env.toggles, def)
+                .to_owned(),
             action,
         })
     }
@@ -614,6 +623,7 @@ pub(crate) fn plain_entry(ui: &mut egui::Ui, text: &str, enabled: bool, gutter: 
         enabled,
         check: None,
         reason: None,
+        tip: "",
         gutter,
         icon: None,
     };
@@ -645,6 +655,7 @@ fn draw_column(
                 enabled,
                 check,
                 reason,
+                tip,
             } => {
                 let look = EntryLook {
                     text,
@@ -652,6 +663,7 @@ fn draw_column(
                     enabled: *enabled,
                     check: *check,
                     reason: reason.as_deref(),
+                    tip,
                     gutter,
                     icon: None,
                 };
@@ -678,6 +690,7 @@ fn draw_column(
                     enabled: true,
                     check: Some((CheckKind::Toggle, *active)),
                     reason: None,
+                    tip: "",
                     gutter,
                     icon: None,
                 };

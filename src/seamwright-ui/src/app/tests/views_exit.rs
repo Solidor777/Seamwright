@@ -95,7 +95,7 @@ fn a_scene_seen_from_every_camera_reopens_on_the_same_named_view() {
 
     choose(&mut shell, "Left");
     let left = active(&shell);
-    choose(&mut shell, "Save Current View");
+    choose(&mut shell, "Save View");
     assert_eq!(view_count(&shell), 1);
     choose(&mut shell, "Free Camera");
     assert_eq!(active(&shell).0, ViewCamera::Free);

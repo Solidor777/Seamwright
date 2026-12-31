@@ -34,6 +34,7 @@ pub(super) fn list(app: &ShellApp) -> Vec<CommandInfo> {
             Some(CommandInfo {
                 id: status.id.to_string(),
                 label: app.command_name(&status.id),
+                tip: app.command_tip(def),
                 params: def.params.clone(),
                 shortcut: status.shortcut.map(|chord| chord.label(platform)),
                 can_run: status.enabled,
@@ -136,6 +137,7 @@ pub(super) fn tools(app: &ShellApp) -> Vec<ToolInfo> {
     let tools = registry.tools().map(|def| ToolInfo {
         id: def.id.to_string(),
         label: labels::tool_name(app.strings(), registry, &def.id),
+        tip: app.strings().tool_tip(def).to_owned(),
         options: def.options.clone(),
         on: session.active_tool() == Some(&def.id),
     });
@@ -145,6 +147,7 @@ pub(super) fn tools(app: &ShellApp) -> Vec<ToolInfo> {
         .map(|def| ToolInfo {
             id: def.id.to_string(),
             label: app.command_name(&def.id),
+            tip: app.command_tip(def),
             options: ParamSchema::empty(),
             on: session.check_state(&def.id).is_some_and(|(_, on)| on),
         });

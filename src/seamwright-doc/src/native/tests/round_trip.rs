@@ -346,6 +346,7 @@ fn body_catalog() -> std::sync::Arc<Catalog> {
     let def = |name: &str, ty, default| ParamDef {
         name: p(name),
         label: name.to_owned(),
+        tip: String::new(),
         ty,
         default: Some(default),
     };

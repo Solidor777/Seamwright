@@ -158,7 +158,7 @@ fn surfaces() -> Vec<Surface> {
         (
             "Appearance page",
             |s| preferences_page(s, PREFERENCE_PAGES[0]),
-            |s| s.has("Follow System"),
+            |s| s.has("System"),
         ),
         (
             "Language page",

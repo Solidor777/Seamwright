@@ -11,7 +11,7 @@ use seamwright_cmd::{DocumentHandle, Session};
 use serde_json::{Map, Value as Json};
 
 use crate::status::file_title;
-use crate::{Strings, Text};
+use crate::{Strings, Text, labels};
 
 #[cfg(test)]
 mod tests;
@@ -185,7 +185,8 @@ pub(crate) enum DialogAnswer {
 }
 
 /// Draws a modal dialog over `ctx` with the heading `title`, a line of text for each of `lines`
-/// and the three `buttons`, and returns what the user decided.
+/// and the three `buttons`, the last with the tooltip `last_tip` when that is not empty, and
+/// returns what the user decided.
 ///
 /// `source` names the dialog's interface id. Enter chooses the first button only when no widget
 /// has the keyboard focus, so a focused button keeps the Enter. Escape chooses the last button.
@@ -196,6 +197,7 @@ pub(crate) fn show_dialog(
     title: &str,
     lines: &[String],
     buttons: [&str; 3],
+    last_tip: &str,
 ) -> DialogAnswer {
     let mut clicked = None;
     let modal = egui::Modal::new(egui::Id::unique(source)).show(ctx, |ui| {
@@ -205,7 +207,13 @@ pub(crate) fn show_dialog(
         }
         ui.horizontal(|ui| {
             for (index, text) in buttons.iter().enumerate() {
-                if ui.button(*text).clicked() {
+                let response = ui.button(*text);
+                let tip = if index == buttons.len() - 1 {
+                    last_tip
+                } else {
+                    ""
+                };
+                if labels::tipped(response, tip).clicked() {
                     clicked = Some(index);
                 }
             }
@@ -263,6 +271,7 @@ impl RecoveryDialog {
             strings.text(Text::RecoveryLater),
         ];
         let title = strings.text(Text::RecoveryTitle);
-        show_dialog(ctx, "recovery_dialog", title, &lines, buttons)
+        let tip = strings.text(Text::RecoveryLaterTip);
+        show_dialog(ctx, "recovery_dialog", title, &lines, buttons, tip)
     }
 }

@@ -258,6 +258,7 @@ impl TransformPanelView {
                     .map(|(_, id, text)| ChoiceOption {
                         id: (*id).to_owned(),
                         label: strings.text(*text).to_owned(),
+                        tip: String::new(),
                     })
                     .collect();
                 let def = required("anchor", label, ParamType::Choice { options });

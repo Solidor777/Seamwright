@@ -71,9 +71,14 @@ fn schema_keys(owner: &str, id: &str, params: &ParamSchema) -> Vec<String> {
     for def in params.defs() {
         let name = def.name.as_str();
         keys.push(format!("param.{owner}.{id}.{name}"));
+        if !def.tip.is_empty() {
+            keys.push(format!("tip.param.{owner}.{id}.{name}"));
+        }
         if let ParamType::Choice { options } = &def.ty {
             let option_key = |o: &ChoiceOption| format!("choice.{owner}.{id}.{name}.{}", o.id);
             keys.extend(options.iter().map(option_key));
+            let tipped = options.iter().filter(|o| !o.tip.is_empty());
+            keys.extend(tipped.map(|o| format!("tip.{}", option_key(o))));
         }
     }
     keys
@@ -86,6 +91,9 @@ fn registry_keys(registry: &Registry) -> Vec<String> {
     let is_toggle = |id: &CommandId| id.to_string().starts_with(CMD_TOGGLE_PANEL_PREFIX);
     for command in registry.commands().filter(|c| !is_toggle(&c.id)) {
         keys.push(format!("command.{}", command.id));
+        if !command.tip.is_empty() {
+            keys.push(format!("tip.command.{}", command.id));
+        }
         keys.extend(schema_keys(
             "command",
             &command.id.to_string(),
@@ -101,6 +109,8 @@ fn registry_keys(registry: &Registry) -> Vec<String> {
         keys.extend(schema_keys("tool", &tool.id.to_string(), &tool.values));
     }
     keys.extend(registry.panels().map(|p| format!("panel.{}", p.id)));
+    let tipped = registry.panels().filter(|p| !p.tip.is_empty());
+    keys.extend(tipped.map(|p| format!("tip.panel.{}", p.id)));
     for kind in registry.catalog().kinds() {
         keys.push(format!("kind.{}", kind.id));
         keys.extend(schema_keys("kind", &kind.id.to_string(), &kind.params));
@@ -119,6 +129,15 @@ fn registry_keys(registry: &Registry) -> Vec<String> {
         }
     }
     keys
+}
+
+/// The keys a table may hold for the tooltips of prompts. A prompt's tooltip lives in the
+/// table alone, so a table need not hold one for each message.
+fn message_tip_keys(registry: &Registry) -> Vec<String> {
+    let messages = registry.messages();
+    messages
+        .map(|message| format!("tip.message.{}", message.key))
+        .collect()
 }
 
 /// The keys of the built-in cloth solvers' names.
@@ -141,6 +160,7 @@ impl Mod for LoneMod {
         let size = ParamDef {
             name: ParamName::new("size").unwrap(),
             label: "Size".into(),
+            tip: String::new(),
             ty: ParamType::Number {
                 unit: Unit::Millimetre,
                 min: 0.0,
@@ -151,10 +171,12 @@ impl Mod for LoneMod {
         let dark = ChoiceOption {
             id: "dark".into(),
             label: "Dark".into(),
+            tip: String::new(),
         };
         let shade = ParamDef {
             name: ParamName::new("shade").unwrap(),
             label: "Shade".into(),
+            tip: String::new(),
             ty: ParamType::Choice {
                 options: vec![dark],
             },
@@ -332,22 +354,50 @@ fn every_builtin_registry_name_has_a_key_in_every_table() {
     }
 }
 
-/// The English table holds no line that neither a fixed string nor the built-in registry uses.
-#[test]
-fn the_english_table_has_no_unused_keys() {
-    let used: BTreeSet<String> = Text::ALL
+/// Every key a fixed string or the built-in registry uses.
+fn used_keys() -> BTreeSet<String> {
+    let registry = program_registry();
+    Text::ALL
         .iter()
         .map(|t| t.key().to_string())
-        .chain(registry_keys(&program_registry()))
+        .chain(registry_keys(&registry))
+        .chain(message_tip_keys(&registry))
         .chain(bar_keys())
         .chain(button_keys())
         .chain(solver_keys())
-        .collect();
-    let en = builtin_tables()
+        .collect()
+}
+
+/// The English table.
+fn english_table() -> StringTable {
+    builtin_tables()
         .unwrap()
         .into_iter()
         .find(|t| t.language() == "en")
-        .unwrap();
+        .unwrap()
+}
+
+/// Each tooltip key of the English table is that of an item that exists, and the table holds
+/// tooltips for commands, parameters, choices and prompts.
+#[test]
+fn every_tip_key_belongs_to_an_item_that_exists() {
+    let used = used_keys();
+    let en = english_table();
+    for sort in ["command", "param", "choice", "message"] {
+        let prefix = format!("tip.{sort}.");
+        let keys: Vec<&str> = en.keys().filter(|k| k.starts_with(&prefix)).collect();
+        assert!(!keys.is_empty(), "no {prefix} line");
+        for key in keys {
+            assert!(used.contains(key), "{key}");
+        }
+    }
+}
+
+/// The English table holds no line that neither a fixed string nor the built-in registry uses.
+#[test]
+fn the_english_table_has_no_unused_keys() {
+    let used = used_keys();
+    let en = english_table();
     let unused: Vec<&str> = en.keys().filter(|k| !used.contains(*k)).collect();
     assert!(unused.is_empty(), "{unused:?}");
 }

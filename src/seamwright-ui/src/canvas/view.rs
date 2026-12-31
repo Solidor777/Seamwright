@@ -51,7 +51,7 @@ use crate::object_list::{ListRow, list_rows, name_in};
 use crate::prof::UI;
 use crate::units::display_number;
 use crate::view_mod::CMD_FOCUS;
-use crate::{PanelContext, PanelView, Text};
+use crate::{PanelContext, PanelView, Text, labels};
 
 /// The fraction of the canvas left empty around the pieces when the view fits them.
 const FIT_MARGIN: f64 = 0.05;
@@ -1229,7 +1229,8 @@ impl CanvasView {
                     }
                 }
             });
-        combo.response.accessible_name(shown);
+        let response = combo.response.accessible_name(shown);
+        labels::tipped(response, cx.strings().text(Text::CanvasZoomTip));
     }
 }
 

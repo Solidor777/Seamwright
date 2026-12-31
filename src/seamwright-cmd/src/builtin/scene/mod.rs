@@ -207,6 +207,7 @@ fn list_of(name: &str, label: &str, item: ParamType) -> ParamDef {
     ParamDef {
         name: pn(name),
         label: label.to_owned(),
+        tip: String::new(),
         ty: ParamType::List {
             item: Box::new(item),
             min_len: 0,
@@ -222,6 +223,7 @@ fn transform_params() -> ParamSchema {
     let objects = ParamDef {
         name: pn("objects"),
         label: "Objects".to_owned(),
+        tip: String::new(),
         ty: ParamType::RefList {
             kinds: kinds
                 .all()
@@ -309,6 +311,7 @@ impl Mod for SceneMod {
         registrar.panel(PanelDef {
             id: PanelId::parse(PANEL_OBJECTS).expect("the panel id is a qualified name"),
             label: "Objects".to_owned(),
+            tip: String::new(),
             default_dock: DockSide::Left,
             build: Arc::new(|_session| PanelContent { items: Vec::new() }),
         })

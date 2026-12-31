@@ -62,10 +62,10 @@ fn exit_scene() -> (Shell, ObjectId) {
     shell.show_panel("view3d.main");
     click_menu(&mut shell, "scene.add_cube");
     let piece = shell_rect(&mut shell, dvec2(0.0, 0.0), dvec2(SIDE_MM, SIDE_MM));
-    shell.enter_value("3D rotation X", "-90");
-    shell.enter_value("3D position X", &(-SIDE_MM / 2.0).to_string());
-    shell.enter_value("3D position Y", &CENTRE_HEIGHT_MM.to_string());
-    shell.enter_value("3D position Z", &(SIDE_MM / 2.0).to_string());
+    shell.enter_value("Rotation X", "-90");
+    shell.enter_value("Position X", &(-SIDE_MM / 2.0).to_string());
+    shell.enter_value("Position Y", &CENTRE_HEIGHT_MM.to_string());
+    shell.enter_value("Position Z", &(SIDE_MM / 2.0).to_string());
     shell.step();
     (shell, piece)
 }

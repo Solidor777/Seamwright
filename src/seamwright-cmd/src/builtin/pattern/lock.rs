@@ -65,6 +65,7 @@ pub(super) fn register(registrar: &mut Registrar<'_>) -> Result<(), RegistryErro
     let schema = ParamSchema::new(vec![ParamDef {
         name: pn(OBJECTS),
         label: "Objects".to_owned(),
+        tip: String::new(),
         ty,
         default: None,
     }])

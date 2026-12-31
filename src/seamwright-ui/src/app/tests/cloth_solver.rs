@@ -27,10 +27,10 @@ const PROCESSOR_TEXT: &str = "Cloth solver: Processor";
 const CARD_TEXT: &str = "Cloth solver: Graphics card";
 
 /// The status text on a machine with no usable graphics card.
-const NO_CARD_TEXT: &str = "No graphics card was found. The simulation goes on with: Processor.";
+const NO_CARD_TEXT: &str = "No graphics card was found. Now on: Processor.";
 
 /// The status text of the fallback of [`Failing`].
-const FALLBACK_TEXT: &str = "The graphics card failed. The simulation goes on with: Processor.";
+const FALLBACK_TEXT: &str = "The graphics card failed. Now on: Processor.";
 
 /// The driver's text in the fallback of [`Failing`].
 const DRIVER_TEXT: &str = "synthetic driver text";

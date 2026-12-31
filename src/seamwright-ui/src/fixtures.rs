@@ -117,6 +117,7 @@ fn def(name: &str, ty: ParamType, default: Value) -> ParamDef {
     ParamDef {
         name: pn(name),
         label: first.into_iter().chain(letters).collect(),
+        tip: String::new(),
         ty,
         default: Some(default),
     }
@@ -174,6 +175,7 @@ fn note_params() -> ParamSchema {
     let option = |id: &str, label: &str| ChoiceOption {
         id: id.into(),
         label: label.into(),
+        tip: String::new(),
     };
     let style = ParamType::Choice {
         options: vec![option("plain", "Plain"), option("bold", "Bold")],
@@ -343,6 +345,7 @@ impl Mod for PadMod {
         let path = ParamDef {
             name: pn("path"),
             label: "File".into(),
+            tip: String::new(),
             ty: ParamType::FilePath {
                 save: false,
                 extensions: vec!["txt".into()],
@@ -352,6 +355,7 @@ impl Mod for PadMod {
         let label = ParamDef {
             name: pn("label"),
             label: "Label".into(),
+            tip: String::new(),
             ty: ParamType::Text {
                 multiline: false,
                 max_chars: 32,
@@ -387,10 +391,12 @@ impl Mod for PadMod {
                         ChoiceOption {
                             id: "plain".into(),
                             label: "Plain".into(),
+                            tip: String::new(),
                         },
                         ChoiceOption {
                             id: "bold".into(),
                             label: "Bold".into(),
+                            tip: String::new(),
                         },
                     ],
                 },
@@ -474,6 +480,7 @@ impl Mod for PadMod {
         registrar.panel(PanelDef {
             id: PanelId::parse("pad.notes").unwrap(),
             label: "Notes".into(),
+            tip: String::new(),
             default_dock: DockSide::Left,
             build: Arc::new(notes_panel),
         })
@@ -519,6 +526,7 @@ impl Mod for LimitedMod {
         registrar.panel(PanelDef {
             id: view,
             label: "Limited View".into(),
+            tip: String::new(),
             default_dock: DockSide::Left,
             build: Arc::new(|_session| PanelContent { items: Vec::new() }),
         })

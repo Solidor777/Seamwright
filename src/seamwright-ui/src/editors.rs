@@ -20,7 +20,7 @@ use seamwright_doc::{
 use crate::arithmetic::{evaluate, evaluate_whole};
 use crate::shortcuts::claim_escape;
 use crate::units::display_number;
-use crate::{DisplayUnits, SchemaOwner, Strings, Text};
+use crate::{DisplayUnits, SchemaOwner, Strings, Text, labels};
 
 #[cfg(test)]
 mod tests;
@@ -239,6 +239,7 @@ pub struct ParamChange {
 ///     let def = ParamDef {
 ///         name: ParamName::new("pinned").unwrap(),
 ///         label: "Pinned".into(),
+///         tip: String::new(),
 ///         ty: ParamType::Bool,
 ///         default: Some(Value::Bool(false)),
 ///     };
@@ -350,7 +351,9 @@ pub(crate) fn show_field_with(
             (None, read_only(ui, &name, &def.ty, value, env))
         }
     });
-    inner.inner
+    let (change, response) = inner.inner;
+    let tip = env.strings.param_tip(env.owner, def);
+    (change, labels::tipped(response, tip))
 }
 
 /// The text of one list item as the list field shows it: a number in its display unit without
@@ -1138,7 +1141,9 @@ fn choice_editor(
             for option in options {
                 let label = env.strings.choice_label(env.owner, def, option);
                 let selected = Some(option.id.as_str()) == current;
-                if ui.selectable_label(selected, label).clicked() && !selected {
+                let tip = env.strings.choice_tip(env.owner, def, option);
+                let response = labels::tipped(ui.selectable_label(selected, label), tip);
+                if response.clicked() && !selected {
                     chosen = Some(option.id.clone());
                 }
             }

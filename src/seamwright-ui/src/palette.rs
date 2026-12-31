@@ -112,6 +112,8 @@ pub(crate) struct PaletteEntry {
     pub(crate) detail: Option<String>,
     /// Whether choosing the entry runs it.
     pub(crate) enabled: bool,
+    /// The tooltip of the command or tool; empty for none.
+    pub(crate) tip: String,
     /// What choosing the entry does.
     pub(crate) action: PaletteAction,
 }
@@ -133,6 +135,7 @@ pub(crate) fn entries(
             label: labels::command_text(env.strings, registry, env.toggles, def),
             detail: shortcut(&action),
             enabled: env.session.is_enabled(&def.id),
+            tip: labels::command_tip(env.strings, registry, env.toggles, def).to_owned(),
             action: PaletteAction::Command(def.id.clone()),
         }
     });
@@ -140,6 +143,7 @@ pub(crate) fn entries(
         label: env.strings.tool_label(tool),
         detail: shortcut(&Action::Tool(tool.id.clone())),
         enabled: true,
+        tip: env.strings.tool_tip(tool).to_owned(),
         action: PaletteAction::Tool(tool.id.clone()),
     });
     let layouts = layouts.iter().map(|name| PaletteEntry {
@@ -148,6 +152,7 @@ pub(crate) fn entries(
             .format(Text::PaletteLayout, &[("name", name.as_str())]),
         detail: None,
         enabled: true,
+        tip: String::new(),
         action: PaletteAction::Layout(name.clone()),
     });
     let recent = recent.iter().map(|path| {
@@ -158,6 +163,7 @@ pub(crate) fn entries(
                 .format(Text::PaletteRecent, &[("name", name.as_ref())]),
             detail: Some(path.display().to_string()),
             enabled: true,
+            tip: String::new(),
             action: PaletteAction::Recent(path.clone()),
         }
     });
@@ -300,6 +306,7 @@ impl Palette {
                                 button = button.shortcut_text(detail);
                             }
                             let response = ui.add(button).accessible_name(&entry.label);
+                            let response = labels::tipped(response, &entry.tip);
                             if selected && moved {
                                 response.scroll_to_me(None);
                             }

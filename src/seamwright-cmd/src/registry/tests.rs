@@ -182,6 +182,7 @@ impl Mod for CentreMod {
         registrar.panel(PanelDef {
             id: PanelId::parse("centre.view").unwrap(),
             label: "View".into(),
+            tip: String::new(),
             default_dock: DockSide::Center,
             build: Arc::new(|_session| PanelContent { items: vec![] }),
         })
@@ -396,6 +397,7 @@ fn one_param() -> ParamSchema {
     ParamSchema::new(vec![ParamDef {
         name: ParamName::new("flag").unwrap(),
         label: "Flag".into(),
+        tip: String::new(),
         ty: ParamType::Bool,
         default: None,
     }])

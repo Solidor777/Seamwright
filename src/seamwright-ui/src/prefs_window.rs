@@ -457,6 +457,10 @@ fn appearance(
     for (choice, text) in choices {
         let mut current = theme;
         let radio = ui.radio_value(&mut current, choice, strings.text(text));
+        let radio = match choice {
+            ThemeChoice::System => labels::tipped(radio, strings.text(Text::PrefsThemeSystemTip)),
+            ThemeChoice::Light | ThemeChoice::Dark => radio,
+        };
         if radio.changed() {
             answer.changes.push(PrefsChange::Theme(current));
         }
@@ -464,14 +468,15 @@ fn appearance(
     ui.separator();
     ui.horizontal(|ui| {
         let name = strings.text(Text::PrefsFrameRateCap);
-        ui.label(name);
+        let tip = strings.text(Text::PrefsFrameRateCapTip);
+        labels::tipped(ui.label(name), tip);
         let mut cap = cap_drag.unwrap_or(preferences.frame_rate_cap);
         // A cap typed digit by digit, or dragged, passes through values the user does not mean,
         // so the field gives its value only when the edit or the drag ends.
         let field = egui::DragValue::new(&mut cap)
             .range(FRAME_RATE_CAP_RANGE)
             .update_while_editing(false);
-        let response = ui.add(field);
+        let response = labels::tipped(ui.add(field), tip);
         let dragged = response.dragged();
         response.accessible_name(name);
         if dragged {
@@ -612,7 +617,8 @@ fn simulation(
 ) {
     let resume_simulation = preferences.resume_simulation;
     let mut resume = resume_simulation;
-    ui.checkbox(&mut resume, strings.text(Text::PrefsResumeSimulation));
+    let carry_on = ui.checkbox(&mut resume, strings.text(Text::PrefsResumeSimulation));
+    labels::tipped(carry_on, strings.text(Text::PrefsResumeSimulationTip));
     if resume != resume_simulation {
         answer.changes.push(PrefsChange::ResumeSimulation(resume));
     }

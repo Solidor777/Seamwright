@@ -341,6 +341,17 @@ type SimpleCommand = (
     CanvasRequest,
 );
 
+/// The tooltip of the command `id`; empty for a command whose name says all it does.
+fn tip_of(id: &str) -> &'static str {
+    match id {
+        CMD_TOGGLE_REFERENCE_OUTLINE => "Show the piece's original outline while you edit it.",
+        CMD_TOGGLE_AUTOPAN => "Pan the view when a drag reaches its edge.",
+        CMD_TOGGLE_GRID_AUTO => "Grid spacing follows the zoom.",
+        CMD_WALK_REVERSE => "Walk the other way round.",
+        _ => "",
+    }
+}
+
 /// The field of the settings that the toggle command `id` switches, or `None` for any other
 /// command.
 fn toggle_setting(id: &str) -> Option<fn(&CanvasSettings) -> bool> {
@@ -447,7 +458,7 @@ const SIMPLE_COMMANDS: [SimpleCommand; 38] = [
     ),
     (
         CMD_WALK_REVERSE,
-        "Reverse Walk Direction",
+        "Reverse Walk",
         None,
         CanvasRequest::ToggleWalkReverse,
     ),
@@ -477,7 +488,7 @@ const SIMPLE_COMMANDS: [SimpleCommand; 38] = [
     ),
     (
         CMD_TOGGLE_GRID_AUTO,
-        "Grid Follows Zoom",
+        "Adaptive Grid",
         None,
         CanvasRequest::ToggleGridAuto,
     ),
@@ -507,7 +518,7 @@ const SIMPLE_COMMANDS: [SimpleCommand; 38] = [
     ),
     (
         CMD_TOGGLE_REFERENCE_OUTLINE,
-        "Show Original Outline While Editing",
+        "Original Outline",
         None,
         CanvasRequest::ToggleReferenceOutline,
     ),
@@ -525,7 +536,7 @@ const SIMPLE_COMMANDS: [SimpleCommand; 38] = [
     ),
     (
         CMD_TOGGLE_AUTOPAN,
-        "Pan at Edges While Dragging",
+        "Edge Panning",
         None,
         CanvasRequest::ToggleAutopan,
     ),
@@ -655,6 +666,7 @@ fn required(name: &str, label: &str, ty: ParamType) -> ParamDef {
     ParamDef {
         name: param_name(name),
         label: label.to_owned(),
+        tip: String::new(),
         ty,
         default: None,
     }
@@ -679,6 +691,7 @@ fn style_option(id: &str) -> ChoiceOption {
     ChoiceOption {
         id: id.to_owned(),
         label,
+        tip: String::new(),
     }
 }
 
@@ -735,10 +748,11 @@ impl CanvasMod {
         })
     }
 
-    /// `def`, the command `id`, with its check when the command has state: a toggle reads its
+    /// `def`, the command `id`, with its tooltip when it has one and its check when the command has state: a toggle reads its
     /// setting or walk choice, and a mode command is on while no tool runs and the canvas is in
     /// its mode.
     fn with_check(&self, def: CommandDef, id: &str) -> CommandDef {
+        let def = def.with_tip(tip_of(id));
         let shared = self.shared.clone();
         if let Some(setting) = toggle_setting(id) {
             return def.with_checked(CheckKind::Toggle, move |_session| {
@@ -1004,6 +1018,7 @@ impl Mod for CanvasMod {
         registrar.panel(PanelDef {
             id,
             label: "Pattern".to_owned(),
+            tip: String::new(),
             default_dock: DockSide::Center,
             build: Arc::new(|_session| PanelContent { items: Vec::new() }),
         })?;
@@ -1012,6 +1027,7 @@ impl Mod for CanvasMod {
         registrar.panel(PanelDef {
             id: transform,
             label: "Transform".to_owned(),
+            tip: String::new(),
             default_dock: DockSide::Right,
             build: Arc::new(|_session| PanelContent { items: Vec::new() }),
         })

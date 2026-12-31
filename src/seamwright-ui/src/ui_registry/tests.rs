@@ -35,6 +35,7 @@ impl Mod for ViewMod {
         registrar.panel(PanelDef {
             id: list(),
             label: "List".into(),
+            tip: String::new(),
             default_dock: DockSide::Left,
             build: Arc::new(|_session| PanelContent { items: Vec::new() }),
         })?;
@@ -550,6 +551,7 @@ fn number_command(id: &str, count: usize, start: bool) -> CommandDef {
         .map(|n| ParamDef {
             name: ParamName::new(&format!("size{n}")).unwrap(),
             label: "Size".into(),
+            tip: String::new(),
             ty: ParamType::Number {
                 unit: seamwright_doc::Unit::Millimetre,
                 min: 0.0,
