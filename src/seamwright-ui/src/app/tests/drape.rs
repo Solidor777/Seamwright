@@ -510,19 +510,18 @@ fn typing_a_particle_distance_re_meshes_the_piece() {
     assert_eq!(undo_len(&shell), steps + 1);
 }
 
-/// A particle distance typed while Simulate is on turns it off and leaves the piece flat at its
-/// placement.
+/// A particle distance typed while Simulate is on turns it off and lays the new mesh on the
+/// drape.
 #[test]
 fn timed_typing_a_particle_distance_while_simulating_turns_simulate_off() {
     let (mut shell, _dialogs, _piece) = big_scene();
     click_simulate(&mut shell);
     wait_for_steps(&mut shell, 24);
+    let before = drawn(&shell).len();
     shell.enter_value("Particle distance", "30");
     assert!(!simulate_on(&shell));
     assert!(!running(&shell));
-    assert!(
-        drawn(&shell)
-            .iter()
-            .all(|p| (p.y - BIG_HEIGHT_MM).abs() < 1e-6)
-    );
+    let cloths = stored_cloths(&shell);
+    assert_eq!(cloths.len(), 1);
+    assert_ne!(cloths[0].vertices.len(), before);
 }

@@ -20,6 +20,7 @@ mod primitives;
 mod profile;
 mod remote;
 mod sewing_exit;
+mod skirt_exit;
 mod startup;
 mod suggest;
 mod tips;

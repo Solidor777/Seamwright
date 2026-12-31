@@ -66,7 +66,7 @@ fn find(shell: &mut Shell, place: FindPlace) -> egui::Pos2 {
 }
 
 /// Clicks the pattern point `at`, in millimetres, where Find point puts it.
-fn click_pattern(shell: &mut Shell, at: DVec2) {
+pub(super) fn click_pattern(shell: &mut Shell, at: DVec2) {
     let at = find(shell, FindPlace::Pattern(at.to_array()));
     shell.click_view3d(at, false);
 }
