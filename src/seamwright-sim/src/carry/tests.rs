@@ -2,11 +2,11 @@
 //! Tests of the drape carried over to an edited pattern, through the pattern commands.
 
 use glam::DVec2;
-use seamwright_cmd::Session;
 use seamwright_cmd::builtin::{CMD_OPEN, CMD_SAVE_AS};
+use seamwright_cmd::{CommandId, Session};
 use seamwright_doc::cloth::{ClothKinds, ClothView, cloth_fits};
 use seamwright_doc::pattern::{PatternGeometry, PieceGeom};
-use seamwright_doc::{KindId, ObjectId, Value};
+use seamwright_doc::{GestureId, KindId, ObjectId, ParamName, ParamValues, Value};
 
 use super::{move_mesh, wear};
 use crate::fixtures::{
@@ -14,6 +14,12 @@ use crate::fixtures::{
     move_points, run, scratch, select, set_particle_distance, snapshot, undo, vertex_at,
 };
 use crate::mesh::PieceMesh;
+
+/// The largest distance of a 2D vertex from its start, millimetres, that a long drag out and back
+/// may leave: twice the 0.019 mm that sixty steps each way leave. Each step solves on the mesh the
+/// step before it moved, so the way back differs slightly from the way out; the distance halves
+/// when the steps are half as long.
+const RETURN_LIMIT_MM: f64 = 0.038;
 
 /// Whether every boundary vertex of `cloth` lies on its piece's contours as the pattern is now, and
 /// every contour point has a vertex.
@@ -136,6 +142,35 @@ fn a_side_moved_out_stretches_the_mesh_evenly() {
             "{old} to {new}"
         );
     }
+}
+
+#[test]
+fn a_long_drag_out_and_back_returns_the_mesh() {
+    // Pass: after 60 steps out and 60 back in one gesture, no vertex is further than the limit
+    // from its start and the positions are untouched.
+    let (mut session, piece, cloth, _pin) = draped_piece();
+    let old = cloth_view(&session, cloth);
+    let corner = vertex_at(&session, piece, DVec2::ZERO);
+    select(&mut session, &[corner]);
+    let gesture = GestureId::fresh();
+    let id = CommandId::parse("pattern.move").unwrap();
+    for delta in [DVec2::new(-0.5, -0.4), DVec2::new(0.5, 0.4)] {
+        let params: ParamValues = [(ParamName::new("delta").unwrap(), Value::Point(delta))]
+            .into_iter()
+            .collect();
+        for _ in 0..60 {
+            session.run(&id, &params, Some(gesture)).unwrap();
+        }
+    }
+    let new = cloth_view(&session, cloth);
+    assert_eq!(new.positions, old.positions);
+    let drift_mm = new
+        .vertices
+        .iter()
+        .zip(&old.vertices)
+        .map(|(new, old)| new.distance(*old))
+        .fold(0.0, f64::max);
+    assert!(drift_mm < RETURN_LIMIT_MM, "{drift_mm} mm");
 }
 
 #[test]
