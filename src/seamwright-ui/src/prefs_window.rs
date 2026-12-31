@@ -390,7 +390,7 @@ impl PrefsWindow {
         });
     }
 
-    /// The row of `action`, named `label`: its name, a button for each chord that removes the
+    /// The row of `action`, named `label`: its name, with the command's or tool's tip, a button for each chord that removes the
     /// chord, and a button that starts the capture of a new chord.
     fn shortcut_row(
         &mut self,
@@ -401,7 +401,14 @@ impl PrefsWindow {
         answer: &mut PrefsAnswer,
     ) {
         let strings = env.strings;
-        ui.label(label);
+        let registry = env.session.registry();
+        let tip = match action {
+            Action::Command(command) => registry.command(command).map_or("", |def| {
+                labels::command_tip(strings, registry, env.toggles, def)
+            }),
+            Action::Tool(tool) => registry.tool(tool).map_or("", |def| strings.tool_tip(def)),
+        };
+        labels::tipped(ui.label(label), tip);
         let limit = env.session.keymap().limit_of(action);
         let panel = limit.map(|id| match env.session.registry().panel(id) {
             Some(def) => strings.panel_label(def),
@@ -789,10 +796,11 @@ fn navigation(ui: &mut egui::Ui, env: PanelEnv<'_>, answer: &mut PrefsAnswer) {
             map.wheel = wheel;
         }
     });
-    ui.checkbox(
+    let orbit = ui.checkbox(
         &mut map.orbit_side_switches_free,
         strings.text(Text::PrefsOrbitSideSwitchesFree),
     );
+    labels::tipped(orbit, strings.text(Text::PrefsOrbitSideSwitchesFreeTip));
     for (first, second) in map.conflicts() {
         let args = [
             ("first", nav_action_text(strings, first)),

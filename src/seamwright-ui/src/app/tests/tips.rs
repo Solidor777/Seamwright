@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use seamwright_cmd::{
     Action, CommandDef, CommandId, DockSide, MessageDef, Mod, PanelContent, PanelDef, PanelId,
-    PickKind, PointerInput, Preview, Prompt, Registrar, RegistryError, Tool, ToolDef, ToolError,
-    ToolId, ToolInput, ToolStep, ToolView,
+    PanelItem, PickKind, PointerInput, Preview, Prompt, Registrar, RegistryError, Tool, ToolDef,
+    ToolError, ToolId, ToolInput, ToolStep, ToolView,
 };
 use seamwright_doc::{
     ChoiceOption, KindId, KindSchema, Message, ParamDef, ParamName, ParamSchema, ParamType,
@@ -120,10 +120,15 @@ impl Mod for TipMod {
             CommandDef::new(command("tips.ping"), "Ping", |_, _| Ok(())).with_tip(COMMAND_TIP),
         )?;
         let reason = QualifiedName::parse("tips.never_reason").unwrap();
+        for (id, label) in [("tips.never", "Never"), ("tips.shut", "Shut")] {
+            registrar.command(
+                CommandDef::new(command(id), label, |_, _| Ok(()))
+                    .with_tip(COMMAND_TIP)
+                    .with_enabled_because(|_| false, reason.clone()),
+            )?;
+        }
         registrar.command(
-            CommandDef::new(command("tips.never"), "Never", |_, _| Ok(()))
-                .with_tip(COMMAND_TIP)
-                .with_enabled_because(|_| false, reason),
+            CommandDef::new(command("tips.knock"), "Knock", |_, _| Ok(())).with_tip(COMMAND_TIP),
         )?;
         registrar.tool(ToolDef {
             id: ToolId::parse("tips.poke").unwrap(),
@@ -145,7 +150,13 @@ impl Mod for TipMod {
             label: "Log".into(),
             tip: PANEL_TIP.into(),
             default_dock: DockSide::Left,
-            build: Arc::new(|_| PanelContent { items: Vec::new() }),
+            build: Arc::new(|_| PanelContent {
+                items: ["tips.knock", "tips.shut"]
+                    .map(|id| PanelItem::CommandButton {
+                        command: command(id),
+                    })
+                    .into(),
+            }),
         })
     }
 }
@@ -194,10 +205,20 @@ fn text_centre(shell: &Shell, text: &str) -> egui::Pos2 {
 /// rest the pointer at.
 type Place = fn(&mut Shell) -> egui::Pos2;
 
+/// Opens the Keyboard page of the preferences, filtered to the rows that hold `label`, and
+/// answers the centre of the row's name.
+fn keyboard_row(shell: &mut Shell, label: &str) -> egui::Pos2 {
+    shell.click("Edit");
+    shell.click("Preferences…");
+    shell.click("Keyboard");
+    shell.type_into("Filter", label);
+    text_centre(shell, label)
+}
+
 /// Each place that shows an item's tooltip shows the one the item was registered with.
 #[test]
 fn a_mods_tips_show_wherever_its_items_do() {
-    let places: [(&str, Place, String); 10] = [
+    let places: [(&str, Place, String); 13] = [
         (
             "menu entry",
             |shell| {
@@ -279,6 +300,24 @@ fn a_mods_tips_show_wherever_its_items_do() {
             },
             PARAM_TIP.into(),
         ),
+        (
+            "panel command button",
+            |shell| {
+                shell.show_panel("tips.log");
+                shell.rect_of("Knock").center()
+            },
+            COMMAND_TIP.into(),
+        ),
+        (
+            "keyboard page command row",
+            |shell| keyboard_row(shell, "Ping"),
+            COMMAND_TIP.into(),
+        ),
+        (
+            "keyboard page tool row",
+            |shell| keyboard_row(shell, "Poke"),
+            TOOL_TIP.into(),
+        ),
     ];
     for (place, reach, expected) in places {
         let mut shell = tip_shell();
@@ -294,15 +333,60 @@ fn a_mods_tips_show_wherever_its_items_do() {
     }
 }
 
-/// A disabled button's tooltip is its name and, on a new line, why it is off.
+/// Each disabled control says why it is off: a button on a new line under its name, an entry or a
+/// palette row in place of its tip.
 #[test]
-fn a_disabled_button_says_why_it_is_off() {
-    let mut shell = tip_shell();
-    assert!(!shell.is_enabled("Never"));
-    let at = shell.rect_of("Never").center();
-    shell.hover(at);
-    for _ in 0..8 {
-        shell.step();
+fn a_disabled_control_says_why_it_is_off() {
+    let places: [(&str, Place, &str); 5] = [
+        (
+            "toolbar button",
+            |shell| shell.rect_of("Never").center(),
+            "Never\nNot available here",
+        ),
+        (
+            "panel command button",
+            |shell| {
+                shell.show_panel("tips.log");
+                shell.rect_of("Shut").center()
+            },
+            "Not available here",
+        ),
+        (
+            "palette row",
+            |shell| {
+                shell.press("Mod+Shift+P");
+                shell.type_text("Never");
+                text_centre(shell, "Never")
+            },
+            "Not available here",
+        ),
+        (
+            "entry of a top bar list",
+            |shell| {
+                shell.show_panel("view3d.main");
+                shell.click("Camera");
+                shell.rect_of("Update View").center()
+            },
+            "Apply a named view first.",
+        ),
+        (
+            "top bar list",
+            |shell| {
+                shell.show_panel("view3d.main");
+                shell.run_command("view3d.camera_front");
+                shell.rect_of("Projection").center()
+            },
+            "Projection\nProjection: Free camera only.",
+        ),
+    ];
+    for (place, reach, expected) in places {
+        let mut shell = tip_shell();
+        shell.press("Mod+N");
+        let at = reach(&mut shell);
+        shell.hover(at);
+        for _ in 0..8 {
+            shell.step();
+        }
+        assert_eq!(shell.texts_drawn(expected), 1, "{place}");
     }
-    assert_eq!(shell.texts_drawn("Never\nNot available here"), 1);
 }

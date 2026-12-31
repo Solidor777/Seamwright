@@ -133,7 +133,7 @@ fn orbit_in_a_side_camera_with_the_preference_off_and_on() {
     shell.click("Edit");
     shell.click("Preferences…");
     shell.click("Navigation");
-    shell.click("Orbiting a side view switches to the Free camera");
+    shell.click("Orbit leaves side views");
     shell.press("Escape");
     assert!(!shell.app().preferences_open());
 

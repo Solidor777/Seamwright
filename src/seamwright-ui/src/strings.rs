@@ -411,6 +411,8 @@ define_texts! {
     PrefsNavConflict => "prefs.nav_conflict",
     /// The checkbox that makes an orbit in a side camera hand over to the Free camera.
     PrefsOrbitSideSwitchesFree => "prefs.orbit_side_switches_free",
+    /// The tooltip of the check box for leaving a side view by orbiting.
+    PrefsOrbitSideSwitchesFreeTip => "tip.prefs.orbit_side_switches_free",
     /// The field of the most frames the window draws in a second.
     PrefsFrameRateCap => "prefs.frame_rate_cap",
     /// The tooltip of the frame rate limit.

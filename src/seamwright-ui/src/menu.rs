@@ -433,10 +433,7 @@ impl MenuBar<'_> {
         }
         let action = Action::Command(id.clone());
         let session = self.env.session;
-        let reason = session.disabled_reason(id).map(|message| {
-            let registry = session.registry();
-            self.env.strings.message(registry, &message, self.env.units)
-        });
+        let reason = labels::disabled_reason(self.env.strings, session, self.env.units, id);
         Some(MenuEntry::Item {
             text: self.command_text(def),
             shortcut: self.shortcut(&action),

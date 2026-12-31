@@ -112,7 +112,8 @@ pub(crate) struct PaletteEntry {
     pub(crate) detail: Option<String>,
     /// Whether choosing the entry runs it.
     pub(crate) enabled: bool,
-    /// The tooltip of the command or tool; empty for none.
+    /// Why the command is off, when it is off and says so, else the tooltip of the command or
+    /// tool; empty for none.
     pub(crate) tip: String,
     /// What choosing the entry does.
     pub(crate) action: PaletteAction,
@@ -135,7 +136,10 @@ pub(crate) fn entries(
             label: labels::command_text(env.strings, registry, env.toggles, def),
             detail: shortcut(&action),
             enabled: env.session.is_enabled(&def.id),
-            tip: labels::command_tip(env.strings, registry, env.toggles, def).to_owned(),
+            tip: labels::disabled_reason(env.strings, env.session, env.units, &def.id)
+                .unwrap_or_else(|| {
+                    labels::command_tip(env.strings, registry, env.toggles, def).to_owned()
+                }),
             action: PaletteAction::Command(def.id.clone()),
         }
     });

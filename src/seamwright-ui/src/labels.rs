@@ -66,6 +66,17 @@ pub(crate) fn command_tip<'a>(
     }
 }
 
+/// Why the command `command` is off, translated, or `None` while it is on or gives no reason.
+pub(crate) fn disabled_reason(
+    strings: &Strings,
+    session: &Session,
+    units: &DisplayUnits,
+    command: &CommandId,
+) -> Option<String> {
+    let message = session.disabled_reason(command)?;
+    Some(strings.message(session.registry(), &message, units))
+}
+
 /// Shows `tip` while the pointer rests on `response`, whether the control is enabled or not.
 /// An empty tip shows nothing.
 pub(crate) fn tipped(response: egui::Response, tip: &str) -> egui::Response {

@@ -186,10 +186,7 @@ fn entry_of(
     let text = labels::command_text(env.strings, registry, env.toggles, def);
     let action = Action::Command(command.clone());
     let shortcut = labels::shortcut_text(env.session, &action, env.platform);
-    let reason = env
-        .session
-        .disabled_reason(command)
-        .map(|message| env.strings.message(registry, &message, env.units));
+    let reason = labels::disabled_reason(env.strings, env.session, env.units, command);
     let look = menu::EntryLook {
         text: &text,
         shortcut: shortcut.as_deref(),

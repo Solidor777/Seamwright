@@ -224,7 +224,7 @@ fn navigation_gestures_are_editable_and_conflicts_are_shown() {
 fn the_navigation_page_toggles_the_orbit_side_switch() {
     let mut shell = Shell::start();
     open_page(&mut shell, "Navigation");
-    let label = "Orbiting a side view switches to the Free camera";
+    let label = "Orbit leaves side views";
     shell.click(label);
     assert!(stored_prefs(&shell).navigation.orbit_side_switches_free);
     shell.click(label);
