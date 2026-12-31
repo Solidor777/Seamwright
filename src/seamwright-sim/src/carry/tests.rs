@@ -4,14 +4,15 @@
 use glam::DVec2;
 use seamwright_cmd::builtin::{CMD_OPEN, CMD_SAVE_AS};
 use seamwright_cmd::{CommandId, Session};
-use seamwright_doc::cloth::{ClothKinds, ClothView, cloth_fits};
+use seamwright_doc::cloth::{ClothKinds, ClothView, PinView, cloth_fits};
 use seamwright_doc::pattern::{PatternGeometry, PieceGeom};
 use seamwright_doc::{GestureId, KindId, ObjectId, ParamName, ParamValues, Value};
 
 use super::{move_mesh, wear};
 use crate::fixtures::{
     add_rectangle, cloth_view, document, document_session, drape, draped_piece, draped_position,
-    move_points, run, scratch, select, set_particle_distance, snapshot, undo, vertex_at,
+    move_points, pin_view, run, scratch, select, set_particle_distance, snapshot, undo, undo_len,
+    vertex_at,
 };
 use crate::mesh::PieceMesh;
 
@@ -147,11 +148,13 @@ fn a_side_moved_out_stretches_the_mesh_evenly() {
 #[test]
 fn a_long_drag_out_and_back_returns_the_mesh() {
     // Pass: after 60 steps out and 60 back in one gesture, no vertex is further than the limit
-    // from its start and the positions are untouched.
+    // from its start and the positions are untouched; the gesture is one undo step, and one undo
+    // restores the document.
     let (mut session, piece, cloth, _pin) = draped_piece();
     let old = cloth_view(&session, cloth);
     let corner = vertex_at(&session, piece, DVec2::ZERO);
     select(&mut session, &[corner]);
+    let (before, steps) = (snapshot(&session), undo_len(&session));
     let gesture = GestureId::fresh();
     let id = CommandId::parse("pattern.move").unwrap();
     for delta in [DVec2::new(-0.5, -0.4), DVec2::new(0.5, 0.4)] {
@@ -171,6 +174,9 @@ fn a_long_drag_out_and_back_returns_the_mesh() {
         .map(|(new, old)| new.distance(*old))
         .fold(0.0, f64::max);
     assert!(drift_mm < RETURN_LIMIT_MM, "{drift_mm} mm");
+    assert_eq!(undo_len(&session), steps + 1);
+    undo(&mut session);
+    assert_eq!(document(&session).content(), before.content());
 }
 
 #[test]
@@ -190,9 +196,26 @@ fn a_split_edge_lays_the_new_mesh_on_the_old_drape() {
 
 #[test]
 fn a_new_particle_distance_lays_the_new_mesh_on_the_old_drape() {
-    // Pass: at 10 mm the mesh has more vertices, each position is the drape's at its vertex, and
-    // undo restores the document.
-    let (mut session, piece, cloth, _pin) = draped_piece();
+    // Pass: at 10 mm the mesh has more vertices, each position is the drape's at its vertex, the
+    // pin keeps its anchor and its pull, and undo restores the document.
+    let (mut session, piece, cloth, pin) = draped_piece();
+    let pulling = PinView {
+        pull_n: 0.5,
+        ..pin_view(&session, pin)
+    };
+    run(
+        &mut session,
+        "seamwright.set_param",
+        &[
+            ("objects", Value::RefList(vec![pin])),
+            ("param", Value::Text("pull".into())),
+            (
+                "value",
+                pulling.values()[&ParamName::new("pull").unwrap()].clone(),
+            ),
+        ],
+    );
+    let old_pin = pin_view(&session, pin);
     let old = cloth_view(&session, cloth);
     let before = snapshot(&session);
     set_particle_distance(&mut session, piece, 10.0);
@@ -201,6 +224,13 @@ fn a_new_particle_distance_lays_the_new_mesh_on_the_old_drape() {
     let off_mm = off_drape_mm(&new, new.vertices.len());
     assert!(off_mm <= 1e-6, "{off_mm} mm off the drape");
     assert!(vertices_on_outline(&session, &new));
+    let new_pin = pin_view(&session, pin);
+    assert!(
+        new_pin.anchor.distance(old_pin.anchor) <= 1e-6,
+        "{}",
+        new_pin.anchor
+    );
+    assert_eq!(new_pin.pull_n, old_pin.pull_n);
     undo(&mut session);
     assert_eq!(document(&session).content(), before.content());
 }
@@ -251,6 +281,36 @@ fn a_curved_edge_split_keeps_its_edge_on_the_old_edge() {
     assert_ne!(new.vertices, old.vertices);
     let off_mm = off_drape_mm(&new, new.boundary);
     assert!(off_mm <= 5.0, "{off_mm} mm off the drape");
+}
+
+#[test]
+fn a_dragged_point_of_a_curved_piece_keeps_the_triangles() {
+    // Pass: a circle has the same triangles after ten moves of one of its points, and its mesh fits
+    // the pattern.
+    let mut session = document_session();
+    run(
+        &mut session,
+        "pattern.create_circle",
+        &[
+            ("size_by", Value::Choice("diameter".into())),
+            ("size", Value::mm(200.0)),
+        ],
+    );
+    let piece = document(&session)
+        .objects_of_kind(&KindId::parse("pattern.piece").unwrap())
+        .next()
+        .unwrap()
+        .id();
+    let cloth = drape(&mut session, piece);
+    let old = cloth_view(&session, cloth);
+    let point = piece_geom(&session, piece).outline.vertices()[0];
+    for _ in 0..10 {
+        move_points(&mut session, &[point], DVec2::new(1.0, 1.0));
+    }
+    let new = cloth_view(&session, cloth);
+    assert_ne!(new.vertices, old.vertices);
+    assert_eq!(new.triangles, old.triangles);
+    assert!(vertices_on_outline(&session, &new));
 }
 
 #[test]

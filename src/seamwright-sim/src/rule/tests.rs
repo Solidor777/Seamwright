@@ -93,7 +93,13 @@ fn rotating_a_piece_in_2d_keeps_its_drape_and_pins() {
 
 #[test]
 fn flipping_a_piece_makes_it_flat() {
-    let (mut session, _piece, cloth, pin) = draped_piece();
+    // Pass: the cloth is gone, the pin stays, and the sewn seam is not sewn and holds no pulls.
+    let (mut session, piece, cloth, pin) = draped_piece();
+    let other = add_rectangle(&mut session, 100.0, 60.0);
+    drape(&mut session, other);
+    let seam = sew(&mut session, piece, 100.0, other, 100.0);
+    store_seam_run(&mut session, seam, &[1.0, 2.0]);
+    select(&mut session, &[piece]);
     run(
         &mut session,
         "pattern.flip",
@@ -101,6 +107,9 @@ fn flipping_a_piece_makes_it_flat() {
     );
     assert!(document(&session).object(cloth).is_none());
     assert!(document(&session).object(pin).is_some());
+    let now = seam_view(&session, seam);
+    assert!(!now.sewn);
+    assert!(now.pulls_n.is_empty());
 }
 
 #[test]

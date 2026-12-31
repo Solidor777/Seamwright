@@ -122,4 +122,4 @@
 - Decide whether a selected seam in the 3D view keeps that view's own selection colour.
 - Let `pattern.lock` and `pattern.unlock` cover seams.
 - Add tests for the refusals `sewing.too_long` and `sewing.no_length`, the length notes of the sewing tools, the refusals of `UiRegistrar::kind_details`, the 2D line of a seam on an inner line, and the face of a tool slot after a tool that finishes without a click.
-- Profile a drag in the 2D view that changes a draped piece with the window in front on a quiet machine, with a drag that wears the mesh enough to mesh it again; the profiles taken had the window behind another on a loaded machine and no drag meshed again.
+- Profile a drag in the 2D view that changes a draped piece with the window in front on a quiet machine, with a drag that wears the mesh enough to mesh it again; the profiles taken had the window behind another on a loaded machine and no drag meshed again. It is done in Milestone 9.

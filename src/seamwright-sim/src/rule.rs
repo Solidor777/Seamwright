@@ -2,18 +2,20 @@
 //! The after-edit rule that keeps stored cloth and pins in step with the pattern.
 //!
 //! Every command edit runs the rule, so no command declares what kind of edit it made; the rule
-//! reads it from the document. A piece whose sampled boundary moved as one rigid motion of the
-//! pattern plane stays where it is in the world: the placement absorbs the motion and the stored
-//! mesh and the anchors of the pins held on it follow it in the pattern plane, as do the pinned
-//! points of the pins pinned to it. Any other change to a piece's outline, holes or internal lines
-//! carries the drape over to the new pattern: the cloth stays in place in 3D, its mesh is moved
-//! or made again, each seam with a side on the piece stays sewn or unsewn as it was and holds no
-//! pulls, and the pins stay on their spots of the cloth. A piece turned over, or whose new
-//! outline cannot be meshed when a new mesh is needed, goes flat at its placement, and each seam
-//! with a side on it is then not sewn and holds no pulls. A placement changed by the edit itself
-//! carries the drape rigidly with the piece and leaves every pin alone, since a pin moves only
-//! with what it is pinned to. A pin whose target no longer exists is removed. The flat pattern
-//! stays the rest state: the rule never derives a rest shape from a drape.
+//! reads it from the document. A piece that keeps its particle distance and its segments, and
+//! whose sampled boundary moved as one rigid motion of the pattern plane, stays where it is in the
+//! world: the placement absorbs the motion and the stored mesh and the anchors of the pins held on
+//! it follow it in the pattern plane, as do the pinned points of the pins pinned to it. Any other
+//! change to a piece's outline, holes or internal lines, and a change of its segments or its
+//! particle distance, carries the drape over to the new pattern: the cloth stays in place in 3D,
+//! its mesh is moved or made again, each seam with a side on the piece stays sewn or unsewn as it
+//! was and holds no pulls, and, when the segments are kept, the pins stay on their spots of the
+//! cloth. A piece turned over, or whose new outline cannot be meshed when a new mesh is needed,
+//! goes flat at its placement, and each seam with a side on it is then not sewn and holds no
+//! pulls. A placement changed by the edit itself carries the drape rigidly with the piece and
+//! leaves every pin alone, since a pin moves only with what it is pinned to. A pin whose target no
+//! longer exists is removed. The flat pattern stays the rest state: the rule never derives a rest
+//! shape from a drape.
 
 use glam::{DVec2, DVec3};
 use seamwright_cmd::CommandError;

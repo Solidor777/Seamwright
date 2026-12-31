@@ -16,8 +16,8 @@ use seamwright_doc::{GestureId, KindId, ObjectId, ParamName, ParamValues, Qualif
 
 use super::CMD_SIMULATE;
 use crate::fixtures::{
-    add_pin, add_rectangle, document, pin_view, run, scratch, seam_view, select, sew, sim_session,
-    snapshot, stored_positions, try_run, undo, undo_len,
+    add_pin, add_rectangle, document, pin_view, run, scratch, seam_view, select,
+    set_particle_distance, sew, sim_session, snapshot, stored_positions, try_run, undo, undo_len,
 };
 use crate::sim_mod::MSG_NO_PIECE;
 use crate::worker::tests::{FAILING, failing, failing_reason};
@@ -533,19 +533,6 @@ fn a_drag_merges_into_one_undo_step_when_simulate_is_off() {
     }
     assert_eq!(undo_len(&s.session), steps + 1);
     assert!(try_run(&mut s.session, CMD_UNDO, &[]).is_ok());
-}
-
-/// Sets the particle distance of `piece` to `mm` millimetres.
-fn set_particle_distance(session: &mut Session, piece: ObjectId, mm: f64) {
-    run(
-        session,
-        "seamwright.set_param",
-        &[
-            ("objects", Value::RefList(vec![piece])),
-            ("param", Value::Text("particle_distance".into())),
-            ("value", Value::mm(mm)),
-        ],
-    );
 }
 
 #[test]
