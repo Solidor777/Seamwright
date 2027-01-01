@@ -17,7 +17,7 @@ use seamwright_doc::cloth::{
     ClothKinds, ClothView, KIND_CLOTH, KIND_PIN, NAMESPACE, PinView, SECTION_VERSION, kind_schemas,
 };
 use seamwright_doc::pattern::{ContourPlace, PatternGeometry, SeamSide};
-use seamwright_doc::sewing::{SeamView, SewingKinds, side_values};
+use seamwright_doc::sewing::{SewingKinds, side_values};
 use seamwright_doc::{Document, KindId, ObjectId, ParamName, ParamValues, Value};
 
 use crate::sim_mod::register_document;
@@ -409,29 +409,6 @@ pub(crate) fn sew(
         .last()
         .unwrap()
         .id()
-}
-
-/// The seam object `id`, read.
-pub(crate) fn seam_view(session: &Session, id: ObjectId) -> SeamView {
-    SeamView::read(document(session).object(id).unwrap()).unwrap()
-}
-
-/// Stores in the seam `id` that it is sewn and pulls with `pulls_n` newtons.
-pub(crate) fn store_seam_run(session: &mut Session, id: ObjectId, pulls_n: &[f64]) {
-    let view = SeamView {
-        sewn: true,
-        pulls_n: pulls_n.to_vec(),
-        ..seam_view(session, id)
-    };
-    let values = view.values();
-    for name in ["sewn", "pulls"] {
-        let params = [
-            ("objects", Value::RefList(vec![id])),
-            ("param", Value::Text(name.to_owned())),
-            ("value", values[&ParamName::new(name).unwrap()].clone()),
-        ];
-        run(session, "seamwright.set_param", &params);
-    }
 }
 
 /// A folder under the workspace `temp/` that is recycled when dropped.

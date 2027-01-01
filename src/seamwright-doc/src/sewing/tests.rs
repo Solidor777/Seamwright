@@ -50,8 +50,6 @@ fn a_seam_reads_back_the_values_it_wrote() {
                     side(segments[2], 1.0, 0.0, false),
                 ],
                 locked: false,
-                sewn: true,
-                pulls_n: vec![1.5, 0.0],
             };
             let seam = tx.insert(&SewingKinds::new().seam, view.values())?;
             Ok::<_, EditError>((seam, view))

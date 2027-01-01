@@ -122,7 +122,6 @@ fn add_pin(
         at,
         strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
         split_percent: DEFAULT_PIN_SPLIT_PERCENT,
-        pull_n: 0.0,
     };
     insert_sim(session, KIND_PIN, &pin.values());
     let kind = seamwright_doc::KindId::parse(KIND_PIN).unwrap();

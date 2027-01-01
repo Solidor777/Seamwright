@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use seamwright_doc::sewing::{NAMESPACE, SECTION_VERSION, SeamView, kind_schemas};
+use seamwright_doc::sewing::{NAMESPACE, SECTION_VERSION, SeamView, kind_schemas, migrate_section};
 use seamwright_doc::{Message, ObjectId, ParamValues, QualifiedName, Transaction};
 
 use crate::{CommandError, MessageDef, Mod, Registrar, RegistryError};
@@ -73,7 +73,7 @@ impl Mod for SewingMod {
     }
 
     fn register(&self, registrar: &mut Registrar<'_>) -> Result<(), RegistryError> {
-        registrar.section(SECTION_VERSION, None)?;
+        registrar.section(SECTION_VERSION, Some(Arc::new(migrate_section)))?;
         for kind in kind_schemas() {
             registrar.kind(kind)?;
         }

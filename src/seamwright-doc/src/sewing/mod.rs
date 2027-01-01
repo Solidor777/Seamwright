@@ -3,15 +3,14 @@
 //!
 //! A `sewing.seam` object stores two sides, `a` and `b`. Each is a contour, the segments the walk
 //! starts and ends on with the share of each segment's length there, and the direction of the
-//! walk. The object also stores whether it is locked, whether a run has finished its sewing phase
-//! and the pull of each tie of the seam in newtons. [`SeamView`] reads and writes them.
+//! walk. The object also stores whether it is locked. [`SeamView`] reads and writes them.
 
 use crate::pattern::{
     ContourPlace, KIND_CONTOUR, KIND_SEGMENT, PatternGeometry, SeamSide, SideGeom,
 };
 use crate::{
-    KindId, KindSchema, Object, ObjectId, ParamDef, ParamGroup, ParamName, ParamSchema, ParamType,
-    ParamValues, QualifiedName, Unit, Value,
+    KindId, KindSchema, Message, Object, ObjectId, ParamDef, ParamGroup, ParamName, ParamSchema,
+    ParamType, ParamValues, QualifiedName, Unit, Value,
 };
 
 #[cfg(test)]
@@ -21,7 +20,7 @@ mod tests;
 pub const NAMESPACE: &str = "sewing";
 
 /// The version of the sewing section as stored in a file.
-pub const SECTION_VERSION: u32 = 1;
+pub const SECTION_VERSION: u32 = 2;
 
 /// The kind id of a seam.
 pub const KIND_SEAM: &str = "sewing.seam";
@@ -124,8 +123,8 @@ fn group(id: &str, label: &str, params: Vec<ParamName>) -> ParamGroup {
 
 /// The schema of the seam kind.
 ///
-/// The shares, the directions, `sewn` and `pulls` have the any-type, which the property panel
-/// does not list; [`SeamView::read`] checks them.
+/// The shares and the directions have the any-type, which the property panel does not list;
+/// [`SeamView::read`] checks them.
 ///
 /// # Examples
 ///
@@ -147,18 +146,12 @@ pub fn kind_schemas() -> Vec<KindSchema> {
             def(forward, &label("Forward"), ParamType::Any, None),
         ]);
     }
-    let not_sewn = Some(Value::Bool(false));
-    let no_pulls = Some(Value::List(Vec::new()));
-    defs.extend([
-        def(
-            "locked",
-            "Locked",
-            ParamType::Bool,
-            Some(Value::Bool(false)),
-        ),
-        def("sewn", "Sewn", ParamType::Any, not_sewn),
-        def("pulls", "Pulls", ParamType::Any, no_pulls),
-    ]);
+    defs.push(def(
+        "locked",
+        "Locked",
+        ParamType::Bool,
+        Some(Value::Bool(false)),
+    ));
     let seam = defs
         .iter()
         .map(|def| def.name.clone())
@@ -202,7 +195,7 @@ pub enum SeamEnd {
 /// ```
 /// use seamwright_doc::sewing::SeamError;
 ///
-/// assert_ne!(SeamError::WrongKind, SeamError::BadValue { param: "sewn" });
+/// assert_ne!(SeamError::WrongKind, SeamError::BadValue { param: "locked" });
 /// ```
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum SeamError {
@@ -303,7 +296,7 @@ pub fn side_values(index: usize, side: &SeamSide) -> ParamValues {
     ])
 }
 
-/// Two sides that are sewn together, and what is stored of the run that sewed them.
+/// Two sides that are sewn together.
 ///
 /// # Examples
 ///
@@ -315,8 +308,8 @@ pub fn side_values(index: usize, side: &SeamSide) -> ParamValues {
 /// let id = |n| ObjectId::from_raw(n).unwrap();
 /// let place = |fraction| ContourPlace { segment: id(2), fraction };
 /// let side = SeamSide { contour: id(1), from: place(0.0), to: place(1.0), forward: true };
-/// let seam = SeamView { sides: [side, side], locked: false, sewn: false, pulls_n: vec![] };
-/// assert_eq!(seam.values().len(), 15);
+/// let seam = SeamView { sides: [side, side], locked: false };
+/// assert_eq!(seam.values().len(), 13);
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct SeamView {
@@ -324,10 +317,6 @@ pub struct SeamView {
     pub sides: [SeamSide; 2],
     /// Whether edits to the seam are refused.
     pub locked: bool,
-    /// Whether a run has finished the seam's sewing phase.
-    pub sewn: bool,
-    /// The pull of each tie of the seam, newtons.
-    pub pulls_n: Vec<f64>,
 }
 
 impl SeamView {
@@ -344,8 +333,8 @@ impl SeamView {
     /// use seamwright_doc::Object;
     /// use seamwright_doc::sewing::SeamView;
     ///
-    /// fn is_sewn(object: &Object) -> bool {
-    ///     SeamView::read(object).is_ok_and(|seam| seam.sewn)
+    /// fn is_locked(object: &Object) -> bool {
+    ///     SeamView::read(object).is_ok_and(|seam| seam.locked)
     /// }
     /// ```
     pub fn read(object: &Object) -> Result<SeamView, SeamError> {
@@ -353,24 +342,9 @@ impl SeamView {
             return Err(SeamError::WrongKind);
         }
         let [a, b] = SIDE_PARAMS;
-        let pulls_n = value(object, "pulls", |v| match v {
-            Value::List(items) => items
-                .iter()
-                .map(|item| match item {
-                    Value::Number {
-                        value,
-                        unit: Unit::Newton,
-                    } => Some(*value),
-                    _ => None,
-                })
-                .collect(),
-            _ => None,
-        })?;
         Ok(SeamView {
             sides: [side(object, a)?, side(object, b)?],
             locked: flag(object, "locked")?,
-            sewn: flag(object, "sewn")?,
-            pulls_n,
         })
     }
 
@@ -390,15 +364,7 @@ impl SeamView {
     pub fn values(&self) -> ParamValues {
         let mut values = side_values(0, &self.sides[0]);
         values.extend(side_values(1, &self.sides[1]));
-        let pulls = self.pulls_n.iter().map(|&value| Value::Number {
-            value,
-            unit: Unit::Newton,
-        });
-        values.extend([
-            (name("locked"), Value::Bool(self.locked)),
-            (name("sewn"), Value::Bool(self.sewn)),
-            (name("pulls"), Value::List(pulls.collect())),
-        ]);
+        values.insert(name("locked"), Value::Bool(self.locked));
         values
     }
 
@@ -421,4 +387,50 @@ impl SeamView {
             SideGeom::read(geometry, b)?.length_mm(),
         ])
     }
+}
+
+/// Brings the stored sewing section of an older file up to the current layout.
+///
+/// A section of version 1 stores with each seam whether it is sewn, `sewn`, and the pull of each of
+/// its ties, `pulls`. This removes both from the values of every stored `sewing.seam` object and
+/// leaves the rest of the entry unchanged.
+///
+/// # Errors
+///
+/// None: a section that does not have this layout is left as stored for the reader to refuse.
+///
+/// # Examples
+///
+/// ```
+/// use seamwright_doc::sewing::migrate_section;
+///
+/// let old = serde_json::json!({"objects": [
+///     {"id": 1, "kind": "sewing.seam", "values": {"sewn": {"bool": true}}}
+/// ]});
+/// let new = migrate_section(1, old).unwrap();
+/// assert_eq!(new["objects"][0]["values"], serde_json::json!({}));
+/// ```
+pub fn migrate_section(
+    _stored_version: u32,
+    mut json: serde_json::Value,
+) -> Result<serde_json::Value, Message> {
+    for object in json
+        .get_mut("objects")
+        .and_then(serde_json::Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        if object.get("kind") != Some(&serde_json::Value::from(KIND_SEAM)) {
+            continue;
+        }
+        let Some(values) = object
+            .get_mut("values")
+            .and_then(serde_json::Value::as_object_mut)
+        else {
+            continue;
+        };
+        values.remove("sewn");
+        values.remove("pulls");
+    }
+    Ok(json)
 }

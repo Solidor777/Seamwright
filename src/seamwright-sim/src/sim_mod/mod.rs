@@ -12,8 +12,8 @@ use seamwright_cmd::{
     Registrar, RegistryError,
 };
 use seamwright_doc::cloth::{
-    ClothKinds, DEFAULT_PIN_SPLIT_PERCENT, DEFAULT_PIN_STRENGTH_N_M, NAMESPACE, PinView,
-    SECTION_VERSION, kind_schemas, migrate_section,
+    ClothKinds, DEFAULT_PIN_SPLIT_PERCENT, DEFAULT_PIN_STRENGTH_N_M, NAMESPACE, SECTION_VERSION,
+    kind_schemas, migrate_section,
 };
 use seamwright_doc::pattern::{KIND_PIECE, PatternGeometry};
 use seamwright_doc::{
@@ -24,7 +24,7 @@ use seamwright_doc::{
 use crate::SimMode;
 use crate::control::{SimControl, simulate_def};
 use crate::linear::card::{MSG_CARD_FAILED, MSG_NO_CARD};
-use crate::rule::{clear_seam_runs, cloths_of, keep_cloth_in_step};
+use crate::rule::{cloths_of, keep_cloth_in_step};
 
 #[cfg(test)]
 mod tests;
@@ -77,20 +77,10 @@ pub(crate) fn has_piece(session: &seamwright_cmd::Session) -> bool {
     })
 }
 
-/// The stored value of a pull of `pull_n` newtons.
-pub(crate) fn newtons(pull_n: f64) -> Value {
-    Value::Number {
-        value: pull_n,
-        unit: Unit::Newton,
-    }
-}
-
 /// Puts the cloth of the selected pieces, or of every piece when none is selected, back to flat:
 /// their stored cloth is removed, so each piece is meshed afresh and takes the finer edge a seam
 /// asks for. A piece whose stored cloth holds a start takes it as its placement, locked or not;
-/// any other piece keeps its placement. Pins stay where they are. A pin whose held or target piece is one of these has its pull set to
-/// 0 N, so a pin that was held back does not pull at full strength at once. Each seam with a side
-/// on one of these pieces is then not sewn and holds no pulls.
+/// any other piece keeps its placement. Pins stay where they are.
 fn reset(context: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), CommandError> {
     let selected: Vec<ObjectId> = context
         .session()
@@ -108,22 +98,7 @@ fn reset(context: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), 
             .filter(|id| selected.contains(id))
             .collect();
         let targets = if chosen.is_empty() { all } else { chosen };
-        let pin = ClothKinds::new().pin;
-        let pulling: Vec<ObjectId> = tx
-            .document()
-            .objects_of_kind(&pin)
-            .filter_map(|object| {
-                let view = PinView::read(object).ok()?;
-                let on_target = targets.contains(&view.piece)
-                    || view.to.is_some_and(|to| targets.contains(&to));
-                (on_target && view.pull_n != 0.0).then(|| object.id())
-            })
-            .collect();
-        for id in pulling {
-            tx.set(id, &pn("pull"), newtons(0.0))?;
-        }
         for piece in targets {
-            clear_seam_runs(tx, &geometry, piece)?;
             for (id, view) in cloths_of(tx.document(), piece) {
                 if let Some(start) = view.start {
                     tx.set(piece, &pn("position"), Value::Point3(start.position))?;
@@ -150,8 +125,8 @@ fn mode_def(control: &SimControl, id: &str, label: &str, mode: SimMode) -> Comma
 }
 
 /// Inserts one pin on the piece the `piece` parameter names, pinned to `to` (or to space) at
-/// `at`, with the default strength and split and a pull of 0 N, or refuses a reference to anything else than a piece. The pin's
-/// kind refuses a `to` that is not a primitive or a piece.
+/// `at`, with the default strength and split, or refuses a reference to anything else than a
+/// piece. The pin's kind refuses a `to` that is not a primitive or a piece.
 fn add_pin(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<(), CommandError> {
     let Some(Value::Ref(Some(piece))) = params.get(&pn("piece")) else {
         return Err(CommandError::Failed(Message::new(qn(MSG_NOT_A_PIECE))));
@@ -184,7 +159,6 @@ fn add_pin(context: &mut CommandContext<'_>, params: &ParamValues) -> Result<(),
                     unit: Unit::Dimensionless,
                 },
             ),
-            (pn("pull"), newtons(0.0)),
         ]);
         tx.insert(&pin, values)?;
         Ok(())

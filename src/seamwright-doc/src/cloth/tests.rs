@@ -44,7 +44,6 @@ fn cloth_and_pin_values_round_trip_through_their_views() {
         at: DVec3::new(1.0, 2.0, 3.0),
         strength_n_m: 250.0,
         split_percent: 25.0,
-        pull_n: 2.5,
     };
     let values = pin.values();
     let id = editor
@@ -142,8 +141,7 @@ fn insert_default(editor: &mut Editor, kind: &KindId) -> ObjectId {
         .unwrap()
 }
 
-/// A pin with the target `to` and the strength `strength_n_m` on `piece`, at a split of 50 percent
-/// with no pull.
+/// A pin with the target `to` and the strength `strength_n_m` on `piece`, at a split of 50 percent.
 fn pin_on(piece: ObjectId, to: Option<ObjectId>, strength_n_m: f64) -> PinView {
     PinView {
         piece,
@@ -152,7 +150,6 @@ fn pin_on(piece: ObjectId, to: Option<ObjectId>, strength_n_m: f64) -> PinView {
         at: DVec3::new(1.0, 2.0, 3.0),
         strength_n_m,
         split_percent: 50.0,
-        pull_n: 0.0,
     }
 }
 
@@ -165,24 +162,20 @@ fn insert_pin(editor: &mut Editor, pin: &PinView) -> Result<PinView, EditError> 
     Ok(PinView::read(editor.document().object(id).unwrap()).unwrap())
 }
 
-/// A pin stores the primitive it is pinned to, the point in that primitive's frame, its strength,
-/// split and pull.
+/// A pin stores the primitive it is pinned to, the point in that primitive's frame, its strength
+/// and split.
 #[test]
-fn a_pin_reads_its_target_point_strength_split_and_pull() {
+fn a_pin_reads_its_target_point_strength_and_split() {
     let (mut editor, piece) = square_editor(DVec2::ZERO);
     let cube = insert_default(&mut editor, &SceneKinds::new().cube);
     let mut pin = pin_on(piece, Some(cube), 250.0);
     pin.split_percent = 25.0;
-    pin.pull_n = 2.5;
     let view = insert_pin(&mut editor, &pin).unwrap();
     assert_eq!((view.to, view.at), (Some(cube), DVec3::new(1.0, 2.0, 3.0)));
-    assert_eq!(
-        (view.strength_n_m, view.split_percent, view.pull_n),
-        (250.0, 25.0, 2.5)
-    );
+    assert_eq!((view.strength_n_m, view.split_percent), (250.0, 25.0));
 }
 
-/// A pin inserted with only its piece has no target, the default strength and split and no pull.
+/// A pin inserted with only its piece has no target, the default strength and split.
 #[test]
 fn a_pin_without_a_target_reads_as_a_space_pin_at_the_default_strength_and_split() {
     let (mut editor, piece) = square_editor(DVec2::ZERO);
@@ -194,10 +187,7 @@ fn a_pin_without_a_target_reads_as_a_space_pin_at_the_default_strength_and_split
         .unwrap();
     let view = PinView::read(editor.document().object(id).unwrap()).unwrap();
     assert_eq!(view.to, None);
-    assert_eq!(
-        (view.strength_n_m, view.split_percent, view.pull_n),
-        (1000.0, 50.0, 0.0)
-    );
+    assert_eq!((view.strength_n_m, view.split_percent), (1000.0, 50.0));
 }
 
 /// A strength of 0 and one of 100,000 newtons per metre are accepted, and a split of 0 and one of

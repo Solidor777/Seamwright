@@ -645,7 +645,6 @@ fn rows_the_user_can_never_edit_are_not_shown() {
     shell.step();
     assert!(!shell.has("Pinned to"));
     assert!(shell.has("Strength"));
-    assert!(!shell.has("Pull"));
     let (shell, _) = piece_shell();
     assert!(!shell.has("Internal shapes"));
     assert!(!shell.has("Outline"));

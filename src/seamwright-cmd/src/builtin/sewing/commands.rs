@@ -107,8 +107,8 @@ fn selected_seams(session: &Session) -> Vec<(ObjectId, SeamView)> {
         .collect()
 }
 
-/// Makes the walk of side 1 of every selected seam run the other way over the same stretch, and
-/// clears the record of each. A locked seam among them refuses the whole run.
+/// Makes the walk of side 1 of every selected seam run the other way over the same stretch. A
+/// locked seam among them refuses the whole run.
 fn reverse(cx: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), CommandError> {
     let mut seams = selected_seams(cx.session());
     if seams.iter().any(|(_, seam)| seam.locked) {
@@ -118,7 +118,6 @@ fn reverse(cx: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), Com
         let side = &mut seam.sides[1];
         std::mem::swap(&mut side.from, &mut side.to);
         side.forward = !side.forward;
-        clear_record(seam);
     }
     cx.edit_active(|tx| {
         for (id, seam) in &seams {
@@ -128,13 +127,7 @@ fn reverse(cx: &mut CommandContext<'_>, _params: &ParamValues) -> Result<(), Com
     })
 }
 
-/// Forgets what a run stored of the seam.
-fn clear_record(seam: &mut SeamView) {
-    seam.sewn = false;
-    seam.pulls_n.clear();
-}
-
-/// Sets one end of a side on a place of a segment and clears the seam's record.
+/// Sets one end of a side on a place of a segment.
 fn move_end(cx: &mut CommandContext<'_>, params: &ParamValues) -> Result<(), CommandError> {
     let &Value::Ref(Some(id)) = given(params, SEAM)? else {
         return Err(refusal(MSG_NO_LENGTH));
@@ -167,7 +160,6 @@ fn move_end(cx: &mut CommandContext<'_>, params: &ParamValues) -> Result<(), Com
     } else {
         side.to = place;
     }
-    clear_record(&mut seam);
     cx.edit_active(|tx| {
         store(tx, id, &seam)?;
         check_sides(tx.document(), &seam)
@@ -191,11 +183,11 @@ fn delete_seams(
 
 /// The parameters of the sew command: those of the seam kind that describe its two sides.
 fn sew_params() -> ParamSchema {
-    let stored = ["locked", "sewn", "pulls"].map(pn);
+    let locked = pn("locked");
     let sides = kind_schemas()
         .iter()
         .flat_map(|kind| kind.params.defs())
-        .filter(|def| !stored.contains(&def.name))
+        .filter(|def| def.name != locked)
         .cloned()
         .collect();
     ParamSchema::new(sides)

@@ -48,8 +48,6 @@ fn sewn_with_lock(first: f64, second: f64, locked: bool) -> (Document, PatternGe
                 bottom(&geometry, pieces[1], false),
             ],
             locked,
-            sewn: false,
-            pulls_n: Vec::new(),
         };
         tx.insert(&SewingKinds::new().seam, view.values()).unwrap()
     });

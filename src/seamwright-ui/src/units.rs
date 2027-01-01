@@ -152,8 +152,8 @@ pub struct DisplayUnits {
 
 impl DisplayUnits {
     /// The stored `value` in the display unit: a length in millimetres as the length unit, an
-    /// angle in radians as the angle unit, and a plain number, a strength in newtons per metre or a
-    /// force in newtons as it is.
+    /// angle in radians as the angle unit, and a plain number or a strength in newtons per metre as
+    /// it is.
     ///
     /// # Examples
     ///
@@ -169,13 +169,14 @@ impl DisplayUnits {
         match (unit, self.angle) {
             (Unit::Millimetre, _) => value / self.length.millimetres(),
             (Unit::Radian, AngleUnit::Degree) => value * 180.0 / std::f64::consts::PI,
-            (Unit::Radian, AngleUnit::Radian)
-            | (Unit::Dimensionless | Unit::NewtonPerMetre | Unit::Newton, _) => value,
+            (Unit::Radian, AngleUnit::Radian) | (Unit::Dimensionless | Unit::NewtonPerMetre, _) => {
+                value
+            }
         }
     }
 
     /// The displayed `value` in the stored unit: millimetres for a length, radians for an
-    /// angle, and a plain number, a strength or a force as it is.
+    /// angle, and a plain number or a strength as it is.
     ///
     /// # Examples
     ///
@@ -190,15 +191,16 @@ impl DisplayUnits {
         match (unit, self.angle) {
             (Unit::Millimetre, _) => value * self.length.millimetres(),
             (Unit::Radian, AngleUnit::Degree) => value * std::f64::consts::PI / 180.0,
-            (Unit::Radian, AngleUnit::Radian)
-            | (Unit::Dimensionless | Unit::NewtonPerMetre | Unit::Newton, _) => value,
+            (Unit::Radian, AngleUnit::Radian) | (Unit::Dimensionless | Unit::NewtonPerMetre, _) => {
+                value
+            }
         }
     }
 
     /// The number of decimal places a value of `unit` is shown with.
     ///
     /// Each count resolves about a hundredth of a millimetre or of a degree: 2 for millimetres
-    /// and degrees, 3 for centimetres, plain numbers, strengths and forces, 4 for inches and radians.
+    /// and degrees, 3 for centimetres, plain numbers and strengths, 4 for inches and radians.
     ///
     /// # Examples
     ///
@@ -215,12 +217,11 @@ impl DisplayUnits {
             (Unit::Millimetre, LengthUnit::Inch, _) => 4,
             (Unit::Radian, _, AngleUnit::Degree) => 2,
             (Unit::Radian, _, AngleUnit::Radian) => 4,
-            (Unit::Dimensionless | Unit::NewtonPerMetre | Unit::Newton, _, _) => 3,
+            (Unit::Dimensionless | Unit::NewtonPerMetre, _, _) => 3,
         }
     }
 
-    /// The symbol shown after a value of `unit`, empty for a plain number, `N/m` for a strength and `N`
-    /// for a force.
+    /// The symbol shown after a value of `unit`, empty for a plain number and `N/m` for a strength.
     ///
     /// # Examples
     ///
@@ -238,7 +239,6 @@ impl DisplayUnits {
             (Unit::Radian, AngleUnit::Radian) => "rad",
             (Unit::Dimensionless, _) => "",
             (Unit::NewtonPerMetre, _) => "N/m",
-            (Unit::Newton, _) => "N",
         }
     }
 }

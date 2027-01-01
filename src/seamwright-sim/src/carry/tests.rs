@@ -4,7 +4,7 @@
 use glam::DVec2;
 use seamwright_cmd::builtin::{CMD_OPEN, CMD_SAVE_AS};
 use seamwright_cmd::{CommandId, Session};
-use seamwright_doc::cloth::{ClothKinds, ClothView, PinView, cloth_fits};
+use seamwright_doc::cloth::{ClothKinds, ClothView, cloth_fits};
 use seamwright_doc::pattern::{PatternGeometry, PieceGeom};
 use seamwright_doc::{GestureId, KindId, ObjectId, ParamName, ParamValues, Value};
 
@@ -197,24 +197,8 @@ fn a_split_edge_lays_the_new_mesh_on_the_old_drape() {
 #[test]
 fn a_new_particle_distance_lays_the_new_mesh_on_the_old_drape() {
     // Pass: at 10 mm the mesh has more vertices, each position is the drape's at its vertex, the
-    // pin keeps its anchor and its pull, and undo restores the document.
+    // pin keeps its anchor, and undo restores the document.
     let (mut session, piece, cloth, pin) = draped_piece();
-    let pulling = PinView {
-        pull_n: 0.5,
-        ..pin_view(&session, pin)
-    };
-    run(
-        &mut session,
-        "seamwright.set_param",
-        &[
-            ("objects", Value::RefList(vec![pin])),
-            ("param", Value::Text("pull".into())),
-            (
-                "value",
-                pulling.values()[&ParamName::new("pull").unwrap()].clone(),
-            ),
-        ],
-    );
     let old_pin = pin_view(&session, pin);
     let old = cloth_view(&session, cloth);
     let before = snapshot(&session);
@@ -230,7 +214,6 @@ fn a_new_particle_distance_lays_the_new_mesh_on_the_old_drape() {
         "{}",
         new_pin.anchor
     );
-    assert_eq!(new_pin.pull_n, old_pin.pull_n);
     undo(&mut session);
     assert_eq!(document(&session).content(), before.content());
 }

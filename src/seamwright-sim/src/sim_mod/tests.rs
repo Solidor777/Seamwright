@@ -5,7 +5,7 @@ use glam::{DVec2, DVec3};
 use seamwright_cmd::CommandError;
 use seamwright_doc::cloth::{DEFAULT_PIN_SPLIT_PERCENT, DEFAULT_PIN_STRENGTH_N_M, SECTION_VERSION};
 use seamwright_doc::pattern::{PatternGeometry, SideGeom};
-use seamwright_doc::{KindId, Namespace, ObjectId, Unit, Value};
+use seamwright_doc::{KindId, Namespace, ObjectId, Value};
 
 use super::{MSG_NO_PIECE, MSG_NOT_A_PIECE};
 use seamwright_cmd::{CheckKind, CommandId};
@@ -14,8 +14,8 @@ use super::{CMD_MODE_ANIMATION, CMD_MODE_FITTING, CMD_MODE_NORMAL};
 use crate::SimMode;
 use crate::fixtures::{
     add_pin, add_pin_to, add_rectangle, cloth_view, document, document_session, drape,
-    draped_piece, draped_position, edge_side, pin_view, run, seam_view, select, sew, sim_session,
-    snapshot, store_seam_run, try_run, undo, undo_len,
+    draped_piece, draped_position, edge_side, pin_view, run, select, sew, sim_session, snapshot,
+    try_run, undo, undo_len,
 };
 use crate::{FlatMeshes, SimControl, piece_cloths};
 
@@ -72,51 +72,6 @@ fn reset_leaves_pins_where_they_are() {
     assert_eq!(pin_view(&session, pin), before);
 }
 
-/// Adds a pin on `piece` pinned to `to`, stores a pull of `pull_n` newtons in it and returns
-/// its id.
-fn pulling_pin(
-    session: &mut seamwright_cmd::Session,
-    piece: ObjectId,
-    to: Option<ObjectId>,
-    pull_n: f64,
-) -> ObjectId {
-    let pin = add_pin_to(session, piece, DVec2::ZERO, to, DVec3::ZERO);
-    let pull = Value::Number {
-        value: pull_n,
-        unit: Unit::Newton,
-    };
-    run(
-        session,
-        "seamwright.set_param",
-        &[
-            ("objects", Value::RefList(vec![pin])),
-            ("param", Value::Text("pull".to_owned())),
-            ("value", pull),
-        ],
-    );
-    pin
-}
-
-#[test]
-fn reset_drops_the_pull_of_every_pin_on_or_to_a_piece_it_resets() {
-    let mut session = document_session();
-    let [reset, other, third] = [(); 3].map(|()| add_rectangle(&mut session, 50.0, 50.0));
-    drape(&mut session, reset);
-    let holding = pulling_pin(&mut session, reset, None, 3.0);
-    let pinned_to = pulling_pin(&mut session, other, Some(reset), 4.0);
-    let apart = pulling_pin(&mut session, other, Some(third), 5.0);
-    select(&mut session, &[reset]);
-    let steps = undo_len(&session);
-    run(&mut session, "sim.reset", &[]);
-    let pulls = |session: &seamwright_cmd::Session| {
-        [holding, pinned_to, apart].map(|pin| pin_view(session, pin).pull_n)
-    };
-    assert_eq!(pulls(&session), [0.0, 0.0, 5.0]);
-    assert_eq!(undo_len(&session), steps + 1);
-    undo(&mut session);
-    assert_eq!(pulls(&session), [3.0, 4.0, 5.0]);
-}
-
 #[test]
 fn reset_is_disabled_without_a_piece() {
     let mut session = document_session();
@@ -154,10 +109,7 @@ fn add_pin_inserts_a_pin_and_undo_removes_it() {
             DEFAULT_PIN_STRENGTH_N_M
         )
     );
-    assert_eq!(
-        (view.split_percent, view.pull_n),
-        (DEFAULT_PIN_SPLIT_PERCENT, 0.0)
-    );
+    assert_eq!(view.split_percent, DEFAULT_PIN_SPLIT_PERCENT);
     undo(&mut session);
     assert_eq!(document(&session).content(), before.content());
 }
@@ -180,7 +132,6 @@ fn add_pin_with_a_target_inserts_it_at_the_default_strength_and_split_and_undo_r
     assert_eq!(view.at, DVec3::new(3.0, 4.0, 0.0));
     assert_eq!(view.strength_n_m, DEFAULT_PIN_STRENGTH_N_M);
     assert_eq!(view.split_percent, DEFAULT_PIN_SPLIT_PERCENT);
-    assert_eq!(view.pull_n, 0.0);
     undo(&mut session);
     assert_eq!(document(&session).content(), before.content());
 }
@@ -293,19 +244,13 @@ fn picking_a_mode_records_no_undo_step_and_leaves_the_document_unmodified() {
 }
 
 #[test]
-fn the_sim_section_is_version_three_with_a_migration() {
+fn the_sim_section_is_version_four_with_a_migration() {
     let session = sim_session(&SimControl::new());
     let catalog = session.registry().catalog();
     let section = catalog.section(&Namespace::new("sim").unwrap()).unwrap();
     assert_eq!(section.version, SECTION_VERSION);
-    assert_eq!(section.version, 3);
+    assert_eq!(section.version, 4);
     assert!(section.migrate.is_some());
-}
-
-/// Whether the seam `id` holds no record of a run.
-fn has_no_record(session: &seamwright_cmd::Session, id: ObjectId) -> bool {
-    let seam = seam_view(session, id);
-    !seam.sewn && seam.pulls_n.is_empty()
 }
 
 /// The longest distance along the 450 mm edge of `piece` between two vertices of its cloth on it,
@@ -342,23 +287,4 @@ fn reset_gives_a_piece_sewn_after_its_drape_the_finer_edge() {
     assert!(document(&session).object(cloth).is_none());
     let spacing = widest_spacing_mm(&session, long);
     assert!(spacing < 10.0 + 1e-6, "{spacing} mm between vertices");
-}
-
-#[test]
-fn reset_clears_the_record_of_the_pieces_seams() {
-    let mut session = document_session();
-    let [a, b, c, d] = [(); 4].map(|()| add_rectangle(&mut session, 100.0, 60.0));
-    for piece in [a, b, c, d] {
-        drape(&mut session, piece);
-    }
-    let first = sew(&mut session, a, 100.0, b, 100.0);
-    let other = sew(&mut session, c, 100.0, d, 100.0);
-    for seam in [first, other] {
-        store_seam_run(&mut session, seam, &[1.0, 2.0]);
-    }
-
-    select(&mut session, &[b]);
-    run(&mut session, "sim.reset", &[]);
-    assert!(has_no_record(&session, first));
-    assert!(!has_no_record(&session, other));
 }

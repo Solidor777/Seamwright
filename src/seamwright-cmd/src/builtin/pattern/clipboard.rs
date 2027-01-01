@@ -8,8 +8,8 @@
 //! piece through [`ops::transform_points`](super::ops::transform_points). Pieces paste as new
 //! pieces; a pasted primitive keeps the placement and size it was copied with, so it lands on its
 //! original whatever the placement, count, interval and angle say, and a mirror paste refuses
-//! one. The seams between copied pieces are copied with them; a pasted seam has no record of a run
-//! and is not selected. Contours paste into [`ops::target_piece`](super::ops::target_piece), each one checked by
+//! one. The seams between copied pieces are copied with them; a pasted seam is not selected.
+//! Contours paste into [`ops::target_piece`](super::ops::target_piece), each one checked by
 //! [`ops::check_inside`](super::ops::check_inside). Copy records no undo step; a paste is one.
 
 use std::collections::BTreeSet;
@@ -271,10 +271,6 @@ fn run_paste(
                     .is_some_and(|object| *object.kind() == seam_kind)
             })
             .collect();
-        for &seam in &seams {
-            tx.set(seam, &pn("sewn"), Value::Bool(false))?;
-            tx.set(seam, &pn("pulls"), Value::List(Vec::new()))?;
-        }
         all.retain(|id| !seams.contains(id));
         let piece_roots: Vec<usize> = fragment
             .roots()

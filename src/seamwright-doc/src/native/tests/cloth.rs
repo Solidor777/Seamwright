@@ -2,20 +2,29 @@
 //! Tests that cloth meshes and pins survive the native format and that a mesh that no longer fits
 //! its piece is dropped on load.
 
+use std::sync::Arc;
+
 use glam::{DVec2, DVec3, dvec2};
 
-use super::section_patched;
+use super::{manifest_patched, section_patched};
 use crate::cloth::{self, ClothKinds, ClothView, DEFAULT_PIN_STRENGTH_N_M, PinView};
 use crate::fixtures::{cloth_catalog, insert_rect_piece, msg, p, pattern_catalog, square_cloth};
+use crate::pattern::{ContourPlace, ContourView, PieceView, SeamSide};
+use crate::sewing::{self, SeamView, SewingKinds};
 use crate::{
     Catalog, EditError, Editor, HistoryDiscardReason, KindSchema, LoadWarning, Namespace, ObjectId,
-    ParamDef, ParamSchema, ParamType, ParamValues, SectionSchema, Unit, Value, native,
+    ParamDef, ParamSchema, ParamType, ParamValues, SectionSchema, Transaction, Unit, Value, native,
 };
 
 /// An editor holding a square piece, its cloth and two pins, with the cloth's positions edited
 /// once so the history touches the cloth. Returns the piece, the cloth and the pins.
 fn draped_editor() -> (Editor, ObjectId, ObjectId, Vec<ObjectId>) {
-    let mut editor = Editor::new(cloth_catalog());
+    draped_editor_on(cloth_catalog())
+}
+
+/// [`draped_editor`] with the document built on `catalog`.
+fn draped_editor_on(catalog: Arc<Catalog>) -> (Editor, ObjectId, ObjectId, Vec<ObjectId>) {
+    let mut editor = Editor::new(catalog);
     let kinds = ClothKinds::new();
     let (piece, cloth, pins) = editor
         .edit(&msg("sim.edit"), None, |tx| {
@@ -36,7 +45,6 @@ fn draped_editor() -> (Editor, ObjectId, ObjectId, Vec<ObjectId>) {
                     at: held,
                     strength_n_m: DEFAULT_PIN_STRENGTH_N_M,
                     split_percent: 25.0,
-                    pull_n: 2.5,
                 };
                 pins.push(tx.insert(&kinds.pin, pin.values())?);
             }
@@ -94,7 +102,7 @@ fn cloth_and_pins_round_trip_through_the_native_format() {
     );
     let held = PinView::read(loaded.document.object(pins[1]).unwrap()).unwrap();
     assert_eq!(held.at, DVec3::new(100.0, 0.0, 250.0));
-    assert_eq!((held.split_percent, held.pull_n), (25.0, 2.5));
+    assert_eq!(held.split_percent, 25.0);
     assert_eq!(loaded.history.undo_len(), editor.history().undo_len());
 }
 
@@ -172,7 +180,7 @@ fn a_file_without_the_sim_section_opens_unchanged() {
 
 /// A catalog with the simulation section at version 1 and the earlier pin kind, whose pinned point
 /// is the parameter `held`.
-fn version_one_catalog() -> std::sync::Arc<Catalog> {
+fn version_one_catalog() -> Arc<Catalog> {
     let mut catalog = (*pattern_catalog()).clone();
     catalog
         .add_section(SectionSchema::new(
@@ -204,11 +212,11 @@ fn version_one_catalog() -> std::sync::Arc<Catalog> {
             params,
         })
         .unwrap();
-    std::sync::Arc::new(catalog)
+    Arc::new(catalog)
 }
 
 /// A catalog with the simulation section at version 2, whose pin kind holds a strength on each side.
-fn version_two_catalog() -> std::sync::Arc<Catalog> {
+fn version_two_catalog() -> Arc<Catalog> {
     let mut catalog = (*pattern_catalog()).clone();
     catalog
         .add_section(SectionSchema::new(
@@ -252,7 +260,7 @@ fn version_two_catalog() -> std::sync::Arc<Catalog> {
             params,
         })
         .unwrap();
-    std::sync::Arc::new(catalog)
+    Arc::new(catalog)
 }
 
 /// A file of version 2 opens each pin with its strength on the piece and the default split.
@@ -281,10 +289,7 @@ fn a_version_two_file_opens_each_pin_with_one_strength_and_a_split() {
         let bytes = native::write(editor.document(), None, None, &old).unwrap();
         let loaded = native::read(&bytes, &cloth_catalog()).unwrap();
         let view = PinView::read(loaded.document.object(pin).unwrap()).unwrap();
-        assert_eq!(
-            (view.strength_n_m, view.split_percent, view.pull_n),
-            (strength, split, 0.0)
-        );
+        assert_eq!((view.strength_n_m, view.split_percent), (strength, split));
     }
 }
 
@@ -311,7 +316,7 @@ fn a_version_one_file_opens_its_pins_as_space_pins_at_default_strength() {
     assert_eq!(view.to, None);
     assert_eq!(view.at, DVec3::new(10.0, 20.0, 30.0));
     assert_eq!(view.strength_n_m, DEFAULT_PIN_STRENGTH_N_M);
-    assert_eq!((view.split_percent, view.pull_n), (50.0, 0.0));
+    assert_eq!(view.split_percent, 50.0);
     assert_eq!(loaded.history.undo_len(), 0);
     assert_eq!(
         loaded.warnings,
@@ -349,7 +354,7 @@ fn a_damaged_version_one_section_is_a_read_error() {
 }
 
 /// A catalog whose cloth kind holds no start.
-fn catalog_without_a_start() -> std::sync::Arc<Catalog> {
+fn catalog_without_a_start() -> Arc<Catalog> {
     let mut catalog = (*pattern_catalog()).clone();
     catalog
         .add_section(SectionSchema::new(
@@ -373,7 +378,7 @@ fn catalog_without_a_start() -> std::sync::Arc<Catalog> {
             params: ParamSchema::new(defs).unwrap(),
         })
         .unwrap();
-    std::sync::Arc::new(catalog)
+    Arc::new(catalog)
 }
 
 /// A file whose cloth holds no start opens with its drape, no known start and its history.
@@ -396,4 +401,93 @@ fn a_cloth_saved_without_a_start_opens_with_its_drape() {
     let view = ClothView::read(loaded.document.object(cloth).unwrap()).unwrap();
     assert_eq!(view.start, None);
     assert!(!view.positions.is_empty());
+}
+
+/// [`cloth_catalog`] with the sewing section, its migration and the seam kind.
+fn sewn_catalog() -> Arc<Catalog> {
+    let mut catalog = (*cloth_catalog()).clone();
+    catalog
+        .add_section(SectionSchema {
+            migrate: Some(Arc::new(sewing::migrate_section)),
+            ..SectionSchema::new(
+                Namespace::new(sewing::NAMESPACE).unwrap(),
+                sewing::SECTION_VERSION,
+            )
+        })
+        .unwrap();
+    for kind in sewing::kind_schemas() {
+        catalog.add_kind(kind).unwrap();
+    }
+    Arc::new(catalog)
+}
+
+/// The side that walks the whole first outline segment of `piece`.
+fn first_edge(tx: &Transaction<'_>, piece: ObjectId) -> SeamSide {
+    let object = |id| tx.document().object(id).unwrap();
+    let contour = PieceView::read(object(piece)).unwrap().outline;
+    let segment = ContourView::read(object(contour)).unwrap().segments[0];
+    let place = |fraction| ContourPlace { segment, fraction };
+    SeamSide {
+        contour,
+        from: place(0.0),
+        to: place(1.0),
+        forward: true,
+    }
+}
+
+/// A file whose pins and seams hold the pulls of a run opens with the same cloth, pins and seams,
+/// and its history is dropped with the warning for a migrated section.
+#[test]
+fn a_file_with_stored_pulls_opens_with_its_cloth_pins_and_seams() {
+    let catalog = sewn_catalog();
+    let (mut editor, piece, _, _) = draped_editor_on(catalog.clone());
+    editor
+        .edit(&msg("sim.edit"), None, |tx| {
+            let other =
+                insert_rect_piece(tx, dvec2(200.0, 0.0), dvec2(100.0, 100.0), "Other square");
+            let view = SeamView {
+                sides: [first_edge(tx, piece), first_edge(tx, other)],
+                locked: false,
+            };
+            tx.insert(&SewingKinds::new().seam, view.values())
+        })
+        .unwrap();
+    let bytes = native::write(editor.document(), Some(editor.history()), None, &catalog).unwrap();
+    let bytes = manifest_patched(&bytes, |manifest| {
+        for section in manifest["sections"].as_array_mut().unwrap() {
+            if section["namespace"] == cloth::NAMESPACE {
+                section["version"] = 3.into();
+            } else if section["namespace"] == sewing::NAMESPACE {
+                section["version"] = 1.into();
+            }
+        }
+    });
+    let bytes = section_patched(&bytes, "sections/sim.json", |json| {
+        for object in json["objects"].as_array_mut().unwrap() {
+            if object["kind"] == "sim.pin" {
+                object["values"]["pull"] = serde_json::json!({"n": 2.5});
+            }
+        }
+    });
+    let bytes = section_patched(&bytes, "sections/sewing.json", |json| {
+        for object in json["objects"].as_array_mut().unwrap() {
+            object["values"]["sewn"] = serde_json::json!({"bool": true});
+            object["values"]["pulls"] = serde_json::json!({"list": [{"n": 1.5}]});
+        }
+    });
+    let loaded = native::read(&bytes, &catalog).unwrap();
+    assert_eq!(loaded.document.content(), editor.document().content());
+    assert_eq!(loaded.history.undo_len(), 0);
+    assert!(!loaded.warnings.is_empty());
+    for warning in &loaded.warnings {
+        assert!(
+            matches!(
+                warning,
+                LoadWarning::HistoryDiscarded {
+                    reason: HistoryDiscardReason::SectionMigrated { .. }
+                }
+            ),
+            "{warning:?}"
+        );
+    }
 }

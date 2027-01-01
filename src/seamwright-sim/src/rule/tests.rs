@@ -7,8 +7,7 @@ use seamwright_doc::{Document, ObjectId, Value};
 
 use crate::fixtures::{
     add_pin_to, add_rectangle, cloth_view, document, document_session, drape, draped_piece,
-    move_points, pin_view, run, seam_view, select, sew, snapshot, store_seam_run, undo, undo_len,
-    vertex_at,
+    move_points, pin_view, run, select, snapshot, undo, undo_len, vertex_at,
 };
 use crate::{FlatMeshes, piece_cloths};
 
@@ -129,12 +128,8 @@ fn rotating_a_piece_in_2d_keeps_its_drape_and_pins() {
 
 #[test]
 fn flipping_a_piece_makes_it_flat() {
-    // Pass: the cloth is gone, the pin stays, and the sewn seam is not sewn and holds no pulls.
+    // Pass: the cloth is gone and the pin stays.
     let (mut session, piece, cloth, pin) = draped_piece();
-    let other = add_rectangle(&mut session, 100.0, 60.0);
-    drape(&mut session, other);
-    let seam = sew(&mut session, piece, 100.0, other, 100.0);
-    store_seam_run(&mut session, seam, &[1.0, 2.0]);
     select(&mut session, &[piece]);
     run(
         &mut session,
@@ -143,15 +138,12 @@ fn flipping_a_piece_makes_it_flat() {
     );
     assert!(document(&session).object(cloth).is_none());
     assert!(document(&session).object(pin).is_some());
-    let now = seam_view(&session, seam);
-    assert!(!now.sewn);
-    assert!(now.pulls_n.is_empty());
 }
 
 #[test]
 fn a_pin_keeps_its_spot_when_its_piece_changes_shape() {
     // Pass: with the side at x = 100 mm moved 20 mm out, the anchor at (30, 20) is at (36, 20) and
-    // the pin's target and pull are untouched.
+    // the pin's target is untouched.
     let (mut session, piece, _cloth, pin) = draped_piece();
     let old = pin_view(&session, pin);
     let corners = [0.0, 60.0].map(|y| vertex_at(&session, piece, DVec2::new(100.0, y)));
@@ -163,7 +155,6 @@ fn a_pin_keeps_its_spot_when_its_piece_changes_shape() {
         new.anchor
     );
     assert_eq!(new.at, old.at);
-    assert_eq!(new.pull_n, old.pull_n);
 }
 
 #[test]
@@ -357,26 +348,4 @@ fn a_pin_keeps_its_target_spot_when_the_target_piece_changes_shape() {
     );
     assert_eq!(new.at.z, old.at.z);
     assert_eq!(new.anchor, old.anchor);
-}
-
-#[test]
-fn a_sewn_seam_stays_sewn_when_a_side_changes() {
-    // Pass: after a corner of one side's piece moves, a sewn seam is still sewn and holds no
-    // pulls, and a seam that is not sewn stays so.
-    let mut session = document_session();
-    let [a, b, c, d] = [(); 4].map(|()| add_rectangle(&mut session, 100.0, 60.0));
-    for piece in [a, b, c, d] {
-        drape(&mut session, piece);
-    }
-    let sewn = sew(&mut session, a, 100.0, b, 100.0);
-    let unsewn = sew(&mut session, c, 100.0, d, 100.0);
-    store_seam_run(&mut session, sewn, &[1.0, 2.0]);
-    for piece in [a, c] {
-        let corner = vertex_at(&session, piece, DVec2::ZERO);
-        move_points(&mut session, &[corner], DVec2::new(-5.0, -3.0));
-    }
-    let now = seam_view(&session, sewn);
-    assert!(now.sewn);
-    assert!(now.pulls_n.is_empty());
-    assert!(!seam_view(&session, unsewn).sewn);
 }

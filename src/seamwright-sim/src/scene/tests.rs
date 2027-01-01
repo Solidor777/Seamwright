@@ -43,7 +43,6 @@ fn space_pin(
         at,
         strength_n_m,
         split_percent: DEFAULT_PIN_SPLIT_PERCENT,
-        pull_n: 0.0,
     }
 }
 

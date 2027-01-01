@@ -8,7 +8,7 @@
 //! A side round a whole closed contour goes round the new one. A seam is removed when the contour
 //! of a side is gone, when a side has no length left, or when the new side covers an unchanged edge
 //! that the side did not cover, as when its ends pass each other. A locked seam is kept in step like
-//! any other, and the record of a run is left alone.
+//! any other.
 
 use glam::DVec2;
 use seamwright_doc::pattern::{

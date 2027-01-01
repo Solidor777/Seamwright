@@ -111,16 +111,6 @@ fn set(session: &mut Session, object: ObjectId, param: &str, value: Value) {
     run(session, CMD_SET_PARAM, &params).unwrap();
 }
 
-/// Gives the seam the record of a finished sewing phase.
-fn record(session: &mut Session, seam: ObjectId) {
-    set(session, seam, "sewn", Value::Bool(true));
-    let pull = Value::Number {
-        value: 2.0,
-        unit: seamwright_doc::Unit::Newton,
-    };
-    set(session, seam, "pulls", Value::List(vec![pull]));
-}
-
 /// Deletes the listed objects.
 fn delete(session: &mut Session, objects: &[ObjectId]) -> Result<(), CommandError> {
     let params = [("objects", Value::RefList(objects.to_vec()))];
@@ -394,7 +384,6 @@ fn removing_a_piece_removes_its_seam_in_the_same_step() {
 #[test]
 fn reverse_swaps_which_ends_meet() {
     let (mut session, _, _, seam) = sewn();
-    record(&mut session, seam);
     let geometry = geometry(&session);
     let old = only_seam(&session);
     set_selected(&mut session, &[seam]);
@@ -403,14 +392,11 @@ fn reverse_swaps_which_ends_meet() {
     assert_eq!(new.sides[0], old.sides[0]);
     let (length, start, end) = measured(&geometry, &old, 1);
     assert_same(measured(&geometry, &new, 1), (length, end, start));
-    assert!(!new.sewn);
-    assert!(new.pulls_n.is_empty());
 }
 
 #[test]
-fn moving_an_end_sets_it_and_clears_the_record() {
+fn moving_an_end_sets_it() {
     let (mut session, a, _, seam) = sewn();
-    record(&mut session, seam);
     let segment = only_seam(&session).sides[0].to.segment;
     let params = |at: f64| {
         [
@@ -424,8 +410,6 @@ fn moving_an_end_sets_it_and_clears_the_record() {
     run(&mut session, CMD_MOVE_SEAM_END, &params(0.5)).unwrap();
     let view = only_seam(&session);
     assert_eq!(view.sides[0].to.fraction, 0.5);
-    assert!(!view.sewn);
-    assert!(view.pulls_n.is_empty());
     let result = run(&mut session, CMD_MOVE_SEAM_END, &params(0.0));
     assert_eq!(refusal(result), "sewing.no_length");
 
@@ -504,8 +488,7 @@ fn places(geometry: &PatternGeometry, seam: &SeamView) -> Vec<(usize, f64, usize
 #[test]
 fn a_copy_of_both_pieces_copies_the_seam() {
     for command in ["pattern.paste", "pattern.mirror_paste"] {
-        let (mut session, a, b, seam) = sewn();
-        record(&mut session, seam);
+        let (mut session, a, b, _) = sewn();
         set_selected(&mut session, &[a, b]);
         run(&mut session, "pattern.copy", &[]).unwrap();
         run(&mut session, command, &[]).unwrap();
@@ -524,8 +507,6 @@ fn a_copy_of_both_pieces_copies_the_seam() {
             .collect();
         assert_eq!(owners, pieces, "{command}");
         assert_eq!(places(&geometry, pasted), places(&geometry, &found[0].1));
-        assert!(!pasted.sewn);
-        assert!(pasted.pulls_n.is_empty());
     }
 }
 
