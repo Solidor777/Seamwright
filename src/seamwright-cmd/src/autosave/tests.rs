@@ -82,6 +82,22 @@ fn the_cap_retires_only_the_oldest_autosaves() {
     assert_eq!(names(&folder), expected);
 }
 
+/// The autosave just written stays when the open autosaves alone reach the cap.
+#[test]
+fn the_cap_never_retires_the_autosave_just_written() {
+    let folder = scratch_dir();
+    let file = folder.join("Skirt autosave 003.seamwright");
+    std::fs::write(&file, b"").unwrap();
+    autosave(&file, Some(1), std::slice::from_ref(&file));
+    assert_eq!(
+        names(&folder),
+        set(&[
+            "Skirt autosave 003.seamwright",
+            "Skirt autosave 004.seamwright",
+        ])
+    );
+}
+
 /// Without a cap every autosave stays.
 #[test]
 fn no_cap_keeps_every_autosave() {

@@ -5,6 +5,9 @@
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 
+/// The name of the writer's thread.
+const THREAD_NAME: &str = "seamwright-writer";
+
 /// One job: it does its work on the writer's thread and returns what the sender is told.
 type Job<T> = Box<dyn FnOnce() -> T + Send>;
 
@@ -42,6 +45,10 @@ impl<T: Send + 'static> Default for BackgroundWriter<T> {
 impl<T: Send + 'static> BackgroundWriter<T> {
     /// A writer with its thread started and nothing queued.
     ///
+    /// # Panics
+    ///
+    /// Panics when the operating system cannot start the thread.
+    ///
     /// # Examples
     ///
     /// ```
@@ -53,15 +60,18 @@ impl<T: Send + 'static> BackgroundWriter<T> {
     pub fn new() -> Self {
         let (jobs, queue) = mpsc::channel::<Job<T>>();
         let (done, results) = mpsc::channel();
-        let thread = thread::spawn(move || {
-            for job in queue {
-                // The receiver is gone only while the writer is dropped, which still runs the
-                // jobs left in the queue.
-                if done.send(job()).is_err() {
-                    tracing::debug!("a write finished after its writer stopped listening");
+        let thread = thread::Builder::new()
+            .name(THREAD_NAME.to_owned())
+            .spawn(move || {
+                for job in queue {
+                    // The receiver is gone only while the writer is dropped, which still runs
+                    // the jobs left in the queue.
+                    if done.send(job()).is_err() {
+                        tracing::debug!("a write finished after its writer stopped listening");
+                    }
                 }
-            }
-        });
+            })
+            .expect("the operating system starts the writer thread");
         BackgroundWriter {
             jobs: Some(jobs),
             results,

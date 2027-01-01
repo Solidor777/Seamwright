@@ -66,8 +66,8 @@ fn autosaves(
 /// highest number there, and returns the path written. An autosave of an autosave counts on
 /// with the project's numbers.
 ///
-/// With a `cap`, the oldest autosaves of the project over that many then go to the recycle bin,
-/// except those listed in `open`.
+/// With a `cap`, the oldest autosaves of the project over that many then go to the recycle bin.
+/// Those listed in `open` and the one just written stay, even if more than `cap` are left.
 ///
 /// # Errors
 ///
@@ -112,15 +112,13 @@ pub fn write_numbered_autosave(
         });
     };
     let name = project_name(stem);
-    let mut found = autosaves(folder, name, extension)?;
+    let found = autosaves(folder, name, extension)?;
     let next = found.last().map_or(0, |(n, _)| *n).saturating_add(1);
     let path = folder.join(format!("{name}{INFIX}{next:03}.{extension}"));
     snapshot.write_to(&path)?;
     if let Some(cap) = cap {
-        found.push((next, path.clone()));
-        let excess = found
-            .len()
-            .saturating_sub(usize::try_from(cap).unwrap_or(usize::MAX));
+        // `found` was listed before the write, so the new file is counted and never retired.
+        let excess = (found.len() + 1).saturating_sub(usize::try_from(cap).unwrap_or(usize::MAX));
         let oldest = found.iter().filter(|(_, file)| !open.contains(file));
         for (_, old) in oldest.take(excess) {
             recycle(old);

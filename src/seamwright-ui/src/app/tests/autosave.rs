@@ -138,7 +138,7 @@ fn a_failing_autosave_is_reported_once_until_one_works() {
         std::fs::create_dir(path).unwrap();
     };
     let unblock = |path: &Path| {
-        std::fs::remove_dir(path).unwrap();
+        seamwright_cmd::recycle(path);
         std::fs::rename(&aside, path).unwrap();
     };
     block(&path);
