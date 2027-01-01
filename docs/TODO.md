@@ -112,7 +112,6 @@
 - Tighten the card drape test, whose 0.01 mm limit does not tell a solve stopped at 0.5 from a close one (`DRAPE_TOLERANCE_MM`).
 - Name the binding numbers in the card contact kernel tables, and say in the doc comment of `SOLVER_GRAPHICS_CARD` that the card also does contact work.
 - Decide whether `SimControl::solver_choice` and `ClothSolverRegistry::test` stay public; only tests and usage examples call them.
-- Read the graphics card on a seam run that has card pairs to compare: the card test of sewing lists none, and the card is unmeasured with ties.
 
 ## Interface
 

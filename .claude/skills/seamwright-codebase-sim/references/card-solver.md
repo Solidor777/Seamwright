@@ -58,6 +58,20 @@ The size Automatic takes the card from, 2,000 vertices in every mode, is the lar
 
 Larger cloth, Normal, steps 41 to 60, one run each, processor against card from separate runs: the square of 12,074 vertices 1,041 against 295 ms a step, the stack of 9,915 vertices 2,682 against 1,189 ms. The square of 24,543 vertices takes 617 ms a step on the card (processor not run), its longest single card call 16 ms.
 
+A sewn scene, Normal: two 300 mm squares over the cube, sewn at their facing edges (35 ties), 2,816 vertices at 8.9 mm particle distance, stepped from the start to rest, one run each in one release test process without the `profile` feature, machine token held, card then processor, each step timed with a wall clock.
+
+| | Card | Processor |
+|---|---|---|
+| median step, ms | 44.2 | 45.5 |
+| widest tie first under 2 mm, s of the run | 0.067 | 0.067 |
+| widest tie after that, mm | 0.11 | 0.11 |
+| widest tie at rest, mm | 0.007 | 0.006 |
+| rest, s of the run | 4.12 | 4.38 |
+| crossings | 0 | 0 |
+| most cloth pairs in one search | 2 | 2 |
+
+The card redid no solve on the processor and had no failure. The scene has at most 2 cloth pairs in a search, so the reading says little about the card's contact work under load.
+
 ## Repeating the measurement
 
 No measurement code is in the tree. Write a temporary ignored test in `solver/tests/` that builds the solver with `Solver::with_parts` and wraps both its `LinearSolver` and its `ContactGeometry`: run 40 Normal steps on `ProcessorCg` and `ProcessorContact`, then set the mode and switch to the parts under test. To measure the contact work alone, run both arrangements with `CardCg` after the switch, one with `CardContact` and one with `ProcessorContact`. Open the card's device before the measured steps (a few steps of a small clamped square). Build release with the `profile` feature, record a frame per step, run one process per run with processor and card in turn, and turn execution-speed throttling off for the process (prof skill). The scopes are `card.solve`, `card.rows`, `card.send`, `card.inner` and `card.check` for the solve, and `card.near`, `card.order`, `card.exclusions` and `card.sweep` for the contact work (`solver.md`); `card.order` calls equal to `card.near` calls show that no search fell back to the processor.
