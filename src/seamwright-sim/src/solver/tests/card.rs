@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use glam::{DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
 
-use super::seams::squares_over_the_cube;
+use super::seams::{hanging_squares, squares_over_the_cube, widest_mm};
 use super::{
     CLAMP_N_M, assert_clean_step, cube_on_the_ground, level_piece, nearest_vertex, piece,
     rectangle, steps_to_settle, vertex_pin,
@@ -235,6 +235,42 @@ fn the_card_drapes_as_the_processor_does() {
         }
     }
     assert!(card.is_settled(), "the card's run does not settle");
+    let positions = card.positions_mm();
+    for (card, processor) in positions
+        .iter()
+        .flatten()
+        .zip(processor.positions_mm().iter().flatten())
+    {
+        let apart = card.distance(*processor);
+        assert!(apart <= DRAPE_TOLERANCE_MM, "{apart} mm apart");
+    }
+    assert_eq!(cg.lock().unwrap().redone(), 0);
+    assert_eq!(ClothSolver::fallback(&card), None);
+}
+
+#[test]
+fn the_card_closes_a_seam_as_the_processor_does() {
+    // Pass: two hanging squares 100 mm apart, sewn edge to edge, stepped 60 times (0.25 s) in
+    // Fitting: on each solver every tie is shorter than 2 mm, each vertex of the card's run lies
+    // within DRAPE_TOLERANCE_MM of the processor's, and the processor redid no solve.
+    let scene = hanging_squares();
+    let mut processor = Solver::with_settings(scene.clone(), SolverSettings::FITTING);
+    let run = shared_run();
+    let cg = Arc::new(Mutex::new(CardCg::new(Arc::clone(&run))));
+    let mut card = Solver::with_parts(
+        scene.clone(),
+        SolverSettings::FITTING,
+        Box::new(Shared(Arc::clone(&cg))),
+        Box::new(CardContact::new(run)),
+    );
+    for _ in 0..60 {
+        processor.step();
+        card.step();
+    }
+    for solver in [&processor, &card] {
+        let widest = widest_mm(solver, &scene);
+        assert!(widest < 2.0, "a tie is {widest} mm long");
+    }
     let positions = card.positions_mm();
     for (card, processor) in positions
         .iter()

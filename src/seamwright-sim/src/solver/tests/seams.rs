@@ -122,7 +122,7 @@ fn run_until(solver: &mut Solver, time_s: f64) {
 
 /// Two 300 mm squares in one upright plane, 100 mm apart, the upper pinned at its two top corners
 /// and its bottom edge sewn to the top edge of the lower.
-fn hanging_squares() -> SimScene {
+pub(super) fn hanging_squares() -> SimScene {
     let mesh = rectangle(300.0, 300.0, 20.0);
     let upper = piece(
         &mesh,
