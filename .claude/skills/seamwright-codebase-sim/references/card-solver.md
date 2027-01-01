@@ -58,7 +58,7 @@ The size Automatic takes the card from, 2,000 vertices in every mode, is the lar
 
 Larger cloth, Normal, steps 41 to 60, one run each, processor against card from separate runs: the square of 12,074 vertices 1,041 against 295 ms a step, the stack of 9,915 vertices 2,682 against 1,189 ms. The square of 24,543 vertices takes 617 ms a step on the card (processor not run), its longest single card call 16 ms.
 
-A sewn scene, Normal: two 300 mm squares over the cube, sewn at their facing edges (35 ties), 2,816 vertices at 8.9 mm particle distance, stepped from the start to rest, one run each in one release test process without the `profile` feature, machine token held, card then processor, each step timed with a wall clock.
+A sewn scene, Normal: two 300 mm squares over the cube, sewn at their facing edges (35 ties), 2,816 vertices at 8.9 mm particle distance, stepped from the start to rest, one run each in one release test process without the `profile` feature, machine token held, card then processor, each step timed with a wall clock. Read with a seam that counts the heavier of its two pieces, half the far pull these two squares have when everything joined counts.
 
 | | Card | Processor |
 |---|---|---|

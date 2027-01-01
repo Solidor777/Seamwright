@@ -21,7 +21,7 @@ A seam and a pin pull by how far apart their two spots are now. A pin also has a
 - The weight counted is that of everything sewn or pinned together (ruled by the owner): every piece joined by seams or by pins to cloth, directly or through other pieces. For a pin it is all of those joined to its own, less the lighter of its own two when it joins two different pieces. For a seam it is all of those joined to its pieces, shared along the seam by length.
 - A seam has no damping of its own.
 - A pin, to cloth or to a point, is damped by what pulls it, not by its strength. The damping is worked out anew at the start of each step from the distance there, and is the larger of two:
-  - the pull over 1 m/s. A pull against it settles at 1 m/s, whatever the strength is and however many pins pull together, because each pin brings its own;
+  - the pull over 1 m/s. Alone against it, the pull settles at 1 m/s, whatever the strength is and however many pins pull together, because each pin brings its own. Gravity that helps the pin can take it faster: 1.32 m/s was read straight down;
   - critical for the stiffness the pull has there (pull over distance) and the mass the pin moves: the weight of its piece over gravity and over the number of pins on it. It calms the last millimetres.
 - The form of the damping is that of Baraff and Witkin 1998, "Large Steps in Cloth Simulation": along the gap, on the speed at which its length changes. The 1 m/s was set beforehand and is the only value tried.
 - The limit holds from far off. In the one step in which a strong pin comes within 10 mm, the damping is still that of the far pull and the pull has risen, so that step can close the rest at once: up to 2.6 m/s was read at 1/240 s and 4.9 m/s at 1/480 s.
@@ -33,7 +33,7 @@ A seam and a pin pull by how far apart their two spots are now. A pin also has a
 
 ## What a person sees
 
-- Seams snap shut in under 0.1 s, with gravity on. Pieces no longer hang in the air while they are sewn.
+- Seams snap shut in 0.14 s or less in the scenes read, with gravity on. Pieces no longer hang in the air while they are sewn.
 - A pin whose split gives all the pull to one side can stay 2 to 4 mm open. A seam that cannot close drags its cloth 5 to 6 mm. Both costs are accepted. A pin that cannot close dragged its cloth 0.5 mm from the first second to the fifth in a trial.
 - One pin closes 60 mm in 0.14 s at 1,000 and at 100,000 N/m, and in 0.17 s at 100 N/m.
 - Falling pieces joined by many pins crumple while the pins close: with 30 pins across 60 mm each 300 mm square spans 23 to 27 mm in height after 1 s, in every mode. This cost is accepted.
