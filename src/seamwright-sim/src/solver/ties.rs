@@ -6,7 +6,8 @@
 //! so the gap is one weighted sum of vertex positions, and the pieces keep their own meshes. A tie
 //! has no aim off a face and no side. It pulls by the law of a pin ([`PullLaw`]).
 //!
-//! Pieces that seams join, directly or through others, form a group.
+//! Pieces that seams join, directly or through others, form a group. [`group_labels`] is also what
+//! joins pieces for the weight a pin or a tie may have to carry, over seams and pins to cloth.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -146,10 +147,16 @@ impl Tie {
     }
 }
 
-/// The ties of every seam in scene order. `ranges` holds the vertices of each piece and
-/// `weights_n` its weight, newtons. The far pull of a tie is `FAR_PULL_IN_WEIGHTS` times the
-/// weight of the heavier of its two pieces, times its share of the seam's length.
-pub(super) fn ties_of(seams: &[SimSeam], ranges: &[Range<usize>], weights_n: &[f64]) -> Vec<Tie> {
+/// The ties of every seam in scene order. `ranges` holds the vertices of each piece,
+/// `weights_n` its weight, newtons, and `joined` a label that the pieces joined by seams or by
+/// pins to cloth share. The far pull of a tie is `FAR_PULL_IN_WEIGHTS` times the weight of every
+/// piece joined to its seam's pieces, times its share of the seam's length.
+pub(super) fn ties_of(
+    seams: &[SimSeam],
+    ranges: &[Range<usize>],
+    weights_n: &[f64],
+    joined: &[usize],
+) -> Vec<Tie> {
     let starts: Vec<usize> = ranges.iter().map(|range| range.start).collect();
     let mut ties = Vec::new();
     for seam in seams {
@@ -162,11 +169,14 @@ pub(super) fn ties_of(seams: &[SimSeam], ranges: &[Range<usize>], weights_n: &[f
                     *merged.entry(vertex).or_insert(0.0) += sign * weight;
                 }
             }
-            let heavier_n = weights_n[a.piece].max(weights_n[b.piece]);
+            let joined_n: f64 = (0..weights_n.len())
+                .filter(|&piece| joined[piece] == joined[a.piece])
+                .map(|piece| weights_n[piece])
+                .sum();
             ties.push(Tie {
                 rows: merged.into_iter().collect(),
                 law: PullLaw {
-                    far_n: FAR_PULL_IN_WEIGHTS * heavier_n * tie.length_mm / seam_mm,
+                    far_n: FAR_PULL_IN_WEIGHTS * joined_n * tie.length_mm / seam_mm,
                     ..PullLaw::plain(STRENGTH_N_M_PER_M * tie.length_mm * M_PER_MM)
                 },
             });
@@ -175,12 +185,18 @@ pub(super) fn ties_of(seams: &[SimSeam], ranges: &[Range<usize>], weights_n: &[f
     ties
 }
 
-/// A label for each of `pieces` pieces: the pieces that ties of `seams` join, directly or through
-/// others, share one.
-fn group_labels(seams: &[SimSeam], pieces: usize) -> Vec<usize> {
+/// The two pieces of each tie of `seams`.
+pub(super) fn seam_links(seams: &[SimSeam]) -> impl Iterator<Item = [usize; 2]> {
+    let ties = seams.iter().flat_map(|seam| &seam.ties);
+    ties.map(|tie| tie.ends.map(|end| end.piece))
+}
+
+/// A label for each of `pieces` pieces: the pieces that `links`, each a pair of pieces, join,
+/// directly or through others, share one.
+pub(super) fn group_labels(pieces: usize, links: impl Iterator<Item = [usize; 2]>) -> Vec<usize> {
     let mut label: Vec<usize> = (0..pieces).collect();
-    for tie in seams.iter().flat_map(|seam| &seam.ties) {
-        let [kept, joined] = tie.ends.map(|end| label[end.piece]);
+    for link in links {
+        let [kept, joined] = link.map(|piece| label[piece]);
         for other in label.iter_mut().filter(|other| **other == joined) {
             *other = kept;
         }
@@ -192,7 +208,7 @@ fn group_labels(seams: &[SimSeam], pieces: usize) -> Vec<usize> {
 /// through others, share, and the labels of the groups that have a tie longer than `NEAR_M` at the
 /// positions of the pieces.
 pub(crate) fn open_groups(seams: &[SimSeam], pieces: &[SimPiece]) -> (Vec<usize>, BTreeSet<usize>) {
-    let label = group_labels(seams, pieces.len());
+    let label = group_labels(pieces.len(), seam_links(seams));
     let point = |end: &TieEnd| -> DVec3 {
         let positions = &pieces[end.piece].positions;
         let corners = end.corners.into_iter().zip(end.weights.to_array());

@@ -3,12 +3,16 @@
 
 use glam::{DVec2, DVec3, dvec2, dvec3};
 use seamwright_doc::ObjectId;
+use seamwright_doc::cloth::DEFAULT_PIN_STRENGTH_N_M;
 use seamwright_geom::{Solid, SolidShape};
 
-use super::{cube_on_the_ground, mass_centre_mm, piece, rectangle, steps_to_settle};
+use super::{
+    cube_on_the_ground, mass_centre_mm, nearest_vertex, piece, rectangle, steps_to_settle,
+    vertex_pin,
+};
 use crate::fabric::COTTON;
 use crate::settings::SolverSettings;
-use crate::solver::{SimPiece, SimScene, SimSeam, SimTie, Solver, TieEnd};
+use crate::solver::{PinGoal, SimPiece, SimScene, SimSeam, SimTie, Solver, TieEnd};
 
 /// The longest a closed tie may be, millimetres.
 pub(super) const CLOSED_MM: f64 = 0.5;
@@ -184,6 +188,83 @@ fn panels_round_a_cone() -> SimScene {
     };
     let cone = Solid::new(shape, DVec3::ZERO, DVec3::ZERO, 1.0).unwrap();
     scene(pieces, vec![cone], seams)
+}
+
+/// Three upright 300 mm squares in one plane, one under the other and 50 mm apart, the top one
+/// pinned at its two top corners and each bottom edge sewn to the top edge of the square below.
+fn three_squares_in_a_row() -> SimScene {
+    let mesh = rectangle(300.0, 300.0, 20.0);
+    let mut pieces = vec![piece(
+        &mesh,
+        |p| dvec3(p.x - 150.0, 1200.0 + p.y, 0.0),
+        |p| p.y > 299.999 && (p.x < 0.001 || p.x > 299.999),
+    )];
+    for y in [850.0, 500.0] {
+        pieces.push(piece(
+            &mesh,
+            |p| dvec3(p.x - 150.0, y + p.y, 0.0),
+            |_| false,
+        ));
+    }
+    let seams = (1..3)
+        .map(|lower| {
+            sew(
+                &pieces,
+                lower as u64,
+                Edge(lower - 1, dvec2(0.0, 0.0), dvec2(300.0, 0.0)),
+                Edge(lower, dvec2(0.0, 300.0), dvec2(300.0, 300.0)),
+            )
+        })
+        .collect();
+    scene(pieces, Vec::new(), seams)
+}
+
+#[test]
+fn a_seam_closes_while_it_carries_the_pieces_sewn_below_it() {
+    // Pass: after 1 s every tie of the row of three squares is shorter than 0.5 mm.
+    let scene = three_squares_in_a_row();
+    let mut solver = normal(&scene);
+    run_until(&mut solver, 1.0);
+    let widest = widest_mm(&solver, &scene);
+    assert!(widest < CLOSED_MM, "a tie is {widest} mm long");
+}
+
+#[test]
+fn pins_on_a_small_piece_carry_the_garment_sewn_to_it() {
+    // Pass: a 300 by 40 mm band, with a 300 mm square sewn under it and its two top corners pinned
+    // to places 150 mm aside and 150 mm up, has each corner within 2 mm of its place and every tie
+    // shorter than 0.5 mm after 3 s.
+    let band = rectangle(300.0, 40.0, 20.0);
+    let panel = rectangle(300.0, 300.0, 20.0);
+    let mut upper = piece(&band, |p| dvec3(p.x - 150.0, 900.0 + p.y, 0.0), |_| false);
+    let moved = dvec3(150.0, 150.0, 0.0);
+    let held = [dvec2(0.0, 40.0), dvec2(300.0, 40.0)].map(|at| {
+        let vertex = nearest_vertex(&band, at);
+        (vertex, upper.positions[vertex as usize] + moved)
+    });
+    upper.pins = held
+        .map(|(vertex, place)| {
+            let goal = PinGoal::Point(place);
+            vertex_pin(&band, vertex, goal, DEFAULT_PIN_STRENGTH_N_M)
+        })
+        .to_vec();
+    let lower = piece(&panel, |p| dvec3(p.x - 150.0, 600.0 + p.y, 0.0), |_| false);
+    let pieces = vec![upper, lower];
+    let seam = sew(
+        &pieces,
+        1,
+        Edge(0, dvec2(0.0, 0.0), dvec2(300.0, 0.0)),
+        Edge(1, dvec2(0.0, 300.0), dvec2(300.0, 300.0)),
+    );
+    let scene = scene(pieces, Vec::new(), vec![seam]);
+    let mut solver = normal(&scene);
+    run_until(&mut solver, 3.0);
+    for (vertex, place) in held {
+        let gap = solver.positions_mm()[0][vertex as usize].distance(place);
+        assert!(gap < 2.0, "a pin is {gap} mm open");
+    }
+    let widest = widest_mm(&solver, &scene);
+    assert!(widest < CLOSED_MM, "a tie is {widest} mm long");
 }
 
 #[test]

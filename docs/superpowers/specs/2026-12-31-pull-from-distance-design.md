@@ -18,7 +18,7 @@ A seam and a pin pull by how far apart their two spots are now. A pin also has a
 | 5 to 10 mm | a straight line from the spring's pull at 5 mm to the far pull |
 | 10 mm and more | the far pull: twice the weight it may have to carry |
 
-- The weight is counted as today. For a pin it is every piece that pins join to its own, less the lighter of its own two. For a seam it is the heavier of the two pieces, shared along the seam by length.
+- The weight counted is that of everything sewn or pinned together (ruled by the owner): every piece joined by seams or by pins to cloth, directly or through other pieces. For a pin it is all of those joined to its own, less the lighter of its own two when it joins two different pieces. For a seam it is all of those joined to its pieces, shared along the seam by length.
 - A seam has no damping of its own.
 - A pin, to cloth or to a point, is damped by what pulls it, not by its strength. The damping is worked out anew at the start of each step from the distance there, and is the larger of two:
   - the pull over 1 m/s. A pull against it settles at 1 m/s, whatever the strength is and however many pins pull together, because each pin brings its own;

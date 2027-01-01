@@ -63,7 +63,7 @@ mod ties;
 
 use elements::ElementContact;
 pub(crate) use ties::open_groups;
-use ties::{Tie, linked_pairs, ties_of};
+use ties::{Tie, group_labels, linked_pairs, seam_links, ties_of};
 
 pub(crate) use contact_geometry::{ContactGeometry, ProcessorContact};
 pub(crate) use linear_solve::{LinearSolver, ProcessorCg, SolveRequest};
@@ -152,8 +152,8 @@ pub struct SimPiece {
 /// alone: the strength times the distance up to 5 millimetres, never more from 10 millimetres on
 /// than its far pull, and in between no more than a cap that runs straight from the one to the
 /// other. The far pull is twice the weight that can hang from the pin: the weight of every piece
-/// that pins join to its own, directly or through others, less the lighter of its two pieces when
-/// it joins two.
+/// joined to its own by seams or by pins to cloth, directly or through others, less the lighter of
+/// its two pieces when it joins two different ones.
 ///
 /// The pin also damps the speed at which its gap changes, by the pull at the gap each step starts
 /// from: enough that the pin's own pull closes a far gap at no more than about 1 m/s at any
@@ -654,9 +654,11 @@ impl Solver {
             .iter()
             .map(|range| GRAVITY_M_S2 * mass[Range::clone(range)].iter().sum::<f64>())
             .collect();
-        pin_limits::limit_pulls(&mut pins, &pin_pieces, &weights_n);
+        let links = pin_pieces.iter().copied().chain(seam_links(&scene.seams));
+        let joined = group_labels(ranges.len(), links);
+        pin_limits::limit_pulls(&mut pins, &pin_pieces, &weights_n, &joined);
         choose_sides(&mut pins, &x, scene.fabric.thickness_m, false);
-        let ties = ties_of(&scene.seams, &ranges, &weights_n);
+        let ties = ties_of(&scene.seams, &ranges, &weights_n, &joined);
         pairs.extend(ties.iter().flat_map(Tie::pairs));
         let count = x.len();
         let mut edge_index = BTreeMap::new();
