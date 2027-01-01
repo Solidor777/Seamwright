@@ -24,8 +24,9 @@
 //! adds c (l - l0) / h along g, the derivative of the energy c (l - l0)^2 / (2 h). With P the pull
 //! above, m the mass the pin moves and v = `CLOSING_M_S`, c is the larger of two:
 //!
-//! - P(l0) / v: a damper c balances a constant force P at the speed P / c, so a far gap closes at v
-//!   at most, whatever the strength is and however many pins pull at once, since each brings its own;
+//! - P(l0) / v: a damper c balances a constant force P at the speed P / c, so the pin's own pull
+//!   closes a far gap at v at most, whatever the strength is and however many pins pull at once, since
+//!   each brings its own (gravity or another force that helps the pin can take it faster);
 //! - 2 sqrt(s m), critical damping of the secant stiffness s = P(l0) / l0: it calms the last
 //!   millimetres, where P(l0) / v goes to 0.
 //!

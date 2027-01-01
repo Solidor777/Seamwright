@@ -31,7 +31,7 @@ A pin, to cloth or to a point, also has c (N s/m) on the speed at which l change
 
 c = max(P(l0) / v, 2 sqrt(s m)), with v = `CLOSING_M_S` (1 m/s), s = P(l0) / l0 (k while the spring is below its cap) and m the held piece's weight over gravity and over the number of pins on it (`PullLaw::mass_kg`).
 
-- The first term closes a far gap at v at most, at any strength and for any number of pins; the second is critical damping of the secant and calms the last millimetres.
+- The first term balances the pull at v, so the pin's own pull closes a far gap at v at most, at any strength and for any number of pins; gravity or another force that helps the pin can take it faster (1.32 m/s in the simulation test of a far pin, a 300 mm gap straight down); the second is critical damping of the secant and calms the last millimetres.
 - It adds c (l - l0)^2 / (2 h) to the energy, c (l - l0) / h along g to the pull and c / h along g to the matrix, which stays positive semi-definite because c is fixed during the step and never negative.
 - It is no part of P, so the split does not share it. A tie never begins a step and has none.
 - **It reads the gap's speed only.** A motion of both sides together (a fall, an uneven split, a push of contact) is not damped.

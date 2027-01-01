@@ -93,7 +93,7 @@ Test-only counters on `Solver`: `most_pairs` (last step), `held_iterations` (no 
 - **Smoothed Coulomb friction between cloths does not work with a pin that pulls hard.** Its Hessian reaches far above the membrane's stiffness and the pinned pair drifts; the pair friction above is bounded by the minimum slip.
 - **An unfinished linear solve leaves a net force on a piece**, which shows as drift when cloth lies on cloth; the deflation removes it.
 - **Cut moves lose time, not only speed.** Without the carried time a pinned pair pressed together falls too slowly or rises. With it, after 200 steps with one pin of 100,000 N/m the pinned pair's mass centre was 1.1 mm (Fitting) and 6.1 mm (Normal) from a free pair's (dev-profile test build, before the rest-speed threshold was raised to 4e-6 J/kg).
-- **The covered share of a cut step is an estimate.**- **A pin that cloth holds off rests open**: from 10 mm on it pulls with twice the weight that can hang from it at most (`references/pins.md`).
+- **A pin that cloth holds off rests open**: from 10 mm on it pulls with twice the weight that can hang from it at most (`references/pins.md`).
 - **A pair within the floor slides slowly.** Its starting gap above the offset is about 1e-14 m, and the share is one for the whole cloth: at C + 5 nm a 0.1 mm sideways slide is allowed 3e-7 of the move (measured on two stacked squares).
 - **The slack is used up by repeated presses.** A pair within the floor comes about 1e-14 m nearer at each cut move towards it, so about a million such moves of one pair with no parting would take it to C (computed, not run).
 - **A start exactly at the scan threshold marks pairs**: two sheets exactly C apart link all their near elements.

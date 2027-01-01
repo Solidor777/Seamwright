@@ -343,3 +343,32 @@ fn the_pull_is_the_slope_of_its_energy_and_the_matrix_its_secant() {
         }
     }
 }
+
+#[test]
+fn a_step_damps_the_change_of_length_by_the_larger_of_its_two_sizes() {
+    // Pass: a pull of 1,000 N/m with a far pull of 1 N that moves 10 g, over a step of 1/240 s.
+    // From a gap of 60 mm the damping is the pull there over 1 m/s, 1 N s/m; from 2 mm it is
+    // critical for the secant stiffness, 2 sqrt(1,000 N/m x 10 g). At a gap 1 mm shorter than at the
+    // start the pull differs from the undamped one by the damping times -1 mm over the step, within
+    // 1e-9 N, and the central difference of the energy along each axis is the pull within 1e-6 N.
+    let step_s = 1.0 / 240.0;
+    let undamped = PullLaw {
+        far_n: 1.0,
+        mass_kg: 0.01,
+        ..PullLaw::plain(1000.0)
+    };
+    let along = dvec3(0.6, 0.0, 0.8);
+    for (start_m, damping_ns_m) in [(0.06, 1.0), (0.002, 2.0 * 10.0_f64.sqrt())] {
+        let mut law = undamped;
+        law.begin_step(along * start_m, step_s);
+        let gap = along * (start_m - 0.001);
+        let want = undamped.pull(gap) - along * (damping_ns_m * 0.001 / step_s);
+        let off = (law.pull(gap) - want).length();
+        assert!(off < 1e-9, "from {start_m} m: off by {off} N");
+        for axis in DVec3::AXES {
+            let slope = (law.energy(gap + H * axis) - law.energy(gap - H * axis)) / (2.0 * H);
+            let off = (slope - law.pull(gap).dot(axis)).abs();
+            assert!(off < 1e-6, "from {start_m} m, {axis}: off by {off} N");
+        }
+    }
+}

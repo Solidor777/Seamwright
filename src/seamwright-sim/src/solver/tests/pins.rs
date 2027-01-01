@@ -145,6 +145,32 @@ fn a_far_pin_brings_its_corner_across_and_the_cloth_settles() {
 }
 
 #[test]
+fn a_far_pin_closes_its_gap_at_about_a_metre_a_second() {
+    // Pass: a free 200 mm square with a pin at its middle to a point 300 mm below it, where gravity helps the pin. Over
+    // the steps that start with a gap above 50 mm the gap never shrinks faster than 1.5 m/s, and
+    // it is below 50 mm within 240 steps (1 s).
+    let mesh = rectangle(200.0, 200.0, 20.0);
+    let middle = nearest_vertex(&mesh, dvec2(100.0, 100.0));
+    let place = dvec3(0.0, LIFT_MM - 200.0, 0.0);
+    let mut square = piece(&mesh, |p| dvec3(p.x - 100.0, p.y + LIFT_MM, 0.0), |_| false);
+    square.pins = vec![point_pin(&mesh, middle, place, DEFAULT_PIN_STRENGTH_N_M)];
+    let mut solver = solver_of(vec![square], vec![], SolverSettings::NORMAL);
+    let mut gap_mm = 300.0;
+    let mut fastest_m_s: f64 = 0.0;
+    for _ in 0..240 {
+        solver.step();
+        let next_mm = solver.positions_mm()[0][middle as usize].distance(place);
+        fastest_m_s = fastest_m_s.max((gap_mm - next_mm) / 1000.0 * 240.0);
+        gap_mm = next_mm;
+        if gap_mm <= 50.0 {
+            break;
+        }
+    }
+    assert!(gap_mm <= 50.0, "the gap is still {gap_mm} mm");
+    assert!(fastest_m_s <= 1.5, "the gap shrank at {fastest_m_s} m/s");
+}
+
+#[test]
 fn a_weak_pin_sags_by_the_load_over_its_strength() {
     // Pass: a 200 mm square hung from one corner by a pin of 5 N/m settles within 4800 steps
     // (20 s; the weak spring rings longer than a strong one) and the corner is within 10 percent

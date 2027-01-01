@@ -212,7 +212,8 @@ fn a_skirt_on_a_cone_follows_a_hem_drag() {
         "the edit moved the cloth in 3D"
     );
     let after = seams(&shell);
-    assert_eq!(after.len(), 2); // Snapping may shift the end of the drag.
+    assert_eq!(after.len(), 2);
+    // Snapping may shift the end of the drag.
     let drag = -piece_bounds(&shell, front).min.y;
     assert!((drag - DRAG_MM).abs() < 5.0, "the hem went {drag} mm down");
 

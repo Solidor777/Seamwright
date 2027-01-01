@@ -156,7 +156,8 @@ pub struct SimPiece {
 /// it joins two.
 ///
 /// The pin also damps the speed at which its gap changes, by the pull at the gap each step starts
-/// from: enough to close a far gap at no more than about 1 m/s at any strength, and at least
+/// from: enough that the pin's own pull closes a far gap at no more than about 1 m/s at any
+/// strength (gravity or another force that helps the pin can take it faster), and at least
 /// critical for the stiffness of the pull there and the mass the pin moves, the weight of its piece
 /// over gravity and over the number of pins on it. A seam has no such damping.
 #[derive(Debug, Clone, Copy, PartialEq)]
