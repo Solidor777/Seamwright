@@ -2,9 +2,11 @@
 //! The preferences as the body of a settings file.
 //!
 //! The body holds `theme`, `language`, `units`, `keymap`, `navigation`, `resume_simulation`,
-//! `simulation_mode`, `remote`, `frame_rate_cap` and `cloth_solver`. A chord is written
-//! as `KeyChord`'s canonical text, an action as `command:<id>` or `tool:<id>`, and a cloth
-//! solver as `automatic` or its id, which holds a dot and so is never that word.
+//! `simulation_mode`, `remote`, `frame_rate_cap`, `cloth_solver`, `autosave_minutes`,
+//! `autosave_to`, `autosave_keep` and `crash_copy_minutes`. A chord is written as
+//! `KeyChord`'s canonical text, an action as `command:<id>` or `tool:<id>`, a cloth solver
+//! as `automatic` or its id, which holds a dot and so is never that word, and a cap of no limit
+//! as null.
 
 use seamwright_cmd::{Action, CommandId, Key, KeyChord, Modifiers, ToolId};
 use seamwright_doc::QualifiedName;
@@ -14,7 +16,8 @@ use serde_json::{Map, Value as Json};
 use seamwright_sim::{SimMode, SolverChoice};
 
 use super::{
-    DEFAULT_FRAME_RATE_CAP, FRAME_RATE_CAP_RANGE, KeymapOverrides, Preferences, RemotePreferences,
+    AutosaveTarget, DEFAULT_AUTOSAVE_MINUTES, DEFAULT_CRASH_COPY_MINUTES, DEFAULT_FRAME_RATE_CAP,
+    FRAME_RATE_CAP_RANGE, INTERVAL_MINUTES_RANGE, KeymapOverrides, Preferences, RemotePreferences,
     ThemeChoice,
 };
 use crate::{
@@ -154,6 +157,10 @@ pub(crate) fn to_json(preferences: &Preferences) -> Map<String, Json> {
         remote,
         frame_rate_cap,
         cloth_solver,
+        autosave_minutes,
+        autosave_to,
+        autosave_keep,
+        crash_copy_minutes,
     } = preferences;
     let bound = keymap.bound.iter().map(
         |(chord, action)| json!({ "chord": chord.to_string(), "action": action_text(action) }),
@@ -207,6 +214,16 @@ pub(crate) fn to_json(preferences: &Preferences) -> Map<String, Json> {
         SolverChoice::Solver(id) => id.to_string(),
     };
     body.insert("cloth_solver".to_owned(), Json::from(solver));
+    body.insert("autosave_minutes".to_owned(), Json::from(*autosave_minutes));
+    body.insert(
+        "autosave_to".to_owned(),
+        Json::from(target_id(*autosave_to)),
+    );
+    body.insert("autosave_keep".to_owned(), json!(autosave_keep));
+    body.insert(
+        "crash_copy_minutes".to_owned(),
+        Json::from(*crash_copy_minutes),
+    );
     body
 }
 
@@ -339,6 +356,47 @@ fn cloth_solver_from(body: &Map<String, Json>) -> Option<SolverChoice> {
     }
 }
 
+/// The id of `target` in the file.
+fn target_id(target: AutosaveTarget) -> &'static str {
+    match target {
+        AutosaveTarget::NumberedFiles => "numbered",
+        AutosaveTarget::ProjectFile => "project",
+    }
+}
+
+/// The autosave target in `body`: numbered files when it is absent, so a file saved before the
+/// choice existed keeps its other values, and `None` when it is another value.
+fn autosave_to_from(body: &Map<String, Json>) -> Option<AutosaveTarget> {
+    let Some(member) = body.get("autosave_to") else {
+        return Some(AutosaveTarget::NumberedFiles);
+    };
+    [AutosaveTarget::NumberedFiles, AutosaveTarget::ProjectFile]
+        .into_iter()
+        .find(|target| member.as_str() == Some(target_id(*target)))
+}
+
+/// The cap on numbered autosaves in `body`: none when it is absent or null, and `None` when it
+/// is not a whole number from 1.
+fn autosave_keep_from(body: &Map<String, Json>) -> Option<Option<u32>> {
+    match body.get("autosave_keep") {
+        None | Some(Json::Null) => Some(None),
+        Some(member) => {
+            let keep = u32::try_from(member.as_u64()?).ok()?;
+            (keep > 0).then_some(Some(keep))
+        }
+    }
+}
+
+/// The interval in minutes in the field `field` of `body`: `default` when it is absent, and
+/// `None` when it is not a whole number from 1 to 1440.
+fn minutes_from(body: &Map<String, Json>, field: &str, default: u32) -> Option<u32> {
+    let Some(member) = body.get(field) else {
+        return Some(default);
+    };
+    let minutes = u32::try_from(member.as_u64()?).ok()?;
+    INTERVAL_MINUTES_RANGE.contains(&minutes).then_some(minutes)
+}
+
 /// The preferences in the body of a settings file.
 ///
 /// A field with a value outside its set is an error that names the field. So is a field that is
@@ -358,5 +416,11 @@ pub(crate) fn from_json(body: &Map<String, Json>) -> Result<Preferences, String>
         remote: remote_from(body).ok_or_else(|| refused("remote"))?,
         frame_rate_cap: frame_rate_cap_from(body).ok_or_else(|| refused("frame_rate_cap"))?,
         cloth_solver: cloth_solver_from(body).ok_or_else(|| refused("cloth_solver"))?,
+        autosave_minutes: minutes_from(body, "autosave_minutes", DEFAULT_AUTOSAVE_MINUTES)
+            .ok_or_else(|| refused("autosave_minutes"))?,
+        autosave_to: autosave_to_from(body).ok_or_else(|| refused("autosave_to"))?,
+        autosave_keep: autosave_keep_from(body).ok_or_else(|| refused("autosave_keep"))?,
+        crash_copy_minutes: minutes_from(body, "crash_copy_minutes", DEFAULT_CRASH_COPY_MINUTES)
+            .ok_or_else(|| refused("crash_copy_minutes"))?,
     })
 }

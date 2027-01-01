@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The preferences window: pages for the theme and the frame rate cap, the language, the display
-//! units, the keyboard shortcuts, the navigation gestures, the simulation and, when the program
-//! has a remote server, remote control.
+//! units, the keyboard shortcuts, the navigation gestures, the simulation, autosave and crash
+//! copies and, when the program has a remote server, remote control.
 //!
 //! A frame draws the window while the session is borrowed read-only. What the user changed is
 //! returned as data, and the shell applies and saves it after the frame.
@@ -14,10 +14,11 @@ use seamwright_sim::{ClothSolverRegistry, SolverChoice};
 
 use crate::navigation::{DragGesture, NavAction, NavigationMap, PointerButton, WheelAction};
 use crate::panel_context::PanelEnv;
-use crate::prefs::FRAME_RATE_CAP_RANGE;
+use crate::prefs::{FRAME_RATE_CAP_RANGE, INTERVAL_MINUTES_RANGE};
 use crate::shortcuts::{plain, press_of};
 use crate::{
-    AngleUnit, LengthUnit, Preferences, RemotePreferences, Strings, Text, ThemeChoice, labels,
+    AngleUnit, AutosaveTarget, LengthUnit, Preferences, RemotePreferences, Strings, Text,
+    ThemeChoice, labels,
 };
 
 #[cfg(test)]
@@ -47,18 +48,21 @@ enum Page {
     Navigation,
     /// The cloth simulation.
     Simulation,
+    /// Autosave and crash copies.
+    Saving,
     /// Remote control by other programs; listed only when the program has a remote server.
     RemoteControl,
 }
 
 /// The pages in the order the list shows them, each with the text of its entry.
-const PAGES: [(Page, Text); 7] = [
+const PAGES: [(Page, Text); 8] = [
     (Page::Appearance, Text::PrefsAppearance),
     (Page::Language, Text::PrefsLanguage),
     (Page::Units, Text::PrefsUnits),
     (Page::Keyboard, Text::PrefsKeyboard),
     (Page::Navigation, Text::PrefsNavigation),
     (Page::Simulation, Text::PrefsSimulation),
+    (Page::Saving, Text::PrefsSaving),
     (Page::RemoteControl, Text::PrefsRemoteControl),
 ];
 
@@ -69,6 +73,14 @@ pub(crate) enum PrefsChange {
     Theme(ThemeChoice),
     /// Draw at most this many frames a second.
     FrameRateCap(u32),
+    /// Autosave this many minutes apart.
+    AutosaveMinutes(u32),
+    /// Write this when autosaving.
+    AutosaveTo(AutosaveTarget),
+    /// Keep at most this many numbered autosaves of a project, or all of them.
+    AutosaveKeep(Option<u32>),
+    /// Write the crash copies this many minutes apart.
+    CrashCopyMinutes(u32),
     /// Use the language with this code.
     Language(String),
     /// Show lengths in this unit.
@@ -152,6 +164,19 @@ pub(crate) struct PrefsWindow {
     reserved: bool,
     /// The frame rate cap a drag on its field has reached, while the drag lasts.
     cap_drag: Option<u32>,
+    /// What the saving page's fields hold while they are being changed.
+    saving: SavingEdit,
+}
+
+/// What the fields of the saving page hold while they are being changed.
+#[derive(Default)]
+struct SavingEdit {
+    /// The autosave interval a drag on its field has reached, while the drag lasts.
+    autosave_drag: Option<u32>,
+    /// The crash copy interval a drag on its field has reached, while the drag lasts.
+    crash_drag: Option<u32>,
+    /// The text of the field of the cap, while it has the focus.
+    keep_text: Option<String>,
 }
 
 impl PrefsWindow {
@@ -164,6 +189,7 @@ impl PrefsWindow {
             taken: None,
             reserved: false,
             cap_drag: None,
+            saving: SavingEdit::default(),
         }
     }
 
@@ -236,6 +262,10 @@ impl PrefsWindow {
                             Page::Units => units(ui, env, &mut answer),
                             Page::Keyboard => self.keyboard(ui, env, &mut answer),
                             Page::Navigation => navigation(ui, env, &mut answer),
+                            Page::Saving => {
+                                let edit = &mut self.saving;
+                                saving(ui, env.strings, preferences, edit, &mut answer);
+                            }
                             Page::Simulation => {
                                 simulation(ui, env.strings, preferences, solvers, &mut answer);
                             }
@@ -476,23 +506,131 @@ fn appearance(
     ui.horizontal(|ui| {
         let name = strings.text(Text::PrefsFrameRateCap);
         let tip = strings.text(Text::PrefsFrameRateCapTip);
-        labels::tipped(ui.label(name), tip);
-        let mut cap = cap_drag.unwrap_or(preferences.frame_rate_cap);
-        // A cap typed digit by digit, or dragged, passes through values the user does not mean,
-        // so the field gives its value only when the edit or the drag ends.
-        let field = egui::DragValue::new(&mut cap)
-            .range(FRAME_RATE_CAP_RANGE)
+        let field = NumberField {
+            name,
+            tip,
+            range: FRAME_RATE_CAP_RANGE,
+            suffix: "",
+        };
+        if let Some(cap) = field.show(ui, preferences.frame_rate_cap, cap_drag) {
+            answer.changes.push(PrefsChange::FrameRateCap(cap));
+        }
+    });
+}
+
+/// A labelled number field of a page.
+struct NumberField<'a> {
+    /// The label and the accessible name.
+    name: &'a str,
+    /// The tooltip.
+    tip: &'a str,
+    /// The values the field allows.
+    range: std::ops::RangeInclusive<u32>,
+    /// The unit shown after the number, or nothing.
+    suffix: &'a str,
+}
+
+impl NumberField<'_> {
+    /// Draws the label and the field showing `current`, and returns the value the user gave.
+    /// A value typed digit by digit, or dragged, passes through values the user does not mean,
+    /// so the field gives its value only when the edit or the drag ends; `drag` holds the value
+    /// a drag has reached between the frames of the drag.
+    fn show(self, ui: &mut egui::Ui, current: u32, drag: &mut Option<u32>) -> Option<u32> {
+        labels::tipped(ui.label(self.name), self.tip);
+        let mut value = drag.unwrap_or(current);
+        let field = egui::DragValue::new(&mut value)
+            .range(self.range)
+            .suffix(self.suffix)
             .update_while_editing(false);
-        let response = labels::tipped(ui.add(field), tip);
+        let response = labels::tipped(ui.add(field), self.tip);
         let dragged = response.dragged();
-        response.accessible_name(name);
+        response.accessible_name(self.name);
         if dragged {
-            *cap_drag = Some(cap);
-        } else {
-            *cap_drag = None;
-            if cap != preferences.frame_rate_cap {
-                answer.changes.push(PrefsChange::FrameRateCap(cap));
-            }
+            *drag = Some(value);
+            return None;
+        }
+        *drag = None;
+        (value != current).then_some(value)
+    }
+}
+
+/// The saving page: how often and where autosaves go, how many numbered files a project keeps,
+/// and how often the crash copies are written.
+fn saving(
+    ui: &mut egui::Ui,
+    strings: &Strings,
+    preferences: &Preferences,
+    edit: &mut SavingEdit,
+    answer: &mut PrefsAnswer,
+) {
+    let minutes = format!(" {}", strings.text(Text::PrefsMinutes));
+    let interval = |name, tip| NumberField {
+        name: strings.text(name),
+        tip: strings.text(tip),
+        range: INTERVAL_MINUTES_RANGE,
+        suffix: &minutes,
+    };
+    ui.horizontal(|ui| {
+        let field = interval(Text::PrefsAutosaveEvery, Text::PrefsAutosaveEveryTip);
+        let value = preferences.autosave_minutes;
+        if let Some(value) = field.show(ui, value, &mut edit.autosave_drag) {
+            answer.changes.push(PrefsChange::AutosaveMinutes(value));
+        }
+    });
+    let targets = [
+        (
+            AutosaveTarget::NumberedFiles,
+            strings.text(Text::PrefsNumberedFiles).to_owned(),
+        ),
+        (
+            AutosaveTarget::ProjectFile,
+            strings.text(Text::PrefsProjectFile).to_owned(),
+        ),
+    ];
+    let row = ui.horizontal(|ui| {
+        let name = strings.text(Text::PrefsAutosaveTo);
+        ui.label(name);
+        let current = preferences.autosave_to;
+        if let Some(target) = choice_combo(ui, ("autosave_to", 0), name, current, &targets) {
+            answer.changes.push(PrefsChange::AutosaveTo(target));
+        }
+    });
+    row.response
+        .on_hover_text(strings.text(Text::PrefsAutosaveToTip));
+    ui.horizontal(|ui| {
+        let name = strings.text(Text::PrefsAutosaveKeep);
+        let tip = strings.text(Text::PrefsAutosaveKeepTip);
+        labels::tipped(ui.label(name), tip);
+        let stored = preferences
+            .autosave_keep
+            .map_or(String::new(), |keep| keep.to_string());
+        let mut text = edit.keep_text.clone().unwrap_or_else(|| stored.clone());
+        let numbered = preferences.autosave_to == AutosaveTarget::NumberedFiles;
+        let field = egui::TextEdit::singleline(&mut text).desired_width(60.0);
+        let response = labels::tipped(ui.add_enabled(numbered, field), tip);
+        let response = response.accessible_name(name);
+        if response.has_focus() {
+            edit.keep_text = Some(text);
+            return;
+        }
+        edit.keep_text = None;
+        if !response.lost_focus() {
+            return;
+        }
+        // Text that is no count leaves the stored cap as it is, and the field shows it again.
+        let keep = match text.trim() {
+            "" => Some(None),
+            typed => typed.parse().ok().filter(|keep| *keep > 0).map(Some),
+        };
+        if let Some(keep) = keep.filter(|keep| *keep != preferences.autosave_keep) {
+            answer.changes.push(PrefsChange::AutosaveKeep(keep));
+        }
+    });
+    ui.horizontal(|ui| {
+        let field = interval(Text::PrefsCrashCopyEvery, Text::PrefsCrashCopyEveryTip);
+        let value = preferences.crash_copy_minutes;
+        if let Some(value) = field.show(ui, value, &mut edit.crash_drag) {
+            answer.changes.push(PrefsChange::CrashCopyMinutes(value));
         }
     });
 }

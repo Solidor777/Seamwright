@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use glam::DVec3;
 use seamwright_doc::native::{self, FILE_EXTENSION};
+use seamwright_doc::view::ViewState;
 use seamwright_doc::{
     ChoiceOption, EditError, Editor, Message, ParamDef, ParamName, ParamSchema, ParamType,
     ParamValues, QualifiedName, SchemaError, Unit, Value,
@@ -19,8 +20,9 @@ use seamwright_doc::{
 
 use crate::retire::write_replacing;
 use crate::{
-    CommandContext, CommandDef, CommandError, CommandId, FormatDef, FormatDirection, FormatId, Key,
-    KeyChord, MessageDef, Mod, Modifiers, OpenDocument, Registrar, RegistryError, Session,
+    CommandContext, CommandDef, CommandError, CommandId, DocumentHandle, FormatDef,
+    FormatDirection, FormatId, Key, KeyChord, MessageDef, Mod, Modifiers, OpenDocument, Registrar,
+    Registry, RegistryError, Session, WriteFn,
 };
 
 #[cfg(test)]
@@ -425,36 +427,175 @@ fn open_recovered(
     Ok(())
 }
 
-/// Writes the active document and its undo history to `path` with the format registered for
-/// its extension, then marks the document saved.
-fn save_to(context: &mut CommandContext<'_>, path: &Path) -> Result<(), CommandError> {
-    let no_format = || CommandError::NoFormat {
-        path: path.to_owned(),
-    };
-    let registry = Arc::clone(context.session().registry());
-    let writer = registry
+/// The writer of the format registered for the extension of `path`.
+fn writer_for(registry: &Registry, path: &Path) -> Result<WriteFn, CommandError> {
+    registry
         .format_for_path(path, FormatDirection::Write)
-        .and_then(|format| format.writer.as_ref())
-        .ok_or_else(no_format)?;
-    let mut temporary_name = path.file_name().ok_or_else(no_format)?.to_owned();
+        .and_then(|format| format.writer.clone())
+        .ok_or_else(|| CommandError::NoFormat {
+            path: path.to_owned(),
+        })
+}
+
+/// Writes `editor`'s document and undo history to `path` by way of `<file name>.tmp` beside
+/// it, so a failure leaves any file already at `path` as it was.
+fn write_file(
+    writer: &WriteFn,
+    editor: &Editor,
+    view_state: &ViewState,
+    path: &Path,
+) -> Result<(), CommandError> {
+    let mut temporary_name = path
+        .file_name()
+        .ok_or_else(|| CommandError::NoFormat {
+            path: path.to_owned(),
+        })?
+        .to_owned();
     temporary_name.push(".tmp");
-    context.write_pending_edit()?;
-    let open = context
-        .session()
-        .active_document()
-        .ok_or(CommandError::NoActiveDocument)?;
     let written = writer(
-        open.editor().document(),
-        Some(open.editor().history()),
-        Some(open.view_state()),
-        registry.catalog(),
+        editor.document(),
+        Some(editor.history()),
+        Some(view_state),
+        editor.catalog(),
     );
     let bytes = written.map_err(|error| CommandError::Write {
         path: path.to_owned(),
         error,
     })?;
     write_replacing(path, &path.with_file_name(temporary_name), &bytes)
-        .map_err(|error| io_error(path, &error))?;
+        .map_err(|error| io_error(path, &error))
+}
+
+/// A copy of one open document as it is now, with the file it is saved in, that another thread
+/// can write while the session goes on editing.
+///
+/// # Examples
+///
+/// ```
+/// use std::path::PathBuf;
+/// use std::sync::Arc;
+///
+/// use seamwright_cmd::Session;
+/// use seamwright_cmd::builtin::{DocumentSnapshot, builtin_registry};
+///
+/// let mut session = Session::new(Arc::new(builtin_registry().unwrap()));
+/// let path = PathBuf::from("example.seamwright");
+/// let handle = session.add_document(session.new_editor(), Some(path.clone()), Vec::new());
+/// let snapshot = DocumentSnapshot::of(&session, handle).unwrap().unwrap();
+/// assert_eq!(snapshot.path(), path);
+/// ```
+pub struct DocumentSnapshot {
+    /// The document, its history and its catalog as they were.
+    editor: Editor,
+    /// The view as it was.
+    view_state: ViewState,
+    /// The file the document is saved in.
+    path: PathBuf,
+    /// The writer of the format of `path`.
+    writer: WriteFn,
+}
+
+impl DocumentSnapshot {
+    /// The snapshot of the document `handle`, or `None` when no open document has the handle
+    /// or the document never was saved. A pending edit is not written first, so the snapshot
+    /// holds what the document holds.
+    ///
+    /// # Errors
+    ///
+    /// Fails when no format writes the file's extension.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::Session;
+    /// use seamwright_cmd::builtin::{DocumentSnapshot, builtin_registry};
+    ///
+    /// let mut session = Session::new(Arc::new(builtin_registry().unwrap()));
+    /// let never_saved = session.add_document(session.new_editor(), None, Vec::new());
+    /// assert!(DocumentSnapshot::of(&session, never_saved).unwrap().is_none());
+    /// ```
+    pub fn of(
+        session: &Session,
+        handle: DocumentHandle,
+    ) -> Result<Option<DocumentSnapshot>, CommandError> {
+        let Some(open) = session.document(handle) else {
+            return Ok(None);
+        };
+        let Some(path) = open.path() else {
+            return Ok(None);
+        };
+        Ok(Some(DocumentSnapshot {
+            writer: writer_for(session.registry(), path)?,
+            editor: open.editor().clone(),
+            view_state: open.view_state().clone(),
+            path: path.to_owned(),
+        }))
+    }
+
+    /// The file the document is saved in.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::path::PathBuf;
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::Session;
+    /// use seamwright_cmd::builtin::{DocumentSnapshot, builtin_registry};
+    ///
+    /// let mut session = Session::new(Arc::new(builtin_registry().unwrap()));
+    /// let path = PathBuf::from("example.seamwright");
+    /// let handle = session.add_document(session.new_editor(), Some(path.clone()), Vec::new());
+    /// let snapshot = DocumentSnapshot::of(&session, handle).unwrap().unwrap();
+    /// assert_eq!(snapshot.path(), path);
+    /// ```
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Writes the document and its undo history to `path`, in the format of the document's own
+    /// file, by way of a temporary file beside it.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the document cannot be written in the format or the file system refuses.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::path::Path;
+    /// use std::sync::Arc;
+    ///
+    /// use seamwright_cmd::Session;
+    /// use seamwright_cmd::builtin::{DocumentSnapshot, builtin_registry};
+    ///
+    /// let temp = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("temp");
+    /// std::fs::create_dir_all(&temp).unwrap();
+    /// let path = temp.join(format!("seamwright-cmd-doc-{}-copy.seamwright", std::process::id()));
+    /// let mut session = Session::new(Arc::new(builtin_registry().unwrap()));
+    /// let handle = session.add_document(session.new_editor(), Some(path.clone()), Vec::new());
+    /// let snapshot = DocumentSnapshot::of(&session, handle).unwrap().unwrap();
+    /// snapshot.write_to(&path).unwrap();
+    /// assert!(path.is_file());
+    /// # seamwright_cmd::recycle(&path);
+    /// ```
+    pub fn write_to(&self, path: &Path) -> Result<(), CommandError> {
+        write_file(&self.writer, &self.editor, &self.view_state, path)
+    }
+}
+
+/// Writes the active document and its undo history to `path` with the format registered for
+/// its extension, then marks the document saved.
+fn save_to(context: &mut CommandContext<'_>, path: &Path) -> Result<(), CommandError> {
+    let writer = writer_for(context.session().registry(), path)?;
+    context.write_pending_edit()?;
+    let open = context
+        .session()
+        .active_document()
+        .ok_or(CommandError::NoActiveDocument)?;
+    write_file(&writer, open.editor(), open.view_state(), path)?;
     context.active_editor_mut()?.mark_saved();
     Ok(())
 }

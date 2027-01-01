@@ -41,13 +41,22 @@ fn chord_label(text: &str) -> String {
     KeyChord::parse(text).unwrap().label(Platform::current())
 }
 
-/// The Edit menu opens the window with its five pages, and Escape closes it.
+/// The Edit menu opens the window with its pages, and Escape closes it.
 #[test]
-fn preferences_open_from_the_edit_menu_with_five_pages() {
+fn preferences_open_from_the_edit_menu_with_its_pages() {
     let mut shell = Shell::start();
     shell.click("Edit");
     shell.click("Preferences…");
-    for page in ["Appearance", "Language", "Units", "Keyboard", "Navigation"] {
+    let pages = [
+        "Appearance",
+        "Language",
+        "Units",
+        "Keyboard",
+        "Navigation",
+        "Simulation",
+        "Saving",
+    ];
+    for page in pages {
         assert!(shell.has(page), "{page}");
     }
     shell.press("Escape");

@@ -419,6 +419,30 @@ define_texts! {
     PrefsFrameRateCapTip => "tip.prefs.frame_rate_cap",
     /// The preferences page of the cloth simulation.
     PrefsSimulation => "prefs.simulation",
+    /// The preferences page of autosave and crash copies.
+    PrefsSaving => "prefs.saving",
+    /// The name of the field of the minutes between two autosaves.
+    PrefsAutosaveEvery => "prefs.autosave_every",
+    /// The tooltip of the autosave interval.
+    PrefsAutosaveEveryTip => "tip.prefs.autosave_every",
+    /// The name of the list of what an autosave writes.
+    PrefsAutosaveTo => "prefs.autosave_to",
+    /// The tooltip of the list of what an autosave writes.
+    PrefsAutosaveToTip => "tip.prefs.autosave_to",
+    /// The entry of that list for a new numbered file each time.
+    PrefsNumberedFiles => "prefs.numbered_files",
+    /// The entry of that list for the project's own file.
+    PrefsProjectFile => "prefs.project_file",
+    /// The name of the field of how many numbered autosaves a project keeps.
+    PrefsAutosaveKeep => "prefs.autosave_keep",
+    /// The tooltip of that field.
+    PrefsAutosaveKeepTip => "tip.prefs.autosave_keep",
+    /// The name of the field of the minutes between two crash copies.
+    PrefsCrashCopyEvery => "prefs.crash_copy_every",
+    /// The tooltip of the crash copy interval.
+    PrefsCrashCopyEveryTip => "tip.prefs.crash_copy_every",
+    /// The unit after a number of minutes.
+    PrefsMinutes => "prefs.minutes",
     /// The checkbox that carries a simulation run on after a 2D edit that changes a flat shape.
     PrefsResumeSimulation => "prefs.resume_simulation",
     /// The tooltip of the check box that carries a run on after a 2D edit.
@@ -483,6 +507,8 @@ define_texts! {
     ModifierShift => "modifier.shift",
     /// The status line when the recovery store cannot be used or written. Placeholder: `detail`.
     StatusRecoveryOff => "status.recovery_off",
+    /// The status line when an autosave of a project fails. Placeholder: `detail`.
+    StatusAutosaveFailed => "status.autosave_failed",
     /// The status line when a document of the last session cannot be opened again.
     /// Placeholder: `path`.
     StatusReopenFailed => "status.reopen_failed",

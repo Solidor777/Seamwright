@@ -344,3 +344,11 @@
 - The 3D view's top bar has a Reset Cloth button; the grid's button stays.
 - A drape saved without a start resets flat at the piece's present place. A flip, or a new mesh that cannot be made, lays a piece flat and ends its start.
 - Design: `docs/superpowers/specs/2026-12-31-reset-to-the-start-design.md`.
+
+## 2026-12-31 — Autosave to numbered files or the project, in the background
+
+- A project that has a file and has changed is autosaved every 15 minutes (1 to 1,440), either to a new numbered file beside it, the default, or to the project's own file. A cap on the numbered files a project keeps, blank for all, moves the oldest to the recycle bin.
+- Crash copies have their own interval, 2 minutes by default. The four settings are on the Saving page of Preferences.
+- One writer thread writes autosaves, crash copies, the session and the layouts; the interface thread takes the snapshots. Save, close, open and quit wait for it.
+- Profile of a release build, draped piece of 856 vertices, unsaved changes: the longest autosave in a frame was 68 ms before and 5.5 ms after. A document snapshot took 0.45 ms and 1.05 ms on average in the two groups of calls, with single calls of 4.0 and 8.4 ms on a loaded machine. With 256 undo steps that move the draped piece it took 7.7 to 12.1 ms.
+- Design: `docs/superpowers/specs/2026-12-31-autosave-design.md`.

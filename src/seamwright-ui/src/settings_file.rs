@@ -72,7 +72,7 @@ fn write_owner_only(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// One settings file: its path, its format tag, its newest version and whether it may be written.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct SettingsFile {
     /// Where the file is.
     path: PathBuf,

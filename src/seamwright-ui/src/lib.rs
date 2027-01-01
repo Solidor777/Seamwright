@@ -62,7 +62,7 @@ pub use icons::Icon;
 pub use invoke::{FileDialogs, PendingPick, PickReply};
 pub use navigation::{DragGesture, NavAction, NavigationMap, PointerButton, WheelAction};
 pub use panel_context::PanelContext;
-pub use prefs::{KeymapOverrides, Preferences, RemotePreferences, ThemeChoice};
+pub use prefs::{AutosaveTarget, KeymapOverrides, Preferences, RemotePreferences, ThemeChoice};
 pub use strings::{SchemaOwner, StringTable, Strings, StringsError, Text, builtin_tables};
 #[cfg(feature = "profile")]
 pub use toolkit_timers::{is_toolkit_timer, toolkit_timers};

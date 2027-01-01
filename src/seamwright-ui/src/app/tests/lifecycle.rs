@@ -10,19 +10,19 @@ use seamwright_doc::{ParamName, ParamValues, Value};
 use crate::AppDirs;
 use crate::fixtures::{FakeDialogs, Shell, scratch_dir};
 
-/// The autosave interval of the shells that must not autosave again within the frames a command
+/// The crash copy interval of the shells that must not write again within the frames a command
 /// takes: long against the frames a key press runs, short against `Shell::advance`.
-const SLOW_AUTOSAVE_SECONDS: u64 = 30;
+const SLOW_COPY_SECONDS: u64 = 30;
 
-/// A shell over `root` with an autosave interval of `SLOW_AUTOSAVE_SECONDS` and file pickers, and
+/// A shell over `root` with a crash copy interval of `SLOW_COPY_SECONDS` and file pickers, and
 /// those pickers.
-fn slow_autosave_with_dialogs(root: &Path) -> (Shell, FakeDialogs) {
+fn slow_copies_with_dialogs(root: &Path) -> (Shell, FakeDialogs) {
     let dialogs = FakeDialogs::default();
     let given = dialogs.clone();
-    let interval = Duration::from_secs(SLOW_AUTOSAVE_SECONDS);
+    let interval = Duration::from_secs(SLOW_COPY_SECONDS);
     let shell = Shell::start_at(root, |config| {
         config
-            .with_autosave_interval(interval)
+            .with_crash_copy_interval(interval)
             .with_file_dialogs(Box::new(given))
     });
     (shell, dialogs)
@@ -71,7 +71,7 @@ fn open_paths(shell: &Shell) -> Vec<PathBuf> {
 
 /// On its timer the shell writes a copy of each modified document and lists it in the manifest.
 #[test]
-fn autosave_writes_modified_documents_on_its_timer() {
+fn crash_copies_of_modified_documents_are_written_on_their_timer() {
     let root = scratch_dir();
     let mut shell = Shell::start_quick_at(&root);
     shell.run("pad.add_note", ParamValues::new());
@@ -326,9 +326,9 @@ fn an_open_dialog_stops_shortcuts_ignores_outside_clicks_and_takes_enter() {
 #[test]
 fn a_crash_after_a_save_does_not_offer_the_older_copy() {
     let scratch = scratch_dir();
-    let (mut shell, dialogs) = slow_autosave_with_dialogs(&scratch);
+    let (mut shell, dialogs) = slow_copies_with_dialogs(&scratch);
     shell.run("pad.add_note", ParamValues::new());
-    shell.advance(SLOW_AUTOSAVE_SECONDS as f64 + 1.0);
+    shell.advance(SLOW_COPY_SECONDS as f64 + 1.0);
     let path = shell.root().join("front.seamwright");
     dialogs.answer_save(Some(path.clone()));
     shell.press("Mod+S");
@@ -341,9 +341,9 @@ fn a_crash_after_a_save_does_not_offer_the_older_copy() {
 #[test]
 fn a_crash_after_a_close_does_not_offer_the_closed_copy() {
     let scratch = scratch_dir();
-    let (mut shell, _dialogs) = slow_autosave_with_dialogs(&scratch);
+    let (mut shell, _dialogs) = slow_copies_with_dialogs(&scratch);
     shell.run("pad.add_note", ParamValues::new());
-    shell.advance(SLOW_AUTOSAVE_SECONDS as f64 + 1.0);
+    shell.advance(SLOW_COPY_SECONDS as f64 + 1.0);
     shell.press("Mod+W");
     shell.click("Close Without Saving");
     assert_eq!(shell.app().session().documents().count(), 0);
@@ -404,7 +404,7 @@ fn recover_answers_the_runs_that_opened_and_keeps_the_one_that_failed() {
     assert!(!fourth.has("b.seamwright"));
 }
 
-/// While the recovery dialog is open the autosave leaves the last run's session file alone.
+/// While the recovery dialog is open the timer leaves the last run's session file alone.
 #[test]
 fn the_session_file_is_not_rewritten_while_the_recovery_dialog_is_open() {
     let root = scratch_dir();
@@ -475,9 +475,9 @@ fn session_restore_names_a_file_that_has_gone() {
     assert!(open_paths(&shell).is_empty());
 }
 
-/// A failed autosave write is reported in the status bar.
+/// A failed crash copy write is reported in the status bar.
 #[test]
-fn an_autosave_write_failure_is_reported() {
+fn a_crash_copy_write_failure_is_reported() {
     let root = scratch_dir();
     let mut shell = Shell::start_quick_at(&root);
     shell.run("pad.add_note", ParamValues::new());
@@ -488,7 +488,7 @@ fn an_autosave_write_failure_is_reported() {
         .unwrap()
         .unwrap();
     // A folder where the copy file belongs makes the write of the copy fail. A copy an earlier
-    // autosave wrote is moved aside first.
+    // timer write made is moved aside first.
     for number in 0..8 {
         let blocker = slot.path().join(format!("doc-{number}.seamwright"));
         if blocker.is_file() {
@@ -497,7 +497,7 @@ fn an_autosave_write_failure_is_reported() {
         std::fs::create_dir(blocker).unwrap();
     }
     shell.advance(1.5);
-    assert!(shell.status().contains("Autosave is off"));
+    assert!(shell.status().contains("Crash copies are off"));
 }
 
 /// Puts a folder where each copy file of the run's recovery slot belongs, so every copy write
@@ -514,11 +514,11 @@ fn block_copy_writes(root: &Path) {
     }
 }
 
-/// Starts a slow-autosave shell with one modified document left open and a second, modified one
+/// Starts a shell with a long crash copy interval, one modified document left open and a second, modified one
 /// that the next save writes to a file. Copy writes fail from then on.
 fn two_documents_with_failing_copies() -> (Shell, FakeDialogs, PathBuf) {
     let scratch = scratch_dir();
-    let (mut shell, dialogs) = slow_autosave_with_dialogs(&scratch);
+    let (mut shell, dialogs) = slow_copies_with_dialogs(&scratch);
     shell.run("pad.add_note", ParamValues::new());
     shell.run("seamwright.new", ParamValues::new());
     shell.run("pad.add_note", ParamValues::new());
@@ -535,7 +535,8 @@ fn a_save_whose_recovery_write_fails_shows_the_failure() {
     let (mut shell, _dialogs, path) = two_documents_with_failing_copies();
     shell.press("Mod+S");
     assert!(path.is_file());
-    assert!(shell.status().contains("Autosave is off"));
+    shell.app_mut().finish_writes();
+    assert!(shell.status().contains("Crash copies are off"));
 }
 
 /// The failure of a save's copy write is shown even when a timer write failed before and its
@@ -543,11 +544,12 @@ fn a_save_whose_recovery_write_fails_shows_the_failure() {
 #[test]
 fn a_save_reports_a_copy_failure_after_an_earlier_one() {
     let (mut shell, _dialogs, path) = two_documents_with_failing_copies();
-    shell.advance(SLOW_AUTOSAVE_SECONDS as f64 + 1.0);
-    assert!(shell.status().contains("Autosave is off"));
+    shell.advance(SLOW_COPY_SECONDS as f64 + 1.0);
+    assert!(shell.status().contains("Crash copies are off"));
     shell.press("Mod+S");
     assert!(path.is_file());
-    assert!(shell.status().contains("Autosave is off"));
+    shell.app_mut().finish_writes();
+    assert!(shell.status().contains("Crash copies are off"));
 }
 
 /// Close Without Saving does nothing when the document the dialog asked about is no longer open.
@@ -649,7 +651,7 @@ fn an_unusable_session_list_is_named_and_kept() {
 }
 
 /// A file that fails to reopen does not hide the start-up messages about an unusable settings
-/// file and about autosave being off.
+/// file and about crash copies being off.
 #[test]
 fn a_failed_reopen_keeps_the_other_start_up_messages() {
     let root = scratch_dir();
@@ -664,7 +666,7 @@ fn a_failed_reopen_keeps_the_other_start_up_messages() {
     let shell = Shell::start_quick_at(&root);
     let status = shell.status();
     assert!(status.contains("recent.json"), "{status}");
-    assert!(status.contains("Autosave is off"), "{status}");
+    assert!(status.contains("Crash copies are off"), "{status}");
     assert!(status.contains("Could not reopen"), "{status}");
 }
 
