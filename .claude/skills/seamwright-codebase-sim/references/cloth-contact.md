@@ -68,7 +68,7 @@ No rule of its own: Normal keeps 4 Newton iterations and CG tolerance 5e-3, Fitt
 
 ## Stiffness
 
-`barrier::compute_stiffness`: the quadratic form, along the pair's weighted gap direction, of the elastic blocks (cloth pins and seam ties at the start-of-step positions, membrane, hinges; not inertia, point pins, the grab or solid contact), plus vertex mass over the gap squared on the diagonal. The second term's unit does not match the first, as in the reference. Zero when the pair is at C or closer. The Hessian acts along the gap only (positive semi-definite). A cloth pin that waits counts with its whole strength along its gap, not with the secant of the solve: at the start positions its rest length is `Reel::from_m`, where `Reel::matrix` gives k (read 1,000 N/m where the secant is 169).
+`barrier::compute_stiffness`: the quadratic form, along the pair's weighted gap direction, of the elastic blocks (cloth pins and seam ties at the start-of-step positions, membrane, hinges; not inertia, point pins, the grab or solid contact), plus vertex mass over the gap squared on the diagonal. The second term's unit does not match the first, as in the reference. Zero when the pair is at C or closer. The Hessian acts along the gap only (positive semi-definite). A cloth pin and a tie count with the matrix of their pull law at the start positions: the secant stiffness, and for a pin the damping's c / h along the gap.
 
 ## Friction
 
@@ -93,8 +93,7 @@ Test-only counters on `Solver`: `most_pairs` (last step), `held_iterations` (no 
 - **Smoothed Coulomb friction between cloths does not work with a pin that pulls hard.** Its Hessian reaches far above the membrane's stiffness and the pinned pair drifts; the pair friction above is bounded by the minimum slip.
 - **An unfinished linear solve leaves a net force on a piece**, which shows as drift when cloth lies on cloth; the deflation removes it.
 - **Cut moves lose time, not only speed.** Without the carried time a pinned pair pressed together falls too slowly or rises. With it, after 200 steps with one pin of 100,000 N/m the pinned pair's mass centre was 1.1 mm (Fitting) and 6.1 mm (Normal) from a free pair's (dev-profile test build, before the rest-speed threshold was raised to 4e-6 J/kg).
-- **The covered share of a cut step is an estimate.** A pin that closes gradually cuts few moves: with 30 pins of 100,000 N/m between two 300 mm squares the pinned pair's mass centre is within 0.001 mm of a free pair's after 60 and 240 Normal steps (release build).
-- **A piece pressed into another by pins of 100,000 N/m comes to rest with its pins open**: a pin stops shortening at a pull of twice the weight that can hang from it, so the widest pin rests 9.9 mm open (a 100 mm square pinned at every vertex to the floor below a clamped 300 mm square, Fitting, release build).
+- **The covered share of a cut step is an estimate.**- **A pin that cloth holds off rests open**: from 10 mm on it pulls with twice the weight that can hang from it at most (`references/pins.md`).
 - **A pair within the floor slides slowly.** Its starting gap above the offset is about 1e-14 m, and the share is one for the whole cloth: at C + 5 nm a 0.1 mm sideways slide is allowed 3e-7 of the move (measured on two stacked squares).
 - **The slack is used up by repeated presses.** A pair within the floor comes about 1e-14 m nearer at each cut move towards it, so about a million such moves of one pair with no parting would take it to C (computed, not run).
 - **A start exactly at the scan threshold marks pairs**: two sheets exactly C apart link all their near elements.

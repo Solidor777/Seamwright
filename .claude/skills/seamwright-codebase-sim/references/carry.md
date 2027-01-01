@@ -18,7 +18,7 @@ A piece with an unchanged particle distance and unchanged sampled rings is left 
 ## What the rule writes
 
 - The cloth is written with `tx.set` on the same object, only for values that differ, never removed and inserted: a drag is one gesture, and repeated sets of one value merge into one undo entry.
-- Each seam with a side on a carried piece keeps `sewn` and loses its `pulls`. A removed cloth, or a changed piece with no stored cloth, clears both.
+- The rule writes nothing on a seam.
 - With the segments kept, the anchors of the pins held on the piece and the pinned points of the pins pinned to it stay at the same triangle and weights (`carry_point`). With the segments changed they keep their stored 2D points.
 - A seam edit alone runs no carry, so a finer seam edge arrives with the piece's next new mesh.
 

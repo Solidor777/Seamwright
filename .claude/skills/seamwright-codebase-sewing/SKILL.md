@@ -16,7 +16,7 @@ A seam is a document object that says two stretches of pattern edges are sewn. I
 | Mod: commands, tools, after-edit and delete rules | `src/seamwright-cmd/src/builtin/sewing/` (`SewingMod`) |
 | 2D lines, colours, picking | `src/seamwright-render/src/canvas/seams.rs` |
 | Ties along the cloth, finer edges, ripple | `src/seamwright-sim/src/seams.rs` |
-| Ties in the solver, the sewing phase | `src/seamwright-sim/src/solver/ties.rs` |
+| Ties in the solver | `src/seamwright-sim/src/solver/ties.rs` |
 | 2D canvas behaviour | `src/seamwright-ui/src/canvas/` (`select.rs`, `drag.rs`, `view.rs`, `mod.rs`) |
 | 3D lines and picking | `src/seamwright-ui/src/view3d/cloth.rs` |
 
@@ -24,33 +24,26 @@ The object list, the properties of a seam and Find point are in the interface cr
 
 ## The kind and the sides
 
-- Section namespace `sewing`, `SECTION_VERSION` 1, kind `sewing.seam`. Each of the two sides (`_a`, `_b`) stores a contour reference, `from` and `to` as a segment reference plus a share of that segment's length (0 to 1), and the direction `forward`. `locked` is a Bool in the group `pattern.lock`.
-- The record of a run is `sewn` (a flag) and `pulls` (one number per tie, newtons). Both, and the two shares of each side, are stored with the any-type, so the property panel does not list them.
+- Section namespace `sewing`, `SECTION_VERSION` 2 (`migrate_section` drops a version-1 seam's `sewn` and `pulls`), kind `sewing.seam`. Each of the two sides (`_a`, `_b`) stores a contour reference, `from` and `to` as a segment reference plus a share of that segment's length (0 to 1), and the direction `forward`. `locked` is a Bool in the group `pattern.lock`.
+- The two shares of each side are stored with the any-type, so the property panel does not list them. A run stores nothing on a seam.
 - `SideGeom::read` gives `None` for a missing contour or segment, a side shorter than `MIN_SIDE_MM` (0.01) and, on an open contour, a walk that would end before it starts (a backward side that ends behind its start reads). A side on a closed contour may run past the first vertex and over several segments; a whole edge is shares 0 to 1 of one segment. `side_values(index, side)` panics for an index other than 0 or 1.
 
 ## The mod
 
 - `builtin_mods` returns `SewingMod` after `PatternMod`. It registers the section, the kind, its messages, the commands, the two tools, a `DeleteRule` for the seam kind and an after-edit rule.
-- Commands: `sewing.sew` and `sewing.move_end` are internal; `sewing.reverse` (menu name "Reverse Seam") reverses the second side of each selected seam. A locked seam refuses reverse, move and delete. A locked piece does not stop sewing, because sewing changes no pattern object. `sewing.reverse` and `sewing.move_end` clear the record.
-- Tools: `sewing.sew_tool` takes the whole edge under the pointer, walked from the end nearer the click. Neither tool previews a refusal for a click it has just taken (the chosen edge, a stretch's start); the click itself is refused. Its pick is `Pointer { snap: false }`, so the canvas sends the true position. `sewing.free_sew_tool` takes two stretches by four clicks or a typed length; round a closed outline a stretch runs the shorter way. Both set `ToolDef::escape_steps_back`, so Escape takes back a step while the prompt accepts `Back`. Both have grid buttons, so each stays on after a seam and after an Escape with nothing to take back.
-- **After-edit rule** (`rule.rs`, `keep_seams_in_step`). It acts when a touched id is a pattern object. A contour whose segment list is unchanged keeps ids and shares. Otherwise an end whose point is still on the contour (within `MIN_SIDE_MM`) stays there, and another end goes to the nearest point, in the pattern plane, of the edges that are new or reshaped (a segment id the old contour did not hold, or other curves), or of the whole contour when there is none. A side round a whole closed contour goes round the new one. A side that no longer reads, or whose new stretch covers an unchanged edge that the old one did not cover (as when its ends pass each other), removes the seam in the same undo step. Locked seams are moved too. The rule leaves the record alone.
-- **Order of the rules.** After-edit rules run in registration order. The sewing rule is registered by a built-in mod and the cloth rule by `SimMod`, which the shell adds after `builtin_mods`, so the cloth rule reads seams that the sewing rule has already moved.
-- Copying both sewn pieces copies the seam; a pasted seam has no record, and the paste does not select it (`builtin/pattern/clipboard.rs`).
-
-## The record and who clears it
-
-A run writes `sewn` and `pulls` in the same undo step as the cloth, for each seam whose values differ. Both are cleared by `sewing.reverse`, `sewing.move_end`, a paste (on the copy), Reset Cloth (`sim.reset`) and the cloth rule when it lays a piece flat (a flip, a mesh that fails) or changes a piece with no stored cloth (`clear_seam_runs`). When the cloth rule carries a drape over a changed outline or particle distance, it clears `pulls` and keeps `sewn`: the next run's ties start at their present gaps and wind in. An edit to a seam clears no drape.
+- Commands: `sewing.sew` and `sewing.move_end` are internal; `sewing.reverse` (menu name "Reverse Seam") reverses the second side of each selected seam. A locked seam refuses reverse, move and delete. A locked piece does not stop sewing, because sewing changes no pattern object. - Tools: `sewing.sew_tool` takes the whole edge under the pointer, walked from the end nearer the click. Neither tool previews a refusal for a click it has just taken (the chosen edge, a stretch's start); the click itself is refused. Its pick is `Pointer { snap: false }`, so the canvas sends the true position. `sewing.free_sew_tool` takes two stretches by four clicks or a typed length; round a closed outline a stretch runs the shorter way. Both set `ToolDef::escape_steps_back`, so Escape takes back a step while the prompt accepts `Back`. Both have grid buttons, so each stays on after a seam and after an Escape with nothing to take back.
+- **After-edit rule** (`rule.rs`, `keep_seams_in_step`). It acts when a touched id is a pattern object. A contour whose segment list is unchanged keeps ids and shares. Otherwise an end whose point is still on the contour (within `MIN_SIDE_MM`) stays there, and another end goes to the nearest point, in the pattern plane, of the edges that are new or reshaped (a segment id the old contour did not hold, or other curves), or of the whole contour when there is none. A side round a whole closed contour goes round the new one. A side that no longer reads, or whose new stretch covers an unchanged edge that the old one did not cover (as when its ends pass each other), removes the seam in the same undo step. Locked seams are moved too.- **Order of the rules.** After-edit rules run in registration order. The sewing rule is registered by a built-in mod and the cloth rule by `SimMod`, which the shell adds after `builtin_mods`, so the cloth rule reads seams that the sewing rule has already moved.
+- Copying both sewn pieces copies the seam; the paste does not select it (`builtin/pattern/clipboard.rs`).
 
 ## A simulation run
 
 - `sim_scene(document, geometry, cloths)` fills `SimScene::seams` (`SimSeam` of `SimTie`s). A seam with a piece that has no cloth is left out.
 - **Spacing.** Sides whose lengths differ by at most 2 percent of the shorter one (`NEARLY_EQUAL`) get ties at the mesh boundary vertices of the side with more of them, else at those of the shorter side; both ends are tied too. For an unequal seam `edge_samples` samples the longer side finer (`SAMPLES_PER_TIE`, 3 per segment of the shorter side), and `piece_cloths` meshes with that. A piece with a stored cloth keeps its mesh, so its finer edge arrives with its next flat mesh: after Reset Cloth, which removes the stored cloth, or after an edit that makes the rule mesh the piece again (sim skill, `references/carry.md`) or lay it flat.
-- **Ripple.** A flat piece (within `FLAT_MM` of a plane) in a group with an unsewn seam starts with a ripple of at most `RIPPLE_MM` (1 mm) along its normal, the same every time. Cloth moved only within its plane counts as flat.
-- **Ties** (`solver/ties.rs`): a distance spring between two spots on cloth, `STRENGTH_N_M_PER_M` (150,000 N/m per metre of seam). A tie closes its rest length with the functions pins use (`solver/closing.rs`), with a capped pull while it closes. The graphics card solver gets the same scene, and its contact reads the same linked pairs.
-- **Sewing phase.** Pieces joined by ties, directly or through others, form a group (`group_labels`). A group with an unsewn seam has no gravity. The phase ends when every tie of the group is closed, or when in `LOOK_S` (0.5 s) no tie has come `PROGRESS_M` (5 mm) shorter; then the seams are sewn and gravity returns. A run that starts from a sewn seam has no phase.
+- **Ripple.** A flat piece (within `FLAT_MM` of a plane) in a group with a tie longer than `NEAR_M` (5 mm) at the start (`open_groups`, read from the positions) starts with a ripple of at most `RIPPLE_MM` (1 mm) along its normal, the same every time. Cloth moved only within its plane counts as flat.
+- **Ties** (`solver/ties.rs`): a distance spring between two spots on cloth, `STRENGTH_N_M_PER_M` (150,000 N/m per metre of seam), pulling by the law of a pin (`PullLaw`, sim skill `references/pins.md`): a plain spring up to 5 mm, the far pull from 10 mm. The far pull is 2 weights of the heavier of its two pieces, times the tie's length over the seam's length (`ties_of`). A tie has no damping, no aim off a face and no side. The graphics card solver gets the same scene, and its contact reads the same linked pairs.
+- **Gravity** acts on pieces being sewn at every step. A seam that cannot close stays open and drags its cloth with the far pull.
 - **Contact.** The vertices round a tie's two places are linked, so contact ignores them; where ties of different seams name a common vertex (a corner), the vertices of those ties are all linked with each other, and no other ties of those seams are.
-- A run is at rest only when no group is sewing and each tie is closed or waiting.
-- `ClothSolver::seam_runs` and `Snapshot::seams` report each seam's flag and pulls.
+- A run goes to rest on the calm window alone, whether or not each tie is closed.
 
 ## The 2D view
 
@@ -85,4 +78,4 @@ A run writes `sewn` and `pulls` in the same undo step as the cloth, for each sea
 | Canvas, 3D view, list, properties | `src/seamwright-ui/src/`: `canvas/tests/seams.rs`, `view3d/tests/cloth.rs`, `object_list/tests.rs`, `properties/tests.rs`, `control/tests/find.rs`, `app/tests/exit_cases/sewing.rs` |
 | End to end with clicks | `src/seamwright-ui/src/app/tests/sewing_exit.rs` (`two_squares_sewn_with_clicks_hang_over_a_cube`) |
 
-Test helpers for seams in the simulation crate (`edge_side`, `sew`, `seam_view`, `store_seam_run`) are in `src/seamwright-sim/src/fixtures.rs`.
+Test helpers for seams in the simulation crate (`edge_side`, `sew`) are in `src/seamwright-sim/src/fixtures.rs`.

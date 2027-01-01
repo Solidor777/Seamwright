@@ -352,3 +352,13 @@
 - One writer thread writes autosaves, crash copies, the session and the layouts; the interface thread takes the snapshots. Save, close, open and quit wait for it.
 - Profile of a release build, draped piece of 856 vertices, unsaved changes: the longest autosave in a frame was 68 ms before and 5.5 ms after. A document snapshot took 0.45 ms and 1.05 ms on average in the two groups of calls, with single calls of 4.0 and 8.4 ms on a loaded machine. With 256 undo steps that move the draped piece it took 7.7 to 12.1 ms.
 - Design: `docs/superpowers/specs/2026-12-31-autosave-design.md`.
+
+## 2026-12-31 — A pull from the distance alone
+
+- Seams and pins pull by how far apart their two spots are now: strength times distance up to 5 mm, from 10 mm on at most twice the weight the pull may have to carry, and on a straight line between. A pin also damps the speed at which its gap changes, worked out at the start of each step from the pull there, so that a far gap closes at about 1 m/s at most and the last millimetres are calm. Seams have no damping.
+- Gravity acts on every piece at every step, also while it is sewn. Nothing is kept between steps, and a run rests when the cloth has been calm for a quarter of a second, whether or not every pin and seam is closed.
+- The pull of a pin, the pulls of a seam, the seam's "sewn" mark and the unit newton are no longer stored. A run writes only cloth.
+- Older files open with the same cloth, pins and seams. The simulation section goes from version 3 to 4 and the sewing section from 1 to 2, and the reader drops the old values. The undo steps saved in such a file are dropped, and the program says so. An older program refuses a file of the new version.
+- Accepted costs: a pin whose split gives all the pull to one side can stay 2 to 4 mm open; a seam that cannot close drags its cloth 5 to 6 mm; falling pieces joined by many pins crumple while the pins close (with 30 pins each 300 mm square spans 23 to 27 mm in height after 1 s); seams snap shut in under 0.1 s, at higher speeds and with more solver work where pins close over the floor.
+- Animation mode, one run each, release build of the simulation tests, processor solver, 300 mm squares at 20 mm particle distance, as time until the widest gap is first under 2 mm, gap at the end, top speed and time to rest: a tube of two panels round a cone 0.046 s, 0.22 mm, 9.14 m/s, 1.41 s; two hanging squares 0.138 s, 0.01 mm, 3.83 m/s, 0.91 s; two sewn squares over a cube 0.069 s, 0.00 mm, 4.28 m/s, 3.85 s; a pair over a cube joined by 5 pins 0.075 s, 0.19 mm, 4.21 m/s, 1.92 s. No edge passed through a triangle.
+- Design: `docs/superpowers/specs/2026-12-31-pull-from-distance-design.md`.
