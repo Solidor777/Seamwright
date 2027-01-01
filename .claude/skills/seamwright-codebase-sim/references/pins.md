@@ -49,7 +49,7 @@ A split s (0 to 1, the held side's share) shares the pull of a `ClothPull` in wh
 - **The split is followed loosely where F is far above the limit U.** What is above U is shared equally. For n pins between two equal pieces of weight W at their far pull F = 2W and U = W/n, so the held side feels (1 + (2s - 1)/(2n))F.
 - **The far pull, the damping and the split's limit are each needed** (`pin_limits`): without the first a strong pin's pull grows with its distance, without the second several pins that close at once throw a pair up off a solid, without the third the pins of a pair caught on a solid push it with many times its weight.
 - **Worked out once per step** (`Solver::uneven_forces`, after `choose_sides` and before the first Newton iterate), from where the last step left the spots, and held for the step as a constant force with a linear energy. It is the derivative of no energy, and nothing of it is kept for the next step.
-- **It adds nothing to the matrix**, also not to the elastic blocks the contact stiffness reads. In a trial that counted it there, a pair pinned by many stiff pins ran away.
+- **It adds nothing to the matrix**, also not to the elastic blocks the contact stiffness reads. In a trial that counted it there, measured with an earlier pull, a pair pinned by many stiff pins ran away.
 - **It does not sum to zero over the two sides**, so an uneven pin moves the pair's centre of mass while it closes, and a falling pair keeps that speed.
 - **At split 0 the held piece still feels the part of the pull above the limit**, so a piece that hangs only from its pins is held. At 1 the same holds for the target.
 
@@ -63,7 +63,7 @@ Such a scene runs up to `PULL_MAX_NEWTON_ITERATIONS` (40) Newton iterations in e
 - **Weight that rests on a pinned piece by contact is not in the far pull**, so a pin that has to lift it stops short (`docs/OPEN_BUGS.md`).
 - **A pull above F is not a fault by itself.** The damping adds to it while the gap changes, and two level pins on one hung spot carry its weight like a rope loaded in the middle. A pin whose spots cannot come nearer settles at one pull (`a_pin_that_cannot_close_pulls_the_same_after_1_and_after_5_seconds`).
 - **A pinned pair over a cube or a sphere amplifies rounding.** Its end state can differ between 999, 1,000 and 1,001 N/m; compare laws over several such runs, not one.
-- **A coarser stop in Normal leaves a light outline vertex swinging without end.** At 0.1 mm per step most steps end after one iteration and the error left keeps the vertex moving; `PULL_NORMAL_CONVERGED_M_S` is 0.05 mm per step for that.
+- **A coarser stop in Normal leaves a light outline vertex swinging without end.** At 0.1 mm per step most steps end after one iteration and the error left keeps the vertex moving; `PULL_NORMAL_CONVERGED_M_S` is 0.05 mm per step for that. The swinging was measured with an earlier pull.
 - **A first rest over a sphere or cube is not a fixed state.** A solver stepped on past it can move again. The worker sleeps at the first rest, so a test of such a scene asks for the first rest, not for stillness over a fixed window.
 - **A weak or slow scene needs a longer settle bound**: a weak pin's spring rings longer (the test of a 5 N/m pin allows 4800 steps).
 - **A clamp is a pin of `CLAMP_N_M` (100,000 N/m) in tests**; at the default 1,000 N/m the cantilever tip sags 14 percent more than beam theory.
