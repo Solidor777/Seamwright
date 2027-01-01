@@ -624,7 +624,7 @@ impl UiMod for View3dUiMod {
         ]
         .map(|(id, icon)| (parse(id), icon));
         registrar.toolbar_hold_choices(&simulate, &sim_modes)?;
-        registrar.panel_toolbar_item(&panel, &parse(CMD_RESET), Icon::ARROW_ROTATE_LEFT)?;
+        registrar.panel_toolbar_item(&panel, &parse(CMD_RESET), Icon::BACKWARD_STEP)?;
         let dropdown = |name: &str| QualifiedName::parse(name).expect("the bar name is qualified");
         let camera = BarEntries::Built(Arc::new(camera_entries));
         registrar.bar_dropdown(
@@ -645,7 +645,7 @@ impl UiMod for View3dUiMod {
             &panel,
             BarGroup::Start,
             &parse(CMD_RESET),
-            Icon::ARROW_ROTATE_LEFT,
+            Icon::BACKWARD_STEP,
         )?;
         let pivot = fixed(&[CMD_PIVOT_ORIGIN, CMD_PIVOT_SELECTION, CMD_PIVOT_SMART]);
         let name = dropdown("view3d.pivot");

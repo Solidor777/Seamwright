@@ -119,8 +119,8 @@ impl Icon {
     pub const EXPAND: Icon = Icon('\u{f065}');
     /// A right-pointing triangle, for the Simulate button.
     pub const PLAY: Icon = Icon('\u{f04b}');
-    /// A circular arrow turning back, for the Reset Cloth button.
-    pub const ARROW_ROTATE_LEFT: Icon = Icon('\u{f0e2}');
+    /// A bar and a triangle pointing left, back to the start, for the Reset Cloth button.
+    pub const BACKWARD_STEP: Icon = Icon('\u{f048}');
     /// Thumbtack, the pin tool.
     pub const THUMBTACK: Icon = Icon('\u{f08d}');
     /// A shirt, the Fitting simulation mode.
@@ -169,7 +169,7 @@ impl Icon {
         Icon::ARROWS_SPIN,
         Icon::EXPAND,
         Icon::PLAY,
-        Icon::ARROW_ROTATE_LEFT,
+        Icon::BACKWARD_STEP,
         Icon::THUMBTACK,
         Icon::SHIRT,
         Icon::PERSON_WALKING,
