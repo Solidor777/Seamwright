@@ -45,7 +45,9 @@ test("runGit reports a legible failure naming the command and what could not be 
 // scratch repositories (no mocked `execFile`), the same shape as the measured 32-vs-1490-file
 // discrepancy the fix responds to: a `git -C <repoA> ls-files` call made while `GIT_INDEX_FILE`
 // points at `<repoB>`'s index must still enumerate `repoA`.
-test("runGit's default environment scrub keeps a -C target immune to an inherited GIT_INDEX_FILE", () => {
+// It starts git eleven times, which passes 30000 ms while another build runs, so it has its own limit
+// of 120000 ms.
+test("runGit's default environment scrub keeps a -C target immune to an inherited GIT_INDEX_FILE", { timeout: 120000 }, () => {
   const repoA = mkdtempSync(join(tmpdir(), "run-git-repoA-"));
   const repoB = mkdtempSync(join(tmpdir(), "run-git-repoB-"));
   for (const repo of [repoA, repoB]) {
